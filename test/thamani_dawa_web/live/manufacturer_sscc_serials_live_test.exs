@@ -88,6 +88,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
            )
 
     assert has_element?(lv, "#sscc-dm-06141411234567-GS1-LOT-SN-1")
+    assert has_element?(lv, "#sscc-dm-06141411234567-GS1-LOT-SN-1[data-gs1-text*='(11)260115']")
     refute has_element?(lv, "#pack-another-shipper")
   end
 

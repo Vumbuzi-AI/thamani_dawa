@@ -658,6 +658,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(serials, "#serial-preview-more")
     assert has_element?(serials, "#serial-label-preview [phx-hook=DataMatrix]")
     assert has_element?(serials, "#serial-label-sample-datamatrix[data-gs1-text*='(17)']")
+
+    assert has_element?(
+             serials,
+             "#serial-label-sample",
+             "MFD #{Calendar.strftime(batch.production_date, "%d.%m.%Y")}"
+           )
+
     assert has_element?(serials, "#export-batch-serials")
 
     assert has_element?(
@@ -762,6 +769,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(serials, "#print-labels-modal")
     assert has_element?(serials, "#print-batch-labels[phx-hook=PrintAllLabels]", "Print 3 labels")
     assert has_element?(serials, "#print-labels-sheet .printable-serial-label", "SN 0003")
+
+    assert has_element?(
+             serials,
+             "#print-labels-sheet .printable-serial-label",
+             "MFD #{Calendar.strftime(batch.production_date, "%d.%m.%Y")}"
+           )
+
     serials |> element("#cancel-print-labels") |> render_click()
     refute has_element?(serials, "#print-labels-modal")
 
@@ -926,6 +940,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     refute has_element?(prepare, "#shipper-label-modal")
     assert has_element?(prepare, "#prepared-shippers-table")
+
+    prepare |> element("#contents-shipper-#{shipper.id}") |> render_click()
+
+    assert has_element?(
+             prepare,
+             "#prepare-shipper-serials-sheet .printable-serial-label",
+             "MFD 01.01.2026"
+           )
   end
 
   test "select button advances to the next shipper-sized group of unpacked serials", %{conn: conn} do

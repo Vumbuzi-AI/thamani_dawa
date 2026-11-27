@@ -1039,6 +1039,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         <b>{@product.name}</b>
         <span>GTIN {@product.gtin}</span>
         <span>BATCH {@batch.batch_no}</span>
+        <span>MFD {label_date(@batch.production_date)}</span>
         <span>EXP {label_date(@batch.expiry_date)}</span>
         <span>SN {@serial.serial}</span>
       </div>

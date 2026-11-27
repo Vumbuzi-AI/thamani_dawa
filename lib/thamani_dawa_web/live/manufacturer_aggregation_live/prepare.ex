@@ -1155,6 +1155,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         <b>{@product.name}</b>
         <span>GTIN {@product.gtin}</span>
         <span>BATCH {@serial.batch}</span>
+        <span>MFD {label_date(@serial.production_date)}</span>
         <span>EXP {label_date(@serial.expiry_date)}</span>
         <span>SN {@serial.serial}</span>
       </div>

@@ -97,6 +97,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
           gtin: sscc.gtin,
           batch: sscc.batch,
           serial: &1.serial,
+          production_date: sscc.production_date,
           expiry_date: sscc.expiry_date
         }
       )
@@ -158,12 +159,14 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
   defp long_date(date), do: ThamaniDawaWeb.TimeFormat.date(date)
 
   defp unit_gs1_text(serial) do
+    production = serial.production_date && Calendar.strftime(serial.production_date, "%y%m%d")
     expiry = serial.expiry_date && Calendar.strftime(serial.expiry_date, "%y%m%d")
     batch = serial.batch
 
     [
       "(01)#{gtin14(serial)}",
       batch && "(10)#{batch}",
+      production && "(11)#{production}",
       expiry && "(17)#{expiry}",
       "(21)#{serial.serial}"
     ]
