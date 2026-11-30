@@ -21,10 +21,12 @@ auth:bearer {
 body:json {
   {
     "status": "lost",
-    "resolution_reference": "INV-2026-014"
+    "resolution_reference": "INV-2026-014",
+    "outcome": "credit_note",
+    "resolution_note": "Supplier is issuing a credit note"
   }
 }
 
 docs {
-  `found`, `lost` or `stolen`. Lost and stolen need `resolution_reference` and fire the EPCIS event.
+  `found`, `lost` or `stolen`. Lost and stolen need `resolution_reference` and fire the EPCIS event. `outcome` (`supplier_sending_balance`, `credit_note` or `write_off`) and `resolution_note` are optional, as on the web.
 }

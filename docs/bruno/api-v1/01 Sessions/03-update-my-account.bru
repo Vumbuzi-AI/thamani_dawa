@@ -1,0 +1,26 @@
+meta {
+  name: Update my account
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{base_url}}/api/v1/me
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+body:json {
+  {
+    "name": "Wanjiru Kamau",
+    "email": "{{email}}"
+  }
+}
+
+docs {
+  The web's account settings: changes the signed-in user's own name and email. Roles and sites are not touched. Answers with the same body as `GET /me`.
+}
