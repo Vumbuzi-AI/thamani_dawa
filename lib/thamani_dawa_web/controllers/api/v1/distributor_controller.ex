@@ -17,6 +17,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
 
   alias ThamaniDawa.CustomerReturns
   alias ThamaniDawa.Customers
+  alias ThamaniDawa.Distributor
   alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
@@ -84,7 +85,9 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
   end
 
   # Close an open discrepancy as found, lost or stolen. Lost and stolen need
-  # a resolution_reference and fire the matching EPCIS event.
+  # a resolution_reference and fire the matching EPCIS event. Like the web,
+  # an optional outcome (supplier_sending_balance, credit_note, write_off)
+  # and resolution_note record how the gap was settled.
   def resolve_discrepancy(conn, %{"id" => id} = params) do
     idempotent(conn, fn ->
       with {:ok, discrepancy} <- load_discrepancy(conn, id),
@@ -93,7 +96,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
              GoodsReceipts.resolve_discrepancy(
                discrepancy,
                actor_id(conn),
-               Map.take(params, ["status", "resolution_reference"])
+               Map.take(params, ["status", "resolution_reference", "outcome", "resolution_note"])
              ) do
         {:ok, 200, %{data: Serializer.discrepancy(resolved)}}
       end
@@ -102,11 +105,45 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
 
   # Customers
 
+  # Each customer carries its order stats, keyed by GLN as on the web's
+  # customers list (`Distributor.destination_summaries/2`). `search` matches
+  # name, GLN or address like the web search box.
   def customers(conn, params) do
     {page, per_page} = Params.page(params)
-    customers = Customers.list_customers(org_id(conn))
+
+    customers =
+      conn
+      |> org_id()
+      |> Customers.list_customers()
+      |> search_customers(params["search"])
+
     {entries, meta} = Params.slice(customers, page, per_page)
-    Response.page(conn, Enum.map(entries, &Serializer.customer/1), meta)
+    summaries = Distributor.destination_summaries(org_id(conn), Enum.map(entries, & &1.gln))
+
+    Response.page(
+      conn,
+      Enum.map(entries, &Serializer.customer(&1, orders: Map.get(summaries, &1.gln))),
+      meta
+    )
+  end
+
+  # The web's customer side panel: the customer, its order stats and its five
+  # most recent shipments.
+  def customer(conn, %{"id" => id}) do
+    with {:ok, customer} <- load_customer(conn, id) do
+      {summary, recent} =
+        if customer.gln do
+          {Map.get(Distributor.destination_summaries(org_id(conn), [customer.gln]), customer.gln),
+           Distributor.list_shipments_to(org_id(conn), customer.gln, 5)}
+        else
+          {nil, []}
+        end
+
+      Response.data(conn, %{
+        customer: Serializer.customer(customer, orders: summary),
+        recent_orders: Enum.map(recent, &Serializer.shipment/1)
+      })
+    end
   end
 
   def create_customer(conn, params) do
@@ -291,6 +328,23 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
         else: {:error, :not_found}
     end
   end
+
+  defp search_customers(customers, search) when is_binary(search) do
+    case search |> String.trim() |> String.downcase() do
+      "" ->
+        customers
+
+      query ->
+        Enum.filter(customers, fn customer ->
+          Enum.any?(
+            [customer.name, customer.gln, customer.address],
+            &(is_binary(&1) and String.contains?(String.downcase(&1), query))
+          )
+        end)
+    end
+  end
+
+  defp search_customers(customers, _search), do: customers
 
   defp load_customer(conn, id) do
     with {:ok, id} <- parse_id(id) do

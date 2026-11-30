@@ -7,11 +7,19 @@ defmodule ThamaniDawaWeb.Plugs.DistributorMobileAuth do
 
   No audit actor is set: audit rows reference `users`, and a mobile user is
   not one. Shipment events already record the mobile user.
+
+  `MobileAuth` accepts mobile users from distributor and manufacturer
+  organizations; this plug only lets in those whose organization still
+  operates as a distributor (`distributor_packer?/1`). Manufacturer packers
+  use `/api/v1/manufacturer`.
   """
 
   import Plug.Conn
 
   alias ThamaniDawa.Distributor.MobileAuth
+  alias ThamaniDawa.Distributor.MobileUser
+  alias ThamaniDawa.Organizations.Organization
+  alias ThamaniDawa.Repo
   alias ThamaniDawaWeb.Api.Response
   alias ThamaniDawaWeb.Plugs.ApiAuth
 
@@ -20,7 +28,13 @@ defmodule ThamaniDawaWeb.Plugs.DistributorMobileAuth do
   def call(conn, _opts) do
     case MobileAuth.authenticate(ApiAuth.bearer(conn)) do
       {:ok, mobile_user} ->
-        assign(conn, :mobile_user, mobile_user)
+        if distributor_packer?(mobile_user) do
+          assign(conn, :mobile_user, mobile_user)
+        else
+          conn
+          |> Response.error(403, "account_inactive", "This account is disabled.")
+          |> halt()
+        end
 
       {:error, _reason} ->
         conn
@@ -28,4 +42,12 @@ defmodule ThamaniDawaWeb.Plugs.DistributorMobileAuth do
         |> halt()
     end
   end
+
+  @doc "Whether this mobile user's organization operates as a distributor."
+  def distributor_packer?(%MobileUser{} = mobile_user) do
+    %MobileUser{organization: organization} = Repo.preload(mobile_user, :organization)
+    match?(%Organization{}, organization) and Organization.distributor?(organization)
+  end
+
+  def distributor_packer?(_mobile_user), do: false
 end

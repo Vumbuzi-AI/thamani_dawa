@@ -41,6 +41,27 @@ defmodule ThamaniDawaWeb.Api.V1.CatalogControllerTest do
      pharmacist: pharmacist}
   end
 
+  test "GET /products filters by status like the web's Status filter", ctx do
+    inactive =
+      product_fixture(%{organization_id: ctx.admin.organization_id})
+      |> Ecto.Changeset.change(is_active: false)
+      |> ThamaniDawa.Repo.update!()
+
+    ids = fn status ->
+      ctx.admin
+      |> auth()
+      |> get(~p"/api/v1/products?#{%{status: status, per_page: 100}}")
+      |> json_response(200)
+      |> Map.fetch!("data")
+      |> Enum.map(& &1["id"])
+    end
+
+    assert ids.("inactive") == [inactive.id]
+    assert ctx.product.id in ids.("active")
+    refute inactive.id in ids.("active")
+    assert inactive.id in ids.("")
+  end
+
   describe "POST /api/v1/products/:id/batches" do
     test "receives a batch at the site, auto-approved, with an EPCIS facility receipt", ctx do
       conn =

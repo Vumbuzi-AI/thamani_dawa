@@ -17,20 +17,32 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorMobileController do
   alias ThamaniDawaWeb.Api.Response
   alias ThamaniDawaWeb.Api.Serializer
   alias ThamaniDawaWeb.Plugs.ApiAuth
+  alias ThamaniDawaWeb.Plugs.DistributorMobileAuth
 
   def login(conn, params) do
     meta = %{device_id: params["device_id"], ip: client_ip(conn)}
 
     case MobileAuth.login(params["username"], params["pin"], meta) do
-      {:ok, tokens} -> json(conn, Serializer.mobile_session(tokens))
+      {:ok, tokens} -> session(conn, tokens)
       {:error, reason} -> error(conn, reason)
     end
   end
 
   def refresh(conn, params) do
     case MobileAuth.refresh(params["refresh_token"]) do
-      {:ok, tokens} -> json(conn, Serializer.mobile_session(tokens))
+      {:ok, tokens} -> session(conn, tokens)
       {:error, reason} -> error(conn, reason)
+    end
+  end
+
+  # MobileAuth also signs in manufacturer packers; only hand tokens to
+  # mobile users of a distributor organization, and revoke the rest.
+  defp session(conn, tokens) do
+    if DistributorMobileAuth.distributor_packer?(tokens.mobile_user) do
+      json(conn, Serializer.mobile_session(tokens))
+    else
+      :ok = MobileAuth.logout(tokens.access_token)
+      error(conn, :inactive)
     end
   end
 

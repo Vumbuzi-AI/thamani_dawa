@@ -160,7 +160,7 @@ defmodule ThamaniDawaWeb.Api.V1.PharmacyController do
       conn
       |> org_id()
       |> Payments.list_transactions()
-      |> Enum.filter(&(&1.site_id == site))
+      |> Enum.filter(&(&1.site_id == site and &1.order_type in [:prescription, :sale]))
 
     {entries, meta} = Params.slice(payments, page, per_page)
 

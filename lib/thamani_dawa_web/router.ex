@@ -88,6 +88,7 @@ defmodule ThamaniDawaWeb.Router do
 
     post "/logout", SessionController, :logout
     get "/me", SessionController, :me
+    patch "/me", SessionController, :update_me
     get "/session/sites", SessionController, :sites
     patch "/session/site", SessionController, :switch_site
 
@@ -175,6 +176,7 @@ defmodule ThamaniDawaWeb.Router do
 
       get "/customers", DistributorController, :customers
       post "/customers", DistributorController, :create_customer
+      get "/customers/:id", DistributorController, :customer
       patch "/customers/:id", DistributorController, :update_customer
 
       get "/customer-returns", DistributorController, :returns
@@ -209,6 +211,8 @@ defmodule ThamaniDawaWeb.Router do
 
     get "/lab/dashboard", LabController, :dashboard
     post "/lab/scans", LabController, :scan
+    get "/lab/transactions", LabController, :transactions
+    get "/lab/transactions/:id", LabController, :transaction
     get "/lab/orders", LabController, :orders
     post "/lab/orders", LabController, :create_order
     get "/lab/orders/:id", LabController, :show_order

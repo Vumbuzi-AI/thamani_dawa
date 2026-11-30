@@ -55,6 +55,33 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorMobileControllerTest do
     assert json_response(wrong, 401)["error"]["code"] == "invalid_credentials"
   end
 
+  test "a manufacturer-only organization's packer cannot use the distributor packing app" do
+    organization = ThamaniDawa.ManufacturerFixtures.manufacturer_organization_fixture()
+
+    mobile_user =
+      organization.id
+      |> mobile_user_fixture()
+      |> MobileUser.pin_changeset("4321")
+      |> Repo.update!()
+
+    refused =
+      build_conn()
+      |> post(~p"/api/v1/distributor/mobile/login", %{username: mobile_user.username, pin: "4321"})
+      |> json_response(403)
+
+    assert refused["error"]["code"] == "account_inactive"
+
+    {:ok, tokens} = ThamaniDawa.Distributor.MobileAuth.login(mobile_user.username, "4321", %{})
+
+    blocked =
+      tokens.access_token
+      |> bearer()
+      |> get(~p"/api/v1/distributor/mobile/shipments")
+      |> json_response(403)
+
+    assert blocked["error"]["code"] == "account_inactive"
+  end
+
   test "refresh rotates the token pair", ctx do
     session = login(ctx.mobile_user)
 

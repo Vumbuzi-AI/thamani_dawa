@@ -19,6 +19,7 @@ defmodule ThamaniDawaWeb.Api.Serializer do
   alias ThamaniDawa.GS1Encoder
   alias ThamaniDawa.InventoryDisposals.InventoryDisposal
   alias ThamaniDawa.InventoryDisposals.InventoryDisposalItem
+  alias ThamaniDawa.LabOrders
   alias ThamaniDawa.LabOrders.LabOrder
   alias ThamaniDawa.LabTests.LabTest
   alias ThamaniDawa.Patients.Patient
@@ -226,8 +227,10 @@ defmodule ThamaniDawaWeb.Api.Serializer do
       provider_reference: payment.provider_reference,
       paid_at: payment.paid_at,
       site_id: payment.site_id,
+      order_type: payment.order_type,
       prescription_id: payment.prescription_id,
       lab_order_id: payment.lab_order_id,
+      sale_id: payment.sale_id,
       inserted_at: payment.inserted_at
     })
   end
@@ -261,6 +264,7 @@ defmodule ThamaniDawaWeb.Api.Serializer do
   def lab_order(%LabOrder{} = order) do
     json_safe(%{
       id: order.id,
+      reference: LabOrders.reference(order),
       status: order.status,
       site_id: order.site_id,
       payment_type: order.payment_type,
@@ -283,6 +287,22 @@ defmodule ThamaniDawaWeb.Api.Serializer do
       results: result.results
     })
   end
+
+  @doc "One line on a lab transaction receipt: the test and its price."
+  def lab_transaction_item(result) do
+    test = loaded_value(result.lab_test)
+
+    json_safe(%{
+      lab_order_result_id: result.id,
+      lab_test_id: result.lab_test_id,
+      name: (test && test.name) || "Lab test",
+      qty: 1,
+      amount: test && test.price
+    })
+  end
+
+  defp loaded_value(%Ecto.Association.NotLoaded{}), do: nil
+  defp loaded_value(value), do: value
 
   def lab_test(%LabTest{} = test) do
     json_safe(%{
@@ -454,13 +474,17 @@ defmodule ThamaniDawaWeb.Api.Serializer do
       reason: discrepancy.reason,
       status: discrepancy.status,
       resolution_reference: discrepancy.resolution_reference,
+      outcome: discrepancy.outcome,
+      resolution_note: discrepancy.resolution_note,
       resolved_at: discrepancy.resolved_at,
       resolved_by_id: discrepancy.resolved_by_id
     })
   end
 
-  def customer(%Customer{} = customer) do
-    json_safe(%{
+  # `orders:` adds the web customers list's order stats
+  # (`Distributor.destination_summaries/2`); nil when the customer has no GLN.
+  def customer(%Customer{} = customer, opts \\ []) do
+    base = %{
       id: customer.id,
       name: customer.name,
       gln: customer.gln,
@@ -469,7 +493,29 @@ defmodule ThamaniDawaWeb.Api.Serializer do
       contact_name: customer.contact_name,
       contact_email: customer.contact_email,
       contact_phone: customer.contact_phone
-    })
+    }
+
+    base
+    |> then(fn map ->
+      if Keyword.has_key?(opts, :orders),
+        do: Map.put(map, :orders, customer_orders(opts[:orders])),
+        else: map
+    end)
+    |> json_safe()
+  end
+
+  defp customer_orders(nil), do: nil
+
+  defp customer_orders(summary) do
+    %{
+      open_orders: summary.open_orders,
+      order_count: summary.order_count,
+      last_order_at: summary.last_order_at,
+      last_shipment:
+        maybe(summary.last_shipment, fn shipment ->
+          %{id: shipment.id, reference: shipment.reference, approved_at: shipment.approved_at}
+        end)
+    }
   end
 
   def customer_return(%CustomerReturn{} = customer_return) do

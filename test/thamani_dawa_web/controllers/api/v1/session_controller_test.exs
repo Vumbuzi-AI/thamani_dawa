@@ -63,6 +63,30 @@ defmodule ThamaniDawaWeb.Api.V1.SessionControllerTest do
     assert json_response(conn, 401)["error"]["code"] == "unauthorized"
   end
 
+  test "PATCH /me updates the signed-in user's name and email, not their roles", %{conn: conn} do
+    user = user_fixture()
+    token = access_token(user)
+    email = "renamed#{System.unique_integer([:positive])}@example.com"
+
+    body =
+      conn
+      |> put_req_header("authorization", "Bearer " <> token)
+      |> patch(~p"/api/v1/me", %{name: "Wanjiru Kamau", email: email, roles: ["superadmin"]})
+      |> json_response(200)
+
+    assert body["data"]["name"] == "Wanjiru Kamau"
+    assert body["data"]["email"] == email
+    assert body["data"]["roles"] == Enum.map(user.roles, &Atom.to_string/1)
+
+    invalid =
+      build_conn()
+      |> put_req_header("authorization", "Bearer " <> token)
+      |> patch(~p"/api/v1/me", %{name: ""})
+      |> json_response(422)
+
+    assert invalid["error"]["fields"]["name"]
+  end
+
   defp access_token(user) do
     conn =
       post(build_conn(), ~p"/api/v1/login", %{email: user.email, password: valid_user_password()})

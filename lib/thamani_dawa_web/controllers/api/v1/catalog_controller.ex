@@ -31,6 +31,7 @@ defmodule ThamaniDawaWeb.Api.V1.CatalogController do
               :update_site
             ]
 
+  # `status` is `active` or `inactive`, like the web's Status filter.
   def products(conn, params) do
     {page, per_page} = Params.page(params)
 
@@ -38,7 +39,8 @@ defmodule ThamaniDawaWeb.Api.V1.CatalogController do
       Products.list_products_paginated(org_id(conn), page,
         page_size: per_page,
         search: params["search"],
-        category: params["category"]
+        category: params["category"],
+        status: params["status"]
       )
 
     Response.page(conn, Enum.map(result.entries, &Serializer.product/1), Params.scrivener(result))

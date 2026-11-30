@@ -68,6 +68,62 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorControllerTest do
     assert invalid["error"]["fields"]["name"]
   end
 
+  test "customers carry order stats, search, and a detail with recent orders", ctx do
+    destination = destination_fixture(ctx.organization.id)
+
+    {:ok, customer} =
+      ThamaniDawa.Customers.create_customer(ctx.organization.id, %{
+        "name" => "Mji Pharmacy",
+        "customer_type" => "pharmacy",
+        "gln" => destination.gln
+      })
+
+    no_gln = customer(ctx)
+    shipment = shipment_fixture(ctx.organization.id, ctx.user, %{destination: destination})
+
+    listed =
+      ctx.user |> auth() |> get(~p"/api/v1/distributor/customers") |> json_response(200)
+
+    by_id = Map.new(listed["data"], &{&1["id"], &1})
+
+    assert %{"open_orders" => 1, "order_count" => 1, "last_shipment" => nil} =
+             by_id[customer.id]["orders"]
+
+    assert by_id[customer.id]["orders"]["last_order_at"]
+    assert by_id[no_gln.id]["orders"] == nil
+
+    searched =
+      ctx.user
+      |> auth()
+      |> get(~p"/api/v1/distributor/customers?#{%{search: "mji"}}")
+      |> json_response(200)
+
+    assert Enum.map(searched["data"], & &1["id"]) == [customer.id]
+
+    shown =
+      ctx.user
+      |> auth()
+      |> get(~p"/api/v1/distributor/customers/#{customer.id}")
+      |> json_response(200)
+
+    assert shown["data"]["customer"]["orders"]["order_count"] == 1
+    assert [%{"id" => id, "status" => "draft"}] = shown["data"]["recent_orders"]
+    assert id == shipment.id
+
+    other_org = distributor_organization_fixture()
+
+    {:ok, foreign} =
+      ThamaniDawa.Customers.create_customer(other_org.id, %{
+        "name" => "Elsewhere",
+        "customer_type" => "pharmacy"
+      })
+
+    ctx.user
+    |> auth()
+    |> get(~p"/api/v1/distributor/customers/#{foreign.id}")
+    |> json_response(404)
+  end
+
   test "a customer return goes from draft to completed and puts stock away", ctx do
     customer = customer(ctx)
 
@@ -240,16 +296,33 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorControllerTest do
 
     assert no_reference["error"]["fields"]["resolution_reference"]
 
+    bad_outcome =
+      ctx.user
+      |> auth()
+      |> post(
+        ~p"/api/v1/distributor/discrepancies/#{discrepancy.id}/resolve",
+        Jason.encode!(%{status: "found", outcome: "refund"})
+      )
+      |> json_response(422)
+
+    assert bad_outcome["error"]["fields"]["outcome"]
+
     found =
       ctx.user
       |> auth()
       |> post(
         ~p"/api/v1/distributor/discrepancies/#{discrepancy.id}/resolve",
-        Jason.encode!(%{status: "found"})
+        Jason.encode!(%{
+          status: "found",
+          outcome: "supplier_sending_balance",
+          resolution_note: "Balance on the next delivery"
+        })
       )
       |> json_response(200)
 
     assert found["data"]["status"] == "found"
+    assert found["data"]["outcome"] == "supplier_sending_balance"
+    assert found["data"]["resolution_note"] == "Balance on the next delivery"
 
     again =
       ctx.user
