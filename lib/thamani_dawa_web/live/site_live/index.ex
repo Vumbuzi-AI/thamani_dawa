@@ -43,6 +43,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     |> assign(:gln_check, :idle)
     |> assign(:operating_models, organization.operating_models)
     |> assign(:gs1_company_prefixes, org_prefixes(organization.id))
+    |> assign_member_glns(organization)
     |> assign(:onboarding_progress, Organizations.onboarding_progress(organization))
   end
 
@@ -56,6 +57,9 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     |> assign(:back_path, back_path(params, ~p"/org/sites"))
     |> assign(:gln_check, nil)
     |> assign(:operating_models, organization.operating_models)
+    |> assign(:gs1_glns, [])
+    |> assign(:taken_glns, MapSet.new())
+    |> assign(:gln_query, "")
   end
 
   defp apply_action(socket, :index, _params) do
@@ -63,10 +67,17 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     |> assign(form: nil, site: nil, back_path: ~p"/org/sites")
     |> assign(:gln_check, nil)
     |> assign(:operating_models, [])
+    |> assign(:gs1_glns, [])
+    |> assign(:taken_glns, MapSet.new())
+    |> assign(:gln_query, "")
   end
 
   def handle_event("validate", _, %{assigns: %{live_action: :index}} = socket) do
     {:noreply, socket}
+  end
+
+  def handle_event("validate", %{"_target" => ["gln_query"], "gln_query" => query}, socket) do
+    {:noreply, assign(socket, :gln_query, query)}
   end
 
   def handle_event("validate", %{"site" => attrs} = params, socket) do
@@ -134,30 +145,43 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     end
   end
 
+  def handle_event("pick_gln", %{"gln" => gln}, socket) do
+    row = Enum.find(socket.assigns.gs1_glns, &(&1["gln"] == gln))
+
+    if row && gln_pickable?(row, socket.assigns.taken_glns) do
+      attrs = %{"gln" => gln}
+      changeset = Site.changeset(%Site{}, attrs)
+
+      {:noreply,
+       socket
+       |> assign(:form, to_form(changeset, as: :site))
+       |> check_gln(attrs)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("clear_gln", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:gln_check, :idle)
+     |> assign(:form, to_form(Site.changeset(%Site{}, %{}), as: :site))}
+  end
+
   def handle_event("search", %{"search" => search}, socket) do
     {:noreply, socket |> assign(:search, search) |> assign_sites()}
   end
 
-  def handle_event("apply_filters", %{"filters" => filter_params}, socket) do
-    filters = %{
-      activities: Map.get(filter_params, "activities", ""),
-      status: Map.get(filter_params, "status", "")
-    }
+  def handle_event("set_filter", %{"field" => field, "value" => value}, socket)
+      when field in ["activities", "status"] do
+    key = String.to_existing_atom(field)
 
-    {:noreply, socket |> assign(:filters, filters) |> assign_sites()}
+    {:noreply,
+     socket |> assign(:filters, %{socket.assigns.filters | key => value}) |> assign_sites()}
   end
 
   def handle_event("clear_filters", _params, socket) do
     {:noreply, socket |> assign(:filters, @default_filters) |> assign_sites()}
-  end
-
-  def handle_event("clear_chip", %{"field" => field}, socket) do
-    key = String.to_existing_atom(field)
-
-    {:noreply,
-     socket
-     |> assign(:filters, %{socket.assigns.filters | key => ""})
-     |> assign_sites()}
   end
 
   def handle_event("toggle_active", %{"id" => id}, socket) do
@@ -254,6 +278,61 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     end
   end
 
+  defp assign_member_glns(socket, organization) do
+    rows = Organizations.list_member_gln_rows(organization)
+
+    taken =
+      rows
+      |> Enum.map(& &1["gln"])
+      |> Enum.filter(&Sites.gln_taken?/1)
+      |> MapSet.new()
+
+    socket
+    |> assign(:gs1_glns, rows)
+    |> assign(:taken_glns, taken)
+    |> assign(:gln_query, "")
+  end
+
+  defp gln_active?(row), do: row["status"] in [true, "true", "active", "Active", 1, "1", nil]
+
+  defp gln_pickable?(row, taken),
+    do: gln_active?(row) and not MapSet.member?(taken, row["gln"])
+
+  defp gln_name(row) do
+    Enum.find_value(["description", "location", "address"], row["gln"], fn key ->
+      case row[key] do
+        value when is_binary(value) and value != "" -> value
+        _ -> nil
+      end
+    end)
+  end
+
+  defp gln_place(row) do
+    [row["address"], row["location"]]
+    |> Enum.filter(&(is_binary(&1) and &1 != "" and &1 != gln_name(row)))
+    |> Enum.uniq()
+    |> Enum.join(" · ")
+  end
+
+  defp filter_glns(rows, query) do
+    case query |> to_string() |> String.trim() |> String.downcase() do
+      "" ->
+        rows
+
+      q ->
+        terms = String.split(q)
+
+        Enum.filter(rows, fn row ->
+          haystack =
+            ["gln", "description", "address", "location", "company"]
+            |> Enum.map_join(" ", &to_string(row[&1] || ""))
+            |> String.downcase()
+
+          Enum.all?(terms, &String.contains?(haystack, &1))
+        end)
+    end
+  end
+
   defp back_path(%{"return_to" => "onboarding"}, _default), do: ~p"/onboarding"
   defp back_path(%{"return_to" => "dashboard"}, _default), do: ~p"/org/dashboard"
   defp back_path(_params, default), do: default
@@ -314,16 +393,6 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
   defp active_filter_count(filters) do
     Enum.count([filters.activities != "", filters.status != ""], & &1)
-  end
-
-  defp filter_chips(filters) do
-    [
-      filters.activities != "" &&
-        %{label: "Activity: #{Phoenix.Naming.humanize(filters.activities)}", field: "activities"},
-      filters.status != "" &&
-        %{label: "Status: #{Phoenix.Naming.humanize(filters.status)}", field: "status"}
-    ]
-    |> Enum.filter(& &1)
   end
 
   defp activity_options do
@@ -418,6 +487,11 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   defp activities_for_choice("laboratory"), do: ["laboratory"]
   defp activities_for_choice("pharmacy_laboratory"), do: ["pharmacy", "laboratory"]
   defp activities_for_choice("distribution"), do: ["distribution"]
+  defp activities_for_choice("manufacturing"), do: ["manufacturing"]
+
+  defp activities_for_choice("manufacturing_distribution"),
+    do: ["manufacturing", "distribution"]
+
   defp activities_for_choice(_choice), do: []
 
   # The four real-world premises types a site can actually be licensed as,
@@ -430,6 +504,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         :pharmacy -> ["pharmacy"]
         :laboratory -> ["laboratory"]
         :distributor -> ["distribution"]
+        :manufacturer -> ["manufacturing"]
         _ -> []
       end)
       |> MapSet.new()
@@ -462,6 +537,20 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         description: "Supply medicines to pharmacies, hospitals, and other authorized buyers",
         icon: "hero-truck",
         activities: ["distribution"]
+      },
+      %{
+        key: "manufacturing",
+        label: "Pharmaceutical manufacturer",
+        description: "Produce and serialize medicines for distribution",
+        icon: "hero-cog-8-tooth",
+        activities: ["manufacturing"]
+      },
+      %{
+        key: "manufacturing_distribution",
+        label: "Manufacturer + distributor",
+        description: "Produce medicines and also supply them onward from this location",
+        icon: "hero-cog-8-tooth",
+        activities: ["manufacturing", "distribution"]
       }
     ]
     |> Enum.filter(fn choice -> Enum.all?(choice.activities, &(&1 in allowed)) end)
@@ -474,21 +563,161 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
   attr :form, :map, required: true
   attr :gln_check, :any, default: nil
+  attr :rows, :list, required: true
+  attr :taken, :any, required: true
+  attr :query, :string, default: ""
+
+  defp gln_picker(assigns) do
+    selected = assigns.form[:gln].value |> to_string()
+    selected_row = Enum.find(assigns.rows, &(&1["gln"] == selected))
+    filtered = filter_glns(assigns.rows, assigns.query)
+    available = Enum.count(assigns.rows, &gln_pickable?(&1, assigns.taken))
+
+    assigns =
+      assign(assigns,
+        selected: selected,
+        selected_row: selected_row,
+        filtered: filtered,
+        available: available
+      )
+
+    ~H"""
+    <div id="gln-picker" class="mb-1">
+      <input type="hidden" name="site[gln]" value={@selected} />
+      <div class="mb-2 flex items-baseline justify-between gap-3">
+        <span class="thamani-label">
+          GS1 Global Location Number (GLN)<span class="text-error">&nbsp;*</span>
+        </span>
+        <span :if={is_nil(@selected_row)} class="text-xs tabular-nums text-thamani-pewter">
+          {@available} of {length(@rows)} available
+        </span>
+      </div>
+
+      <%= if @selected_row do %>
+        <div
+          id="gln-picker-selected"
+          class="flex items-start gap-3 rounded-xl border border-thamani-forest/30 bg-[color-mix(in_srgb,var(--thamani-lime)_10%,white)] p-3"
+        >
+          <span class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-thamani-forest text-white">
+            <.icon name="hero-map-pin" class="size-4 bg-white" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-semibold text-thamani-forest">
+              {gln_name(@selected_row)}
+            </p>
+            <p :if={gln_place(@selected_row) != ""} class="truncate text-xs text-thamani-pewter">
+              {gln_place(@selected_row)}
+            </p>
+            <p class="mt-1 font-mono text-xs tabular-nums text-thamani-forest/80">{@selected}</p>
+          </div>
+          <button
+            type="button"
+            id="gln-picker-change"
+            phx-click="clear_gln"
+            class="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-thamani-forest transition hover:bg-thamani-forest/10"
+          >
+            Change
+          </button>
+        </div>
+      <% else %>
+        <.td_search
+          id="gln-picker-search"
+          name="gln_query"
+          value={@query}
+          placeholder="Search by name, town, address or GLN"
+          autocomplete="off"
+          phx-debounce="150"
+        />
+
+        <ul
+          id="gln-picker-list"
+          role="listbox"
+          class="mt-2 max-h-80 divide-y divide-thamani-stone/70 overflow-y-auto rounded-xl border border-thamani-stone bg-white"
+        >
+          <li :if={@filtered == []} class="px-4 py-6 text-center text-sm text-thamani-pewter">
+            No GLNs match “{@query}”.
+          </li>
+          <li :for={row <- @filtered} id={"gln-option-#{row["gln"]}"}>
+            <% pickable = gln_pickable?(row, @taken) %>
+            <button
+              type="button"
+              phx-click="pick_gln"
+              phx-value-gln={row["gln"]}
+              disabled={!pickable}
+              class={[
+                "group flex w-full items-center gap-3 px-3 py-2.5 text-left transition",
+                if(pickable,
+                  do:
+                    "hover:bg-[var(--color-td-hover)] focus-visible:bg-[var(--color-td-hover)] focus-visible:outline-none",
+                  else: "cursor-not-allowed opacity-55"
+                )
+              ]}
+            >
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-td-control)] text-[var(--color-td-ink-2)] transition group-hover:bg-[var(--color-td-accent)] group-hover:text-[var(--color-td-on-accent)] group-disabled:group-hover:bg-[var(--color-td-control)] group-disabled:group-hover:text-[var(--color-td-ink-2)]">
+                <.icon name="hero-building-office-2" class="size-4" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-medium text-thamani-forest">
+                  {gln_name(row)}
+                </span>
+                <span class="block truncate text-xs text-thamani-pewter">
+                  <span class="font-mono tabular-nums">{row["gln"]}</span>
+                  <span :if={gln_place(row) != ""}> · {gln_place(row)}</span>
+                </span>
+              </span>
+              <%= cond do %>
+                <% MapSet.member?(@taken, row["gln"]) -> %>
+                  <span class="shrink-0 rounded-full bg-[var(--color-td-control)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-td-ink-2)]">
+                    Already added
+                  </span>
+                <% not gln_active?(row) -> %>
+                  <span class="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                    Inactive
+                  </span>
+                <% true -> %>
+                  <.icon
+                    name="hero-chevron-right"
+                    class="size-4 shrink-0 text-thamani-pewter/60 transition group-hover:translate-x-0.5 group-hover:text-thamani-forest"
+                  />
+              <% end %>
+            </button>
+          </li>
+        </ul>
+      <% end %>
+    </div>
+    """
+  end
+
+  attr :form, :map, required: true
+  attr :gln_check, :any, default: nil
   attr :operating_models, :list, default: []
+  attr :gs1_glns, :list, default: []
+  attr :taken_glns, :any, default: MapSet.new()
+  attr :gln_query, :string, default: ""
 
   defp site_form(assigns) do
     ~H"""
-    <form id="site-form" phx-submit="save" phx-change="validate">
+    <form id="site-form" phx-submit="save" phx-change="validate" class="td-modal-form">
       <%= if @gln_check do %>
-        <.input
-          id="site-gln"
-          field={@form[:gln]}
-          label="GS1 Global Location Number (GLN)"
-          placeholder="13-digit GLN issued by GS1"
-          inputmode="numeric"
-          phx-debounce="500"
-          required
-        />
+        <%= if @gs1_glns != [] do %>
+          <.gln_picker
+            form={@form}
+            gln_check={@gln_check}
+            rows={@gs1_glns}
+            taken={@taken_glns}
+            query={@gln_query}
+          />
+        <% else %>
+          <.td_input
+            id="site-gln"
+            field={@form[:gln]}
+            label="GS1 Global Location Number (GLN)"
+            placeholder="13-digit GLN issued by GS1"
+            inputmode="numeric"
+            phx-debounce="500"
+            required
+          />
+        <% end %>
 
         <%= case @gln_check do %>
           <% :checking -> %>
@@ -497,7 +726,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
               Checking with the GS1 registry&hellip;
             </p>
           <% {:matched, _name, _address} -> %>
-            <div class="mb-4 mt-2 rounded-lg bg-[color-mix(in_srgb,var(--thamani-lime)_18%,white)] px-3 py-2.5 text-xs font-semibold text-thamani-forest">
+            <div class="mb-4 mt-2 rounded-lg bg-[color-mix(in_srgb,var(--color-td-accent-tint)_18%,white)] px-3 py-2.5 text-xs font-semibold text-thamani-forest">
               <p class="inline-flex items-center gap-1.5">
                 <.icon name="hero-check-circle" class="size-4" /> Verified with GS1
               </p>
@@ -544,26 +773,30 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
             </p>
         <% end %>
 
-        <input type="hidden" name="site[address]" value={@form[:address].value} />
+        <input
+          :if={not match?({:matched, _, _}, @gln_check)}
+          type="hidden"
+          name="site[address]"
+          value={@form[:address].value}
+        />
 
         <%= if match?({:matched, _, _}, @gln_check) do %>
-          <%= case @gln_check do %>
-            <% {:matched, nil, _address} -> %>
-              <.input
-                id="site-name"
-                field={@form[:name]}
-                label="Site name"
-                placeholder="e.g. Afya CBD"
-                phx-debounce="blur"
-                required
-              />
-            <% {:matched, name, address} -> %>
-              <input type="hidden" name="site[name]" value={@form[:name].value} />
-              <div class="mb-4 rounded-xl border border-thamani-stone bg-slate-50/60 p-3">
-                <p class="text-sm font-medium text-thamani-forest">{name}</p>
-                <p :if={address} class="text-xs text-thamani-pewter">{address}</p>
-              </div>
-          <% end %>
+          <div class="td-fgrid is-2">
+            <.td_input
+              id="site-name"
+              field={@form[:name]}
+              label="Site name"
+              placeholder="e.g. Afya CBD"
+              phx-debounce="blur"
+              required
+            />
+            <.td_input
+              id="site-address"
+              field={@form[:address]}
+              label="Address"
+              required
+            />
+          </div>
 
           <%= case site_activity_choices(@operating_models) do %>
             <% [] -> %>
@@ -606,15 +839,11 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
                 </p>
               </fieldset>
           <% end %>
-
-          <div class="mt-5 flex justify-end border-t border-thamani-stone pt-4">
-            <.button variant="primary" class="sm:w-auto sm:min-w-32">Save site</.button>
-          </div>
         <% end %>
       <% else %>
-        <div class="grid gap-x-4 sm:grid-cols-2">
-          <.input id="site-name" field={@form[:name]} label="Name" required />
-          <.input
+        <div class="td-fgrid is-2">
+          <.td_input id="site-name" field={@form[:name]} label="Name" required />
+          <.td_input
             id="site-gln"
             field={@form[:gln]}
             label="GS1 Global Location Number (GLN)"
@@ -664,22 +893,24 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
               </p>
             </fieldset>
         <% end %>
-        <div class="mt-4">
-          <.input
-            id="site-address"
-            field={@form[:address]}
-            type="textarea"
-            label="Address"
-            rows="2"
-            required
-          />
-        </div>
-        <div class="mt-5 flex justify-end border-t border-thamani-stone pt-4">
-          <.button variant="primary" class="sm:w-auto sm:min-w-32">Save site</.button>
-        </div>
+        <.td_textarea
+          id="site-address"
+          field={@form[:address]}
+          label="Address"
+          rows="2"
+          required
+        />
       <% end %>
     </form>
     """
+  end
+
+  defp site_modal_cancel(back_path) do
+    if back_path in [~p"/org/dashboard", ~p"/onboarding"] do
+      JS.navigate(back_path)
+    else
+      JS.patch(back_path)
+    end
   end
 
   def render(assigns) do
@@ -713,7 +944,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
             id="onboarding-open-site"
             type="button"
             phx-click="open_onboarding_site"
-            class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-snow transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#10221e] hover:shadow-md"
+            class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
           >
             <.icon name="hero-plus" class="mr-2 size-4" /> Add a branch
           </button>
@@ -724,7 +955,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           id="onboarding-sites-empty"
           class="mt-8 flex min-h-52 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--thamani-stone)] bg-transparent px-6 text-center"
         >
-          <span class="flex size-12 items-center justify-center rounded-2xl bg-white text-[var(--thamani-forest)] shadow-sm ring-1 ring-black/[0.04]">
+          <span class="flex size-12 items-center justify-center rounded-2xl bg-td-surface text-[var(--thamani-forest)] shadow-sm ring-1 ring-black/[0.04]">
             <.icon name="hero-building-office-2" class="size-6" />
           </span>
           <h3 class="mt-4 text-base font-semibold text-thamani-forest">No branches yet</h3>
@@ -785,215 +1016,189 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           id="onboarding-site-continue"
           type="button"
           phx-click="continue_onboarding"
-          class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-snow transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#10221e] hover:shadow-lg"
+          class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
         >
           Continue <.icon name="hero-arrow-right" class="ml-3 size-4" />
         </button>
       </:footer>
     </.onboarding_task_shell>
 
-    <.modal
+    <.td_modal
       :if={@show_onboarding_site_form?}
       id="onboarding-site-modal"
-      class="max-w-3xl"
       show
+      width={600}
+      title="Add a branch"
+      subtitle="Register another location once you're ready to operate from more than one."
       on_cancel={JS.push("close_onboarding_site")}
     >
-      <h2 class="pr-10 text-2xl font-medium tracking-tight text-thamani-forest">Add a branch</h2>
-      <div class="mt-6">
-        <.site_form form={@form} gln_check={@gln_check} operating_models={@operating_models} />
-      </div>
-    </.modal>
+      <:body>
+        <.site_form
+          form={@form}
+          gln_check={@gln_check}
+          operating_models={@operating_models}
+          gs1_glns={@gs1_glns}
+          taken_glns={@taken_glns}
+          gln_query={@gln_query}
+        />
+      </:body>
+      <:footer>
+        <.td_button
+          type="button"
+          variant="secondary"
+          label="Cancel"
+          phx-click={JS.push("close_onboarding_site")}
+        />
+        <.td_button
+          type="submit"
+          variant="primary"
+          label="Save site"
+          glyph="check"
+          form="site-form"
+        />
+      </:footer>
+    </.td_modal>
     """
   end
 
   defp render_index(assigns) do
     ~H"""
     <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/sites"}>
-      <.header icon="hero-building-office-2">
-        Sites
-        <:subtitle>Search, filter, and manage your sites.</:subtitle>
+      <:search>
+        <form phx-change="search" id="search-form" onsubmit="return false">
+          <.td_search
+            name="search"
+            value={@search}
+            placeholder="Search by name or address"
+            shortcut="⌘K"
+            phx-debounce="200"
+          />
+        </form>
+      </:search>
+      <.td_list_page title="Sites" subtitle="Search, filter, and manage your sites.">
         <:actions>
-          <.button variant="primary" patch={~p"/org/sites/new"}>
-            <.icon name="hero-plus" class="size-4" /> Add site
-          </.button>
+          <.td_button variant="primary" label="Add site" glyph="plus" patch={~p"/org/sites/new"} />
         </:actions>
-        <:toolbar>
-          <form phx-change="search" class="flex-1" id="search-form">
-            <.search_input name="search" value={@search} placeholder="Search by name or address" />
-          </form>
+        <:filters>
+          <.td_filter_menu
+            id="sites"
+            field="activities"
+            label="Activity"
+            value={@filters.activities}
+            options={[
+              {"", "Any"}
+              | Enum.map(activity_options(), fn {label, _desc, value} -> {to_string(value), label} end)
+            ]}
+          />
+          <.td_filter_menu
+            id="sites"
+            field="status"
+            label="Status"
+            value={@filters.status}
+            options={[{"", "Any"}, {"active", "Active"}, {"inactive", "Inactive"}]}
+          />
+        </:filters>
 
-          <.filter_drawer
-            id="sites-filters"
-            title="Filter sites"
-            apply_event="apply_filters"
-            active_count={active_filter_count(@filters)}
-          >
-            <:group label="Activity">
-              <.input
-                type="select"
-                name="filters[activities]"
-                value={@filters.activities}
-                options={Enum.map(activity_options(), fn {label, _desc, value} -> {label, value} end)}
-                prompt="All activities"
-              />
-            </:group>
-            <:group label="Status">
-              <.input
-                type="select"
-                name="filters[status]"
-                value={@filters.status}
-                options={[{"Active", "active"}, {"Inactive", "inactive"}]}
-                prompt="All statuses"
-              />
-            </:group>
-            <:chip
-              :for={chip <- filter_chips(@filters)}
-              label={chip.label}
-              clear={JS.push("clear_chip", value: %{"field" => chip.field})}
-            />
-          </.filter_drawer>
-        </:toolbar>
-      </.header>
-
-      <.modal
-        :if={@live_action in [:new, :edit]}
-        id="site-modal"
-        class="max-w-3xl"
-        show
-        on_cancel={
-          if @back_path in [~p"/org/dashboard", ~p"/onboarding"],
-            do: JS.navigate(@back_path),
-            else: JS.patch(@back_path)
-        }
-      >
-        <h2 class="pr-10 text-2xl font-medium tracking-tight text-thamani-forest">
-          {if @live_action == :new, do: "Add a site", else: "Edit site"}
-        </h2>
-        <p class="mt-1 text-sm text-thamani-pewter">
-          Configure the location identity, activities, and map position.
-        </p>
-        <div class="mt-6">
-          <.site_form form={@form} gln_check={@gln_check} operating_models={@operating_models} />
-        </div>
-      </.modal>
-
-      <section id="sites" aria-label="Sites" class="space-y-3 sm:hidden">
-        <article
-          :for={site <- @sites}
-          id={"site-card-#{site.id}"}
-          class="group overflow-hidden rounded-2xl border border-thamani-stone bg-thamani-snow shadow-[0_1px_3px_rgba(28,58,19,0.08)] transition-all duration-200"
+        <.td_modal
+          :if={@live_action in [:new, :edit]}
+          id="site-modal"
+          show
+          width={600}
+          title={if @live_action == :new, do: "Add a site", else: "Edit site"}
+          subtitle="Configure the location identity and activities."
+          on_cancel={site_modal_cancel(@back_path)}
         >
-          <div class="p-4">
-            <div class="flex items-start gap-3.5">
-              <div class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-thamani-canvas text-thamani-forest ring-1 ring-thamani-stone transition-colors duration-200 group-hover:bg-thamani-lime/40">
-                <.icon name="hero-building-office-2" class="size-6" />
+          <:body>
+            <.site_form
+              form={@form}
+              gln_check={@gln_check}
+              operating_models={@operating_models}
+              gs1_glns={@gs1_glns}
+              taken_glns={@taken_glns}
+              gln_query={@gln_query}
+            />
+          </:body>
+          <:footer>
+            <.td_button
+              type="button"
+              variant="secondary"
+              label="Cancel"
+              phx-click={site_modal_cancel(@back_path)}
+            />
+            <.td_button
+              type="submit"
+              variant="primary"
+              label="Save site"
+              glyph="check"
+              form="site-form"
+            />
+          </:footer>
+        </.td_modal>
+
+        <section id="sites" aria-label="Sites" class="space-y-3 sm:hidden">
+          <article
+            :for={site <- @sites}
+            id={"site-card-#{site.id}"}
+            class="group overflow-hidden rounded-2xl border border-thamani-stone bg-thamani-surface shadow-[0_1px_3px_rgba(28,58,19,0.08)] transition-all duration-200"
+          >
+            <div class="p-4">
+              <div class="flex items-start gap-3.5">
+                <div class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-thamani-canvas text-thamani-forest ring-1 ring-thamani-stone transition-colors duration-200 group-hover:bg-td-accent-tint">
+                  <.icon name="hero-building-office-2" class="size-6" />
+                </div>
+                <div class="min-w-0 flex-1 pt-0.5">
+                  <h2 class="truncate text-base font-semibold leading-6 text-thamani-forest">
+                    {site.name}
+                  </h2>
+                  <p class="mt-0.5 text-sm text-thamani-pewter">
+                    {activity_labels(site)}
+                  </p>
+                </div>
+                <.status_badge
+                  status={if site.is_active, do: :active, else: :inactive}
+                  class="shrink-0"
+                />
               </div>
-              <div class="min-w-0 flex-1 pt-0.5">
-                <h2 class="truncate text-base font-semibold leading-6 text-thamani-forest">
-                  {site.name}
-                </h2>
-                <p class="mt-0.5 text-sm text-thamani-pewter">
-                  {activity_labels(site)}
-                </p>
-              </div>
-              <.status_badge
-                status={if site.is_active, do: :active, else: :inactive}
-                class="shrink-0"
-              />
+
+              <dl class="mt-4 grid grid-cols-2 border-t border-thamani-stone/80 pt-4">
+                <div class="min-w-0 pr-4">
+                  <dt class="text-sm text-thamani-pewter">GLN</dt>
+                  <dd class="mt-1 truncate text-sm font-medium tabular-nums text-td-ink">
+                    {site.gln}
+                  </dd>
+                </div>
+                <div class="min-w-0 border-l border-thamani-stone/80 pl-4">
+                  <dt class="text-sm text-thamani-pewter">Address</dt>
+                  <dd class="mt-1 line-clamp-2 text-sm font-medium leading-5 text-td-ink">
+                    {site.address}
+                  </dd>
+                </div>
+              </dl>
             </div>
 
-            <dl class="mt-4 grid grid-cols-2 border-t border-thamani-stone/80 pt-4">
-              <div class="min-w-0 pr-4">
-                <dt class="text-sm text-thamani-pewter">GLN</dt>
-                <dd class="mt-1 truncate text-sm font-medium tabular-nums text-slate-900">
-                  {site.gln}
-                </dd>
-              </div>
-              <div class="min-w-0 border-l border-thamani-stone/80 pl-4">
-                <dt class="text-sm text-thamani-pewter">Address</dt>
-                <dd class="mt-1 line-clamp-2 text-sm font-medium leading-5 text-slate-900">
-                  {site.address}
-                </dd>
-              </div>
-            </dl>
-          </div>
+            <div class="flex gap-2 border-t border-thamani-stone bg-thamani-canvas/60 p-3">
+              <.button
+                variant="ghost-edit"
+                patch={~p"/org/sites/#{site.id}/edit"}
+                class="min-h-10 flex-1 gap-2 px-4 py-2 text-sm"
+                id={"btn-edit-site-#{site.id}"}
+              >
+                <.icon name="hero-pencil-square" class="size-4" /> Edit
+              </.button>
+              <.button
+                type="button"
+                phx-click="toggle_active"
+                phx-value-id={site.id}
+                class="min-h-10 flex-1 px-4 py-2 text-sm"
+                variant={if site.is_active, do: "destructive", else: "ghost"}
+                id={"btn-toggle-site-#{site.id}"}
+              >
+                {if site.is_active, do: "Deactivate", else: "Reactivate"}
+              </.button>
+            </div>
+          </article>
 
-          <div class="flex gap-2 border-t border-thamani-stone bg-thamani-canvas/60 p-3">
-            <.button
-              variant="ghost-edit"
-              patch={~p"/org/sites/#{site.id}/edit"}
-              class="min-h-10 flex-1 gap-2 px-4 py-2 text-sm"
-              id={"btn-edit-site-#{site.id}"}
-            >
-              <.icon name="hero-pencil-square" class="size-4" /> Edit
-            </.button>
-            <.button
-              type="button"
-              phx-click="toggle_active"
-              phx-value-id={site.id}
-              class="min-h-10 flex-1 px-4 py-2 text-sm"
-              variant={if site.is_active, do: "destructive", else: "ghost"}
-              id={"btn-toggle-site-#{site.id}"}
-            >
-              {if site.is_active, do: "Deactivate", else: "Reactivate"}
-            </.button>
-          </div>
-        </article>
-
-        <div :if={@sites == []} id="sites-empty">
-          <.blank_state
-            icon="hero-building-office-2"
-            title={
-              if @search != "" or active_filter_count(@filters) > 0,
-                do: "No sites match your search or filters",
-                else: "No sites yet"
-            }
-          >
-            {if @search != "" or active_filter_count(@filters) > 0,
-              do: "Try a different search term, or clear the applied filters.",
-              else: "Sites you add to your organization will appear here."}
-          </.blank_state>
-        </div>
-      </section>
-
-      <div class="hidden sm:block">
-        <.table
-          id="sites-table"
-          rows={@sites}
-          row_id={fn site -> "site-row-#{site.id}" end}
-          row_click={fn site -> JS.navigate(~p"/org/sites/#{site.id}") end}
-        >
-          <:col :let={site} label="Name">{site.name}</:col>
-          <:col :let={site} label="Activities">{activity_labels(site)}</:col>
-          <:col :let={site} label="GLN"><span class="tabular-nums">{site.gln}</span></:col>
-          <:col :let={site} label="Address">{site.address}</:col>
-          <:col :let={site} label="Status" mobile="aside">
-            <.status_badge status={if site.is_active, do: :active, else: :inactive} />
-          </:col>
-          <:action :let={site}>
-            <.button
-              variant="ghost-edit"
-              patch={~p"/org/sites/#{site.id}/edit"}
-              class="min-h-10 gap-2 px-4 py-2 text-sm"
-              id={"btn-edit-site-desktop-#{site.id}"}
-            >
-              <.icon name="hero-pencil-square" class="size-4" /> Edit
-            </.button>
-          </:action>
-          <:action :let={site}>
-            <.button
-              type="button"
-              phx-click="toggle_active"
-              phx-value-id={site.id}
-              class="px-3 py-1.5 text-xs"
-              variant={if site.is_active, do: "destructive", else: "ghost"}
-              id={"btn-toggle-site-desktop-#{site.id}"}
-            >
-              {if site.is_active, do: "Deactivate", else: "Reactivate"}
-            </.button>
-          </:action>
-          <:empty_state>
+          <div :if={@sites == []} id="sites-empty">
             <.blank_state
               icon="hero-building-office-2"
               title={
@@ -1006,11 +1211,64 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
                 do: "Try a different search term, or clear the applied filters.",
                 else: "Sites you add to your organization will appear here."}
             </.blank_state>
-          </:empty_state>
-        </.table>
-      </div>
+          </div>
+        </section>
 
-      <.pagination page={@page_info} path={~p"/org/sites"} />
+        <div class="hidden sm:block">
+          <.table
+            id="sites-table"
+            rows={@sites}
+            row_id={fn site -> "site-row-#{site.id}" end}
+            row_click={fn site -> JS.navigate(~p"/org/sites/#{site.id}") end}
+          >
+            <:col :let={site} label="Name">{site.name}</:col>
+            <:col :let={site} label="Activities">{activity_labels(site)}</:col>
+            <:col :let={site} label="GLN"><span class="tabular-nums">{site.gln}</span></:col>
+            <:col :let={site} label="Address">{site.address}</:col>
+            <:col :let={site} label="Status" mobile="aside">
+              <.status_badge status={if site.is_active, do: :active, else: :inactive} />
+            </:col>
+            <:action :let={site}>
+              <.button
+                variant="ghost-edit"
+                patch={~p"/org/sites/#{site.id}/edit"}
+                class="min-h-10 gap-2 px-4 py-2 text-sm"
+                id={"btn-edit-site-desktop-#{site.id}"}
+              >
+                <.icon name="hero-pencil-square" class="size-4" /> Edit
+              </.button>
+            </:action>
+            <:action :let={site}>
+              <.button
+                type="button"
+                phx-click="toggle_active"
+                phx-value-id={site.id}
+                class="px-3 py-1.5 text-xs"
+                variant={if site.is_active, do: "destructive", else: "ghost"}
+                id={"btn-toggle-site-desktop-#{site.id}"}
+              >
+                {if site.is_active, do: "Deactivate", else: "Reactivate"}
+              </.button>
+            </:action>
+            <:empty_state>
+              <.blank_state
+                icon="hero-building-office-2"
+                title={
+                  if @search != "" or active_filter_count(@filters) > 0,
+                    do: "No sites match your search or filters",
+                    else: "No sites yet"
+                }
+              >
+                {if @search != "" or active_filter_count(@filters) > 0,
+                  do: "Try a different search term, or clear the applied filters.",
+                  else: "Sites you add to your organization will appear here."}
+              </.blank_state>
+            </:empty_state>
+          </.table>
+        </div>
+
+        <.pagination page={@page_info} path={~p"/org/sites"} />
+      </.td_list_page>
     </Layouts.org_shell>
     """
   end

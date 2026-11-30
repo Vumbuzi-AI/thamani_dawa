@@ -27,6 +27,8 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
      |> assign(:page_number, 1)
      |> assign(:expiry_filter, "all")
      |> assign(:hold_filter, "all")
+     |> assign(:product_count, 0)
+     |> assign(:batch_count, 0)
      |> assign(:today, Date.utc_today())
      |> assign(:products_by_id, Map.new(Products.list_products(organization_id), &{&1.id, &1}))
      |> assign(:sites_by_id, Map.new(sites, &{&1.id, &1}))
@@ -88,11 +90,13 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
     {:noreply, push_patch(socket, to: inventory_path(socket, %{view: view}))}
   end
 
-  def handle_event("filter_expiry", %{"expiry" => expiry}, socket) do
+  def handle_event("set_filter", %{"field" => "expiry", "value" => value}, socket) do
+    expiry = if value == "", do: "all", else: value
     {:noreply, push_patch(socket, to: inventory_path(socket, %{view: "batches", expiry: expiry}))}
   end
 
-  def handle_event("filter_hold", %{"hold" => hold}, socket) do
+  def handle_event("set_filter", %{"field" => "hold", "value" => value}, socket) do
+    hold = if value == "", do: "all", else: value
     {:noreply, push_patch(socket, to: inventory_path(socket, %{view: "batches", hold: hold}))}
   end
 
@@ -136,6 +140,8 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
     page_info = DistributorPagination.page(rows, socket.assigns.page_number)
 
     socket
+    |> assign(:product_count, length(products))
+    |> assign(:batch_count, inventory_batch_count(socket))
     |> assign(:page_info, page_info)
     |> stream(:products, page_info.entries, reset: true)
   end
@@ -146,23 +152,26 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
 
     site_ids = stock_site_ids(socket)
 
-    batches =
+    inventory =
       organization_id
       |> Batches.list_batches()
+      |> Enum.filter(&in_inventory?(&1, site_ids))
+
+    batches =
+      inventory
       |> Enum.filter(fn batch ->
         product = socket.assigns.products_by_id[batch.product_id]
 
-        in_inventory?(batch, site_ids) and
-          (search == "" or
-             Enum.any?(
-               [
-                 product && product.generic_name,
-                 product && product.brand_name,
-                 batch.gtin,
-                 batch.batch_no
-               ],
-               &(is_binary(&1) and String.contains?(String.downcase(&1), search))
-             ))
+        search == "" or
+          Enum.any?(
+            [
+              product && product.generic_name,
+              product && product.brand_name,
+              batch.gtin,
+              batch.batch_no
+            ],
+            &(is_binary(&1) and String.contains?(String.downcase(&1), search))
+          )
       end)
       |> filter_hold(socket.assigns.hold_filter)
       |> filter_expiry(socket.assigns.expiry_filter, socket.assigns.today)
@@ -171,6 +180,8 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
     page_info = DistributorPagination.page(batches, socket.assigns.page_number)
 
     socket
+    |> assign(:product_count, map_size(socket.assigns.products_by_id))
+    |> assign(:batch_count, length(inventory))
     |> assign(:page_info, page_info)
     |> stream(:batches, page_info.entries, reset: true)
   end
@@ -207,6 +218,14 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
       nil -> socket.assigns.warehouse_ids
       site_id -> [site_id]
     end
+  end
+
+  defp inventory_batch_count(socket) do
+    site_ids = stock_site_ids(socket)
+
+    socket.assigns.current_scope.organization_id
+    |> Batches.list_batches()
+    |> Enum.count(&in_inventory?(&1, site_ids))
   end
 
   defp in_inventory?(batch, site_ids) do
@@ -263,11 +282,6 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
     if Date.diff(expiry, today) < 0, do: :expired, else: nil
   end
 
-  defp expiry_filter_label("all"), do: "Any date"
-  defp expiry_filter_label("critical"), do: "Within 30 days"
-  defp expiry_filter_label("near"), do: "Within 90 days"
-  defp expiry_filter_label("expired"), do: "Expired"
-
   defp expiry_badge_label(:critical), do: "30 days or less"
   defp expiry_badge_label(:warning), do: "31–60 days"
   defp expiry_badge_label(:watch), do: "61–90 days"
@@ -294,7 +308,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
   defp money(value), do: "KES #{value}"
 
   defp date_or_dash(nil), do: "—"
-  defp date_or_dash(date), do: Calendar.strftime(date, "%d %b %Y")
+  defp date_or_dash(date), do: ThamaniDawaWeb.TimeFormat.date(date)
 
   defp quantity_with_unit(quantity, _product), do: Products.format_unit_count(quantity)
 
@@ -309,13 +323,29 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
       current_scope={@current_scope}
       current_path={~p"/distributor/products"}
     >
-      <.header icon={if @view == "products", do: "hero-cube", else: "hero-archive-box"}>
-        Inventory
-        <:subtitle>
-          {if @view == "products",
+      <:search>
+        <form phx-change="search" id="distributor-product-search">
+          <.td_search
+            name="search"
+            value={@search}
+            placeholder={
+              if @view == "products",
+                do: "Search by product, GTIN, or category",
+                else: "Search by product, GTIN, or batch number"
+            }
+            shortcut="⌘K"
+            phx-debounce="200"
+          />
+        </form>
+      </:search>
+      <.td_list_page
+        title="Inventory"
+        subtitle={
+          if @view == "products",
             do: "The products this warehouse distributes, and how much of each is on hand.",
-            else: "Batches still in this warehouse."}
-        </:subtitle>
+            else: "Batches still in this warehouse."
+        }
+      >
         <:actions>
           <.button
             :if={@view == "products"}
@@ -326,242 +356,191 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
             <.icon name="hero-plus" class="size-4" /> Add product
           </.button>
         </:actions>
-        <:toolbar>
-          <div
-            id="distributor-product-toolbar"
-            class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2"
+        <:tabs>
+          <button
+            id="distributor-products-tab"
+            type="button"
+            class={["td-tab", @view == "products" && "is-active"]}
+            phx-click="set_view"
+            phx-value-view="products"
+            aria-current={@view == "products" && "page"}
           >
-            <.tab_group>
-              <:tab
-                id="distributor-products-tab"
-                active={@view == "products"}
-                phx_click="set_view"
-                phx_value_view="products"
-              >
-                Products
-              </:tab>
-              <:tab
-                id="distributor-batches-tab"
-                active={@view == "batches"}
-                phx_click="set_view"
-                phx_value_view="batches"
-              >
-                Batches
-              </:tab>
-            </.tab_group>
-            <form
-              phx-change="search"
-              id="distributor-product-search"
-              class="min-w-48 flex-1"
-            >
-              <.search_input
-                name="search"
-                value={@search}
-                placeholder={
-                  if @view == "products",
-                    do: "Search by product, GTIN, or category",
-                    else: "Search by product, GTIN, or batch number"
-                }
+            Products <.td_count value={@product_count} />
+          </button>
+          <button
+            id="distributor-batches-tab"
+            type="button"
+            class={["td-tab", @view == "batches" && "is-active"]}
+            phx-click="set_view"
+            phx-value-view="batches"
+            aria-current={@view == "batches" && "page"}
+          >
+            Batches <.td_count value={@batch_count} />
+          </button>
+        </:tabs>
+        <:filters :if={@view == "batches"}>
+          <.td_filter_menu
+            :if={@view == "batches"}
+            id="distributor-batches"
+            field="hold"
+            label="Stock"
+            value={if @hold_filter == "all", do: "", else: @hold_filter}
+            options={[{"", "All stock"}, {"quarantine", "Quarantine"}]}
+          />
+          <.td_filter_menu
+            :if={@view == "batches"}
+            id="distributor-batches"
+            field="expiry"
+            label="Expiry"
+            value={if @expiry_filter == "all", do: "", else: @expiry_filter}
+            options={[
+              {"", "Any date"},
+              {"critical", "Within 30 days"},
+              {"near", "Within 90 days"},
+              {"expired", "Expired"}
+            ]}
+          />
+        </:filters>
+
+        <.modal
+          :if={@live_action == :new}
+          id="distributor-product-modal"
+          show
+          on_cancel={JS.patch(~p"/distributor/products")}
+        >
+          <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">Add product</h2>
+          <.form
+            for={@form}
+            id="distributor-product-form"
+            phx-change="validate"
+            phx-submit="save"
+            class="mt-4"
+          >
+            <div class="grid gap-x-4 sm:grid-cols-2">
+              <input type="hidden" name="product[uom]" value="C62" />
+              <.input field={@form[:generic_name]} label="Generic name" />
+              <.input field={@form[:brand_name]} label="Brand name" />
+              <.input field={@form[:gtin]} label="GTIN" required />
+              <.input
+                field={@form[:net_content_quantity]}
+                type="number"
+                label="Each pack contains (optional)"
+                placeholder="e.g. 20"
+                min="1"
               />
-            </form>
-            <div :if={@view == "batches"} class="flex flex-wrap items-center gap-2">
-              <div>
-                <span id="hold-filters-label" class="sr-only">Stock</span>
-                <div
-                  id="hold-filters"
-                  role="radiogroup"
-                  aria-labelledby="hold-filters-label"
-                  class="inline-flex rounded-lg border border-thamani-stone bg-thamani-snow p-1"
-                >
-                  <button
-                    :for={hold <- ["all", "quarantine"]}
-                    type="button"
-                    id={"hold-filter-#{hold}"}
-                    role="radio"
-                    aria-checked={to_string(@hold_filter == hold)}
-                    phx-click="filter_hold"
-                    phx-value-hold={hold}
-                    class={[
-                      "cursor-pointer rounded-md px-3 py-2 text-sm font-medium outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-thamani-forest focus-visible:ring-offset-2",
-                      @hold_filter == hold && "bg-thamani-lime text-thamani-forest",
-                      @hold_filter != hold &&
-                        "text-thamani-pewter hover:bg-white/60 hover:text-thamani-forest"
-                    ]}
-                  >
-                    {if hold == "all", do: "All stock", else: "Quarantine"}
-                  </button>
-                </div>
-              </div>
-              <div>
-                <span id="expiry-filters-label" class="sr-only">Expiry</span>
-                <div
-                  id="expiry-filters"
-                  role="radiogroup"
-                  aria-labelledby="expiry-filters-label"
-                  class="inline-flex max-w-full flex-wrap rounded-lg border border-thamani-stone bg-thamani-snow p-1"
-                >
-                  <button
-                    :for={expiry <- ["all", "critical", "near", "expired"]}
-                    type="button"
-                    id={"expiry-filter-#{expiry}"}
-                    role="radio"
-                    aria-checked={to_string(@expiry_filter == expiry)}
-                    phx-click="filter_expiry"
-                    phx-value-expiry={expiry}
-                    class={[
-                      "cursor-pointer rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap outline-none transition-all duration-200 focus-visible:ring-2 focus-visible:ring-thamani-forest focus-visible:ring-offset-2",
-                      @expiry_filter == expiry && "bg-thamani-lime text-thamani-forest",
-                      @expiry_filter != expiry &&
-                        "text-thamani-pewter hover:bg-white/60 hover:text-thamani-forest"
-                    ]}
-                  >
-                    {expiry_filter_label(expiry)}
-                  </button>
-                </div>
-              </div>
+              <.input
+                field={@form[:net_content_uom]}
+                type="select"
+                label="What's inside"
+                prompt="Tablets, capsules, ml"
+                options={[
+                  {"Tablets", "U2"},
+                  {"Capsules", "AV"},
+                  {"Millilitres", "MLT"},
+                  {"Pieces", "H87"}
+                ]}
+              />
+              <.input field={@form[:category]} label="Category" />
+              <.input field={@form[:manufacturer]} label="Manufacturer" />
+              <.input field={@form[:price]} type="number" label="Price (KSh)" min="0" required />
+              <.input field={@form[:reorder_level]} type="number" label="Reorder level" min="0" />
             </div>
-          </div>
-        </:toolbar>
-      </.header>
+            <.button class="mt-2" variant="primary">Add product</.button>
+          </.form>
+        </.modal>
 
-      <.modal
-        :if={@live_action == :new}
-        id="distributor-product-modal"
-        show
-        on_cancel={JS.patch(~p"/distributor/products")}
-      >
-        <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">Add product</h2>
-        <.form
-          for={@form}
-          id="distributor-product-form"
-          phx-change="validate"
-          phx-submit="save"
-          class="mt-4"
-        >
-          <div class="grid gap-x-4 sm:grid-cols-2">
-            <input type="hidden" name="product[uom]" value="C62" />
-            <.input field={@form[:generic_name]} label="Generic name" />
-            <.input field={@form[:brand_name]} label="Brand name" />
-            <.input field={@form[:gtin]} label="GTIN" required />
-            <.input
-              field={@form[:net_content_quantity]}
-              type="number"
-              label="Each pack contains (optional)"
-              placeholder="e.g. 20"
-              min="1"
-            />
-            <.input
-              field={@form[:net_content_uom]}
-              type="select"
-              label="What's inside"
-              prompt="Tablets, capsules, ml"
-              options={[
-                {"Tablets", "U2"},
-                {"Capsules", "AV"},
-                {"Millilitres", "MLT"},
-                {"Pieces", "H87"}
-              ]}
-            />
-            <.input field={@form[:category]} label="Category" />
-            <.input field={@form[:manufacturer]} label="Manufacturer" />
-            <.input field={@form[:price]} type="number" label="Price (KSh)" min="0" required />
-            <.input field={@form[:reorder_level]} type="number" label="Reorder level" min="0" />
-          </div>
-          <.button class="mt-2" variant="primary">Add product</.button>
-        </.form>
-      </.modal>
-
-      <div :if={@view == "products"} class="mt-5">
-        <.table
-          id="distributor-products"
-          rows={@streams.products}
-          row_click={fn {_id, row} -> JS.navigate(~p"/distributor/products/#{row.product.id}") end}
-        >
-          <:col :let={{_id, product}} label="Product">
-            <span class="font-medium text-thamani-forest">
-              {product_name(product.product)}
-            </span>
-          </:col>
-          <:col :let={{_id, row}} label="Category">{row.product.category || "—"}</:col>
-          <:col :let={{_id, row}} label="Brand">{row.product.brand_name || "—"}</:col>
-          <:col :let={{_id, row}} label="Strength" mobile="hidden" tablet="hidden">
-            {row.product.strength || "—"}
-          </:col>
-          <:col :let={{_id, row}} label="Price">{money(row.product.price)}</:col>
-          <:col :let={{_id, row}} label="Batches">{row.batch_count}</:col>
-          <:col :let={{_id, row}} label="Status">
-            <.status_badge status={if row.product.is_active, do: :active, else: :inactive} />
-          </:col>
-          <:col :let={{_id, row}} label="GTIN">
-            <span class="font-mono">{row.product.gtin}</span>
-          </:col>
-          <:col :let={{_id, row}} label="Unit">{Products.unit_label(row.product.uom)}</:col>
-          <:col :let={{_id, row}} label="Reorder level">{row.product.reorder_level || "—"}</:col>
-          <:empty_state>
-            <.blank_state icon="hero-cube" title="No distributor products yet">
-              {if @search == "",
-                do: "Add a GTIN-identified product before receiving stock.",
-                else: "Try a different product name, GTIN, or category."}
-            </.blank_state>
-          </:empty_state>
-        </.table>
-      </div>
-
-      <div :if={@view == "batches"} class="mt-5">
-        <.table
-          id="distributor-batches"
-          rows={@streams.batches}
-          row_click={fn {_id, batch} -> JS.navigate(~p"/distributor/batches/#{batch.id}") end}
-        >
-          <:col :let={{_id, batch}} label="Product">
-            {product_name(@products_by_id[batch.product_id])}
-          </:col>
-          <:col :let={{_id, batch}} label="Batch">
-            <span class="font-mono">{batch.batch_no}</span>
-          </:col>
-          <:col
-            :let={{_id, batch}}
-            :if={is_nil(SiteScoping.default_site_id(@current_scope))}
-            label="Warehouse"
+        <div :if={@view == "products"} class="mt-5">
+          <.table
+            id="distributor-products"
+            rows={@streams.products}
+            row_click={fn {_id, row} -> JS.navigate(~p"/distributor/products/#{row.product.id}") end}
           >
-            {site_name(@sites_by_id[batch.site_id])}
-          </:col>
-          <:col :let={{_id, batch}} label="Expiry">
-            <span class="text-thamani-pewter">{date_or_dash(batch.expiry_date)}</span>
-            <span
-              :if={tier = expiry_tier(batch, @today)}
-              class={[
-                "ml-1.5 rounded-full px-2 py-0.5 text-xs font-semibold",
-                expiry_badge_class(tier)
-              ]}
+            <:col :let={{_id, product}} label="Product">
+              <span class="font-medium text-thamani-forest">
+                {product_name(product.product)}
+              </span>
+            </:col>
+            <:col :let={{_id, row}} label="Category">{row.product.category || "—"}</:col>
+            <:col :let={{_id, row}} label="Brand">{row.product.brand_name || "—"}</:col>
+            <:col :let={{_id, row}} label="Strength" mobile="hidden" tablet="hidden">
+              {row.product.strength || "—"}
+            </:col>
+            <:col :let={{_id, row}} label="Price">{money(row.product.price)}</:col>
+            <:col :let={{_id, row}} label="Batches">{row.batch_count}</:col>
+            <:col :let={{_id, row}} label="Status">
+              <.status_badge status={if row.product.is_active, do: :active, else: :inactive} />
+            </:col>
+            <:col :let={{_id, row}} label="GTIN">
+              <span class="font-mono">{row.product.gtin}</span>
+            </:col>
+            <:col :let={{_id, row}} label="Unit">{Products.unit_label(row.product.uom)}</:col>
+            <:col :let={{_id, row}} label="Reorder level">{row.product.reorder_level || "—"}</:col>
+            <:empty_state>
+              <.blank_state icon="hero-cube" title="No distributor products yet">
+                {if @search == "",
+                  do: "Add a GTIN-identified product before receiving stock.",
+                  else: "Try a different product name, GTIN, or category."}
+              </.blank_state>
+            </:empty_state>
+          </.table>
+        </div>
+
+        <div :if={@view == "batches"} class="mt-5">
+          <.table
+            id="distributor-batches"
+            rows={@streams.batches}
+            row_click={fn {_id, batch} -> JS.navigate(~p"/distributor/batches/#{batch.id}") end}
+          >
+            <:col :let={{_id, batch}} label="Product">
+              {product_name(@products_by_id[batch.product_id])}
+            </:col>
+            <:col :let={{_id, batch}} label="Batch">
+              <span class="font-mono">{batch.batch_no}</span>
+            </:col>
+            <:col
+              :let={{_id, batch}}
+              :if={is_nil(SiteScoping.default_site_id(@current_scope))}
+              label="Warehouse"
             >
-              {expiry_badge_label(tier)}
-            </span>
-          </:col>
-          <:col :let={{_id, batch}} label="Qty">
-            {quantity_with_unit(batch.remaining_quantity, @products_by_id[batch.product_id])}
-          </:col>
-          <:col :let={{_id, batch}} label="Status">
-            <.status_badge status={batch.status} label={batch_status_label(batch.status)} />
-          </:col>
-          <:empty_state>
-            <.blank_state
-              icon="hero-archive-box"
-              title={
-                if @search == "", do: "No stock batches yet", else: "No batches match your search"
-              }
-            >
-              {if @search == "",
-                do: "Received stock batches will appear here after inventory is checked in.",
-                else: "Try another product name, GTIN, or batch number."}
-            </.blank_state>
-          </:empty_state>
-        </.table>
-      </div>
-      <.pagination
-        page={@page_info}
-        path={pagination_path(@view, @search, @expiry_filter, @hold_filter)}
-      />
+              {site_name(@sites_by_id[batch.site_id])}
+            </:col>
+            <:col :let={{_id, batch}} label="Expiry">
+              <span class="text-thamani-pewter">{date_or_dash(batch.expiry_date)}</span>
+              <span
+                :if={tier = expiry_tier(batch, @today)}
+                class={[
+                  "ml-1.5 rounded-full px-2 py-0.5 text-xs font-semibold",
+                  expiry_badge_class(tier)
+                ]}
+              >
+                {expiry_badge_label(tier)}
+              </span>
+            </:col>
+            <:col :let={{_id, batch}} label="Qty">
+              {quantity_with_unit(batch.remaining_quantity, @products_by_id[batch.product_id])}
+            </:col>
+            <:col :let={{_id, batch}} label="Status">
+              <.status_badge status={batch.status} label={batch_status_label(batch.status)} />
+            </:col>
+            <:empty_state>
+              <.blank_state
+                icon="hero-archive-box"
+                title={
+                  if @search == "", do: "No stock batches yet", else: "No batches match your search"
+                }
+              >
+                {if @search == "",
+                  do: "Received stock batches will appear here after inventory is checked in.",
+                  else: "Try another product name, GTIN, or batch number."}
+              </.blank_state>
+            </:empty_state>
+          </.table>
+        </div>
+        <.pagination
+          page={@page_info}
+          path={pagination_path(@view, @search, @expiry_filter, @hold_filter)}
+        />
+      </.td_list_page>
     </Layouts.distributor_shell>
     """
   end

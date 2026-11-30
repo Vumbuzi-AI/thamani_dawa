@@ -44,8 +44,30 @@ defmodule ThamaniDawaWeb.LabDashboardLive do
      |> assign(:overdue_count, overdue_count)
      |> assign(:completed_this_month, completed_this_month)
      |> assign(:stats, Dashboards.lab_stats(organization_id, site_id))
-     |> assign(:orders_by_day, Dashboards.lab_orders_by_day(organization_id, site_id))
-     |> assign(:orders_by_status, Dashboards.lab_orders_by_status(organization_id, site_id))}
+     |> assign(:calendar_view, "week")
+     |> assign(:orders_by_status, Dashboards.lab_orders_by_status(organization_id, site_id))
+     |> assign_orders_chart(organization_id, site_id)}
+  end
+
+  def handle_event("set_calendar_view", %{"view" => view}, socket)
+      when view in ["day", "week", "month"] do
+    scope = socket.assigns.current_scope
+
+    {:noreply,
+     socket
+     |> assign(:calendar_view, view)
+     |> assign_orders_chart(scope.organization_id, scope.current_site_id)}
+  end
+
+  defp assign_orders_chart(socket, organization_id, site_id) do
+    days =
+      case socket.assigns.calendar_view do
+        "day" -> 14
+        "month" -> 365
+        _ -> 84
+      end
+
+    assign(socket, :orders_by_day, Dashboards.lab_orders_by_day(organization_id, site_id, days))
   end
 
   defp product_tour_steps do
@@ -99,162 +121,287 @@ defmodule ThamaniDawaWeb.LabDashboardLive do
     "KSh " <> grouped
   end
 
-  defp orders_by_day_chart_data(orders_by_day) do
+  defp phrase(1, singular, _plural), do: "1 #{singular}"
+  defp phrase(n, _singular, plural), do: "#{n} #{plural}"
+
+  defp orders_chart(orders_by_day, view) do
+    {points, label_fun, grain, tick_every, recent} =
+      case view do
+        "day" ->
+          {Enum.take(orders_by_day, -14), &day_label/1, :day, 2, 7}
+
+        "month" ->
+          points =
+            grouped_counts(orders_by_day, fn date -> Date.new!(date.year, date.month, 1) end, 12)
+
+          first =
+            case points do
+              [{date, _} | _] -> date
+              _ -> nil
+            end
+
+          {points, &month_axis_label(&1, first), :month, 1, 1}
+
+        _ ->
+          {grouped_counts(orders_by_day, &Date.beginning_of_week/1, 12), &week_label/1, :week, 1,
+           2}
+      end
+
     %{
-      labels: Enum.map(orders_by_day, fn {date, _n} -> Calendar.strftime(date, "%d %b") end),
-      datasets: [
-        %{
-          label: "Lab orders",
-          data: Enum.map(orders_by_day, fn {_date, n} -> n end),
-          borderColor: "#17302a",
-          backgroundColor: "rgba(28, 58, 19, 0.14)",
-          fill: true,
-          tension: 0.3,
-          pointRadius: 3
-        }
-      ]
+      bars:
+        chart_bars(points,
+          label_fun: label_fun,
+          tick_every: tick_every,
+          grain: grain,
+          format: :count,
+          unit: "orders",
+          recent: recent
+        ),
+      y_labels: chart_y_labels(points, :count)
     }
   end
 
-  defp orders_by_status_chart_data(orders_by_status) do
-    %{
-      labels: Enum.map(orders_by_status, fn {status, _n} -> Phoenix.Naming.humanize(status) end),
-      datasets: [
-        %{
-          label: "Lab orders",
-          data: Enum.map(orders_by_status, fn {_status, n} -> n end),
-          backgroundColor: ["#17302a", "#707371", "#6b7f71", "#c21f17"],
-          borderRadius: 4
-        }
-      ]
-    }
+  defp grouped_counts(orders_by_day, key_fun, take) do
+    orders_by_day
+    |> Enum.group_by(fn {date, _n} -> key_fun.(date) end, fn {_date, n} -> n end)
+    |> Enum.map(fn {key, counts} -> {key, Enum.sum(counts)} end)
+    |> Enum.sort_by(&elem(&1, 0), Date)
+    |> Enum.take(-take)
   end
 
-  defp chart_options do
-    %{
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: %{legend: %{display: false}},
-      scales: %{y: %{beginAtZero: true}}
-    }
+  defp day_label(date), do: ThamaniDawaWeb.TimeFormat.month_day(date)
+  defp week_label(date), do: "W/c " <> day_label(date)
+
+  defp status_rows(orders_by_status) do
+    counts = Map.new(orders_by_status)
+
+    [
+      {:pending, "Pending", "Awaiting collection or results", "warning"},
+      {:in_progress, "In progress", "Currently being processed", "info"},
+      {:completed, "Completed", "Reports finalized", "success"},
+      {:cancelled, "Cancelled", "Cancelled orders", "neutral"}
+    ]
+    |> Enum.map(fn {key, label, caption, tone} ->
+      %{label: label, caption: caption, tone: tone, count: Map.get(counts, key, 0)}
+    end)
+  end
+
+  defp status_tone(:pending), do: "warning"
+  defp status_tone(:in_progress), do: "info"
+  defp status_tone(:completed), do: "success"
+  defp status_tone(:cancelled), do: "neutral"
+  defp status_tone(_), do: "neutral"
+
+  defp status_label(status),
+    do: status |> to_string() |> String.replace("_", " ") |> String.capitalize()
+
+  defp short_dt(%DateTime{} = dt), do: ThamaniDawaWeb.TimeFormat.short_datetime(dt)
+  defp short_dt(_), do: ""
+
+  defp newest(orders) do
+    Enum.sort_by(orders, fn order -> DateTime.to_unix(order.inserted_at) end, :desc)
   end
 
   def render(assigns) do
+    assigns =
+      assigns
+      |> assign(:chart, orders_chart(assigns.orders_by_day, assigns.calendar_view))
+      |> assign(:statuses, status_rows(assigns.orders_by_status))
+      |> assign(:pending_rows, assigns.pending |> newest() |> Enum.take(4))
+      |> assign(:incomplete_rows, assigns.incomplete |> newest() |> Enum.take(4))
+
     ~H"""
-    <Layouts.lab_shell flash={@flash} current_scope={@current_scope} current_path="/lab">
-      <.header icon="hero-squares-2x2">
-        Lab dashboard
-        <:subtitle>Pending orders and incomplete reports at your site.</:subtitle>
+    <Layouts.lab_shell
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path="/lab"
+      crumb="Dashboard"
+    >
+      <:tools>
+        <.td_button
+          variant="primary"
+          navigate={~p"/lab/orders/new"}
+          label="New lab order"
+          tip="Create an order, attach a patient, and send it to collection."
+          tip_align="end"
+        >
+          <:icon><.td_icon name="plus" /></:icon>
+        </.td_button>
+      </:tools>
+
+      <.td_dashboard
+        id="lab-dashboard"
+        title="Lab dashboard"
+        subtitle="Pending orders and incomplete reports at your site."
+      >
         <:actions>
-          <.button variant="primary" navigate={~p"/lab/orders/new"}>
-            <.icon name="hero-plus" class="size-4" /> New lab order
-          </.button>
+          <.td_view_menu id="lab-calendar-view" current={@calendar_view} />
+          <.td_button variant="secondary" navigate={~p"/lab/scan"} label="Scan">
+            <:icon><.td_icon name="scan" /></:icon>
+          </.td_button>
         </:actions>
-      </.header>
+        <:strip>
+          <.td_glance_cell
+            navigate={~p"/lab/orders"}
+            tone="warning"
+            value={phrase(length(@pending), "pending order", "pending orders")}
+            caption="Awaiting collection or results"
+          >
+            <:icon><.td_icon name="hourglass" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            navigate={~p"/lab/orders"}
+            tone="info"
+            value={phrase(@in_progress_count, "in progress", "in progress")}
+            caption="Currently being processed"
+          >
+            <:icon><.td_icon name="flask" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            tone="success"
+            value={phrase(@completed_this_month, "completed this month", "completed this month")}
+            caption="Reports finalized"
+          >
+            <:icon><.td_icon name="check-circle" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            navigate={~p"/lab/transactions"}
+            tone="neutral"
+            value={"#{money(@stats.revenue_this_month)} this month"}
+            caption="Wallet credits collected"
+          >
+            <:icon><.td_icon name="wallet" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+        </:strip>
+        <:strip>
+          <.td_glance_cell
+            navigate={~p"/lab/orders"}
+            tone="danger"
+            value={phrase(@unpaid_count, "unpaid order", "unpaid orders")}
+            caption="Active orders awaiting payment"
+          >
+            <:icon><.td_icon name="coins" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            navigate={~p"/lab/orders"}
+            tone="info"
+            value={
+              phrase(@stats.tests_awaiting_results, "test awaiting results", "tests awaiting results")
+            }
+            caption="Samples collected, results not finalized"
+          >
+            <:icon><.td_icon name="eyedropper" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            navigate={~p"/lab/orders"}
+            tone="expiry"
+            value={phrase(@overdue_count, "overdue order", "overdue orders")}
+            caption="Open for more than 24 hours"
+          >
+            <:icon><.td_icon name="clock" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            tone="neutral"
+            value={phrase(@cancelled_count, "cancelled", "cancelled")}
+            caption="Cancelled at this site"
+          >
+            <:icon><.td_icon name="x-circle" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+        </:strip>
 
-      <div class="dashboard-stat-grid mt-4">
-        <.stat_tile
-          icon="hero-clock"
-          label="Pending orders"
-          value={length(@pending)}
-          sublabel="Awaiting collection or results"
-        />
-        <.stat_tile
-          icon="hero-arrow-path"
-          label="In progress"
-          value={@in_progress_count}
-          sublabel="Currently being processed"
-        />
-        <.stat_tile
-          icon="hero-check-circle"
-          label="Completed this month"
-          value={@completed_this_month}
-          sublabel="Reports finalized"
-        />
-        <.stat_tile
-          icon="hero-x-circle"
-          label="Cancelled"
-          value={@cancelled_count}
-          sublabel="Cancelled orders, network-wide"
-        />
-        <.stat_tile
-          icon="hero-banknotes"
-          label="Revenue this month"
-          value={money(@stats.revenue_this_month)}
-          sublabel="Wallet credits collected"
-        />
-        <.stat_tile
-          icon="hero-credit-card"
-          label="Unpaid orders"
-          value={@unpaid_count}
-          sublabel="Active orders awaiting payment"
-        />
-        <.stat_tile
-          icon="hero-clipboard-document-check"
-          label="Tests awaiting results"
-          value={@stats.tests_awaiting_results}
-          sublabel="Samples collected, results not finalized"
-        />
-        <.stat_tile
-          icon="hero-exclamation-triangle"
-          label="Overdue orders"
-          value={@overdue_count}
-          sublabel="Open for more than 24 hours"
-        />
-      </div>
+        <.td_dash_row>
+          <.td_dash_card title="Lab orders" subtitle="Orders created per day, last 30 days">
+            <.td_bars
+              id="lab-orders-bars"
+              label="Lab orders over the selected window"
+              y_labels={@chart.y_labels}
+              bars={@chart.bars}
+            />
+          </.td_dash_card>
+          <.td_dash_card title="Orders by status" subtitle="All lab orders at your site" width={380}>
+            <.td_tick_row
+              :for={row <- @statuses}
+              label={row.label}
+              caption={row.caption}
+              count={row.count}
+              max={status_max(@statuses)}
+              tone={row.tone}
+            />
+          </.td_dash_card>
+        </.td_dash_row>
 
-      <div class="dashboard-chart-grid mt-6">
-        <.chart_card
-          id="lab-orders-by-day-chart"
-          title="Lab orders"
-          subtitle="Orders created per day, last 30 days"
-          type="line"
-          data={orders_by_day_chart_data(@orders_by_day)}
-          options={chart_options()}
-        />
-        <.chart_card
-          id="lab-orders-by-status-chart"
-          title="Orders by status"
-          subtitle="All lab orders at your site"
-          type="bar"
-          data={orders_by_status_chart_data(@orders_by_status)}
-          options={chart_options()}
-        />
-      </div>
-
-      <.header variant="plain" class="mt-4">Pending orders</.header>
-      <.table
-        id="pending-orders"
-        rows={@pending}
-        row_click={fn o -> JS.navigate(~p"/lab/orders/#{o.id}") end}
-      >
-        <:col :let={lab_order} label="Patient">{patient_name(lab_order)}</:col>
-        <:col :let={lab_order} label="Urgency">{lab_order.urgency}</:col>
-        <:col :let={lab_order} label="Created">{lab_order.inserted_at}</:col>
-        <:empty_state>
-          <.blank_state icon="hero-check-circle" title="No pending orders">
-            New lab orders at your site will appear here.
-          </.blank_state>
-        </:empty_state>
-      </.table>
-
-      <.header variant="plain" class="mt-6">Incomplete reports</.header>
-      <.table
-        id="incomplete-orders"
-        rows={@incomplete}
-        row_click={fn o -> JS.navigate(~p"/lab/orders/#{o.id}") end}
-      >
-        <:col :let={lab_order} label="Patient">{patient_name(lab_order)}</:col>
-        <:col :let={lab_order} label="Status">
-          <.status_badge status={lab_order.status} />
-        </:col>
-        <:col :let={lab_order} label="Created">{lab_order.inserted_at}</:col>
-        <:empty_state>
-          <.blank_state icon="hero-check-circle" title="No incomplete reports">
-            Orders still awaiting collection or results will appear here.
-          </.blank_state>
-        </:empty_state>
-      </.table>
+        <.td_dash_row>
+          <.td_dash_card title="Pending orders" subtitle="Newest first">
+            <:actions>
+              <.td_button variant="secondary" navigate={~p"/lab/orders"} label="View all" />
+            </:actions>
+            <table class="td-rows">
+              <thead>
+                <tr>
+                  <th>Patient</th>
+                  <th>Urgency</th>
+                  <th>Created</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={lab_order <- @pending_rows}>
+                  <td>
+                    <.link class="td-person" navigate={~p"/lab/orders/#{lab_order.id}"}>
+                      <.td_orb seed={patient_name(lab_order)} size={20} />
+                      <span>{patient_name(lab_order)}</span>
+                    </.link>
+                  </td>
+                  <td>
+                    <.td_badge :if={lab_order.urgency == "urgent"} tone="danger" label="Urgent" />
+                    <span :if={lab_order.urgency != "urgent"} class="td-note">
+                      {lab_order.urgency || "Routine"}
+                    </span>
+                  </td>
+                  <td>{short_dt(lab_order.inserted_at)}</td>
+                  <td>
+                    <.td_badge
+                      tone={status_tone(lab_order.status)}
+                      label={status_label(lab_order.status)}
+                    />
+                  </td>
+                </tr>
+                <tr :if={@pending_rows == []}>
+                  <td colspan="4" class="td-note">No pending orders at this site.</td>
+                </tr>
+              </tbody>
+            </table>
+          </.td_dash_card>
+          <.td_dash_card title="Incomplete reports" subtitle="Results still to finalize" width={380}>
+            <table class="td-rows">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={lab_order <- @incomplete_rows}>
+                  <td>
+                    <.link navigate={~p"/lab/orders/#{lab_order.id}"}>
+                      {patient_name(lab_order)}
+                    </.link>
+                  </td>
+                  <td>
+                    <.td_badge
+                      tone={status_tone(lab_order.status)}
+                      label={status_label(lab_order.status)}
+                    />
+                  </td>
+                </tr>
+                <tr :if={@incomplete_rows == []}>
+                  <td colspan="2" class="td-note">No incomplete reports.</td>
+                </tr>
+              </tbody>
+            </table>
+          </.td_dash_card>
+        </.td_dash_row>
+      </.td_dashboard>
 
       <Layouts.product_tour
         id="lab-product-tour"
@@ -264,5 +411,9 @@ defmodule ThamaniDawaWeb.LabDashboardLive do
       />
     </Layouts.lab_shell>
     """
+  end
+
+  defp status_max(rows) do
+    rows |> Enum.map(& &1.count) |> Enum.max(fn -> 0 end)
   end
 end

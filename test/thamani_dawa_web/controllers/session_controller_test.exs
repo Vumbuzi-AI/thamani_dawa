@@ -17,7 +17,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
     test "renders the login form for unauthenticated users", %{conn: conn} do
       conn = get(conn, ~p"/login")
 
-      assert html_response(conn, 200) =~ "Welcome back"
+      assert html_response(conn, 200) =~ ~s(id="login-submit")
     end
 
     test "renders one-click login forms with the seeded credentials for all eight roles", %{
@@ -94,6 +94,14 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
       conn = post(conn, ~p"/login", %{email: superadmin.email, password: valid_user_password()})
 
       assert redirected_to(conn) == ~p"/platform"
+    end
+
+    test "sends a demo admin straight to the dashboard", %{conn: conn} do
+      admin = user_fixture(%{email: "admin@gmail.com"})
+
+      conn = post(conn, ~p"/login", %{email: admin.email, password: valid_user_password()})
+
+      assert redirected_to(conn) == ~p"/org/dashboard"
     end
 
     test "sends a freshly-signed-up admin to the onboarding checklist when it's incomplete", %{

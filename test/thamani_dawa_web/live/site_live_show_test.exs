@@ -16,8 +16,19 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
   alias ThamaniDawa.Repo
 
   defp stat_value(html, label) do
-    [_, value] = Regex.run(~r/#{Regex.escape(label)}.*?dashboard-stat-tile-value">(\d+)</s, html)
-    value
+    down = String.downcase(label)
+
+    cond do
+      match =
+          Regex.run(
+            ~r/td-glance-value">([^<]*)<\/span>\s*<span class="td-glance-caption">#{Regex.escape(down)}/s,
+            html
+          ) ->
+        match |> Enum.at(1) |> String.replace(~r/[^\d]/, "")
+
+      match = Regex.run(~r/#{Regex.escape(label)}.*?td-stat-value">([^<]+)/s, html) ->
+        match |> Enum.at(1) |> String.replace(~r/[^\d]/, "")
+    end
   end
 
   describe "pharmacy-only site" do
@@ -139,9 +150,25 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
 
       {:ok, _lv, html} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}")
 
-      assert html =~ "no pharmacy or lab operations"
+      assert html =~ "Site team"
+      assert html =~ "staff assigned"
+      refute html =~ "total patients"
+      refute html =~ "revenue collected"
+      refute html =~ "Daily revenue"
       refute html =~ "Low stock"
       refute html =~ "Pending orders"
+    end
+
+    test "a manufacturing site also skips patient and revenue sections", %{conn: conn} do
+      organization = organization_fixture()
+      admin = user_fixture(%{organization_id: organization.id})
+      site = site_fixture(%{organization_id: organization.id, activities: [:manufacturing]})
+
+      {:ok, _lv, html} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}")
+
+      assert html =~ "Site team"
+      refute html =~ "total patients"
+      refute html =~ "Daily revenue"
     end
   end
 
@@ -236,7 +263,7 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}")
 
       html = lv |> element("button", "This Week") |> render_click()
-      assert html =~ "Patient visits"
+      assert html =~ "patient visits"
     end
 
     test "clicking Custom reveals a date-range form, and submitting it recomputes stats", %{
@@ -254,8 +281,6 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
       {:ok, lv, html} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}")
       assert stat_value(html, "Patient visits") == "0"
 
-      _html = lv |> element("button", "Filters") |> render_click()
-
       from = Date.utc_today() |> Date.add(-10) |> Date.to_iso8601()
       to = Date.utc_today() |> Date.to_iso8601()
 
@@ -270,8 +295,6 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}")
 
-      lv |> element("button", "Filters") |> render_click()
-
       html =
         render_submit(lv, "apply_custom_range", %{"from" => "not-a-date", "to" => "also-not"})
 
@@ -285,10 +308,10 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}")
 
-      lv |> element("button", "Filters") |> render_click()
-
-      assert has_element?(lv, "#site-filter-date-from-dp[data-max='today']")
-      assert has_element?(lv, "#site-filter-date-to-dp[data-max='today']")
+      # the custom range sits in the date chip, not a second Filters panel
+      assert has_element?(lv, "#site-filter-dates-dp.is-range[data-max='today']")
+      assert has_element?(lv, ~s(#site-filter-dates-dp [data-dp-input="from"][name="from"]))
+      assert has_element?(lv, ~s(#site-filter-dates-dp [data-dp-input="to"][name="to"]))
 
       html =
         render_submit(lv, "apply_custom_range", %{
@@ -297,7 +320,7 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
         })
 
       assert html =~ "Date From must be on or before Date To."
-      assert has_element?(lv, "#site-filter-date-from-dp")
+      assert has_element?(lv, "#site-filter-dates-dp")
 
       html =
         render_submit(lv, "apply_custom_range", %{
@@ -306,7 +329,7 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
         })
 
       assert html =~ "Date range cannot include future dates."
-      assert has_element?(lv, "#site-filter-date-to-dp")
+      assert has_element?(lv, "#site-filter-dates-dp")
     end
   end
 

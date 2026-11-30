@@ -50,7 +50,15 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   end
 
   def handle_params(params, _url, socket) do
-    {:noreply, apply_action(socket, socket.assigns.live_action, params)}
+    status =
+      if params["status"] in ~w(draft received inspected completed),
+        do: params["status"],
+        else: ""
+
+    {:noreply,
+     socket
+     |> assign(:cr_status, status)
+     |> apply_action(socket.assigns.live_action, params)}
   end
 
   defp apply_action(socket, :new, _params) do
@@ -82,7 +90,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     )
   end
 
-  defp apply_action(socket, :show, %{"id" => id}) do
+  defp apply_action(socket, :show, %{"id" => id} = params) do
     customer_return =
       CustomerReturns.get_return!(socket.assigns.current_scope.organization_id, id)
 
@@ -90,6 +98,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     |> assign(:form, nil)
     |> assign(:detail_id, nil)
     |> assign(:customer_return, customer_return)
+    |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/distributor/customer-returns"))
   end
 
   defp apply_action(socket, :index, _params) do
@@ -682,7 +691,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   defp shipment_left_on(shipment) do
     case shipment.approved_at || shipment.inserted_at do
       nil -> "—"
-      datetime -> Calendar.strftime(datetime, "%d %b %Y")
+      datetime -> ThamaniDawaWeb.TimeFormat.date(datetime)
     end
   end
 
@@ -786,7 +795,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         ]}>
           <span class={[
             "flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
-            return_step_passed?(@status, step) && "bg-thamani-forest text-white",
+            return_step_passed?(@status, step) && "bg-thamani-forest text-td-on-accent",
             return_step_current?(@status, step) &&
               "border-2 border-thamani-forest text-thamani-forest",
             !return_step_reached?(@status, step) && "border border-thamani-stone"
@@ -815,12 +824,21 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   defp detail_return(_returns, nil), do: nil
   defp detail_return(returns, id), do: Enum.find(returns, &(&1.id == id))
 
-  defp open_return(%{status: :completed} = customer_return) do
-    JS.push("open_detail", value: %{id: customer_return.id})
+  defp open_return(customer_return) do
+    JS.navigate(
+      ThamaniDawaWeb.ReturnTo.with_query(
+        ~p"/distributor/customer-returns/#{customer_return.id}",
+        ~p"/distributor/customer-returns"
+      )
+    )
   end
 
-  defp open_return(customer_return) do
-    JS.navigate(~p"/distributor/customer-returns/#{customer_return.id}")
+  defp condition_totals(items) do
+    items
+    |> Enum.group_by(&(&1.condition || "unset"))
+    |> Enum.map(fn {condition, rows} ->
+      {to_string(condition), rows |> Enum.map(&(&1.quantity || 0)) |> Enum.sum()}
+    end)
   end
 
   defp reason_label(nil), do: "—"
@@ -933,7 +951,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
             phx-click="add_shipment_item"
             phx-value-shipment_item_id={line.id}
             phx-value-customer_return_id={@customer_return.id}
-            class="rounded-full bg-white px-3 py-1.5 text-sm font-medium text-thamani-forest ring-1 ring-thamani-stone"
+            class="rounded-full bg-td-surface px-3 py-1.5 text-sm font-medium text-thamani-forest ring-1 ring-thamani-stone"
           >
             Came back
           </button>
@@ -963,73 +981,93 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
           <.input type="text" name="batch_no" label="Batch no." required />
         </div>
         <div class="[&>div]:mb-0">
-          <.input type="date" name="expiry_date" label="Expiry date" required />
+          <.date_picker name="expiry_date" label="Expiry date" required />
         </div>
         <div class="sm:col-span-5">
           <.button variant="primary" phx-disable-with="Adding…">Add item</.button>
         </div>
       </form>
 
-      <div :if={@customer_return.items != []} class="space-y-2">
-        <h3 class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
-          Items on this return
-        </h3>
-        <div
-          :for={item <- @customer_return.items}
-          class="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-thamani-canvas px-3 py-2"
-        >
-          <div class="min-w-0">
-            <p class="text-sm font-medium text-thamani-forest">{product_name(item.product)}</p>
-            <p class="text-xs text-thamani-pewter">
-              Qty {item.quantity} · {item.batch_no} · exp {item.expiry_date}
-              <span :if={item.serial}>· {item.serial}</span>
-            </p>
-            <p
-              :if={@customer_return.shipment && not item.matched}
-              class="text-xs font-semibold text-amber-800"
-            >
-              Not on this shipment
-            </p>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <%= if @customer_return.status == :received do %>
-              <form
-                id={"condition-form-#{item.id}"}
-                class="[&>div]:mb-0"
-                phx-value-item_id={item.id}
-                phx-value-customer_return_id={@customer_return.id}
-              >
-                <.input
-                  type="select"
-                  id={"condition-#{item.id}"}
-                  name="condition"
-                  label="Condition"
-                  value={item.condition}
-                  options={
-                    Enum.map(CustomerReturnItem.conditions(), &{Phoenix.Naming.humanize(&1), &1})
-                  }
-                  prompt="Needs a condition"
-                  phx-change="set_condition"
-                />
-              </form>
-            <% else %>
-              <span :if={item.condition} class="text-sm font-medium text-thamani-forest">
-                {Phoenix.Naming.humanize(item.condition)}
-              </span>
-            <% end %>
-
-            <.button
-              :if={@customer_return.status == :draft}
-              variant="ghost"
-              type="button"
-              phx-click="remove_item"
-              phx-value-item_id={item.id}
-              phx-value-customer_return_id={@customer_return.id}
-            >
-              Remove
-            </.button>
-          </div>
+      <div :if={@customer_return.items != []} class="td-card" id="customer-return-items">
+        <.td_card_header
+          title="Returned items"
+          subtitle={
+            if @customer_return.status == :received,
+              do: "Set the condition of each item after inspection.",
+              else: "#{length(@customer_return.items)} on this return"
+          }
+        />
+        <div class="td-list-table">
+          <table class="td-rows is-static">
+            <thead>
+              <tr>
+                <th>Product</th>
+                <th>Batch</th>
+                <th class="is-num">Units</th>
+                <th>Condition</th>
+                <th><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={item <- @customer_return.items} id={"return-item-#{item.id}"}>
+                <td>
+                  {product_name(item.product)}
+                  <span :if={item.serial} class="td-sub td-mono td-s12">{item.serial}</span>
+                  <span :if={@customer_return.shipment && not item.matched} class="td-sub td-s12">
+                    <.td_badge tone="warning" label="Not on this shipment" />
+                  </span>
+                </td>
+                <td>
+                  <span class="td-mono">{item.batch_no}</span>
+                  <span :if={item.expiry_date} class="td-sub td-s12">Exp {ThamaniDawaWeb.TimeFormat.date(
+                    item.expiry_date
+                  )}</span>
+                </td>
+                <td class="is-num">{item.quantity}</td>
+                <td>
+                  <%= if @customer_return.status == :received do %>
+                    <form
+                      id={"condition-form-#{item.id}"}
+                      class="[&>div]:mb-0"
+                      phx-value-item_id={item.id}
+                      phx-value-customer_return_id={@customer_return.id}
+                    >
+                      <.input
+                        type="select"
+                        id={"condition-#{item.id}"}
+                        name="condition"
+                        value={item.condition}
+                        options={
+                          Enum.map(
+                            CustomerReturnItem.conditions(),
+                            &{Phoenix.Naming.humanize(&1), &1}
+                          )
+                        }
+                        prompt="Needs a condition"
+                        phx-change="set_condition"
+                      />
+                    </form>
+                  <% else %>
+                    {(item.condition && Phoenix.Naming.humanize(item.condition)) || "—"}
+                  <% end %>
+                </td>
+                <td class="td-row-actions">
+                  <button
+                    :if={@customer_return.status == :draft}
+                    type="button"
+                    class="td-icon-btn"
+                    phx-click="remove_item"
+                    phx-value-item_id={item.id}
+                    phx-value-customer_return_id={@customer_return.id}
+                    aria-label="Remove"
+                    title="Remove"
+                  >
+                    <.td_icon name="trash" class="size-4" />
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -1077,16 +1115,41 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         </.button>
       </div>
       <div class="flex justify-end gap-3">
-        <.button
+        <.td_button
           :if={@customer_return.status == :inspected}
+          id="open-complete-return"
           variant="primary"
-          type="button"
-          phx-click="complete"
-          phx-value-id={@customer_return.id}
-        >
-          <.icon name="hero-check" class="size-4" /> Complete
-        </.button>
+          glyph="check"
+          label="Complete return"
+          phx-click={show_modal("complete-return-modal")}
+        />
       </div>
+      <.modal
+        :if={@customer_return.status == :inspected}
+        id="complete-return-modal"
+        size="confirm"
+        title={"Inspection done. Complete return ##{@customer_return.id}?"}
+        subtitle="You can complete it now or later from this page."
+      >
+        <dl class="td-kv-list">
+          <div :for={{condition, units} <- condition_totals(@customer_return.items)}>
+            <dt>{Phoenix.Naming.humanize(condition)}</dt>
+            <dd>{units} units</dd>
+          </div>
+        </dl>
+        <:footer>
+          <.td_button type="button" label="Not yet" phx-click={hide_modal("complete-return-modal")} />
+          <.td_button
+            id="confirm-complete-return"
+            variant="primary"
+            label="Complete return"
+            phx-click={
+              JS.push("complete", value: %{id: to_string(@customer_return.id)})
+              |> hide_modal("complete-return-modal")
+            }
+          />
+        </:footer>
+      </.modal>
     </div>
     """
   end
@@ -1096,90 +1159,118 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     <Layouts.distributor_shell
       flash={@flash}
       current_scope={@current_scope}
-      current_path="/distributor/returns"
+      current_path="/distributor/customer-returns"
     >
       <%= if @live_action == :show do %>
-        <.header icon="hero-arrow-uturn-left">
-          {@customer_return.customer.name}
-          <:subtitle>
-            Return #{@customer_return.id} · {@customer_return.site.name} · {status_message(
-              @customer_return.status
-            )}
-          </:subtitle>
-          <:actions>
-            <.status_badge status={@customer_return.status} />
-            <.button variant="ghost" navigate={~p"/distributor/customer-returns"}>
-              <.icon name="hero-arrow-left" class="size-4" /> All returns
-            </.button>
-          </:actions>
-        </.header>
+        <div class="td-recipe td-detail-page" id="customer-return-page">
+          <.td_back_link
+            id="customer-return-back"
+            to={@return_to}
+            label={ThamaniDawaWeb.ReturnTo.label(@return_to, "Back to Customer returns")}
+          />
+          <header class="td-idh">
+            <div class="td-idh-text">
+              <h1 class="td-idh-title">
+                <span>Return #{@customer_return.id}</span>
+                <.status_badge status={@customer_return.status} />
+              </h1>
+              <p class="td-idh-sub">
+                {@customer_return.customer.name} · {@customer_return.site.name} · {status_message(
+                  @customer_return.status
+                )}
+              </p>
+            </div>
+          </header>
+          <section class="td-card" id="customer-return-summary">
+            <dl class="td-kv-grid is-pad is-6">
+              <div class="td-kv">
+                <dt class="td-kv-label">Customer</dt>
+                <dd class="td-kv-value">{@customer_return.customer.name}</dd>
+              </div>
+              <div class="td-kv">
+                <dt class="td-kv-label">Customer GLN</dt>
+                <dd class="td-kv-value td-mono">{@customer_return.customer.gln || "—"}</dd>
+              </div>
+              <div class="td-kv">
+                <dt class="td-kv-label">Shipment</dt>
+                <dd class="td-kv-value">
+                  <.link
+                    :if={@customer_return.shipment}
+                    navigate={
+                      ThamaniDawaWeb.ReturnTo.with_query(
+                        ~p"/distributor/shipments/#{@customer_return.shipment.id}",
+                        "/distributor/customer-returns/#{@customer_return.id}"
+                      )
+                    }
+                  >
+                    {@customer_return.shipment.order_number || @customer_return.shipment.reference}
+                  </.link>
+                  <span :if={@customer_return.shipment} class="td-sub td-s12">{@customer_return.shipment.reference}</span>
+                  <span :if={!@customer_return.shipment}>—</span>
+                </dd>
+              </div>
+              <div class="td-kv">
+                <dt class="td-kv-label">Reason</dt>
+                <dd class="td-kv-value">{reason_label(@customer_return.reason)}</dd>
+              </div>
+              <div class="td-kv">
+                <dt class="td-kv-label">Items</dt>
+                <dd class="td-kv-value">{length(@customer_return.items)}</dd>
+              </div>
+              <div class="td-kv">
+                <dt class="td-kv-label">Created (EAT)</dt>
+                <dd class="td-kv-value">
+                  {ThamaniDawaWeb.TimeFormat.datetime(@customer_return.inserted_at)}
+                </dd>
+              </div>
+            </dl>
+          </section>
+        </div>
         <section id="customer-return-detail" class="mt-5 rounded-2xl ff-surface-card p-5 sm:p-6">
           <.return_panel customer_return={@customer_return} products={@products} />
         </section>
       <% else %>
-        <.header icon="hero-arrow-uturn-left">
-          Returns
-          <:subtitle>
-            Stock moving back to suppliers or in from customers, tracked through to approval.
-          </:subtitle>
-          <:actions>
-            <.button
-              id="new-customer-return"
-              variant="primary"
-              patch={~p"/distributor/customer-returns/new"}
-            >
-              <.icon name="hero-plus" class="size-4" /> New return
-            </.button>
-          </:actions>
-        </.header>
-
-        <.returns_tabs active={:customer} />
+        <div class="td-recipe td-list-page">
+          <.td_page_header
+            title="Customer returns"
+            subtitle="Stock your customers send back. Receive it, inspect each item, then complete the return."
+          >
+            <:actions>
+              <.td_button
+                id="new-customer-return"
+                variant="primary"
+                glyph="plus"
+                patch={~p"/distributor/customer-returns/new"}
+                label="New customer return"
+              />
+            </:actions>
+          </.td_page_header>
+        </div>
 
         <.modal
           :if={@live_action == :new}
           id="customer-return-modal"
           show
           on_cancel={JS.patch(~p"/distributor/customer-returns")}
+          title="New customer return"
+          subtitle="Pick the customer and, if you can, the shipment it came from."
         >
-          <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">
-            Start a new return
-          </h2>
-          <div
-            role="radiogroup"
-            aria-label="Where this return comes from"
-            class="mt-4 mb-5 grid grid-cols-2 gap-0.5 rounded-full bg-thamani-stone p-0.5"
-          >
-            <button
-              type="button"
+          <.td_segmented>
+            <.td_segment
               id="return-source-shipment"
-              role="radio"
-              aria-checked={to_string(@return_source == "shipment")}
+              label="From a shipment"
+              active={@return_source == "shipment"}
               phx-click="switch_return_source"
               phx-value-source="shipment"
-              class={[
-                "inline-flex h-8 items-center justify-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent",
-                @return_source == "shipment" && "bg-thamani-forest text-white",
-                @return_source != "shipment" && "text-thamani-pewter hover:text-thamani-forest"
-              ]}
-            >
-              From a shipment
-            </button>
-            <button
-              type="button"
+            />
+            <.td_segment
               id="return-source-customer"
-              role="radio"
-              aria-checked={to_string(@return_source == "customer")}
+              label="No shipment on record"
+              active={@return_source == "customer"}
               phx-click="switch_return_source"
               phx-value-source="customer"
-              class={[
-                "inline-flex h-8 items-center justify-center rounded-full px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent",
-                @return_source == "customer" && "bg-thamani-forest text-white",
-                @return_source != "customer" && "text-thamani-pewter hover:text-thamani-forest"
-              ]}
-            >
-              No shipment on record
-            </button>
-          </div>
+            />
+          </.td_segmented>
           <form
             :if={@return_source == "shipment" and is_nil(@selected_shipment)}
             id="shipment-search-form"
@@ -1197,7 +1288,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
             <div
               :if={@shipment_matches != []}
               id="shipment-matches"
-              class="mt-1 overflow-hidden rounded-lg border border-thamani-stone bg-white"
+              class="mt-1 overflow-hidden rounded-lg border border-thamani-stone bg-td-surface"
             >
               <button
                 :for={shipment <- @shipment_matches}
@@ -1268,7 +1359,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               <div
                 :if={@customer_matches != []}
                 id="customer-matches"
-                class="mt-1 overflow-hidden rounded-lg border border-thamani-stone bg-white"
+                class="mt-1 overflow-hidden rounded-lg border border-thamani-stone bg-td-surface"
               >
                 <button
                   :for={customer <- @customer_matches}
@@ -1319,7 +1410,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
             <% end %>
             <div
               id="return-documents"
-              class="mb-3 rounded-xl border border-dashed border-thamani-mist bg-white px-3 py-3"
+              class="mb-3 rounded-xl border border-dashed border-td-hairline bg-td-surface px-3 py-3"
               phx-drop-target={@uploads.return_documents.ref}
             >
               <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1329,8 +1420,8 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
                     PDF, JPG, or PNG, up to 5MB each. Up to 8 files.
                   </p>
                 </div>
-                <label class="group inline-flex cursor-pointer items-center rounded-full border border-thamani-forest bg-white px-4 py-1.5 text-xs font-semibold transition-colors hover:bg-thamani-forest">
-                  <span class="text-thamani-forest group-hover:text-white">Choose files</span>
+                <label class="group inline-flex cursor-pointer items-center rounded-full border border-thamani-forest bg-td-surface px-4 py-1.5 text-xs font-semibold transition-colors hover:bg-thamani-forest">
+                  <span class="text-thamani-forest group-hover:text-thamani-on-accent">Choose files</span>
                   <.live_file_input upload={@uploads.return_documents} class="sr-only" />
                 </label>
               </div>
@@ -1396,38 +1487,89 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
           </.form>
         </.modal>
 
-        <.table
-          id="customer-returns"
-          rows={@streams.returns}
-          row_click={fn {_id, customer_return} -> open_return(customer_return) end}
-        >
-          <:col :let={{_id, customer_return}} label="Return">
-            <div class="min-w-0">
-              <p class="font-medium text-thamani-forest">{customer_return.customer.name}</p>
-              <p class="text-xs tabular-nums text-thamani-pewter">Return #{customer_return.id}</p>
+        <div class="td-list-page" id="customer-returns-page">
+          <nav class="td-tabs" aria-label="Customer return status">
+            <.td_tab
+              id="cr-tab-all"
+              label="All"
+              count={length(@returns)}
+              active={@cr_status == ""}
+              patch={~p"/distributor/customer-returns"}
+            />
+            <.td_tab
+              :for={
+                {status, label} <- [
+                  {"draft", "Draft"},
+                  {"received", "Received"},
+                  {"inspected", "Inspected"},
+                  {"completed", "Completed"}
+                ]
+              }
+              id={"cr-tab-#{status}"}
+              label={label}
+              count={Enum.count(@returns, &(Atom.to_string(&1.status) == status))}
+              active={@cr_status == status}
+              patch={~p"/distributor/customer-returns?#{%{status: status}}"}
+            />
+          </nav>
+          <% shown =
+            Enum.filter(@returns, &(@cr_status == "" or Atom.to_string(&1.status) == @cr_status)) %>
+          <div :if={shown == []} id="customer-returns-empty" class="td-pad td-empty-wrap">
+            <div class="td-card td-empty-card">
+              <%= if @returns == [] do %>
+                <p class="td-empty-title">No customer returns yet</p>
+                <p class="td-note">Start a return when a customer sends stock back.</p>
+                <.td_button
+                  id="customer-returns-empty-new"
+                  variant="primary"
+                  patch={~p"/distributor/customer-returns/new"}
+                  label="New customer return"
+                />
+              <% else %>
+                <p class="td-empty-title">Nothing here</p>
+                <p class="td-note">No returns are at this step right now.</p>
+                <.td_button patch={~p"/distributor/customer-returns"} label="Show all" />
+              <% end %>
             </div>
-          </:col>
-          <:col :let={{_id, customer_return}} label="Status" mobile="aside">
-            <.status_badge status={customer_return.status} />
-          </:col>
-          <:col :let={{_id, customer_return}} label="Site">
-            <span class="text-sm">{customer_return.site.name}</span>
-          </:col>
-          <:col :let={{_id, customer_return}} label="Reason" tablet="hidden">
-            {reason_label(customer_return.reason)}
-          </:col>
-          <:col :let={{_id, customer_return}} label="Items">
-            <span class="tabular-nums">{item_count(customer_return.items)}</span>
-          </:col>
-          <:col :let={{_id, customer_return}} label="Updated" mobile="hidden">
-            <span class="text-xs text-thamani-pewter">{date_time(customer_return.updated_at)}</span>
-          </:col>
-          <:empty_state>
-            <.blank_state icon="hero-arrow-uturn-left" title="No customer returns yet">
-              Start a return when a customer sends stock back.
-            </.blank_state>
-          </:empty_state>
-        </.table>
+          </div>
+          <div class="td-list-table" hidden={shown == []}>
+            <table class="td-rows">
+              <thead>
+                <tr>
+                  <th>Return</th>
+                  <th>Customer</th>
+                  <th>From order</th>
+                  <th>Reason</th>
+                  <th class="is-num">Items</th>
+                  <th>Status</th>
+                  <th>Updated (EAT)</th>
+                </tr>
+              </thead>
+              <tbody id="customer-returns">
+                <tr
+                  :for={customer_return <- shown}
+                  id={"returns-#{customer_return.id}"}
+                  class="is-link"
+                  phx-click={open_return(customer_return)}
+                >
+                  <td>
+                    <b>Return #{customer_return.id}</b><span class="td-sub td-s12">{customer_return.site.name}</span>
+                  </td>
+                  <td>{customer_return.customer.name}</td>
+                  <td>
+                    {(customer_return.shipment &&
+                        (customer_return.shipment.order_number || customer_return.shipment.reference)) ||
+                      "—"}
+                  </td>
+                  <td>{reason_label(customer_return.reason)}</td>
+                  <td class="is-num">{item_count(customer_return.items)}</td>
+                  <td><.status_badge status={customer_return.status} /></td>
+                  <td>{ThamaniDawaWeb.TimeFormat.datetime(customer_return.updated_at)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
         <.modal
           :if={customer_return = detail_return(@returns, @detail_id)}

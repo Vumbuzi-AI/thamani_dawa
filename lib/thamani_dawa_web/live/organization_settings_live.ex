@@ -28,6 +28,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign(:organization, organization)
      |> assign(:gln_check, :idle)
      |> assign(:gln_check_value, nil)
+     |> assign(:remove_prefix, nil)
      |> assign(
        :form,
        to_form(Organizations.change_organization_settings(organization), as: :organization)
@@ -84,6 +85,26 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     end
   end
 
+  def handle_event("set_submission_mode", %{"mode" => mode}, socket)
+      when mode in ["automatic", "manual"] do
+    case Organizations.update_epcis_submission_mode(socket.assigns.organization, mode) do
+      {:ok, organization} ->
+        {:noreply,
+         socket
+         |> assign(:organization, organization)
+         |> put_flash(
+           :info,
+           if(mode == "automatic",
+             do: "EPCIS events will now be sent to PPB automatically.",
+             else: "EPCIS events will now wait as pending until you approve and send them."
+           )
+         )}
+
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "Couldn't update the EPCIS submission mode.")}
+    end
+  end
+
   def handle_event("add_gs1_prefix", %{"organization_gs1_prefix" => params}, socket) do
     case Organizations.add_gs1_prefix(socket.assigns.organization, params) do
       {:ok, _prefix} ->
@@ -117,16 +138,27 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     end
   end
 
-  def handle_event("delete_gs1_prefix", %{"id" => id}, socket) do
-    case find_prefix(socket, id) do
+  def handle_event("ask_remove_prefix", %{"id" => id}, socket) do
+    {:noreply, assign(socket, :remove_prefix, find_prefix(socket, id))}
+  end
+
+  def handle_event("cancel_remove_prefix", _params, socket) do
+    {:noreply, assign(socket, :remove_prefix, nil)}
+  end
+
+  def handle_event("confirm_remove_prefix", _params, socket) do
+    case socket.assigns.remove_prefix do
       %OrganizationGs1Prefix{} = prefix ->
         {:ok, _} = Organizations.delete_gs1_prefix(prefix)
 
         {:noreply,
-         socket |> put_flash(:info, "GS1 company prefix removed.") |> assign_gs1_prefixes()}
+         socket
+         |> assign(:remove_prefix, nil)
+         |> put_flash(:info, "GS1 company prefix removed.")
+         |> assign_gs1_prefixes()}
 
-      nil ->
-        {:noreply, socket}
+      _ ->
+        {:noreply, assign(socket, :remove_prefix, nil)}
     end
   end
 
@@ -216,6 +248,11 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     Enum.map_join(organization.operating_models, ", ", &Phoenix.Naming.humanize/1)
   end
 
+  defp manufacturer_organization?(%{operating_models: models}) when is_list(models),
+    do: :manufacturer in models
+
+  defp manufacturer_organization?(_organization), do: false
+
   defp assign_gs1_prefixes(socket) do
     assign(
       socket,
@@ -258,13 +295,13 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   defp status_label(:not_set), do: "Not set"
   defp status_label(:pending), do: "Pending verification"
 
-  defp status_class(status) when status in [:verified], do: "text-green-700"
+  defp status_tone(:verified), do: "success"
 
-  defp status_class(status)
+  defp status_tone(status)
        when status in [:not_found, :unavailable, :invalid_check_digit, :inactive],
-       do: "text-amber-700"
+       do: "warning"
 
-  defp status_class(_status), do: "text-thamani-pewter"
+  defp status_tone(_status), do: "neutral"
 
   attr :portal, :atom, required: true
   attr :flash, :map, required: true
@@ -312,203 +349,205 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
       current_scope={@current_scope}
       current_path={@current_path}
     >
-      <.header icon="hero-cog-6-tooth">
-        Organization settings
-        <:subtitle>
-          Your organization's identity and the GS1 identifiers it issues or reports under.
-        </:subtitle>
-      </.header>
-
-      <.form
-        for={@form}
-        id="distributor-gs1-settings-form"
-        phx-change="validate"
-        phx-submit="save"
-        class="mt-6 overflow-hidden rounded-2xl border border-thamani-stone bg-white shadow-sm"
+      <.td_detail_page
+        title="Organization settings"
+        subtitle="GS1 prefixes, GLN and how this organization appears to trading partners."
       >
-        <div class="p-6 lg:p-8">
-          <section
-            class="border-b border-thamani-stone pb-8"
-            aria-labelledby="organization-details-heading"
-          >
-            <div class="mb-5">
-              <h2
-                id="organization-details-heading"
-                class="text-base font-semibold text-thamani-forest"
+        <:actions>
+          <.td_button
+            id="save-organization-settings"
+            type="submit"
+            form="distributor-gs1-settings-form"
+            variant="primary"
+            label="Save"
+          />
+        </:actions>
+        <:body>
+          <div class="td-pad is-account">
+            <.form
+              for={@form}
+              id="distributor-gs1-settings-form"
+              phx-change="validate"
+              phx-submit="save"
+              class="td-card"
+            >
+              <.td_card_header
+                title="Identity"
+                subtitle="Used on SSCCs, serials and EPCIS events."
+              />
+              <div class="td-card-body">
+                <div class="td-g2">
+                  <label class="td-field">
+                    <span class="td-field-label">Legal name</span>
+                    <span class="td-field-static">{@organization.name}</span>
+                  </label>
+                  <.td_input field={@form[:license_number]} label="License number" required />
+                  <label class="td-field">
+                    <span class="td-field-label">Operating model</span>
+                    <span class="td-field-static">{operating_models_label(@organization)}</span>
+                  </label>
+                  <.td_input
+                    field={@form[:gln]}
+                    label="Organization GLN"
+                    placeholder="13-digit Global Location Number"
+                    maxlength="13"
+                    inputmode="numeric"
+                  />
+                </div>
+                <label class="td-cb">
+                  <input type="hidden" name={@form[:vat_registered].name} value="false" />
+                  <input
+                    type="checkbox"
+                    id={@form[:vat_registered].id}
+                    name={@form[:vat_registered].name}
+                    value="true"
+                    checked={
+                      Phoenix.HTML.Form.normalize_value("checkbox", @form[:vat_registered].value)
+                    }
+                  /> VAT registered
+                </label>
+                <label :if={manufacturer_organization?(@organization)} class="td-cb">
+                  <input
+                    type="hidden"
+                    name={@form[:stock_serialization_enabled].name}
+                    value="false"
+                  />
+                  <input
+                    type="checkbox"
+                    id="organization-stock-serialization-enabled"
+                    name={@form[:stock_serialization_enabled].name}
+                    value="true"
+                    checked={
+                      Phoenix.HTML.Form.normalize_value(
+                        "checkbox",
+                        @form[:stock_serialization_enabled].value
+                      )
+                    }
+                  /> Allow manufacturing for stock during serial generation
+                  <span class="td-hint">
+                    Off by default. This only controls the explicit “manufacturing for stock”
+                    choice in the serial wizard. Order and destination fields are optional either
+                    way; leaving them blank defers them to shipper and pallet creation.
+                  </span>
+                </label>
+                <p id="gs1-verification-status" class="td-hint">
+                  <.td_badge
+                    tone={status_tone(gln_status(@organization, @gln_check))}
+                    label={status_label(gln_status(@organization, @gln_check))}
+                  />
+                  <span :if={matched_name(@gln_check)}>Matches {matched_name(@gln_check)}</span>
+                </p>
+              </div>
+            </.form>
+
+            <section class="td-card">
+              <.td_card_header
+                title="GS1 company prefixes"
+                subtitle="Used to build GTINs and SSCCs. The primary prefix is the one new identifiers are issued under."
+              />
+              <table :if={@organization_gs1_prefixes != []} id="gs1-prefixes-list" class="td-rows">
+                <thead>
+                  <tr>
+                    <th>Prefix</th>
+                    <th>Status</th>
+                    <th><span class="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr :for={prefix <- @organization_gs1_prefixes} id={"gs1-prefix-#{prefix.id}"}>
+                    <td>
+                      <span class="td-mono">{prefix.prefix}</span>
+                      <.td_badge :if={prefix.is_primary} tone="neutral" label="Primary" />
+                    </td>
+                    <td>
+                      <.td_badge
+                        tone={status_tone(prefix_status(prefix))}
+                        label={status_label(prefix_status(prefix))}
+                      />
+                    </td>
+                    <td class="td-row-actions">
+                      <.td_button
+                        :if={!prefix.is_primary}
+                        type="button"
+                        variant="secondary"
+                        label="Make primary"
+                        phx-click="set_primary_gs1_prefix"
+                        phx-value-id={prefix.id}
+                      />
+                      <.td_button
+                        type="button"
+                        variant="danger"
+                        label="Remove"
+                        phx-click="ask_remove_prefix"
+                        phx-value-id={prefix.id}
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <p :if={@organization_gs1_prefixes == []} class="td-card-body td-note">
+                No GS1 company prefixes yet.
+              </p>
+              <.form
+                for={@add_prefix_form}
+                id="add-gs1-prefix-form"
+                phx-submit="add_gs1_prefix"
+                class="td-card-body is-row"
               >
-                Organization details
-              </h2>
-              <p class="mt-1 text-sm text-thamani-pewter">
-                Business identity and statutory information.
-              </p>
-            </div>
-
-            <div class="grid gap-x-7 lg:grid-cols-2">
-              <div>
-                <span class="thamani-label">Name</span>
-                <div class="flex min-h-11 items-center rounded-lg border border-thamani-border-nav bg-thamani-canvas px-3.5 text-sm font-medium text-thamani-forest">
-                  {@organization.name}
-                </div>
-              </div>
-              <.input field={@form[:license_number]} label="License number" required />
-              <div>
-                <span class="thamani-label">Operating model</span>
-                <div class="flex min-h-11 items-center rounded-lg border border-thamani-border-nav bg-thamani-canvas px-3.5 text-sm font-medium text-thamani-forest">
-                  {operating_models_label(@organization)}
-                </div>
-              </div>
-              <div class="flex items-center pt-2 lg:pt-7">
-                <.input
-                  field={@form[:vat_registered]}
-                  type="checkbox"
-                  label="VAT registered"
-                  class="relative h-7 w-12 shrink-0 cursor-pointer appearance-none rounded-full bg-slate-300 transition-colors before:absolute before:left-1 before:top-1 before:size-5 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-thamani-forest checked:before:translate-x-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent focus-visible:ring-offset-2"
-                />
-              </div>
-            </div>
-          </section>
-
-          <section
-            class="pt-8"
-            aria-labelledby="gs1-identifiers-heading"
-          >
-            <div class="mb-5">
-              <h2 id="gs1-identifiers-heading" class="text-base font-semibold text-thamani-forest">
-                GS1 identifiers
-              </h2>
-              <p class="mt-1 text-sm leading-5 text-thamani-pewter">
-                Used for globally unique logistics identifiers and organization-level events.
-              </p>
-            </div>
-
-            <div class="grid gap-x-7 lg:grid-cols-2">
-              <div class="relative">
-                <.input
-                  field={@form[:gln]}
-                  label="Organization GLN (optional)"
-                  placeholder="13-digit Global Location Number"
-                  maxlength="13"
+                <.td_input
+                  field={@add_prefix_form[:prefix]}
+                  label="Add a GS1 company prefix"
+                  placeholder="e.g. 0614141"
+                  maxlength="10"
                   inputmode="numeric"
                 />
-                <.icon
-                  :if={@gln_check == :checking}
-                  name="hero-arrow-path"
-                  class="absolute right-3 top-10 size-5 animate-spin text-thamani-pewter"
-                />
-                <.icon
-                  :if={gln_status(@organization, @gln_check) == :verified}
-                  name="hero-check"
-                  class="absolute right-3 top-10 size-5 text-green-700"
-                />
-              </div>
-            </div>
+                <.td_button type="submit" variant="primary" label="Add prefix" />
+              </.form>
+            </section>
 
-            <div
-              id="gs1-verification-status"
-              class="mt-3 grid gap-1.5 rounded-xl bg-thamani-canvas px-4 py-3 text-xs leading-5 sm:grid-cols-2"
-            >
-              <p>
-                Organization GLN:
-                <span class={status_class(gln_status(@organization, @gln_check))}>
-                  {status_label(gln_status(@organization, @gln_check))}
-                </span>
-                <span :if={matched_name(@gln_check)} class="text-thamani-pewter">
-                  · matches {matched_name(@gln_check)}
-                </span>
-              </p>
-            </div>
-          </section>
-        </div>
-
-        <div class="flex justify-end border-t border-thamani-stone bg-thamani-canvas/40 px-6 py-4 lg:px-8">
-          <.button id="save-organization-settings" variant="primary" class="min-w-40">Save changes</.button>
-        </div>
-      </.form>
-
-      <section
-        class="mt-6 overflow-hidden rounded-2xl border border-thamani-stone bg-white shadow-sm"
-        aria-labelledby="gs1-prefixes-heading"
-      >
-        <div class="p-6 lg:p-8">
-          <div class="mb-5">
-            <h2 id="gs1-prefixes-heading" class="text-base font-semibold text-thamani-forest">
-              GS1 company prefixes
-            </h2>
-            <p class="mt-1 text-sm leading-5 text-thamani-pewter">
-              Used to build GTINs and SSCCs. The primary prefix is the one new identifiers are issued under.
-            </p>
-          </div>
-
-          <ul
-            :if={@organization_gs1_prefixes != []}
-            id="gs1-prefixes-list"
-            class="divide-y divide-thamani-stone rounded-xl border border-thamani-stone"
-          >
-            <li
-              :for={prefix <- @organization_gs1_prefixes}
-              class="flex items-center justify-between gap-4 px-4 py-3"
-            >
-              <div>
-                <p class="font-mono text-sm font-medium text-thamani-forest">
-                  {prefix.prefix}
-                  <span
-                    :if={prefix.is_primary}
-                    class="ml-2 rounded-full bg-thamani-lime px-2 py-0.5 text-xs font-semibold text-thamani-forest"
-                  >
-                    Primary
-                  </span>
-                </p>
-                <p class="mt-0.5 text-xs">
-                  <span class={status_class(prefix_status(prefix))}>
-                    {status_label(prefix_status(prefix))}
-                  </span>
-                </p>
-              </div>
-              <div class="flex items-center gap-2">
-                <.button
-                  :if={!prefix.is_primary}
-                  type="button"
-                  variant="ghost-edit"
-                  phx-click="set_primary_gs1_prefix"
-                  phx-value-id={prefix.id}
-                >
-                  Make primary
-                </.button>
-                <.button
-                  type="button"
-                  variant="ghost-delete"
-                  phx-click="delete_gs1_prefix"
-                  phx-value-id={prefix.id}
-                  data-confirm="Remove this GS1 company prefix?"
-                >
-                  Remove
-                </.button>
-              </div>
-            </li>
-          </ul>
-          <p :if={@organization_gs1_prefixes == []} class="text-sm text-thamani-pewter">
-            No GS1 company prefixes yet.
-          </p>
-
-          <.form
-            for={@add_prefix_form}
-            id="add-gs1-prefix-form"
-            phx-submit="add_gs1_prefix"
-            class="mt-5 flex items-end gap-3"
-          >
-            <div class="flex-1">
-              <.input
-                field={@add_prefix_form[:prefix]}
-                label="Add a GS1 company prefix"
-                placeholder="e.g. 0614141"
-                maxlength="10"
-                inputmode="numeric"
+            <section id="epcis-submission-settings" class="td-card">
+              <.td_card_header
+                title="How events are sent"
+                subtitle={
+                  if @organization.epcis_submission_mode == :automatic,
+                    do: "Events go to PPB as soon as they are queued.",
+                    else: "Events stay pending until someone approves and sends them."
+                }
               />
-            </div>
-            <.button variant="primary" class="h-11">Add prefix</.button>
-          </.form>
-        </div>
-      </section>
+              <div class="td-tnt-controls">
+                <.td_segmented>
+                  <.td_segment
+                    id="settings-epcis-mode-automatic"
+                    label="Automatic"
+                    active={@organization.epcis_submission_mode == :automatic}
+                    phx-click="set_submission_mode"
+                    phx-value-mode="automatic"
+                    aria-pressed={to_string(@organization.epcis_submission_mode == :automatic)}
+                  />
+                  <.td_segment
+                    id="settings-epcis-mode-manual"
+                    label="Manual"
+                    active={@organization.epcis_submission_mode == :manual}
+                    phx-click="set_submission_mode"
+                    phx-value-mode="manual"
+                    aria-pressed={to_string(@organization.epcis_submission_mode == :manual)}
+                  />
+                </.td_segmented>
+              </div>
+            </section>
+          </div>
+        </:body>
+      </.td_detail_page>
+
+      <.td_confirm
+        :if={@remove_prefix}
+        id="remove-gs1-prefix-modal"
+        title={"Remove prefix #{@remove_prefix.prefix}?"}
+        body="New GTINs and SSCCs will not be issued under this prefix. Existing identifiers stay as they are."
+        confirm="Remove prefix"
+        confirm_click="confirm_remove_prefix"
+        on_cancel={JS.push("cancel_remove_prefix")}
+      />
     </.settings_shell>
     """
   end

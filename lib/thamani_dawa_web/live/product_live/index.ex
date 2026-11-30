@@ -9,7 +9,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
   alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Sites
 
-  @default_filters %{category: "", is_otc: false, is_dangerous_drug: false}
+  @default_filters %{category: "", status: ""}
   @max_import_file_size 5_000_000
   @import_preview_limit 10
   @onboarding_catalog_page_size 7
@@ -45,6 +45,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
+    organization = Organizations.get_organization!(organization_id)
 
     {:ok,
      socket
@@ -52,6 +53,9 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
      |> assign(:filters, @default_filters)
      |> assign(:units, @units)
      |> assign(:lab_enabled, Sites.lab_enabled?(organization_id))
+     |> assign(:gs1_configured?, gs1_configured?(organization))
+     |> assign(:syncing?, false)
+     |> assign(:sync_error, nil)
      |> assign(:page, 1)
      |> assign(:page_info, %{page_number: 1, total_pages: 1, total_entries: 0})
      |> assign(:show_onboarding_product_form?, false)
@@ -134,14 +138,16 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
     {:noreply, socket |> assign(:search, search) |> assign(:page, 1) |> reload_products()}
   end
 
-  def handle_event("apply_filters", %{"filters" => filter_params}, socket) do
-    filters = %{
-      category: Map.get(filter_params, "category", ""),
-      is_otc: Map.get(filter_params, "is_otc") == "true",
-      is_dangerous_drug: Map.get(filter_params, "is_dangerous_drug") == "true"
-    }
-
-    {:noreply, socket |> assign(:filters, filters) |> assign(:page, 1) |> reload_products()}
+  def handle_event("set_filter", %{"field" => field, "value" => value}, socket)
+      when field in ["category", "status"] do
+    {:noreply,
+     socket
+     |> assign(
+       :filters,
+       Map.put(socket.assigns.filters, String.to_existing_atom(field), value || "")
+     )
+     |> assign(:page, 1)
+     |> reload_products()}
   end
 
   def handle_event("clear_filters", _params, socket) do
@@ -149,28 +155,17 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
      socket |> assign(:filters, @default_filters) |> assign(:page, 1) |> reload_products()}
   end
 
-  def handle_event("clear_chip", %{"field" => "category"}, socket) do
-    {:noreply,
-     socket
-     |> assign(:filters, %{socket.assigns.filters | category: ""})
-     |> assign(:page, 1)
-     |> reload_products()}
+  def handle_event("sync_products", _params, %{assigns: %{syncing?: true}} = socket) do
+    {:noreply, socket}
   end
 
-  def handle_event("clear_chip", %{"field" => "is_otc"}, socket) do
-    {:noreply,
-     socket
-     |> assign(:filters, %{socket.assigns.filters | is_otc: false})
-     |> assign(:page, 1)
-     |> reload_products()}
-  end
+  def handle_event("sync_products", _params, socket) do
+    organization_id = socket.assigns.current_scope.organization_id
 
-  def handle_event("clear_chip", %{"field" => "is_dangerous_drug"}, socket) do
     {:noreply,
      socket
-     |> assign(:filters, %{socket.assigns.filters | is_dangerous_drug: false})
-     |> assign(:page, 1)
-     |> reload_products()}
+     |> assign(:syncing?, true)
+     |> start_async(:gs1_sync, fn -> Products.sync_from_gs1(organization_id) end)}
   end
 
   def handle_event("validate", %{"product" => attrs}, socket) do
@@ -441,6 +436,28 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
     {:noreply, assign(socket, :import_upload_error, "Couldn't read that file as CSV.")}
   end
 
+  def handle_async(:gs1_sync, {:ok, {:ok, count}}, socket) do
+    {:noreply,
+     socket
+     |> put_flash(
+       :info,
+       "Synced #{count} product#{if count == 1, do: "", else: "s"} from GS1."
+     )
+     |> assign(:sync_error, nil)
+     |> assign(:syncing?, false)
+     |> reload_products()}
+  end
+
+  def handle_async(:gs1_sync, {:ok, {:error, reason}}, socket) do
+    {:noreply,
+     socket |> assign(:syncing?, false) |> assign(:sync_error, sync_error_message(reason))}
+  end
+
+  def handle_async(:gs1_sync, {:exit, _reason}, socket) do
+    {:noreply,
+     socket |> assign(:syncing?, false) |> assign(:sync_error, sync_error_message(:unavailable))}
+  end
+
   def handle_async(:gtin_lookup, {:ok, {:ok, prefill}}, socket) do
     {:noreply,
      socket
@@ -545,8 +562,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
     opts = [
       search: search,
       category: filters.category,
-      is_otc: filters.is_otc,
-      is_dangerous_drug: filters.is_dangerous_drug
+      status: filters.status
     ]
 
     page_result = Products.list_products_paginated(organization_id, page, opts)
@@ -626,17 +642,22 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
   end
 
   defp active_filter_count(filters) do
-    Enum.count([filters.category != "", filters.is_otc, filters.is_dangerous_drug], & &1)
+    Enum.count([filters.category != "", filters.status != ""], & &1)
   end
 
-  defp filter_chips(filters) do
-    [
-      filters.category != "" && %{label: "Category: #{filters.category}", field: "category"},
-      filters.is_otc && %{label: "OTC", field: "is_otc"},
-      filters.is_dangerous_drug && %{label: "Dangerous drug", field: "is_dangerous_drug"}
-    ]
-    |> Enum.filter(& &1)
+  defp gs1_configured?(organization) do
+    last4 = organization.gs1_api_key_last4
+    is_binary(last4) and last4 != ""
   end
+
+  defp sync_error_message(:unconfigured),
+    do: "Add your GS1 API key in organization settings, then sync again."
+
+  defp sync_error_message(reason) when reason in [:unauthorized, :forbidden],
+    do: "GS1 rejected your API key. Check it in organization settings."
+
+  defp sync_error_message(_reason),
+    do: "Thamani couldn't reach GS1. Your products are unchanged. Try again in a moment."
 
   defp product_name(product), do: product.generic_name || product.brand_name || "(unnamed)"
 
@@ -797,9 +818,9 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
                   type="button"
                   phx-click="choose_inventory_mode"
                   phx-value-mode="manual"
-                  class="group flex flex-col items-start gap-3 rounded-2xl border-2 border-[var(--thamani-stone)] bg-white p-5 text-left transition-all hover:-translate-y-0.5 hover:border-[var(--thamani-forest)]"
+                  class="group flex flex-col items-start gap-3 rounded-2xl border-2 border-[var(--thamani-stone)] bg-td-surface p-5 text-left transition-all hover:-translate-y-0.5 hover:border-[var(--thamani-forest)]"
                 >
-                  <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--thamani-lime)_20%,white)] text-[var(--thamani-forest)]">
+                  <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--color-td-accent-tint)_20%,white)] text-[var(--thamani-forest)]">
                     <.icon name="hero-pencil-square" class="size-5" />
                   </span>
                   <span class="text-sm font-semibold text-thamani-forest">Add manually</span>
@@ -813,9 +834,9 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
                   type="button"
                   phx-click="choose_inventory_mode"
                   phx-value-mode="import"
-                  class="group flex flex-col items-start gap-3 rounded-2xl border-2 border-[var(--thamani-stone)] bg-white p-5 text-left transition-all hover:-translate-y-0.5 hover:border-[var(--thamani-forest)]"
+                  class="group flex flex-col items-start gap-3 rounded-2xl border-2 border-[var(--thamani-stone)] bg-td-surface p-5 text-left transition-all hover:-translate-y-0.5 hover:border-[var(--thamani-forest)]"
                 >
-                  <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--thamani-lime)_20%,white)] text-[var(--thamani-forest)]">
+                  <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--color-td-accent-tint)_20%,white)] text-[var(--thamani-forest)]">
                     <.icon name="hero-arrow-up-tray" class="size-5" />
                   </span>
                   <span class="text-sm font-semibold text-thamani-forest">Import from Excel</span>
@@ -847,7 +868,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
                   id="onboarding-open-product"
                   type="button"
                   phx-click="open_onboarding_product"
-                  class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-snow transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#10221e] hover:shadow-md"
+                  class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
                 >
                   <.icon name="hero-plus" class="mr-2 size-4" /> Add a product
                 </button>
@@ -858,7 +879,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
                 id="onboarding-products-empty"
                 class="mt-8 flex min-h-52 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--thamani-stone)] bg-transparent px-6 text-center"
               >
-                <span class="flex size-12 items-center justify-center rounded-2xl bg-white text-[var(--thamani-forest)] shadow-sm ring-1 ring-black/[0.04]">
+                <span class="flex size-12 items-center justify-center rounded-2xl bg-td-surface text-[var(--thamani-forest)] shadow-sm ring-1 ring-black/[0.04]">
                   <.icon name="hero-cube" class="size-6" />
                 </span>
                 <h3 class="mt-4 text-base font-semibold text-thamani-forest">No products yet</h3>
@@ -914,7 +935,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
                       phx-click="onboarding_product_page"
                       phx-value-page={@onboarding_product_page - 1}
                       disabled={@onboarding_product_page == 1}
-                      class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-thamani-stone bg-white px-3 text-xs font-medium text-thamani-forest transition-colors hover:border-thamani-forest disabled:cursor-not-allowed disabled:opacity-40"
+                      class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-thamani-stone bg-td-surface px-3 text-xs font-medium text-thamani-forest transition-colors hover:border-thamani-forest disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       <.icon name="hero-chevron-left" class="size-3.5" /> Previous
                     </button>
@@ -934,7 +955,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
                         @onboarding_product_page ==
                           onboarding_product_total_pages(@onboarding_products)
                       }
-                      class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-thamani-stone bg-white px-3 text-xs font-medium text-thamani-forest transition-colors hover:border-thamani-forest disabled:cursor-not-allowed disabled:opacity-40"
+                      class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-thamani-stone bg-td-surface px-3 text-xs font-medium text-thamani-forest transition-colors hover:border-thamani-forest disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       Next <.icon name="hero-chevron-right" class="size-3.5" />
                     </button>
@@ -979,7 +1000,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
           id="onboarding-product-continue"
           type="button"
           phx-click="continue_onboarding"
-          class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-snow transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#10221e] hover:shadow-lg"
+          class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
         >
           Continue <.icon name="hero-arrow-right" class="ml-3 size-4" />
         </button>
@@ -1016,180 +1037,232 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
 
   defp render_index(assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/products"}>
-      <.header icon="hero-cube">
-        Product catalog
-        <:subtitle>Search, filter, and manage your product catalog.</:subtitle>
-        <:actions>
-          <.button id="product-import-button" variant="ghost" navigate={~p"/org/products/import"}>
-            <.icon name="hero-arrow-up-tray" class="size-4" /> Import products
-          </.button>
-          <.button id="product-new-button" variant="primary" patch={~p"/org/products/new"}>
-            <.icon name="hero-plus" class="size-4" /> Add product
-          </.button>
-        </:actions>
-        <:toolbar>
-          <form phx-change="search" class="flex-1" id="search-form">
-            <.search_input
-              name="search"
-              value={@search}
-              placeholder="Search by name, GTIN, or category"
-            />
-          </form>
+    <Layouts.org_shell
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={~p"/org/products"}
+      crumb="Products"
+    >
+      <:tools>
+        <.td_button
+          :if={@gs1_configured?}
+          id="sync-org-products"
+          variant="secondary"
+          label={if @syncing?, do: "Syncing", else: "Sync from GS1"}
+          glyph="arrows-clockwise"
+          phx-click="sync_products"
+          phx-disable-with="Syncing"
+          disabled={@syncing?}
+          aria-busy={to_string(@syncing?)}
+          tip="Pull GTINs registered to this GS1 member account into the catalogue."
+          tip_align="end"
+        />
+        <.td_button
+          id="product-import-button"
+          variant="secondary"
+          label="Import products"
+          glyph="upload-simple"
+          navigate={~p"/org/products/import"}
+        />
+        <.td_button
+          id="product-new-button"
+          variant="primary"
+          label="Add product"
+          patch={~p"/org/products/new"}
+        >
+          <:icon><.td_icon name="plus" /></:icon>
+        </.td_button>
+      </:tools>
+      <:search>
+        <form phx-change="search" id="search-form" onsubmit="return false">
+          <.td_search
+            name="search"
+            value={@search}
+            placeholder="Search by name, GTIN, or category"
+            shortcut="⌘K"
+            phx-debounce="200"
+          />
+        </form>
+      </:search>
 
-          <.filter_drawer
-            id="products-filters"
-            title="Filter products"
-            apply_event="apply_filters"
-            active_count={active_filter_count(@filters)}
-          >
-            <:group label="Category">
-              <.input
-                type="select"
-                name="filters[category]"
-                value={@filters.category}
-                options={@categories}
-                prompt="All categories"
-              />
-            </:group>
-            <:group label="Flags">
-              <.input
-                type="checkbox"
-                name="filters[is_otc]"
-                value={@filters.is_otc}
-                label="Over-the-counter"
-              />
-              <.input
-                type="checkbox"
-                name="filters[is_dangerous_drug]"
-                value={@filters.is_dangerous_drug}
-                label="Dangerous drug"
-              />
-            </:group>
-            <:chip
-              :for={chip <- filter_chips(@filters)}
-              label={chip.label}
-              clear={JS.push("clear_chip", value: %{"field" => chip.field})}
-            />
-          </.filter_drawer>
-        </:toolbar>
-      </.header>
+      <section class="td-recipe td-list-page">
+        <.td_page_header title="Products" />
 
-      <.modal
-        :if={@live_action in [:new, :edit]}
-        id="product-modal"
-        show
-        on_cancel={
-          if @back_path == ~p"/org/products",
-            do: JS.patch(~p"/org/products"),
-            else: JS.navigate(@back_path)
-        }
-      >
-        <div class="space-y-6">
-          <div>
-            <h2 class="text-2xl font-medium tracking-tight text-thamani-forest mb-4">
-              {if @live_action == :new, do: "Add a product", else: "Edit product"}
-            </h2>
-          </div>
-
-          <.product_form_steps
-            gtin_step={@gtin_step}
-            gtin_search={@gtin_search}
-            gtin_lookup={@gtin_lookup}
-            live_action={@live_action}
-            lab_enabled={@lab_enabled}
-            categories={@categories}
-            units={@units}
-            form={@form}
+        <div class="td-toolbar">
+          <.td_filter_menu
+            id="products"
+            field="category"
+            label="Category"
+            value={@filters.category}
+            options={[{"", "Any"} | Enum.map(@categories, &{&1, &1})]}
+          />
+          <.td_filter_menu
+            id="products"
+            field="status"
+            label="Status"
+            value={@filters.status}
+            options={[{"", "Any"}, {"active", "Active"}, {"inactive", "Inactive"}]}
           />
         </div>
-      </.modal>
 
-      <.table
-        id="products"
-        rows={@streams.products}
-        mobile_columns={3}
-        row_click={fn {_id, row} -> JS.navigate(~p"/org/products/#{row.product.id}") end}
-      >
-        <:col :let={{_id, row}} label="Name">
-          <span class="hidden sm:inline">{product_name(row.product)}</span>
-          <span class="flex min-w-0 items-center gap-3.5 sm:hidden">
-            <span class="flex size-12 shrink-0 items-center justify-center rounded-xl bg-thamani-lime/30 text-thamani-forest ring-1 ring-thamani-stone">
-              <.icon name="hero-cube" class="size-6" />
-            </span>
-            <span class="min-w-0">
-              <span class="block truncate text-base font-semibold text-thamani-forest">
-                {product_name(row.product)}
-              </span>
-              <span class="mt-0.5 block truncate text-sm font-normal text-thamani-pewter">
-                {row.product.category || "Uncategorized"}
-              </span>
-            </span>
-          </span>
-        </:col>
-        <:col :let={{_id, row}} label="Category" mobile="hidden" tablet="hidden">
-          {row.product.category || "Uncategorized"}
-        </:col>
-        <:col :let={{_id, row}} label="GTIN">
-          <span class="tabular-nums">{row.product.gtin}</span>
-        </:col>
-        <:col :let={{_id, row}} label="Org-wide stock">
-          <span
-            id={"stock-total-#{row.product.id}"}
-            aria-label={"#{row.total_stock} #{uom_label(row.total_stock, row.product.uom)} in stock"}
-            class={[
-              "inline-flex items-center tabular-nums",
-              row.total_stock == 0 && "font-medium text-red-700"
-            ]}
-          >
-            {row.total_stock} {uom_label(row.total_stock, row.product.uom)}
-          </span>
-        </:col>
-        <:col :let={{_id, row}} label="Batches" tablet="hidden">
-          <span class="tabular-nums">{row.batch_count}</span>
-        </:col>
-        <:col :let={{_id, row}} label="Status" mobile="aside">
-          <span class="flex flex-col items-end gap-1.5 sm:items-start">
-            <.status_badge status={if row.product.is_active, do: :active, else: :inactive} />
-          </span>
-        </:col>
-        <:action :let={{_id, row}}>
-          <.button
-            variant="primary"
-            navigate={~p"/org/products/#{row.product.id}/batches/new"}
-            class="min-h-10 gap-2 px-4 py-2 text-sm"
-            id={"btn-add-stock-#{row.product.id}"}
-          >
-            <.icon name="hero-plus" class="size-4" /> Add stock
-          </.button>
-        </:action>
-        <:action :let={{_id, row}}>
-          <.button
-            variant="ghost-edit"
-            patch={~p"/org/products/#{row.product.id}/edit"}
-            class="min-h-10 gap-2 px-4 py-2 text-sm"
-            id={"btn-edit-#{row.product.id}"}
-          >
-            <.icon name="hero-pencil-square" class="size-4" /> Edit
-          </.button>
-        </:action>
-        <:empty_state>
-          <.blank_state
-            icon="hero-cube"
-            title={
-              if @search != "" or active_filter_count(@filters) > 0,
-                do: "No products match your search or filters",
-                else: "No products yet"
-            }
-          >
-            {if @search != "" or active_filter_count(@filters) > 0,
-              do: "Try a different search term, or clear the applied filters.",
-              else: "Products you add will appear here."}
-          </.blank_state>
-        </:empty_state>
-      </.table>
+        <.modal
+          :if={@live_action in [:new, :edit]}
+          id="product-modal"
+          show
+          on_cancel={
+            if @back_path == ~p"/org/products",
+              do: JS.patch(~p"/org/products"),
+              else: JS.navigate(@back_path)
+          }
+        >
+          <div class="space-y-6">
+            <div>
+              <h2 class="text-2xl font-medium tracking-tight text-thamani-forest mb-4">
+                {if @live_action == :new, do: "Add a product", else: "Edit product"}
+              </h2>
+            </div>
 
-      <.pagination page={@page_info} path={~p"/org/products"} />
+            <.product_form_steps
+              gtin_step={@gtin_step}
+              gtin_search={@gtin_search}
+              gtin_lookup={@gtin_lookup}
+              live_action={@live_action}
+              lab_enabled={@lab_enabled}
+              categories={@categories}
+              units={@units}
+              form={@form}
+            />
+          </div>
+        </.modal>
+
+        <div :if={@sync_error} id="products-sync-error" class="td-ban is-danger mb-3">
+          <.td_icon name="warning-circle" class="size-4" />
+          <span><b>Sync failed.</b> {@sync_error}</span>
+          <.td_button
+            id="retry-sync-products"
+            label={if @syncing?, do: "Syncing", else: "Retry sync"}
+            glyph="arrows-clockwise"
+            phx-click="sync_products"
+            phx-disable-with="Syncing"
+            disabled={@syncing?}
+            aria-busy={to_string(@syncing?)}
+          />
+        </div>
+
+        <div
+          :if={@page_info.total_entries == 0}
+          id="products-empty"
+          class="td-pad td-empty-wrap"
+        >
+          <div class="td-card td-empty-card">
+            <%= if @search != "" or active_filter_count(@filters) > 0 do %>
+              <p class="td-empty-title">No products match</p>
+              <p class="td-note">Try a different search, or clear the applied filters.</p>
+              <button
+                type="button"
+                id="products-clear-filters"
+                class="td-btn is-secondary"
+                phx-click="clear_filters"
+              >
+                Clear filters
+              </button>
+            <% else %>
+              <p class="td-empty-title">No products yet</p>
+              <%= if @gs1_configured? do %>
+                <p class="td-note">
+                  <%= if @syncing? do %>
+                    Syncing products from GS1.
+                  <% else %>
+                    Products come from your GS1 member account. Sync to bring in your GTINs, or add one by hand.
+                  <% end %>
+                </p>
+                <.td_button
+                  id="products-empty-sync"
+                  variant="primary"
+                  glyph="arrows-clockwise"
+                  label={if @syncing?, do: "Syncing", else: "Sync from GS1"}
+                  phx-click="sync_products"
+                  phx-disable-with="Syncing"
+                  disabled={@syncing?}
+                  aria-busy={to_string(@syncing?)}
+                />
+                <.td_button
+                  id="products-empty-new"
+                  variant="secondary"
+                  label="Add product"
+                  patch={~p"/org/products/new"}
+                />
+              <% else %>
+                <p class="td-note">Products you add will appear here.</p>
+                <.td_button
+                  id="products-empty-new"
+                  variant="secondary"
+                  label="Add product"
+                  patch={~p"/org/products/new"}
+                />
+              <% end %>
+            <% end %>
+          </div>
+        </div>
+
+        <table class="td-rows">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Category</th>
+              <th>GTIN</th>
+              <th class="is-num">Org-wide stock</th>
+              <th class="is-num">Batches</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="products" phx-update="stream">
+            <tr
+              :for={{id, row} <- @streams.products}
+              id={id}
+              phx-click={JS.navigate(~p"/org/products/#{row.product.id}")}
+              class="td-row-link"
+            >
+              <td data-label="Name">{product_name(row.product)}</td>
+              <td data-label="Category">{row.product.category || "Uncategorized"}</td>
+              <td data-label="GTIN" class="is-num">{row.product.gtin}</td>
+              <td data-label="Org-wide stock" class="is-num">
+                <span
+                  id={"stock-total-#{row.product.id}"}
+                  aria-label={"#{row.total_stock} #{uom_label(row.total_stock, row.product.uom)} in stock"}
+                  class={row.total_stock == 0 && "td-danger"}
+                >
+                  {row.total_stock} {uom_label(row.total_stock, row.product.uom)}
+                </span>
+              </td>
+              <td data-label="Batches" class="is-num">{row.batch_count}</td>
+              <td data-label="Status">
+                <.status_badge status={if row.product.is_active, do: :active, else: :inactive} />
+              </td>
+              <td>
+                <div class="td-row-actions" onclick="event.stopPropagation()">
+                  <.td_button
+                    id={"btn-add-stock-#{row.product.id}"}
+                    variant="primary"
+                    size="md"
+                    label="Add stock"
+                    navigate={~p"/org/products/#{row.product.id}/batches/new"}
+                  />
+                  <.td_button
+                    id={"btn-edit-#{row.product.id}"}
+                    variant="secondary"
+                    label="Edit"
+                    patch={~p"/org/products/#{row.product.id}/edit"}
+                  />
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <.pagination page={@page_info} path={~p"/org/products"} />
+      </section>
     </Layouts.org_shell>
     """
   end
@@ -1206,8 +1279,8 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
   defp product_form_steps(assigns) do
     ~H"""
     <div :if={@gtin_step == :scan} id="gtin-scan-step" class="space-y-4">
-      <div class="bg-slate-50 rounded-lg p-4">
-        <p class="text-sm text-slate-600 mb-4">
+      <div class="bg-td-wash rounded-lg p-4">
+        <p class="text-sm text-td-ink-2 mb-4">
           <span class="font-medium">Scan or enter the product's GTIN</span>
           to automatically fill in product details, or skip to enter everything manually.
         </p>
@@ -1272,10 +1345,17 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
         class="rounded-lg border p-3"
         style={
           case @gtin_lookup do
-            :searching -> "background-color: #F0F9FF; border-color: #E0F2FE;"
-            {:found, _} -> "background-color: #F0FDF4; border-color: #BBF7D0;"
-            {:error, _} -> "background-color: #FEF2F2; border-color: #FECACA;"
-            _ -> ""
+            :searching ->
+              "background-color: var(--color-td-info-tint); border-color: var(--color-td-info-line);"
+
+            {:found, _} ->
+              "background-color: var(--color-td-success-tint); border-color: var(--color-td-success-line);"
+
+            {:error, _} ->
+              "background-color: var(--color-td-danger-tint); border-color: var(--color-td-danger-line);"
+
+            _ ->
+              ""
           end
         }
       >
@@ -1304,8 +1384,8 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
             class="text-sm"
             style={
               if elem(message, 0) == :info,
-                do: "color: #16a34a; font-weight: 500;",
-                else: "color: #92400e;"
+                do: "color: var(--color-td-success); font-weight: 500;",
+                else: "color: var(--color-td-warning);"
             }
           >
             {elem(message, 1)}
@@ -1328,10 +1408,10 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
 
         <div class="space-y-2">
           <label class="block">
-            <span class="text-sm font-medium text-slate-700">
+            <span class="text-sm font-medium text-td-ink">
               Product Name <span class="text-red-500">*</span>
             </span>
-            <span class="text-xs text-slate-500 ml-1">(at least generic or brand name)</span>
+            <span class="text-xs text-td-ink-2 ml-1">(at least generic or brand name)</span>
           </label>
           <div class="grid grid-cols-2 gap-4">
             <.input
@@ -1533,10 +1613,10 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
           class="flex flex-col gap-4"
         >
           <div
-            class="group relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-thamani-stone bg-thamani-snow px-8 py-12 text-center transition-colors hover:border-thamani-forest/40 hover:bg-thamani-canvas"
+            class="group relative flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-thamani-stone bg-thamani-surface px-8 py-12 text-center transition-colors hover:border-thamani-forest/40 hover:bg-thamani-canvas"
             phx-drop-target={@uploads.onboarding_csv_file.ref}
           >
-            <span class="flex size-12 items-center justify-center rounded-full bg-thamani-lime/30 text-thamani-forest">
+            <span class="flex size-12 items-center justify-center rounded-full bg-td-accent-tint text-thamani-forest">
               <.icon name="hero-arrow-up-tray" class="size-6" />
             </span>
             <div>
@@ -1553,7 +1633,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
             />
 
             <div :for={entry <- @uploads.onboarding_csv_file.entries} class="w-full text-left">
-              <div class="flex items-center justify-between rounded-lg border border-thamani-stone bg-white px-3 py-2">
+              <div class="flex items-center justify-between rounded-lg border border-thamani-stone bg-td-surface px-3 py-2">
                 <span class="flex items-center gap-2 truncate text-sm text-thamani-forest">
                   <.icon name="hero-document-text" class="size-4 shrink-0 text-thamani-forest/70" />
                   {entry.client_name}
@@ -1589,7 +1669,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
 
         <div class="flex items-center justify-between gap-4 rounded-xl bg-thamani-stone/40 p-4">
           <div class="flex items-center gap-3">
-            <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white text-thamani-forest ring-1 ring-thamani-stone">
+            <span class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-td-surface text-thamani-forest ring-1 ring-thamani-stone">
               <.icon name="hero-table-cells" class="size-5" />
             </span>
             <div>
@@ -1622,7 +1702,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
             {length(@rows)} rows &bull; {length(@headers)} columns
           </p>
 
-          <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone bg-white">
+          <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone bg-td-surface">
             <table class="text-xs">
               <thead class="bg-thamani-stone/40 text-left font-medium text-thamani-forest">
                 <tr>
@@ -1654,7 +1734,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
                   <th class="px-4 py-2.5">Column from your file</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-thamani-stone bg-white">
+              <tbody class="divide-y divide-thamani-stone bg-td-surface">
                 <tr :for={field <- Importer.fields()}>
                   <td class="px-4 py-2.5 text-sm font-medium text-thamani-forest">
                     {field.label}
@@ -1762,7 +1842,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
                   <th class="px-3 py-2">Issue</th>
                 </tr>
               </thead>
-              <tbody id="onboarding-import-issue-rows" class="divide-y divide-red-100 bg-white">
+              <tbody id="onboarding-import-issue-rows" class="divide-y divide-red-100 bg-td-surface">
                 <tr :for={row <- import_issue_rows(@preview)}>
                   <td class="px-3 py-2 tabular-nums text-thamani-pewter">{row.index + 1}</td>
                   <td class="px-3 py-2 text-thamani-forest">{import_row_name(row.attrs)}</td>
@@ -1845,7 +1925,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
           id="onboarding-import-view-catalog"
           type="button"
           phx-click="back_to_inventory_choice"
-          class="inline-flex min-h-11 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-snow transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#10221e] hover:shadow-md"
+          class="inline-flex min-h-11 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
         >
           View catalogue
         </button>
@@ -1863,8 +1943,8 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
     <div class="flex items-center gap-2.5">
       <span class={[
         "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-        @state == :done && "bg-thamani-forest text-thamani-snow",
-        @state == :current && "bg-thamani-forest text-thamani-snow",
+        @state == :done && "bg-thamani-forest text-thamani-on-accent",
+        @state == :current && "bg-thamani-forest text-thamani-on-accent",
         @state == :upcoming && "bg-thamani-stone text-thamani-pewter"
       ]}>
         <.icon :if={@state == :done} name="hero-check" class="size-4" />

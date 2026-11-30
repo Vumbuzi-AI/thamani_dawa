@@ -64,7 +64,10 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
     test "non-admin staff can still reach day-to-day operations", %{conn: conn} do
       for path <- [~p"/distributor", ~p"/distributor/shipments", ~p"/distributor/products"] do
-        assert {:ok, _view, _html} = live(conn, path)
+        assert {:ok, view, _html} = live(conn, path)
+        refute has_element?(view, ~s(a[href="/distributor/api-keys"]))
+        refute has_element?(view, ~s(#sidebar-shell a[href="/distributor/mobile-users"]))
+        refute has_element?(view, ~s(#sidebar-shell a[href="/distributor/settings"]))
       end
     end
 
@@ -94,7 +97,25 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
         if path == ~p"/distributor/receiving" do
           assert has_element?(view, ~s(a[href="/distributor/receiving"][aria-current="page"]))
         end
+
+        # Admins keep API keys in the sidebar (Gap pass 4).
+        assert has_element?(view, ~s(a[href="/distributor/api-keys"]))
       end
+    end
+
+    test "settings toggles EPCIS submission mode, defaulting to automatic", %{
+      conn: conn,
+      distributor: distributor
+    } do
+      {:ok, view, _html} = live(conn, ~p"/distributor/settings")
+
+      assert has_element?(view, ~s(#settings-epcis-mode-automatic[aria-pressed="true"]))
+
+      view |> element("#settings-epcis-mode-manual") |> render_click()
+      assert has_element?(view, ~s(#settings-epcis-mode-manual[aria-pressed="true"]))
+
+      assert ThamaniDawa.Organizations.get_organization!(distributor.organization_id).epcis_submission_mode ==
+               :manual
     end
 
     test "opens the receive-stock form without a browser refresh", %{conn: conn} do
@@ -105,20 +126,28 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       assert_patch(view, ~p"/distributor/receiving/new")
       assert has_element?(view, "#open-add-item-empty")
       refute has_element?(view, "#distributor-receipts")
+      assert has_element?(view, "#inline-scanner #distributor-entry-sscc-form")
+      assert has_element?(view, "#accept-delivery[disabled]")
+      assert has_element?(view, "#accept-delivery-modal #finish-distributor-delivery")
+      assert has_element?(view, "#receive-back[href='/distributor/receiving']")
     end
 
-    test "product tabs and search share the responsive toolbar row", %{conn: conn} do
+    test "receiving list shows the new-account empty state and a no-match state", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/distributor/receiving")
+      assert has_element?(view, "#receiving-empty", "No deliveries received yet")
+      assert has_element?(view, "#receiving-empty-receive")
+
+      {:ok, view, _html} = live(conn, ~p"/distributor/receiving?search=nothing-here")
+      assert has_element?(view, "#receiving-empty")
+    end
+
+    test "product tabs sit above the search toolbar", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/distributor/products")
 
-      assert has_element?(
-               view,
-               "#distributor-product-toolbar #distributor-products-tab"
-             )
-
-      assert has_element?(
-               view,
-               "#distributor-product-toolbar #distributor-product-search"
-             )
+      assert has_element?(view, ".td-tabs #distributor-products-tab", "Products")
+      assert has_element?(view, ".td-tabs #distributor-batches-tab", "Batches")
+      refute has_element?(view, "#distributor-product-search #distributor-products-tab")
+      assert has_element?(view, "#distributor-product-search")
     end
   end
 
@@ -287,7 +316,8 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
       {:ok, index, _html} = live(conn, ~p"/distributor/shipments")
       assert has_element?(index, "#distributor-shipments")
-      assert has_element?(index, "#filter-status")
+      assert has_element?(index, "#tab-ready")
+      assert has_element?(index, "#tab-all-shipments")
 
       {:ok, view, _html} = live(conn, ~p"/distributor/shipments/#{shipment.id}")
       assert has_element?(view, "#approve-distributor-shipment")
@@ -458,11 +488,23 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       assert has_element?(view, "#{actions}.sm\\:min-w-\\[19rem\\]")
       assert has_element?(view, "#{actions} > #edit-mobile-user-#{mobile_user.id}.shrink-0")
       assert has_element?(view, "#{actions} > #resend-pin-#{mobile_user.id}.shrink-0")
-      assert has_element?(view, "#{actions} > #toggle-mobile-user-#{mobile_user.id}.shrink-0")
+      assert has_element?(view, "#{actions} > #deactivate-mobile-user-#{mobile_user.id}.shrink-0")
     end
   end
 
   describe "receiving" do
+    test "opening receiving with no warehouse warns instead of failing" do
+      org = distributor_organization_fixture()
+      user = staff_fixture(%{organization_id: org.id, roles: [:admin, :distributor]})
+      conn = log_in(build_conn(), user)
+
+      assert {:error, {:live_redirect, %{to: "/distributor", flash: flash}}} =
+               live(conn, ~p"/distributor/receiving")
+
+      assert flash["warning"] == "Select a warehouse before receiving stock."
+      refute Map.has_key?(flash, "error")
+    end
+
     test "rejects the current warehouse GLN as a delivery origin", %{
       conn: conn,
       distributor: distributor
@@ -597,7 +639,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       refute has_element?(view, "#delivery-shipper-1", "tablet")
     end
 
-    test "scanned serials are marked accepted and unscanned units must be confirmed", %{
+    test "accepting a case accepts every unit unless flagged", %{
       conn: conn,
       distributor: distributor
     } do
@@ -640,99 +682,26 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       render_async(view)
 
       assert shipper.sscc in ThamaniDawa.GS1.MemberApiStub.requested_contents()
-      assert has_element?(view, "#serial-confirm-form")
+      refute has_element?(view, "#serial-confirm-form")
       assert has_element?(view, "#pending-serial-SN10001", "Accepted")
-      refute has_element?(view, "#unscanned-confirm")
-
-      view |> element("#confirm-pending-shipper") |> render_click()
-
-      assert has_element?(view, "#unscanned-confirm", "3 units weren't scanned")
-      assert has_element?(view, "#serial-unscanned-SN10001", "Confirm")
-      assert has_element?(view, "#serial-unscanned-SN10002", "Confirm")
-      assert has_element?(view, "#serial-unscanned-SN10003", "Confirm")
-      refute has_element?(view, "#delivery-shipper-1")
-
-      view
-      |> form("#serial-confirm-form", serial_confirm: %{serial: "NOT-A-UNIT"})
-      |> render_submit()
-
-      assert has_element?(view, "#serial-confirm-notice", "That serial isn't in this case.")
-
-      view
-      |> form("#serial-confirm-form", serial_confirm: %{serial: "00" <> shipper.sscc})
-      |> render_submit()
-
-      assert has_element?(
-               view,
-               "#serial-confirm-notice",
-               "That's the case SSCC. Scan a unit data matrix from inside the case."
-             )
-
-      assert has_element?(
-               view,
-               "#serial-confirm-input[phx-hook='ScanField'][phx-debounce='150']"
-             )
-
-      [first | _] = batches
-
-      view
-      |> form("#serial-confirm-form", serial_confirm: %{serial: data_matrix_for(first)})
-      |> render_change()
-
-      assert has_element?(view, "#serial-confirm-notice", "SN10001 marked accepted")
-      assert has_element?(view, "#serial-scanned-SN10001", "Scanned")
-      refute has_element?(view, "#serial-unscanned-SN10001")
-      assert has_element?(view, "#unscanned-confirm", "2 units weren't scanned")
-
-      view
-      |> form("#serial-confirm-form", serial_confirm: %{serial: "SN10001"})
-      |> render_submit()
-
-      assert has_element?(view, "#serial-confirm-notice", "SN10001 is already marked accepted.")
+      assert has_element?(view, "#confirm-pending-shipper", "Accept all")
 
       view
       |> element("#pending-serial-SN10002 button[phx-value-condition='damaged']")
       |> render_click()
-
-      view
-      |> form("#serial-confirm-form", serial_confirm: %{serial: "SN10002"})
-      |> render_submit()
-
-      assert has_element?(view, "#serial-confirm-notice", "SN10002 marked accepted")
-      assert has_element?(view, "#serial-scanned-SN10002", "Scanned")
-
-      assert has_element?(
-               view,
-               "#pending-serial-SN10002 button[phx-value-condition='accepted'][aria-checked='true']"
-             )
-
-      view
-      |> element("#pending-serial-SN10002 button[phx-value-condition='damaged']")
-      |> render_click()
-
-      assert has_element?(
-               view,
-               "#pending-serial-SN10002 button[phx-value-condition='damaged'][aria-checked='true']"
-             )
-
-      refute has_element?(view, "#serial-unscanned-SN10002")
-      assert has_element?(view, "#unscanned-confirm", "1 unit wasn't scanned")
-
-      view |> element("#confirm-pending-shipper") |> render_click()
-      assert has_element?(view, "#unscanned-confirm", "1 unit wasn't scanned")
 
       view
       |> element("#pending-serial-SN10003 button[phx-value-condition='missing']")
       |> render_click()
 
-      refute has_element?(view, "#unscanned-confirm")
-
       view |> element("#confirm-pending-shipper") |> render_click()
 
-      refute has_element?(view, "#serial-confirm-form")
+      refute has_element?(view, "#confirm-pending-shipper")
       assert has_element?(view, "#delivery-shipper-1", "SN10001")
       assert has_element?(view, "#delivery-shipper-1", "SN10002")
-      refute has_element?(view, "#delivery-shipper-1", "SN10003")
+      refute has_element?(view, "#delivery-shipper-1 .td-chip", "SN10003")
+      assert has_element?(view, "#delivery-shipper-1", "1 short")
+      assert has_element?(view, "#delivery-shipper-1", "1 damaged")
       assert has_element?(view, "#delivery-shipper-1", "1 unit")
       refute has_element?(view, "#delivery-shipper-1", "tablet")
 

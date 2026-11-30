@@ -70,6 +70,105 @@ defmodule ThamaniDawa.Epcis.Outbox do
     )
   end
 
+  @doc "The prerequisite EPCIS events that must be accepted before this event can be submitted."
+  def unsatisfied_dependencies(
+        %OutboxEvent{event_type: "packing", source_type: "manufacturer_shipper_sscc"} = event
+      ) do
+    batch_ids =
+      Repo.all(
+        from s in ThamaniDawa.Manufacturing.Serial,
+          where: s.manufacturer_shipper_sscc_id == ^event.source_id,
+          select: s.manufacturer_batch_id,
+          distinct: true
+      )
+
+    batches =
+      Repo.all(
+        from b in ThamaniDawa.Manufacturing.Batch,
+          where: b.id in ^batch_ids,
+          select: %{id: b.id, identifier: b.batch_no}
+      )
+
+    dependencies_for_sources(event, "commissioning", "manufacturer_batch", batches, "batch")
+  end
+
+  def unsatisfied_dependencies(
+        %OutboxEvent{event_type: "pallet_packing", source_type: "manufacturer_pallet"} = event
+      ) do
+    shippers =
+      Repo.all(
+        from s in ThamaniDawa.Manufacturing.ShipperSscc,
+          where: s.manufacturer_pallet_id == ^event.source_id,
+          select: %{id: s.id, identifier: s.code}
+      )
+
+    # A manually supplied shipper can already exist in GS1 without a local
+    # packing event. Only shippers with a local event need to wait for it.
+    event
+    |> dependencies_for_sources(
+      "packing",
+      "manufacturer_shipper_sscc",
+      shippers,
+      "shipper SSCC"
+    )
+    |> Enum.reject(&(&1.status == "missing"))
+  end
+
+  def unsatisfied_dependencies(_event), do: []
+
+  @doc "Whether a manufacturer aggregation event may be submitted to TrackIQ."
+  def dependencies_satisfied?(event), do: unsatisfied_dependencies(event) == []
+
+  defp dependencies_for_sources(event, event_type, source_type, sources, source_label) do
+    source_ids = Enum.map(sources, & &1.id)
+
+    events =
+      Repo.all(
+        from e in OutboxEvent,
+          where: e.organization_id == ^event.organization_id,
+          where: e.event_type == ^event_type and e.source_type == ^source_type,
+          where: e.source_id in ^source_ids,
+          order_by: [desc: e.occurred_at, desc: e.id]
+      )
+      |> Enum.group_by(& &1.source_id)
+
+    sources
+    |> Enum.flat_map(fn source ->
+      source_events = Map.get(events, source.id, [])
+
+      if Enum.any?(source_events, &(&1.status in ["accepted", "warning"])) do
+        []
+      else
+        latest = List.first(source_events)
+
+        [
+          %{
+            event_type: event_type,
+            event_id: latest && latest.event_id,
+            source_label: source_label,
+            source_identifier: source.identifier,
+            status: if(latest, do: latest.status, else: "missing")
+          }
+        ]
+      end
+    end)
+    |> then(fn
+      [] when sources == [] ->
+        [
+          %{
+            event_type: event_type,
+            event_id: nil,
+            source_label: source_label,
+            source_identifier: "unknown",
+            status: "missing"
+          }
+        ]
+
+      dependencies ->
+        dependencies
+    end)
+  end
+
   def mark_accepted(%OutboxEvent{} = event, http_status, response) do
     status = if warnings?(response), do: "warning", else: "accepted"
     update!(event, status: status, http_status: http_status, response: response)
@@ -124,6 +223,33 @@ defmodule ThamaniDawa.Epcis.Outbox do
     SubmissionWorker.enqueue_now(event.organization_id)
     event
   end
+
+  @doc """
+  Removes an event the Hub never stored, so later events can be sent.
+
+  A hard rejection (400) and a locally blocked event both happen before PPB
+  records anything, so no error declaration is needed — discarding is the
+  honest resolution when the payload is wrong and cannot be edited here.
+  `dead` is deliberately excluded: those events exhausted retries after a
+  transient failure and may have reached the Hub.
+
+  The worker's job completed when it hit the halt, so a forced drain is
+  enqueued to pick up anything still pending after the delete.
+  """
+  def discard(%OutboxEvent{status: status} = event) when status in ["rejected", "blocked"] do
+    organization_id = event.organization_id
+
+    case Repo.delete(event) do
+      {:ok, deleted} ->
+        SubmissionWorker.enqueue_now(organization_id)
+        {:ok, deleted}
+
+      {:error, changeset} ->
+        {:error, changeset}
+    end
+  end
+
+  def discard(%OutboxEvent{}), do: {:error, :not_discardable}
 
   @doc "Fetches one outbox event scoped to the organization. Raises if not found."
   def get_event!(organization_id, id) do

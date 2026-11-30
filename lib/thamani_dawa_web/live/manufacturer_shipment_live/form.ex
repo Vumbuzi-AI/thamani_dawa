@@ -4,6 +4,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Distributor.Shipment
+  alias ThamaniDawa.Manufacturing
+  alias ThamaniDawaWeb.ReturnTo
   alias ThamaniDawaWeb.SiteScoping
 
   def mount(_params, _session, socket) do
@@ -18,13 +20,31 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
      |> assign(:origins, origins)
      |> assign(:destination_check, :idle)
      |> assign(:transfer_mode, false)
-     |> assign(:form, to_form(Distributor.change_shipment(shipment), as: :shipment))}
+     |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))
+     |> assign(:form, to_form(Distributor.change_shipment(shipment), as: :shipment))
+     |> assign(:pallet, nil)
+     |> assign(:back_path, ~p"/manufacturer/shipments")}
+  end
+
+  def handle_params(params, _url, socket) do
+    pallet =
+      case Integer.parse(to_string(params["pallet_id"] || "")) do
+        {id, ""} -> Manufacturing.get_pallet!(socket.assigns.current_scope.organization_id, id)
+        _ -> nil
+      end
+
+    back =
+      if pallet,
+        do: ReturnTo.path(params, ~p"/manufacturer/aggregations/pallets/#{pallet.id}"),
+        else: ~p"/manufacturer/shipments"
+
+    {:noreply, assign(socket, pallet: pallet, back_path: back)}
   end
 
   def handle_event("toggle_transfer_mode", _params, socket),
-    do: {:noreply, update(socket, :transfer_mode, &(!&1))}
+    do: {:noreply, socket |> update(:transfer_mode, &(!&1)) |> assign(:destination_check, :idle)}
 
-  def handle_event("validate", %{"shipment" => attrs} = params, socket) do
+  def handle_event("validate", %{"shipment" => attrs}, socket) do
     changeset =
       socket.assigns.shipment
       |> Distributor.change_shipment(attrs)
@@ -33,9 +53,38 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
     socket =
       socket
       |> assign(:form, to_form(changeset, as: :shipment))
-      |> maybe_check_destination(params, attrs)
 
     {:noreply, socket}
+  end
+
+  def handle_event("review_pallet", %{"order_number" => order_number}, socket) do
+    scope = socket.assigns.current_scope
+
+    case Manufacturing.create_shipment_from_pallet(
+           scope.organization_id,
+           scope.user,
+           socket.assigns.pallet.id,
+           order_number
+         ) do
+      {:ok, shipment} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Shipment #{shipment.reference} is ready to dispatch.")
+         |> push_navigate(to: ~p"/manufacturer/shipments/packed/#{shipment.id}")}
+
+      {:error, :order_number} ->
+        {:noreply, put_flash(socket, :error, "Enter an order number.")}
+
+      {:error, :already_shipped} ->
+        {:noreply,
+         put_flash(socket, :error, "A shipper on this pallet is already on a shipment.")}
+
+      {:error, :no_shippers} ->
+        {:noreply, put_flash(socket, :error, "This pallet has no shippers to ship.")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Could not open the shipment.")}
+    end
   end
 
   def handle_event("save", %{"shipment" => attrs}, socket) do
@@ -68,31 +117,17 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
 
   defp destination_record(_, _), do: nil
 
-  defp maybe_check_destination(socket, params, attrs) do
-    if Map.get(params, "_target") == ["shipment", "destination_gln"],
-      do: check_destination_gln(socket, attrs),
-      else: socket
+  def handle_info({:gln_selected, "destination-gln-search", party}, socket) do
+    check = if party, do: {:matched, party.company, party.address}, else: :idle
+    gln = party && party.gln
+
+    form =
+      socket.assigns.shipment
+      |> Distributor.change_shipment(Map.put(socket.assigns.form.params, "destination_gln", gln))
+      |> to_form(as: :shipment)
+
+    {:noreply, assign(socket, destination_check: check, form: form)}
   end
-
-  defp check_destination_gln(socket, attrs) do
-    gln = attrs |> Map.get("destination_gln", "") |> to_string() |> String.trim()
-
-    if Regex.match?(~r/^\d{13}$/, gln),
-      do:
-        socket
-        |> assign(:destination_check, :checking)
-        |> start_async(:destination_lookup, fn -> GlnLookup.resolve_party(gln) end),
-      else: assign(socket, :destination_check, :idle)
-  end
-
-  def handle_async(:destination_lookup, {:ok, {:ok, party}}, socket),
-    do: {:noreply, assign(socket, :destination_check, {:matched, party.company, party.address})}
-
-  def handle_async(:destination_lookup, {:ok, {:error, :not_found}}, socket),
-    do: {:noreply, assign(socket, :destination_check, :not_found)}
-
-  def handle_async(:destination_lookup, {:exit, _}, socket),
-    do: {:noreply, assign(socket, :destination_check, :unavailable)}
 
   def render(assigns) do
     ~H"""
@@ -100,15 +135,75 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/shipments"}
+      crumb="Shipments"
     >
-      <.header icon="hero-truck" back={~p"/manufacturer/shipments"}>
-        New shipment
-        <:subtitle>
-          The mobile team finds this shipment by its order number, then scans units into shippers.
-        </:subtitle>
-      </.header>
+      <.td_back_link
+        :if={@pallet}
+        id="pallet-shipment-back"
+        to={@back_path}
+        label={"Back to pallet #{@pallet.code}"}
+      />
+      <.td_page_header
+        title="New shipment"
+        subtitle={
+          if @pallet,
+            do: "From pallet #{@pallet.code}. Review opens one shipment for these shippers.",
+            else: "Record the order and route. Shippers are packed before a shipment is created."
+        }
+      />
 
-      <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div :if={@pallet} id="pallet-shipment">
+        <form id="pallet-shipment-form" phx-submit="review_pallet" class="td-card td-pad">
+          <label class="td-field" for="pallet-order-number">
+            <span class="td-field-label">Order number</span>
+            <input
+              id="pallet-order-number"
+              name="order_number"
+              type="text"
+              class="td-field-control"
+              required
+            />
+          </label>
+          <div class="td-kv-grid is-pad">
+            <div class="td-kv">
+              <span class="td-kv-label">From</span>
+              <span class="td-kv-value">{@pallet.from_company_name}</span>
+              <span class="font-mono">{@pallet.from_gln}</span>
+            </div>
+            <div class="td-kv">
+              <span class="td-kv-label">To</span>
+              <span class="td-kv-value">{@pallet.to_company_name}</span>
+              <span class="font-mono">{@pallet.to_gln}</span>
+            </div>
+          </div>
+          <table class="td-rows is-static" id="pallet-shipment-shippers">
+            <thead>
+              <tr>
+                <th>Shipper SSCC</th><th>GTIN</th><th class="td-num">Units</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={shipper <- @pallet.shipper_ssccs} id={"pallet-shipment-shipper-#{shipper.id}"}>
+                <td class="font-mono">{shipper.code}</td>
+                <td class="font-mono">{shipper.gtin || "—"}</td>
+                <td class="td-num">{shipper.count_of_trade_items || 0}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="td-pad" style="display:flex;justify-content:space-between;gap:12px;">
+            <.td_button id="cancel-pallet-shipment" label="Cancel" navigate={@back_path} />
+            <.td_button
+              id="review-pallet-shipment"
+              type="submit"
+              variant="primary"
+              label="Review shipment"
+              phx-disable-with="Opening…"
+            />
+          </div>
+        </form>
+      </div>
+
+      <div :if={!@pallet} class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <section class="rounded-2xl ff-surface-card p-5 sm:p-6">
           <.form
             for={@form}
@@ -117,16 +212,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
             phx-submit="save"
             class="space-y-6"
           >
-            <.input
+            <.td_input
               field={@form[:order_number]}
               label="Order number"
               placeholder="e.g. MO-2026-0142"
               required
             />
             <div class="space-y-3 border-t border-thamani-stone pt-5">
-              <.input
+              <.td_select
                 field={@form[:origin_gln]}
-                type="select"
                 label="Origin (ship from)"
                 prompt="Choose one of your sites"
                 options={Enum.map(@origins, &{"#{&1.name} · #{&1.gln}", &1.gln})}
@@ -134,58 +228,45 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
               />
             </div>
             <div class="space-y-3 border-t border-thamani-stone pt-5">
-              <p class="text-sm font-medium text-thamani-forest">Destination</p>
-              <label class="mt-2 flex min-h-8 w-fit cursor-pointer items-center gap-2.5 text-sm font-medium text-thamani-forest"><input
-                type="checkbox"
-                checked={@transfer_mode}
+              <p class="td-note">Destination</p>
+              <.td_switch
+                id="manufacturer-shipment-transfer"
+                on={@transfer_mode}
+                label="Destination is one of your sites"
                 phx-click="toggle_transfer_mode"
-                class="size-4 rounded border-thamani-stone accent-thamani-forest"
-              /> Destination is one of your sites</label>
-              <.input
+              />
+              <.td_select
                 :if={@transfer_mode}
                 field={@form[:destination_gln]}
-                type="select"
                 label="Destination site"
                 prompt="Choose one of your sites"
                 options={Enum.map(@origins, &{"#{&1.name} · #{&1.gln}", &1.gln})}
                 required
               />
-              <.input
+              <.live_component
                 :if={!@transfer_mode}
-                field={@form[:destination_gln]}
+                module={ThamaniDawaWeb.GlnSearchField}
+                id="destination-gln-search"
+                name="shipment[destination_gln]"
                 label="Destination GLN (ship to)"
-                placeholder="13-digit GLN of the receiving party"
-                inputmode="numeric"
-                phx-debounce="500"
+                api_token={@gs1_api_key}
                 required
               />
-              <p :if={@destination_check == :checking} class="text-xs text-thamani-pewter">
-                <.icon name="hero-arrow-path" class="inline size-3.5 motion-safe:animate-spin" />
-                Verifying…
-              </p>
-              <p
-                :if={match?({:matched, _, _}, @destination_check)}
-                class="rounded-lg bg-thamani-lime/30 px-3 py-2 text-xs font-semibold text-thamani-forest"
-              >
-                <.icon name="hero-check-circle" class="inline size-4" /> Verified
-              </p>
-              <p
-                :if={@destination_check == :not_found}
-                class="rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"
-              >
-                We couldn't verify this GLN.
-              </p>
             </div>
-            <div class="flex flex-col-reverse gap-3 border-t border-thamani-stone pt-6 sm:flex-row sm:justify-end">
-              <.button
+            <div class="td-header-actions">
+              <.td_button
                 id="cancel-manufacturer-shipment"
-                variant="ghost"
+                variant="secondary"
+                label="Cancel"
                 navigate={~p"/manufacturer/shipments"}
-              >Cancel</.button><.button
+              />
+              <.td_button
                 id="save-manufacturer-shipment"
+                type="submit"
                 variant="primary"
+                label="Create shipment"
                 phx-disable-with="Saving…"
-              >Create draft shipment</.button>
+              />
             </div>
           </.form>
         </section>
@@ -198,7 +279,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
           <.gln_card
             title="Ship to"
             icon="hero-building-storefront"
-            record={destination_record(@destination_check, @form[:destination_gln].value)}
+            record={
+              destination_record(@destination_check, @form[:destination_gln].value) ||
+                (@transfer_mode && selected(@origins, @form[:destination_gln].value))
+            }
           />
         </aside>
       </div>
@@ -215,7 +299,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
     <div class={[
       "rounded-2xl border p-4",
       if(@record,
-        do: "border-thamani-forest/30 bg-thamani-lime/30",
+        do: "border-thamani-forest/30 bg-td-accent-tint",
         else: "border-dashed border-thamani-stone bg-thamani-canvas"
       )
     ]}>

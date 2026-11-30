@@ -1,4 +1,9 @@
 defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
+  @moduledoc """
+  Shipper SSCCs for one product. Each row prints its own shipper label.
+  Build a pallet stays a placeholder until that step is decided.
+  """
+
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
@@ -10,123 +15,256 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
 
     {:ok,
      socket
-     |> assign(:page_title, "Product SSCCs")
+     |> assign(:page_title, "Shipper SSCCs")
      |> assign(:product, product)
-     |> assign(:groups, group_ssccs(rows))}
+     |> assign(:rows, rows)
+     |> assign(:batch, "")
+     |> assign(:pallet, "")
+     |> assign(:label_sscc, nil)}
   end
 
-  defp group_ssccs(rows) do
+  def handle_params(params, _url, socket) do
+    batch = params["batch"] || ""
+
+    fallback =
+      if batch == "",
+        do: ~p"/manufacturer/products",
+        else: ~p"/manufacturer/products/#{socket.assigns.product.gtin}/serials?#{%{batch: batch}}"
+
+    {:noreply,
+     socket
+     |> assign(:batch, batch)
+     |> assign(:pallet, params["pallet"] || "")
+     |> assign(:back_path, ThamaniDawaWeb.ReturnTo.path(params, fallback))}
+  end
+
+  def handle_event("open_label", %{"id" => id}, socket) do
+    case Integer.parse(id) do
+      {sscc_id, ""} ->
+        case Enum.find(socket.assigns.rows, &(&1.sscc.id == sscc_id)) do
+          %{sscc: sscc} -> {:noreply, assign(socket, :label_sscc, sscc)}
+          nil -> {:noreply, socket}
+        end
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("close_label", _params, socket),
+    do: {:noreply, assign(socket, :label_sscc, nil)}
+
+  def handle_event("filter", params, socket) do
+    query =
+      [batch: params["batch"], pallet: params["pallet"], return_to: socket.assigns.back_path]
+      |> Enum.reject(fn {_k, value} -> value in [nil, ""] end)
+
+    {:noreply,
+     push_patch(socket,
+       to: ~p"/manufacturer/products/#{socket.assigns.product.gtin}/ssccs?#{query}"
+     )}
+  end
+
+  def handle_event("export_csv", _params, socket) do
+    rows = visible(socket.assigns)
+    header = "sscc,batch,units,packed_at,pallet,state\n"
+
+    body =
+      Enum.map_join(rows, "\n", fn %{sscc: sscc, serial_count: count} ->
+        [
+          sscc.code,
+          sscc.batch,
+          count,
+          ThamaniDawaWeb.TimeFormat.datetime(sscc.inserted_at),
+          (sscc.pallet && sscc.pallet.code) || "",
+          if(sscc.pallet, do: "on_pallet", else: "packed")
+        ]
+        |> Enum.map(&csv_cell/1)
+        |> Enum.join(",")
+      end)
+
+    {:noreply,
+     push_event(socket, "td:csv", %{
+       filename: "shippers-#{socket.assigns.product.gtin}.csv",
+       content: header <> body <> "\n"
+     })}
+  end
+
+  defp csv_cell(nil), do: ""
+  defp csv_cell(value), do: value |> to_string() |> String.replace(",", " ")
+
+  defp visible(%{rows: rows, batch: batch, pallet: pallet}) do
     rows
-    |> Enum.group_by(fn %{sscc: sscc} -> if sscc.pallet, do: sscc.pallet.code, else: nil end)
-    |> Enum.map(fn {pallet_code, shippers} ->
-      %{
-        pallet_code: pallet_code,
-        shippers: shippers,
-        primary_count: Enum.sum(Enum.map(shippers, & &1.serial_count))
-      }
+    |> Enum.filter(fn %{sscc: sscc} -> batch in ["", nil] or sscc.batch == batch end)
+    |> Enum.filter(fn %{sscc: sscc} ->
+      case pallet do
+        "" -> true
+        "none" -> is_nil(sscc.pallet)
+        "any" -> true
+        code -> sscc.pallet && sscc.pallet.code == code
+      end
     end)
-    |> Enum.sort_by(&{is_nil(&1.pallet_code), &1.pallet_code || ""})
   end
 
   def render(assigns) do
+    rows = visible(assigns)
+    on_pallet = Enum.count(rows, & &1.sscc.pallet)
+    batches = assigns.rows |> Enum.map(& &1.sscc.batch) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    pallets =
+      assigns.rows
+      |> Enum.map(&(&1.sscc.pallet && &1.sscc.pallet.code))
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    units = Enum.sum(Enum.map(rows, & &1.serial_count))
+
+    assigns =
+      assigns
+      |> assign(:visible, rows)
+      |> assign(:on_pallet, on_pallet)
+      |> assign(:loose, length(rows) - on_pallet)
+      |> assign(:batches, batches)
+      |> assign(:pallets, pallets)
+      |> assign(:units, units)
+
     ~H"""
     <Layouts.manufacturer_shell
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/products"}
+      crumb="Shipper SSCCs"
+      crumb_parent={@product.name}
     >
-      <.header icon="hero-cube-transparent">
-        Shipping SSCCs
-        <:subtitle>{@product.name} · <span class="font-mono">{@product.gtin}</span></:subtitle>
-        <:actions>
-          <.button navigate={~p"/manufacturer/products"}><.icon name="hero-arrow-left" class="size-4" />
-          Products</.button>
-        </:actions>
-      </.header>
-
-      <div :if={@groups == []} id="manufacturer-sscc-empty-state">
-        <.blank_state
-          icon="hero-cube-transparent"
-          title="No SSCCs — these are created when stock is shipped"
-        >
-          Generate primary serials first, then pack them into shipping units from the shipment flow.
-        </.blank_state>
+      <.td_csv_download id="sscc-csv" />
+      <.td_back_link
+        id="ssccs-back"
+        to={@back_path}
+        label={if @batch == "", do: "Back to Products", else: "Back to batch #{@batch}"}
+      />
+      <div class="td-idh">
+        <div>
+          <h1 class="td-idh-title">Shipper SSCCs</h1>
+          <p class="td-idh-sub">
+            {@product.name} · GTIN <span class="font-mono">{@product.gtin}</span>
+            · {length(@visible)} shippers · {@units} units
+          </p>
+        </div>
+        <div class="td-idh-actions">
+          <.td_button
+            :if={@loose > 0}
+            id="build-pallet"
+            variant="primary"
+            glyph="stack"
+            label="Build a pallet"
+            navigate={~p"/manufacturer/aggregations/pallets/new"}
+          />
+          <.td_button
+            :if={@loose == 0}
+            id="build-pallet"
+            variant="primary"
+            glyph="stack"
+            label="Build a pallet"
+            disabled
+          />
+        </div>
       </div>
 
-      <div id="manufacturer-product-ssccs" class="mt-6 space-y-5">
-        <section
-          :for={group <- @groups}
-          id={"sscc-group-#{group.pallet_code || "unassigned"}"}
-          class="overflow-hidden rounded-2xl border border-thamani-stone bg-white shadow-sm"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-3 bg-thamani-snow px-5 py-4">
-            <div>
-              <p class="text-xs font-bold uppercase tracking-[0.16em] text-thamani-pewter">
+      <div :if={@rows == []} id="manufacturer-sscc-empty-state" class="td-pad">
+        <div class="td-card td-empty-card td-pad">
+          <p class="td-empty-title">No shipper SSCCs yet</p>
+          <p class="td-note">Shipper SSCCs are created when you pack serials into a shipper.</p>
+          <.td_button
+            id="pack-a-shipper"
+            variant="primary"
+            label="Pack a shipper"
+            navigate={~p"/manufacturer/products/#{@product.gtin}/serials"}
+          />
+        </div>
+      </div>
+
+      <div :if={@rows != []}>
+        <form id="sscc-filters" phx-change="filter" class="td-toolbar">
+          <input type="hidden" name="return_to" value={@back_path} />
+          <.td_select
+            id="sscc-batch-filter"
+            name="batch"
+            label="Batch"
+            value={@batch}
+            prompt="Any batch"
+            options={Enum.map(@batches, &{&1, &1})}
+          />
+          <.td_select
+            id="sscc-pallet-filter"
+            name="pallet"
+            label="Pallet"
+            value={@pallet}
+            prompt="Any"
+            options={[{"Not on a pallet", "none"} | Enum.map(@pallets, &{&1, &1})]}
+          />
+          <span class="td-toolbar-count">{@on_pallet} on a pallet · {@loose} not on a pallet</span>
+          <.td_button
+            id="export-ssccs"
+            type="button"
+            glyph="download-simple"
+            label="Export CSV"
+            phx-click="export_csv"
+          />
+        </form>
+
+        <table class="td-rows" id="manufacturer-product-ssccs">
+          <thead>
+            <tr>
+              <th>Shipper SSCC</th><th>Batch</th><th>Units</th><th>Packed (EAT)</th><th>
                 Pallet SSCC
-              </p><p class="mt-1 font-mono font-semibold text-thamani-forest">
-                {group.pallet_code || "Not assigned to a pallet"}
-              </p>
-            </div>
-            <div class="flex gap-2 text-xs">
-              <span class="rounded-full bg-white px-3 py-1.5 font-semibold">{length(group.shippers)} shippers</span><span class="rounded-full bg-white px-3 py-1.5 font-semibold">{group.primary_count} primary serials</span>
-            </div>
-          </div>
-          <div class="divide-y divide-thamani-stone">
-            <article :for={row <- group.shippers} id={"shipper-sscc-#{row.sscc.id}"} class="p-5">
-              <div class="grid gap-4 md:grid-cols-6">
-                <div>
-                  <p class="text-xs text-thamani-pewter">Shipper SSCC</p><p class="mt-1 font-mono text-sm font-semibold">
-                    {row.sscc.code}
-                  </p>
-                </div>
-                <div>
-                  <p class="text-xs text-thamani-pewter">Batch</p><p class="mt-1 text-sm font-semibold">
-                    {row.sscc.batch || Enum.map_join(row.sscc.batches, ", ", & &1.batch_no)}
-                  </p>
-                </div>
-                <div>
-                  <p class="text-xs text-thamani-pewter">GTIN</p><p class="mt-1 font-mono text-sm">
-                    {row.sscc.gtin}
-                  </p>
-                </div>
-                <div>
-                  <p class="text-xs text-thamani-pewter">Produced</p><p class="mt-1 text-sm">
-                    {row.sscc.production_date || "—"}
-                  </p>
-                </div>
-                <div>
-                  <p class="text-xs text-thamani-pewter">Expires</p><p class="mt-1 text-sm">
-                    {row.sscc.expiry_date || "—"}
-                  </p>
-                </div>
-                <div>
-                  <p class="text-xs text-thamani-pewter">Primary serials</p><p class="mt-1 text-sm font-semibold">
-                    {row.serial_count}
-                  </p>
-                </div>
-              </div>
-              <div class="mt-4 flex flex-wrap gap-2">
-                <.button id={"sscc-#{row.sscc.id}-shippers"} type="button" variant="ghost">Shippers list</.button>
-                <.button
-                  id={"sscc-#{row.sscc.id}-serials"}
-                  navigate={~p"/manufacturer/sscc/#{row.sscc.id}/serials"}
-                  variant="ghost"
-                >Serials list</.button>
-                <.button
-                  id={"sscc-#{row.sscc.id}-label"}
-                  navigate={~p"/manufacturer/sscc/#{row.sscc.id}/label"}
-                  variant="ghost"
-                >Pallet Label</.button>
-                <.button
-                  id={"sscc-#{row.sscc.id}-export"}
-                  href={~p"/manufacturer/sscc/#{row.sscc.id}/export"}
-                  variant="ghost"
-                >Export CSV</.button>
-              </div>
-            </article>
-          </div>
-        </section>
+              </th><th>State</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :if={@visible == []} id="sscc-filter-empty">
+              <td colspan="7">No shippers match these filters.</td>
+            </tr>
+            <tr :for={%{sscc: sscc, serial_count: count} <- @visible} id={"shipper-row-#{sscc.id}"}>
+              <td class="font-mono">
+                <.link navigate={
+                  ~p"/manufacturer/sscc/#{sscc.id}/serials?#{%{return_to: ~p"/manufacturer/products/#{@product.gtin}/ssccs"}}"
+                }>
+                  {sscc.code}
+                </.link>
+              </td>
+              <td class="font-mono">{sscc.batch}</td>
+              <td>{count}</td>
+              <td>{ThamaniDawaWeb.TimeFormat.short_datetime(sscc.inserted_at)}</td>
+              <td class="font-mono">
+                {if sscc.pallet, do: sscc.pallet.code, else: "Not on a pallet"}
+              </td>
+              <td>
+                <.td_badge :if={sscc.pallet} tone="success" label="On pallet" />
+                <.td_badge :if={!sscc.pallet} tone="neutral" label="Packed" />
+              </td>
+              <td>
+                <.td_button
+                  id={"print-label-#{sscc.id}"}
+                  glyph="printer"
+                  label="Print label"
+                  phx-click="open_label"
+                  phx-value-id={sscc.id}
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="td-note td-pad">
+          Showing 1 to {length(@visible)} of {length(@visible)} shipper SSCCs
+        </p>
       </div>
+
+      <ThamaniDawaWeb.ManufacturerSsccLive.Label.modal
+        :if={@label_sscc}
+        sscc={@label_sscc}
+        product_name={@product.name}
+        on_cancel={JS.push("close_label")}
+      />
     </Layouts.manufacturer_shell>
     """
   end

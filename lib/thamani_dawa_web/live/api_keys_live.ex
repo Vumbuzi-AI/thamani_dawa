@@ -24,6 +24,7 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
      |> assign(:organization, organization)
      |> assign(:editing_key_tier, nil)
      |> assign(:editing_gs1, false)
+     |> assign(:clearing_key, nil)
      |> assign(:onboarding?, false)}
   end
 
@@ -67,7 +68,8 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
       {:ok, updated} ->
         message =
           if blank?(key),
-            do: "#{tier_label(tier)} key cleared. Reporting falls back to the platform key.",
+            do:
+              "#{tier_label(tier)} key cleared. Reporting for these events is paused until you add a new key.",
             else: "#{tier_label(tier)} key saved."
 
         {:noreply,
@@ -89,9 +91,10 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
      socket
      |> assign(:organization, updated)
      |> assign(:editing_key_tier, nil)
+     |> assign(:clearing_key, nil)
      |> put_flash(
        :info,
-       "#{tier_label(tier)} key cleared. Reporting falls back to the platform key."
+       "#{tier_label(tier)} key cleared. Reporting for these events is paused until you add a new key."
      )}
   end
 
@@ -108,7 +111,8 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
       {:ok, updated} ->
         message =
           if blank?(key),
-            do: "GS1 key cleared. SSCC calls fall back to the platform token.",
+            do:
+              "GS1 key cleared. Generating serials and shippers is paused until you add a new key.",
             else: "GS1 key saved."
 
         {:noreply,
@@ -129,7 +133,33 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
      socket
      |> assign(:organization, updated)
      |> assign(:editing_gs1, false)
-     |> put_flash(:info, "GS1 key cleared. SSCC calls fall back to the platform token.")}
+     |> assign(:clearing_key, nil)
+     |> put_flash(
+       :info,
+       "GS1 key cleared. Generating serials and shippers is paused until you add a new key."
+     )}
+  end
+
+  def handle_event("prompt_clear_api_key", %{"tier" => tier}, socket)
+      when tier in ["distributor", "facility", "manufacturer"] do
+    {:noreply,
+     assign(socket, :clearing_key, %{
+       kind: :tnt,
+       tier: tier,
+       last4: key_last4(socket.assigns.organization, tier)
+     })}
+  end
+
+  def handle_event("prompt_clear_gs1_key", _params, socket) do
+    {:noreply,
+     assign(socket, :clearing_key, %{
+       kind: :gs1,
+       last4: socket.assigns.organization.gs1_api_key_last4
+     })}
+  end
+
+  def handle_event("cancel_clear_key", _params, socket) do
+    {:noreply, assign(socket, :clearing_key, nil)}
   end
 
   def handle_event("continue_onboarding", _params, socket) do
@@ -165,6 +195,17 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
   defp keys_needed?(organization, tiers) do
     Enum.any?(tiers, &(key_last4(organization, &1) in [nil, ""]))
   end
+
+  defp clear_key_identity(%{kind: :gs1, last4: last4}), do: "GS1 key ending #{last4}"
+
+  defp clear_key_identity(%{kind: :tnt, tier: tier, last4: last4}),
+    do: "#{tier_label(tier)} key ending #{last4}"
+
+  defp clear_key_fallback(%{kind: :gs1}),
+    do: "Generating serials and shippers is paused until you add a new key."
+
+  defp clear_key_fallback(_key),
+    do: "Reporting for these events is paused until you add a new key."
 
   attr :portal, :atom, required: true
   attr :flash, :map, required: true
@@ -210,67 +251,101 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
 
   defp api_key_row(assigns) do
     ~H"""
-    <div
-      id={"tnt-api-key-#{@tier}"}
-      class="rounded-xl border border-thamani-frosted bg-thamani-canvas px-4 py-3"
-    >
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div class="min-w-0">
-          <p class="text-sm font-semibold text-thamani-forest">{tier_label(@tier)}</p>
-          <p class="mt-0.5 text-xs text-thamani-pewter">{tier_events(@tier)}</p>
-        </div>
+    <div id={"tnt-api-key-#{@tier}"} class={["td-key-row", @editing && "is-editing"]}>
+      <div class="td-key-row-meta">
+        <b>{tier_label(@tier)}</b>
+        <span>{tier_events(@tier)}</span>
+      </div>
 
-        <form
-          :if={@editing}
-          id={"tnt-api-key-form-#{@tier}"}
-          phx-submit="save_api_key"
-          class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
-        >
-          <input type="hidden" name="tier" value={@tier} />
-          <input
-            type="password"
-            name="key"
-            autocomplete="off"
-            placeholder="trk_live_…"
-            aria-label={"#{tier_label(@tier)} API key"}
-            class="thamani-input w-full sm:w-64"
-          />
-          <.button type="submit" variant="primary">Save</.button>
-          <.button type="button" phx-click="cancel_edit_api_key">Cancel</.button>
-        </form>
+      <form
+        :if={@editing}
+        id={"tnt-api-key-form-#{@tier}"}
+        phx-submit="save_api_key"
+        class="td-key-row-form"
+      >
+        <input type="hidden" name="tier" value={@tier} />
+        <.td_input
+          id={"tnt-api-key-input-#{@tier}"}
+          type="password"
+          name="key"
+          label={"#{tier_label(@tier)} API key"}
+          autocomplete="off"
+          placeholder="trk_live_…"
+        />
+        <.td_button type="submit" variant="primary" label="Save" />
+        <.td_button type="button" variant="secondary" label="Cancel" phx-click="cancel_edit_api_key" />
+      </form>
 
-        <div :if={!@editing} class="flex items-center justify-between gap-3 sm:justify-end">
-          <p class="text-sm text-thamani-pewter">
-            <%= if @last4 do %>
-              Key ending <span class="font-medium tabular-nums text-thamani-forest">{@last4}</span>
-            <% else %>
-              No key saved
-            <% end %>
-          </p>
-          <div class="flex items-center gap-2">
-            <.button
-              type="button"
-              id={"edit-tnt-key-#{@tier}"}
-              phx-click="edit_api_key"
-              phx-value-tier={@tier}
-              variant={if(@last4, do: "ghost", else: "primary")}
-            >
-              {if @last4, do: "Replace", else: "Add key"}
-            </.button>
-            <.button
-              :if={@last4}
-              type="button"
-              id={"clear-tnt-key-#{@tier}"}
-              phx-click="clear_api_key"
-              phx-value-tier={@tier}
-              data-confirm="Clear this key and use the platform-wide key?"
-            >
-              Clear
-            </.button>
-          </div>
-        </div>
+      <div :if={!@editing} class={["td-key-row-value", is_nil(@last4) && "is-empty"]}>
+        <%= if @last4 do %>
+          Key ending <code>{@last4}</code>
+        <% else %>
+          No key saved
+        <% end %>
+      </div>
+      <div :if={!@editing} class="td-key-row-actions">
+        <.td_button
+          type="button"
+          id={"edit-tnt-key-#{@tier}"}
+          phx-click="edit_api_key"
+          phx-value-tier={@tier}
+          variant={if(@last4, do: "secondary", else: "primary")}
+          glyph={if(@last4, do: nil, else: "plus")}
+          label={if(@last4, do: "Replace", else: "Add key")}
+        />
+        <.td_button
+          :if={@last4}
+          type="button"
+          id={"clear-tnt-key-#{@tier}"}
+          variant="secondary"
+          label="Clear"
+          phx-click="prompt_clear_api_key"
+          phx-value-tier={@tier}
+        />
       </div>
     </div>
+    """
+  end
+
+  defp clear_key_modal(assigns) do
+    ~H"""
+    <.td_modal
+      :if={@clearing_key}
+      id="clear-key-confirm"
+      show
+      title="Clear this key?"
+      subtitle={clear_key_identity(@clearing_key)}
+      on_cancel={JS.push("cancel_clear_key")}
+    >
+      <:body>
+        <p class="td-note">{clear_key_fallback(@clearing_key)}</p>
+      </:body>
+      <:footer>
+        <.td_button
+          type="button"
+          variant="secondary"
+          label="Cancel"
+          phx-click="cancel_clear_key"
+        />
+        <.td_button
+          :if={@clearing_key.kind == :tnt}
+          id="confirm-clear-key"
+          type="button"
+          variant="danger-confirm"
+          label="Clear key"
+          phx-click="clear_api_key"
+          phx-value-tier={@clearing_key.tier}
+        />
+        <.td_button
+          :if={@clearing_key.kind == :gs1}
+          id="confirm-clear-key"
+          type="button"
+          variant="danger-confirm"
+          label="Clear key"
+          phx-click="clear_gs1_key"
+        />
+      </:footer>
+    </.td_modal>
     """
   end
 
@@ -297,7 +372,7 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
       current_scope={@current_scope}
       icon="hero-key"
       title="Connect your tracing keys"
-      description="Add your GS1 and EPCIS keys so serials, SSCCs and PPB reporting work."
+      description="Add your EPCIS keys so PPB reporting works."
       progress_current={elem(@onboarding_progress, 0)}
       progress_total={elem(@onboarding_progress, 1)}
     >
@@ -305,81 +380,17 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
         <div>
           <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">API keys</h2>
           <p class="mt-2 text-sm leading-6 text-thamani-pewter">
-            Credentials this organization uses with PPB Track &amp; Trace and GS1.
+            Credentials this organization uses with PPB Track &amp; Trace.
           </p>
         </div>
 
-        <div :if={@tiers != []} id="keys-epcis-tiers" class="mt-6 space-y-3">
+        <div :if={@tiers != []} id="keys-epcis-tiers" class="td-card mt-6">
           <.api_key_row
             :for={tier <- @tiers}
             tier={tier}
             last4={key_last4(@organization, tier)}
             editing={@editing_key_tier == tier}
           />
-        </div>
-
-        <div
-          id="keys-gs1-row"
-          class="mt-6 rounded-xl border border-thamani-frosted bg-thamani-canvas px-4 py-3"
-        >
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div class="min-w-0">
-              <p class="text-sm font-semibold text-thamani-forest">Member API</p>
-              <p class="mt-0.5 text-xs text-thamani-pewter">
-                SSCC creation and case contents
-              </p>
-            </div>
-
-            <form
-              :if={@editing_gs1}
-              id="gs1-api-key-form"
-              phx-submit="save_gs1_key"
-              class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
-            >
-              <input
-                type="password"
-                name="key"
-                autocomplete="off"
-                placeholder="GS1 API key"
-                aria-label="GS1 API key"
-                class="thamani-input w-full sm:w-64"
-              />
-              <.button type="submit" variant="primary">Save</.button>
-              <.button type="button" phx-click="cancel_gs1_key">Cancel</.button>
-            </form>
-
-            <div :if={!@editing_gs1} class="flex items-center justify-between gap-3 sm:justify-end">
-              <p class="text-sm text-thamani-pewter">
-                <%= if @organization.gs1_api_key_last4 do %>
-                  Key ending
-                  <span class="font-medium tabular-nums text-thamani-forest">
-                    {@organization.gs1_api_key_last4}
-                  </span>
-                <% else %>
-                  No key saved
-                <% end %>
-              </p>
-              <div class="flex items-center gap-2">
-                <.button
-                  type="button"
-                  id="edit-gs1-key"
-                  phx-click="edit_gs1_key"
-                  variant={if(@organization.gs1_api_key_last4, do: "ghost", else: "primary")}
-                >
-                  {if @organization.gs1_api_key_last4, do: "Replace", else: "Add key"}
-                </.button>
-                <.button
-                  :if={@organization.gs1_api_key_last4}
-                  type="button"
-                  id="clear-gs1-key"
-                  phx-click="clear_gs1_key"
-                  data-confirm="Clear this key and use the platform-wide key?"
-                >
-                  Clear
-                </.button>
-              </div>
-            </div>
-          </div>
         </div>
       </:right>
 
@@ -404,12 +415,13 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
           id="keys-onboarding-continue"
           type="button"
           phx-click="continue_onboarding"
-          class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-snow transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#10221e] hover:shadow-lg"
+          class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
         >
           Continue <.icon name="hero-arrow-right" class="ml-3 size-4" />
         </button>
       </:footer>
     </.onboarding_task_shell>
+    <.clear_key_modal clearing_key={@clearing_key} />
     """
   end
 
@@ -429,134 +441,136 @@ defmodule ThamaniDawaWeb.ApiKeysLive do
       current_scope={@current_scope}
       current_path={@current_path}
     >
-      <div class="space-y-5">
-        <.header icon="hero-key">
-          API keys
-          <:subtitle>
-            Credentials this organization uses with PPB Track &amp; Trace and GS1.
-          </:subtitle>
-        </.header>
-
-        <section
-          id="epcis-api-key-settings"
-          class={[
-            "rounded-2xl border bg-white p-5 sm:p-6",
-            if(@keys_needed?, do: "border-thamani-forest", else: "border-thamani-frosted")
-          ]}
-        >
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div class="max-w-2xl">
-              <h2 class="text-base font-semibold text-thamani-forest">
-                {if @keys_needed?, do: "Add your TNT API key", else: "TNT API key"}
-              </h2>
-              <p class="mt-1 text-sm leading-6 text-thamani-pewter">
-                <%= if @keys_needed? do %>
-                  Events are reported with your organization's TNT API key. Add it before you send anything. The TrackIQ Partner Portal is where you register and copy the key.
-                <% else %>
-                  Events are reported with the key saved here.
-                <% end %>
-              </p>
-            </div>
-            <a
-              href="https://trackiq.apeiro-digital.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex shrink-0 items-center gap-1.5 text-sm font-medium text-thamani-forest underline-offset-2 hover:underline"
+      <.td_detail_page
+        title="API keys"
+        subtitle="Credentials this organization uses with PPB Track & Trace and GS1."
+      >
+        <:body>
+          <div class="td-pad is-account">
+            <section
+              id="epcis-api-key-settings"
+              class="td-card"
             >
-              Partner Portal <.icon name="hero-arrow-top-right-on-square" class="size-4" />
-            </a>
-          </div>
+              <.td_card_header
+                title={if(@keys_needed?, do: "Add your TNT API key", else: "TNT API key")}
+                subtitle={
+                  if @keys_needed? do
+                    "Events are reported with your organization's TNT API key. Add it before you send anything. The TrackIQ Partner Portal is where you register and copy the key."
+                  else
+                    "Events are reported with the key saved here."
+                  end
+                }
+              >
+                <:actions>
+                  <.td_button
+                    variant="secondary"
+                    label="Partner Portal"
+                    glyph="arrow-up-right"
+                    href="https://trackiq.apeiro-digital.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                </:actions>
+              </.td_card_header>
 
-          <div :if={@tiers == []} class="mt-4 text-sm text-thamani-pewter">
-            This organization has no distributor or facility reporting tier yet.
-          </div>
-
-          <div :if={@tiers != []} class="mt-4 space-y-3">
-            <.api_key_row
-              :for={tier <- @tiers}
-              tier={tier}
-              last4={key_last4(@organization, tier)}
-              editing={@editing_key_tier == tier}
-            />
-          </div>
-        </section>
-
-        <section
-          id="gs1-api-key-settings"
-          class="rounded-2xl border border-thamani-frosted bg-white p-5 sm:p-6"
-        >
-          <div class="max-w-2xl">
-            <h2 class="text-base font-semibold text-thamani-forest">GS1 API key</h2>
-            <p class="mt-1 text-sm leading-6 text-thamani-pewter">
-              Bearer token for the GS1 member API. This organization uses it when creating an SSCC and when fetching the serials inside a case. Leave it empty to use the platform token.
-            </p>
-          </div>
-
-          <div
-            id="gs1-api-key-row"
-            class="mt-4 rounded-xl border border-thamani-frosted bg-thamani-canvas px-4 py-3"
-          >
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div class="min-w-0">
-                <p class="text-sm font-semibold text-thamani-forest">Member API</p>
-                <p class="mt-0.5 text-xs text-thamani-pewter">
-                  SSCC creation and case contents
-                </p>
+              <div :if={@tiers == []} class="td-key-row">
+                <div class="td-key-row-value is-empty">
+                  This organization has no distributor or facility reporting tier yet.
+                </div>
               </div>
 
-              <form
-                :if={@editing_gs1}
-                id="gs1-api-key-form"
-                phx-submit="save_gs1_key"
-                class="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
-              >
-                <input
-                  type="password"
-                  name="key"
-                  autocomplete="off"
-                  placeholder="GS1 API key"
-                  aria-label="GS1 API key"
-                  class="thamani-input w-full sm:w-64"
-                />
-                <.button type="submit" variant="primary">Save</.button>
-                <.button type="button" phx-click="cancel_gs1_key">Cancel</.button>
-              </form>
+              <.api_key_row
+                :for={tier <- @tiers}
+                tier={tier}
+                last4={key_last4(@organization, tier)}
+                editing={@editing_key_tier == tier}
+              />
+            </section>
 
-              <div :if={!@editing_gs1} class="flex items-center justify-between gap-3 sm:justify-end">
-                <p class="text-sm text-thamani-pewter">
+            <section id="gs1-api-key-settings" class="td-card">
+              <.td_card_header
+                title={
+                  if(@organization.gs1_api_key_last4,
+                    do: "GS1 member API key",
+                    else: "Add your GS1 member API key"
+                  )
+                }
+                subtitle="Your GS1 member API key is used across the platform to sync products, generate SSCCs, load and pack serials, manage mobile users and receive shipments. Your GS1 member portal is where you get the key."
+              >
+                <:actions>
+                  <.td_button
+                    variant="secondary"
+                    label="GS1 Portal"
+                    glyph="arrow-up-right"
+                    href="https://gs1kenya.org/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  />
+                </:actions>
+              </.td_card_header>
+
+              <div id="gs1-api-key-row" class={["td-key-row", @editing_gs1 && "is-editing"]}>
+                <div class="td-key-row-meta">
+                  <b>Products, serials, SSCCs and shipments</b>
+                </div>
+
+                <form
+                  :if={@editing_gs1}
+                  id="gs1-api-key-form"
+                  phx-submit="save_gs1_key"
+                  class="td-key-row-form"
+                >
+                  <.td_input
+                    id="gs1-api-key-input"
+                    type="password"
+                    name="key"
+                    label="GS1 member API key"
+                    autocomplete="off"
+                    placeholder="Paste the GS1 member API key"
+                  />
+                  <.td_button type="submit" variant="primary" label="Save" />
+                  <.td_button
+                    type="button"
+                    variant="secondary"
+                    label="Cancel"
+                    phx-click="cancel_gs1_key"
+                  />
+                </form>
+
+                <div
+                  :if={!@editing_gs1}
+                  class={["td-key-row-value", is_nil(@organization.gs1_api_key_last4) && "is-empty"]}
+                >
                   <%= if @organization.gs1_api_key_last4 do %>
-                    Key ending
-                    <span class="font-medium tabular-nums text-thamani-forest">
-                      {@organization.gs1_api_key_last4}
-                    </span>
+                    Key ending <code>{@organization.gs1_api_key_last4}</code>
                   <% else %>
                     No key saved
                   <% end %>
-                </p>
-                <div class="flex items-center gap-2">
-                  <.button
+                </div>
+                <div :if={!@editing_gs1} class="td-key-row-actions">
+                  <.td_button
                     type="button"
                     id="edit-gs1-key"
                     phx-click="edit_gs1_key"
-                    variant={if(@organization.gs1_api_key_last4, do: "ghost", else: "primary")}
-                  >
-                    {if @organization.gs1_api_key_last4, do: "Replace", else: "Add key"}
-                  </.button>
-                  <.button
+                    variant={if(@organization.gs1_api_key_last4, do: "secondary", else: "primary")}
+                    glyph={if(@organization.gs1_api_key_last4, do: nil, else: "plus")}
+                    label={if(@organization.gs1_api_key_last4, do: "Replace", else: "Add key")}
+                  />
+                  <.td_button
                     :if={@organization.gs1_api_key_last4}
                     type="button"
                     id="clear-gs1-key"
-                    phx-click="clear_gs1_key"
-                    data-confirm="Clear this key and use the platform-wide key?"
-                  >
-                    Clear
-                  </.button>
+                    variant="secondary"
+                    label="Clear"
+                    phx-click="prompt_clear_gs1_key"
+                  />
                 </div>
               </div>
-            </div>
+            </section>
           </div>
-        </section>
-      </div>
+        </:body>
+      </.td_detail_page>
+      <.clear_key_modal clearing_key={@clearing_key} />
     </.keys_shell>
     """
   end

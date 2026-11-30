@@ -14,24 +14,27 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   alias ThamaniDawa.Suppliers
   alias ThamaniDawa.Suppliers.Supplier
   alias ThamaniDawaWeb.DistributorPagination
+  alias ThamaniDawaWeb.DateRangeFilter
+  alias ThamaniDawaWeb.TimeFormat
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
+    portal = receiving_portal(socket.assigns.live_action)
     receiving_new? = receiving_new_action?(socket.assigns.live_action)
 
     distributor_org? =
       ThamaniDawaWeb.UserAuth.distributor_organization?(socket.assigns.current_scope)
 
-    case current_distribution_site(socket.assigns.current_scope) do
+    case current_distribution_site(socket.assigns.current_scope, portal) do
       {:ok, receiving_site} ->
         {:ok,
          socket
-         |> assign(:receiving_portal, :distributor)
+         |> assign(:receiving_portal, portal)
          |> assign(:receiving_site, receiving_site)
          |> assign(:receiving_new?, receiving_new?)
          |> assign(:distributor_org?, distributor_org?)
-         |> assign(:receiving_index_path, ~p"/distributor/receiving")
-         |> assign(:receiving_new_path, ~p"/distributor/receiving/new")
+         |> assign(:receiving_index_path, receiving_index_path(portal))
+         |> assign(:receiving_new_path, receiving_new_path(portal))
          |> assign(:products, Products.list_products(organization_id))
          |> assign(:suppliers, Suppliers.list_suppliers(organization_id))
          |> assign(:warehouses, warehouse_sites(organization_id))
@@ -56,6 +59,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
          |> assign(:checked_sscc, nil)
          |> assign(:sscc_warning, nil)
          |> assign(:origin_gln, "")
+         |> assign(:is_return, false)
          |> assign(:receiving_draft, nil)
          |> assign(:draft_attachments, [])
          |> assign_origin_defaults()
@@ -90,15 +94,17 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
          )}
 
       :error ->
+        home = if portal == :organization, do: ~p"/org/dashboard", else: ~p"/distributor"
+
         {:ok,
          socket
-         |> put_flash(:error, "Select a distributor warehouse before receiving stock.")
-         |> push_navigate(to: ~p"/distributor")}
+         |> put_flash(:warning, "Select a warehouse before receiving stock.")
+         |> push_navigate(to: home)}
     end
   end
 
   defp assign_origin_defaults(socket) do
-    if socket.assigns.distributor_org? do
+    if socket.assigns.distributor_org? or socket.assigns.receiving_portal == :organization do
       assign(socket, :origin_check, :idle)
     else
       assign(socket, :origin_check, nil)
@@ -112,6 +118,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
       socket
       |> assign(:receiving_new?, receiving_new?)
       |> assign(:page_number, DistributorPagination.page_number(params))
+      |> assign(:receipt_filters, receipt_filters(params))
       |> reload_receipts()
 
     if socket.assigns.receiving_new? do
@@ -138,6 +145,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
        |> assign(:checked_sscc, nil)
        |> assign(:sscc_warning, nil)
        |> assign(:origin_gln, "")
+       |> assign(:is_return, false)
        |> assign_origin_defaults()
        |> assign_serial_confirm()
        |> discard_receiving_draft()}
@@ -165,7 +173,55 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end
   end
 
-  defp receiving_new_action?(action), do: action == :distributor_new
+  # Distributor deliveries land on their receipt (Doop wJYopBvolb); the
+  # organization portal keeps its own receive flow.
+  defp after_delivery(%{assigns: %{receiving_portal: :distributor}} = socket, receipt),
+    do:
+      push_navigate(socket,
+        to: ~p"/distributor/receiving/#{receipt.id}?#{%{return_to: "/distributor/receiving"}}"
+      )
+
+  defp after_delivery(socket, _receipt),
+    do: push_patch(socket, to: socket.assigns.receiving_index_path)
+
+  defp receiving_portal(action) when action in [:org_index, :org_new], do: :organization
+  defp receiving_portal(_action), do: :distributor
+
+  defp receiving_new_action?(action), do: action in [:distributor_new, :org_new]
+
+  defp receiving_index_path(:organization), do: ~p"/org/receiving"
+  defp receiving_index_path(_), do: ~p"/distributor/receiving"
+
+  defp receiving_new_path(:organization), do: ~p"/org/receiving/new"
+  defp receiving_new_path(_), do: ~p"/distributor/receiving/new"
+
+  def handle_event("search", %{"search" => search}, socket),
+    do: {:noreply, push_patch(socket, to: receipt_filter_path(socket, %{"search" => search}))}
+
+  def handle_event("set_filter", %{"field" => field, "value" => value}, socket)
+      when field in ["supplier", "discrepancies"],
+      do: {:noreply, push_patch(socket, to: receipt_filter_path(socket, %{field => value}))}
+
+  def handle_event("set_date_preset", %{"value" => value}, socket),
+    do:
+      {:noreply,
+       push_patch(socket,
+         to: receipt_filter_path(socket, %{"date" => value, "date_from" => "", "date_to" => ""})
+       )}
+
+  def handle_event("apply_date_range", params, socket) do
+    from = params["date_from"] || ""
+    to = params["date_to"] || ""
+    preset = if from == "" and to == "", do: "", else: "custom"
+
+    {:noreply,
+     push_patch(socket,
+       to: receipt_filter_path(socket, %{"date" => preset, "date_from" => from, "date_to" => to})
+     )}
+  end
+
+  def handle_event("clear_filters", _params, socket),
+    do: {:noreply, push_patch(socket, to: socket.assigns.receiving_index_path)}
 
   def handle_event("open_add_item", _params, socket) do
     {:noreply, assign(socket, :add_item_open, true)}
@@ -401,23 +457,6 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
      end)}
   end
 
-  def handle_event("validate_serial_confirm", %{"serial_confirm" => %{"serial" => raw}}, socket) do
-    raw = to_string(raw)
-
-    socket =
-      if String.trim(raw) == "" do
-        assign(socket, :serial_confirm_form, to_form(%{"serial" => raw}, as: :serial_confirm))
-      else
-        confirm_unit_serial(socket, raw)
-      end
-
-    {:noreply, socket}
-  end
-
-  def handle_event("confirm_serial", %{"serial_confirm" => params}, socket) do
-    {:noreply, confirm_unit_serial(socket, to_string(Map.get(params, "serial", "")))}
-  end
-
   def handle_event("cancel_pending_shipper", _params, socket) do
     {:noreply,
      socket
@@ -427,16 +466,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   def handle_event("confirm_pending_shipper", _params, socket) do
-    pending = socket.assigns.pending_shipper
-
-    if unreviewed_serials(pending) == [] do
-      settle_pending_shipper(socket, pending)
-    else
-      {:noreply,
-       socket
-       |> update(:pending_shipper, &%{&1 | review_unscanned?: true})
-       |> assign(:serial_confirm_notice, nil)}
-    end
+    settle_pending_shipper(socket, socket.assigns.pending_shipper)
   end
 
   def handle_event("finish_delivery", _params, socket) do
@@ -449,7 +479,8 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
            "One or more items are not in your catalog yet. Add each one before finishing."
          )}
 
-      socket.assigns.distributor_org? and not match?({:matched, _}, socket.assigns.origin_check) ->
+      (socket.assigns.distributor_org? or socket.assigns.receiving_portal == :organization) and
+          not match?({:matched, _}, socket.assigns.origin_check) ->
         {:noreply,
          socket
          |> put_flash(:error, "Enter a valid, verified origin GLN before finishing.")
@@ -462,6 +493,10 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
       true ->
         post_delivery(socket)
     end
+  end
+
+  def handle_event("toggle_is_return", _params, socket) do
+    {:noreply, update(socket, :is_return, &(!&1))}
   end
 
   def handle_event("validate_origin", %{"origin" => %{"gln" => gln}}, socket) do
@@ -583,13 +618,20 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     user_id = socket.assigns.current_scope.user.id
     origin = origin_payload(socket)
 
+    return_opts =
+      if socket.assigns.receiving_portal == :organization do
+        %{is_return: socket.assigns.is_return == true}
+      else
+        %{}
+      end
+
     case GoodsReceipts.receive_delivery(
            organization_id,
            user_id,
            socket.assigns.delivery_items,
            socket.assigns.receipt_posting_key,
            origin,
-           %{}
+           return_opts
          ) do
       {:ok, receipt} ->
         store_delivery_attachments(socket, receipt, user_id)
@@ -603,7 +645,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
            :info,
            receiving_flash_message(receipt, socket.assigns.pending_discrepancies)
          )
-         |> push_patch(to: socket.assigns.receiving_index_path)}
+         |> after_delivery(receipt)}
 
       {:error, changeset} ->
         {:noreply,
@@ -750,9 +792,16 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   defp origin_payload(%{assigns: %{origin_check: {:matched, resolved}}}), do: resolved
   defp origin_payload(_socket), do: nil
 
-  defp current_distribution_site(%Scope{current_site_id: nil}), do: :error
+  defp current_distribution_site(%Scope{current_site_id: nil} = scope, :organization) do
+    case warehouse_sites(scope.organization_id) do
+      [site | _] -> {:ok, site}
+      [] -> :error
+    end
+  end
 
-  defp current_distribution_site(%Scope{} = scope) do
+  defp current_distribution_site(%Scope{current_site_id: nil}, _portal), do: :error
+
+  defp current_distribution_site(%Scope{} = scope, _portal) do
     site = Sites.get_site!(scope.organization_id, scope.current_site_id)
 
     if Site.distribution?(site), do: {:ok, site}, else: :error
@@ -1004,113 +1053,9 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     |> assign(:pending_shipper, nil)
     |> assign(:add_item_open, false)
     |> assign(:receipt_step, :sscc)
+    |> assign(:entry_sscc_form, to_form(%{"sscc" => ""}, as: :sscc_entry))
+    |> assign(:entry_sscc_check, :idle)
     |> assign_serial_confirm()
-  end
-
-  # A scan or a typed serial marks that unit present and accepted. The silent
-  # default of accepted does not count for units that were never scanned: each
-  # of those needs an explicit accepted, damaged, or missing choice.
-  defp confirm_unit_serial(socket, raw) do
-    trimmed = String.trim(raw)
-
-    if trimmed == "" or is_nil(socket.assigns.pending_shipper) do
-      assign_serial_confirm(socket)
-    else
-      case resolve_unit_serial(trimmed) do
-        {:error, message} ->
-          put_serial_notice(socket, raw, {:error, message})
-
-        {:ok, serial} ->
-          apply_scanned_serial(socket, serial)
-      end
-    end
-  end
-
-  defp resolve_unit_serial(trimmed) do
-    case ThamaniDawa.GS1Decoder.parse(trimmed) do
-      {:ok, %{serial: serial}} when is_binary(serial) and serial != "" ->
-        {:ok, serial}
-
-      {:ok, %{sscc: sscc}} when is_binary(sscc) ->
-        {:error, "That's the case SSCC. Scan a unit data matrix from inside the case."}
-
-      {:ok, _decoded} ->
-        {:error,
-         "That scan has no unit serial. Scan the unit data matrix, or enter its serial number."}
-
-      {:error, _} ->
-        {:ok, trimmed}
-    end
-  end
-
-  defp apply_scanned_serial(socket, serial) do
-    pending = socket.assigns.pending_shipper
-
-    cond do
-      match_case_serial(pending.groups, serial) == nil ->
-        put_serial_notice(socket, serial, {:error, "That serial isn't in this case."})
-
-      MapSet.member?(scanned_serials(pending), serial) ->
-        acknowledge_scanned_serial(socket, serial, {:ok, "#{serial} is already marked accepted."})
-
-      true ->
-        groups =
-          Enum.map(pending.groups, fn group ->
-            if serial in group.serials do
-              %{group | serial_conditions: Map.put(group.serial_conditions, serial, :accepted)}
-            else
-              group
-            end
-          end)
-
-        pending = %{
-          pending
-          | groups: groups,
-            scanned_serials: MapSet.put(scanned_serials(pending), serial),
-            reviewed_serials: MapSet.delete(reviewed_serials(pending), serial)
-        }
-
-        socket
-        |> assign(:pending_shipper, pending)
-        |> acknowledge_scanned_serial(serial, {:ok, "#{serial} marked accepted."})
-    end
-  end
-
-  defp put_serial_notice(socket, form_serial, notice) do
-    tick = Map.get(socket.assigns, :serial_confirm_tick, 0) + 1
-
-    socket
-    |> assign(:serial_confirm_form, to_form(%{"serial" => form_serial}, as: :serial_confirm))
-    |> assign(:serial_confirm_notice, notice)
-    |> assign(:serial_confirm_tick, tick)
-  end
-
-  defp acknowledge_scanned_serial(socket, serial, notice) do
-    socket
-    |> put_serial_notice("", notice)
-    |> assign(:last_scanned_serial, serial)
-  end
-
-  defp match_case_serial(groups, serial) do
-    Enum.find_value(groups, fn group ->
-      if serial in group.serials, do: serial
-    end)
-  end
-
-  defp scanned_serials(pending), do: Map.get(pending, :scanned_serials, MapSet.new())
-  defp reviewed_serials(pending), do: Map.get(pending, :reviewed_serials, MapSet.new())
-
-  defp unreviewed_serials(pending) do
-    scanned = scanned_serials(pending)
-    reviewed = reviewed_serials(pending)
-
-    pending.groups
-    |> Enum.filter(& &1.small_group?)
-    |> Enum.flat_map(& &1.serials)
-    |> Enum.filter(&is_binary/1)
-    |> Enum.uniq()
-    |> Enum.reject(&MapSet.member?(scanned, &1))
-    |> Enum.reject(&MapSet.member?(reviewed, &1))
   end
 
   defp serialized_case?(pending) do
@@ -1119,20 +1064,15 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end)
   end
 
+  defp scanned_serials(pending), do: Map.get(pending, :scanned_serials, MapSet.new())
+  defp reviewed_serials(pending), do: Map.get(pending, :reviewed_serials, MapSet.new())
+
   defp serial_scanned?(pending, serial), do: MapSet.member?(scanned_serials(pending), serial)
 
   defp serial_needs_review?(pending, serial) do
     Map.get(pending, :review_unscanned?, false) and
       not serial_scanned?(pending, serial) and
       not MapSet.member?(reviewed_serials(pending), serial)
-  end
-
-  defp unscanned_confirm_message(1) do
-    "1 unit wasn't scanned. Confirm whether it is accepted, damaged, or missing."
-  end
-
-  defp unscanned_confirm_message(count) do
-    "#{count} units weren't scanned. Confirm each one: accepted, damaged, or missing."
   end
 
   defp serial_dom_id(serial) do
@@ -1246,6 +1186,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
       "serial" => serial,
       "quantity" => quantity,
       "product_id" => group.product && group.product.id,
+      "product_name" => group.product_name,
       "site_id" => site_id,
       "expiry_date" => group.expiry_date
     }
@@ -1458,7 +1399,263 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end)
   end
 
+  defp delivery_items_caption([]), do: "Nothing scanned yet"
+
+  defp delivery_items_caption(items) do
+    shippers = delivery_shipper_count(items)
+    units = ThamaniDawaWeb.DistributorComponents.number(shipper_units(items))
+    "#{shippers} #{if shippers == 1, do: "shipper", else: "shippers"} · #{units} units"
+  end
+
+  defp delivery_shipper_count(items),
+    do:
+      items
+      |> Enum.map(&Map.get(&1.attrs, "sscc"))
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.uniq()
+      |> length()
+
+  defp damaged_caption(items) do
+    case items |> Enum.filter(& &1[:flagged_damaged?]) |> shipper_units() do
+      0 -> "None"
+      n -> "#{ThamaniDawaWeb.DistributorComponents.number(n)} units"
+    end
+  end
+
+  defp accept_origin_name({:matched, resolved}), do: resolved.company || "—"
+  defp accept_origin_name(_), do: "Not verified"
+
+  defp blank_dash(value) when value in [nil, ""], do: "—"
+  defp blank_dash(value), do: value
+
   defp shipper_units(items), do: items |> Enum.map(&(&1.quantity || 0)) |> Enum.sum()
+
+  defp inline_scanner(assigns) do
+    ~H"""
+    <div class="td-pad td-scan" id="inline-scanner">
+      <%= if @receipt_step == :confirm_shipper and @pending_shipper do %>
+        <div class="td-scan-confirm" id="inline-confirm-shipper">
+          <.add_item_steps {assigns} />
+        </div>
+      <% else %>
+        <.form
+          for={@entry_sscc_form}
+          id="distributor-entry-sscc-form"
+          phx-change="validate_entry_sscc"
+          phx-submit="validate_entry_sscc"
+          class="td-scan-form"
+        >
+          <label class="td-scan-field" data-state={scan_state(@entry_sscc_check)}>
+            <span class="td-scan-label">Shipper SSCC or product barcode</span>
+            <span class="td-scan-row">
+              <.td_icon name="barcode" class="size-4" />
+              <input
+                type="text"
+                name={@entry_sscc_form[:sscc].name}
+                id="inline-sscc"
+                value={@entry_sscc_form[:sscc].value}
+                placeholder="Scan or type an 18-digit SSCC"
+                autocomplete="off"
+                inputmode="numeric"
+                phx-debounce="350"
+                phx-mounted={JS.focus()}
+                class="td-mono"
+              />
+              <span class="td-scan-status">{scan_status_label(@entry_sscc_check)}</span>
+            </span>
+          </label>
+        </.form>
+        <div
+          :if={match?(:not_found, @entry_sscc_check) or match?(:unavailable, @entry_sscc_check)}
+          class="td-ban is-warning mt-3"
+          id="inline-scan-error"
+        >
+          <.td_icon name="warning" class="size-4" />
+          <span>
+            {if @entry_sscc_check == :not_found,
+              do: "GS1 has no record of this SSCC. Check the label, or add the item by hand.",
+              else: "GS1 could not be reached for this SSCC. Try again, or add the item by hand."}
+          </span>
+          <.td_button
+            id="inline-add-by-hand"
+            phx-click={JS.push("open_add_item") |> JS.push("skip_to_manual_entry")}
+            label="Add item by hand"
+          />
+        </div>
+        <div :if={match?({:duplicate, _}, @entry_sscc_check)} class="td-ban is-warning mt-3">
+          <.td_icon name="warning" class="size-4" />
+          <span>This shipper is already on this delivery.</span>
+        </div>
+      <% end %>
+    </div>
+    """
+  end
+
+  defp scan_state(:checking), do: "checking"
+  defp scan_state({:matched, _}), do: "matched"
+  defp scan_state(:not_found), do: "error"
+  defp scan_state(:unavailable), do: "error"
+  defp scan_state({:duplicate, _}), do: "error"
+  defp scan_state(_), do: "ready"
+
+  defp scan_status_label(:checking), do: "Looking up…"
+  defp scan_status_label({:matched, _}), do: "Matched"
+  defp scan_status_label(:not_found), do: "Unknown SSCC"
+  defp scan_status_label(:unavailable), do: "GS1 unavailable"
+  defp scan_status_label({:duplicate, _}), do: "Already added"
+  defp scan_status_label(_), do: "Ready to scan"
+
+  attr :items, :list, required: true
+  attr :discrepancies, :list, required: true
+
+  defp expected_vs_received(assigns) do
+    ~H"""
+    <div class="td-list-table">
+      <table class="td-rows is-static" id="expected-vs-received">
+        <thead>
+          <tr>
+            <th>SSCC</th>
+            <th>Product</th>
+            <th>Batch</th>
+            <th class="is-num">Expected</th>
+            <th class="is-num">Received</th>
+            <th class="is-num">Damaged</th>
+            <th>Check</th>
+            <th><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody
+          :for={{shipper, index} <- Enum.with_index(delivery_item_groups(@items), 1)}
+          id={"delivery-shipper-#{index}"}
+        >
+          <tr :for={{line, line_index} <- Enum.with_index(receiving_lines(shipper, @discrepancies))}>
+            <td>
+              <span :if={line_index == 0} class="td-mono">
+                {if shipper.sscc == "manual", do: "No case label", else: shipper.sscc}
+              </span>
+            </td>
+            <td>
+              {line.product_name}
+              <span :if={line.gtin} class="td-sub td-mono td-s12">{line.gtin}</span>
+              <button
+                :if={line.missing_catalog_item}
+                type="button"
+                id={"add-to-catalog-#{line.missing_catalog_item.id}"}
+                phx-click="edit_delivery_item"
+                phx-value-id={line.missing_catalog_item.id}
+                class="td-link td-s12"
+              >
+                Not in your catalog. Add it.
+              </button>
+              <details :if={line.serials != []} class="td-s12 mt-1">
+                <summary class="td-sub">{length(line.serials)} serial(s)</summary>
+                <span :for={serial <- line.serials} class="td-mono td-chip">{serial}</span>
+              </details>
+            </td>
+            <td>
+              <span class="td-mono">{line.batch_no}</span>
+              <span class="td-sub td-s12">Exp {format_group_expiry(line.expiry)}</span>
+            </td>
+            <td class="is-num">{if shipper.sscc == "manual", do: "—", else: line.expected}</td>
+            <td class="is-num">{Products.format_unit_count(line.received)}</td>
+            <td class="is-num">{line.damaged}</td>
+            <td>
+              <.td_badge :if={line.missing == 0 and line.damaged == 0} tone="success" label="Matches" />
+              <.td_badge :if={line.missing > 0} tone="warning" label={"#{line.missing} short"} />
+              <.td_badge :if={line.damaged > 0} tone="warning" label={"#{line.damaged} damaged"} />
+            </td>
+            <td class="td-row-actions">
+              <span :for={item <- line.items} class="inline-flex">
+                <button
+                  type="button"
+                  class="td-icon-btn"
+                  phx-click="edit_delivery_item"
+                  phx-value-id={item.id}
+                  aria-label={"Edit #{item.batch_no}"}
+                  title="Edit"
+                >
+                  <.td_icon name="pencil-simple" class="size-4" />
+                </button>
+                <button
+                  type="button"
+                  class="td-icon-btn"
+                  phx-click="remove_delivery_item"
+                  phx-value-id={item.id}
+                  aria-label={"Remove #{item.batch_no}"}
+                  title="Remove"
+                >
+                  <.td_icon name="trash" class="size-4" />
+                </button>
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    """
+  end
+
+  defp receiving_lines(shipper, discrepancies) do
+    sscc = if shipper.sscc == "manual", do: nil, else: shipper.sscc
+
+    shipper.items
+    |> delivery_batch_groups()
+    |> Enum.map(fn batch ->
+      damaged = batch.items |> Enum.filter(& &1[:flagged_damaged?]) |> shipper_units()
+
+      missing =
+        discrepancies
+        |> Enum.filter(
+          &(&1["sscc"] == sscc and &1["gtin"] == batch.gtin and &1["batch_no"] == batch.batch_no)
+        )
+        |> Enum.map(&(&1["quantity"] || 0))
+        |> Enum.sum()
+
+      %{
+        product_name: batch.product_name,
+        gtin: batch.gtin,
+        batch_no: batch.batch_no,
+        expiry: batch.expiry,
+        items: batch.items,
+        serials: Enum.flat_map(batch.items, &item_serials/1),
+        missing_catalog_item: Enum.find(batch.items, &is_nil(&1.attrs["product_id"])),
+        received: batch.quantity,
+        damaged: damaged,
+        missing: missing,
+        expected: batch.quantity + missing
+      }
+    end)
+    |> Kernel.++(missing_only_lines(shipper, sscc, discrepancies))
+  end
+
+  # Lines that were sent but none of it arrived have no delivery item, only
+  # a pending discrepancy; show them so the table covers what was expected.
+  defp missing_only_lines(shipper, sscc, discrepancies) do
+    present = MapSet.new(shipper.items, &{&1.attrs["gtin"], &1.batch_no})
+
+    discrepancies
+    |> Enum.filter(
+      &(&1["sscc"] == sscc and not MapSet.member?(present, {&1["gtin"], &1["batch_no"]}))
+    )
+    |> Enum.group_by(&{&1["gtin"], &1["batch_no"], &1["expiry_date"]})
+    |> Enum.map(fn {{gtin, batch_no, expiry}, rows} ->
+      missing = rows |> Enum.map(&(&1["quantity"] || 0)) |> Enum.sum()
+
+      %{
+        product_name: Map.get(hd(rows), "product_name") || gtin,
+        gtin: gtin,
+        batch_no: batch_no,
+        expiry: expiry,
+        items: [],
+        serials: [],
+        missing_catalog_item: nil,
+        received: 0,
+        damaged: 0,
+        missing: missing,
+        expected: missing
+      }
+    end)
+  end
 
   attr :batch, :map, required: true
 
@@ -1566,7 +1763,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           <ul class="mt-2 flex flex-wrap gap-1.5">
             <li
               :for={serial <- item_serials(item)}
-              class="rounded-lg border border-thamani-stone bg-white px-2 py-1 text-xs font-medium tabular-nums tracking-tight text-thamani-evergreen"
+              class="rounded-lg border border-thamani-stone bg-td-surface px-2 py-1 text-xs font-medium tabular-nums tracking-tight text-thamani-evergreen"
             >
               {serial}
             </li>
@@ -1681,11 +1878,95 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end
   end
 
+  defp receipt_filters(params) do
+    %{
+      "search" => params["search"] || "",
+      "supplier" => params["supplier"] || "",
+      "discrepancies" =>
+        if(params["discrepancies"] in ["open", "none"], do: params["discrepancies"], else: ""),
+      "date" => DateRangeFilter.valid_preset(params["date"]),
+      "date_from" => params["date_from"] || "",
+      "date_to" => params["date_to"] || ""
+    }
+  end
+
+  defp receipt_filter_path(socket, changes) do
+    query =
+      socket.assigns.receipt_filters
+      |> Map.merge(changes)
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> Map.new()
+
+    "#{socket.assigns.receiving_index_path}?#{URI.encode_query(query)}"
+    |> String.trim_trailing("?")
+  end
+
+  defp receipts_filtered?(filters), do: Enum.any?(filters, fn {_k, v} -> v not in [nil, ""] end)
+
+  defp apply_receipt_filters(receipts, filters) do
+    {from, to} =
+      DateRangeFilter.resolve(filters["date"], filters["date_from"], filters["date_to"])
+
+    query = filters["search"] |> String.trim() |> String.downcase()
+
+    Enum.filter(receipts, fn receipt ->
+      (query == "" or receipt_matches?(receipt, query)) and
+        (filters["supplier"] == "" or receipt_supplier(receipt) == filters["supplier"]) and
+        discrepancy_filter?(receipt, filters["discrepancies"]) and
+        in_eat_range?(receipt.received_at, from, to)
+    end)
+  end
+
+  defp receipt_matches?(receipt, query) do
+    [receipt.number, receipt.origin_company, receipt.origin_gln, receipt_supplier(receipt)]
+    |> Enum.concat(Enum.flat_map(receipt.items, &[&1.batch_no, &1.sscc, &1.gtin]))
+    |> Enum.any?(&(is_binary(&1) and String.contains?(String.downcase(&1), query)))
+  end
+
+  defp discrepancy_filter?(receipt, "open"), do: open_discrepancy_count(receipt) > 0
+  defp discrepancy_filter?(receipt, "none"), do: open_discrepancy_count(receipt) == 0
+  defp discrepancy_filter?(_receipt, _), do: true
+
+  defp in_eat_range?(_at, nil, nil), do: true
+  defp in_eat_range?(nil, _from, _to), do: false
+
+  defp in_eat_range?(at, from, to) do
+    day = at |> DateTime.add(3 * 3600) |> DateTime.to_date()
+
+    (is_nil(from) or Date.compare(day, from) != :lt) and
+      (is_nil(to) or Date.compare(day, to) != :gt)
+  end
+
+  defp receipt_units(receipt), do: receipt.items |> Enum.map(&(&1.quantity || 0)) |> Enum.sum()
+
+  defp receipt_shippers(receipt),
+    do:
+      receipt.items
+      |> Enum.map(& &1.sscc)
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.uniq()
+      |> length()
+
   defp reload_receipts(socket) do
-    receipts =
+    all_receipts =
       socket.assigns.current_scope.organization_id
       |> GoodsReceipts.list_receipts()
       |> filter_current_warehouse(socket.assigns.current_scope)
+
+    filters = socket.assigns[:receipt_filters] || receipt_filters(%{})
+    receipts = apply_receipt_filters(all_receipts, filters)
+
+    socket =
+      socket
+      |> assign(
+        :receipt_suppliers,
+        all_receipts
+        |> Enum.map(&receipt_supplier/1)
+        |> Enum.reject(&(&1 == "—"))
+        |> Enum.uniq()
+        |> Enum.sort()
+      )
+      |> assign(:receipt_total, length(all_receipts))
 
     page_info = DistributorPagination.page(receipts, socket.assigns.page_number)
 
@@ -1723,9 +2004,9 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   # Selected segment of the per-serial condition control. "Accepted" stays quiet
   # (it is the default on every row); damaged and missing take a solid fill
   # so exceptions are the only thing that shouts.
-  defp serial_condition_classes("accepted"), do: "bg-white text-thamani-forest"
+  defp serial_condition_classes("accepted"), do: "bg-td-surface text-thamani-forest"
   defp serial_condition_classes("damaged"), do: "bg-amber-900 text-amber-50"
-  defp serial_condition_classes("missing"), do: "bg-thamani-error text-white"
+  defp serial_condition_classes("missing"), do: "bg-thamani-error text-td-on-danger"
 
   defp product_sections(groups) do
     groups
@@ -1745,12 +2026,12 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end)
   end
 
-  defp format_group_expiry(%Date{} = date), do: Calendar.strftime(date, "%d %b %Y")
+  defp format_group_expiry(%Date{} = date), do: ThamaniDawaWeb.TimeFormat.date(date)
   defp format_group_expiry(nil), do: "—"
 
   defp format_group_expiry(other) do
     case Date.from_iso8601(to_string(other)) do
-      {:ok, date} -> Calendar.strftime(date, "%d %b %Y")
+      {:ok, date} -> ThamaniDawaWeb.TimeFormat.date(date)
       _ -> to_string(other)
     end
   end
@@ -1778,7 +2059,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     <span
       :if={serial_scanned?(@pending, @serial)}
       id={"serial-scanned-#{serial_dom_id(@serial)}"}
-      class="serial-scanned-pill ml-2 inline-flex items-center gap-1 rounded-full bg-thamani-lime px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-thamani-forest"
+      class="serial-scanned-pill ml-2 inline-flex items-center gap-1 rounded-full bg-td-accent-tint px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-thamani-forest"
     >
       <.icon name="hero-check" class="size-3" /> Scanned
     </span>
@@ -1853,19 +2134,6 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end
   end
 
-  defp receipt_warehouse(receipt) do
-    receipt.items
-    |> Enum.map(& &1.site_id)
-    |> Enum.uniq()
-    |> case do
-      [_site_id] ->
-        receipt.items |> hd() |> Map.get(:site) |> then(&if(&1, do: &1.name, else: "—"))
-
-      _ ->
-        "Multiple warehouses"
-    end
-  end
-
   defp doc_upload_error_to_string(:too_large), do: "File is too large (max 5MB)."
   defp doc_upload_error_to_string(:too_many_files), do: "Choose fewer files."
   defp doc_upload_error_to_string(:not_accepted), do: "Must be a PDF or image file."
@@ -1889,10 +2157,10 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     >
       <div class="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div class="flex min-w-0 items-center gap-3">
-          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#edf1e5] text-thamani-forest">
+          <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-td-accent-tint text-thamani-forest">
             <.icon name="hero-document" class="size-5" />
           </span>
-          <div class="min-w-0 border-l border-[#dfe3d6] pl-3">
+          <div class="min-w-0 border-l border-td-hairline pl-3">
             <h4 class="text-xs font-bold uppercase tracking-wide text-thamani-forest">{@label}</h4>
             <p class="mt-1 text-[11px] leading-4 text-thamani-pewter">
               PDF, JPG, or PNG · up to 5MB{if @upload.max_entries > 1,
@@ -1900,8 +2168,8 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             </p>
           </div>
         </div>
-        <label class="group inline-flex w-fit shrink-0 cursor-pointer items-center rounded-full border border-thamani-forest bg-white px-4 py-1.5 text-xs font-semibold transition-colors hover:bg-thamani-forest focus-within:ring-2 focus-within:ring-thamani-accent focus-within:ring-offset-2">
-          <span class="text-thamani-forest group-hover:text-white">
+        <label class="group inline-flex w-fit shrink-0 cursor-pointer items-center rounded-full border border-thamani-forest bg-td-surface px-4 py-1.5 text-xs font-semibold transition-colors hover:bg-thamani-forest focus-within:ring-2 focus-within:ring-thamani-accent focus-within:ring-offset-2">
+          <span class="text-thamani-forest group-hover:text-thamani-on-accent">
             {if @upload.max_entries == 1 and @saved_attachments != [],
               do: "Replace file",
               else: "Choose file#{if @upload.max_entries > 1, do: "s"}"}
@@ -1914,7 +2182,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
         <div
           :for={entry <- @upload.entries}
           id={"#{@name}-upload-#{entry.ref}"}
-          class="rounded-lg border border-thamani-stone bg-white px-3 py-2"
+          class="rounded-lg border border-thamani-stone bg-td-surface px-3 py-2"
         >
           <div class="flex items-center justify-between gap-2">
             <span class="truncate text-xs font-medium text-thamani-forest" title={entry.client_name}>
@@ -1994,89 +2262,163 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
       current_scope={@current_scope}
       current_path={@receiving_index_path}
     >
-      <.header :if={@receiving_new?} icon="hero-arrow-down-tray">
-        Receive stock
-        <:subtitle>
-          Scan or select each item as it comes off the truck, then add its batch details.
-        </:subtitle>
-        <:actions>
-          <.button variant="ghost" patch={@receiving_index_path}>Cancel</.button>
-        </:actions>
-      </.header>
-
-      <.header :if={!@receiving_new?} icon="hero-arrow-down-tray">
-        Receive inventory
-        <:subtitle>Check in a delivery directly into a distributor warehouse.</:subtitle>
-        <:actions>
-          <.button
-            id="receive-distributor-stock"
-            variant="primary"
-            patch={@receiving_new_path}
-          >
-            <.icon name="hero-plus" class="size-4" /> Receive stock
-          </.button>
-        </:actions>
-      </.header>
-
-      <div
-        :if={@receiving_new? and @distributor_org?}
-        class="mb-4 rounded-2xl ff-surface-card p-5 sm:p-6"
-      >
-        <h3 class="text-sm font-semibold text-thamani-forest">Receiving from</h3>
-        <p class="mt-1 text-xs text-thamani-pewter">
-          One sender for this whole delivery, verified against your own sites and the GS1 registry.
-        </p>
-        <form id="distributor-origin-form" phx-change="validate_origin" class="mt-3">
-          <.input
-            id="origin-gln"
-            name="origin[gln]"
-            value={@origin_gln}
-            label="Origin GLN"
-            placeholder="13-digit GLN of the sender"
-            inputmode="numeric"
-            phx-debounce="500"
-            required
+      <:search :if={!@receiving_new?}>
+        <form id="receiving-search" phx-change="search" phx-submit="search" onsubmit="return false">
+          <.td_search
+            name="search"
+            value={@receipt_filters["search"]}
+            placeholder="Search receipt, supplier, GLN, SSCC or batch"
+            shortcut="⌘K"
+            phx-debounce="250"
           />
         </form>
+      </:search>
+      <%= if @receiving_new? and @receiving_portal == :organization do %>
+        <div class="td-recipe">
+          <div class="td-back">
+            <.link navigate={@receiving_index_path} class="td-back-link">
+              <.td_icon name="arrow-left" class="size-3.5" /> Back to Receiving
+            </.link>
+          </div>
+          <.td_page_header
+            title="Receive inventory"
+            subtitle={"Check in a delivery directly into #{@receiving_site.name}."}
+          >
+            <:actions>
+              <.td_button variant="secondary" patch={@receiving_index_path} label="Cancel" />
+              <.td_button
+                id="finish-org-delivery"
+                variant="primary"
+                label="Receive stock"
+                phx-click="finish_delivery"
+              />
+            </:actions>
+          </.td_page_header>
+        </div>
+      <% else %>
+        <div :if={@receiving_new?} class="td-recipe">
+          <.td_back_link id="receive-back" to={@receiving_index_path} label="Back to Receiving" />
+          <.td_page_header
+            title="Receive delivery"
+            subtitle="Scan each shipper SSCC or product barcode as it comes off the truck, then check it against what was sent."
+          >
+            <:actions>
+              <.td_button
+                id="receive-cancel"
+                variant="secondary"
+                patch={@receiving_index_path}
+                label="Cancel"
+              />
+              <.td_button
+                :if={@receiving_portal != :organization}
+                id="accept-delivery"
+                variant="primary"
+                label="Accept delivery"
+                disabled={@delivery_items == []}
+                phx-click={show_modal("accept-delivery-modal")}
+              />
+            </:actions>
+          </.td_page_header>
+        </div>
+      <% end %>
 
-        <%= case @origin_check do %>
-          <% :checking -> %>
-            <p class="inline-flex items-center gap-1.5 text-xs font-medium text-thamani-pewter">
-              <.icon name="hero-arrow-path" class="size-3.5 motion-safe:animate-spin" />
-              Verifying&hellip;
-            </p>
-          <% {:matched, resolved} -> %>
-            <div class="rounded-lg bg-[color-mix(in_srgb,var(--thamani-lime)_18%,white)] px-3 py-2.5 text-xs font-semibold text-thamani-forest">
-              <p class="inline-flex items-center gap-1.5">
-                <.icon name="hero-check-circle" class="size-4" /> Verified · {resolved.company}
+      <div :if={!@receiving_new?} class="td-recipe">
+        <.td_page_header
+          title="Receiving"
+          subtitle={
+            if @receiving_portal == :organization,
+              do: "Check in a delivery directly into a site.",
+              else:
+                "Deliveries checked in to your warehouse. Scan the shipper SSCCs as stock arrives to check it against what was sent."
+          }
+        >
+          <:actions>
+            <.td_button
+              id="receive-distributor-stock"
+              variant="primary"
+              glyph="plus"
+              label="Receive delivery"
+              patch={@receiving_new_path}
+            />
+          </:actions>
+        </.td_page_header>
+      </div>
+
+      <div
+        :if={@receiving_new? and (@distributor_org? or @receiving_portal == :organization)}
+        class="td-card mb-4"
+        id="delivery-origin-card"
+      >
+        <.td_card_header
+          title="Delivery"
+          subtitle="Who sent it, verified against your own sites and the GS1 registry."
+        />
+        <div class="td-pad">
+          <form id="distributor-origin-form" phx-change="validate_origin" class="mt-3">
+            <.input
+              id="origin-gln"
+              name="origin[gln]"
+              value={@origin_gln}
+              label="Origin GLN"
+              placeholder="13-digit GLN of the sender"
+              inputmode="numeric"
+              phx-debounce="500"
+              required
+            />
+          </form>
+
+          <%= case @origin_check do %>
+            <% :checking -> %>
+              <p class="inline-flex items-center gap-1.5 text-xs font-medium text-thamani-pewter">
+                <.icon name="hero-arrow-path" class="size-3.5 motion-safe:animate-spin" />
+                Verifying&hellip;
               </p>
-              <p :if={resolved.address} class="mt-1 font-normal">{resolved.address}</p>
-            </div>
-          <% {:invalid, message} -> %>
-            <p
-              id="origin-gln-error"
-              class="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-800"
-            >
-              <.icon name="hero-exclamation-triangle" class="size-4 shrink-0" />
-              {message}
-            </p>
-          <% :same_receiving_site -> %>
-            <p class="inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
-              <.icon name="hero-exclamation-triangle" class="size-4" />
-              This is the GLN for the site receiving this delivery. Enter the GLN of the sending
-              site or supplier instead.
-            </p>
-          <% :not_found -> %>
-            <p class="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-              <.icon name="hero-exclamation-triangle" class="size-4" />
-              We couldn't verify this GLN. Double-check the number before continuing.
-            </p>
-          <% :unavailable -> %>
-            <p class="text-xs text-thamani-pewter">
-              We couldn't verify this GLN right now. Try again in a moment.
-            </p>
-          <% _ -> %>
-        <% end %>
+            <% {:matched, resolved} -> %>
+              <div class="rounded-lg bg-td-accent-tint px-3 py-2.5 text-xs font-semibold text-thamani-forest">
+                <p class="inline-flex items-center gap-1.5">
+                  <.icon name="hero-check-circle" class="size-4" /> Verified · {resolved.company}
+                </p>
+                <p :if={resolved.address} class="mt-1 font-normal">{resolved.address}</p>
+              </div>
+            <% {:invalid, message} -> %>
+              <p
+                id="origin-gln-error"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-td-danger-tint px-3 py-2 text-xs font-semibold text-td-danger"
+              >
+                <.icon name="hero-exclamation-triangle" class="size-4 shrink-0" />
+                {message}
+              </p>
+            <% :same_receiving_site -> %>
+              <p class="inline-flex items-center gap-1.5 rounded-lg bg-td-danger-tint px-3 py-2 text-xs font-semibold text-td-danger">
+                <.icon name="hero-exclamation-triangle" class="size-4" />
+                This is the GLN for the site receiving this delivery. Enter the GLN of the sending
+                site or supplier instead.
+              </p>
+            <% :not_found -> %>
+              <p class="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                <.icon name="hero-exclamation-triangle" class="size-4" />
+                We couldn't verify this GLN. Double-check the number before continuing.
+              </p>
+            <% :unavailable -> %>
+              <p class="text-xs text-thamani-pewter">
+                We couldn't verify this GLN right now. Try again in a moment.
+              </p>
+            <% _ -> %>
+          <% end %>
+
+          <label
+            :if={@receiving_portal == :organization}
+            class="td-return-toggle mt-4"
+          >
+            <input
+              type="checkbox"
+              id="org-receiving-is-return"
+              name="is_return"
+              checked={@is_return}
+              phx-click="toggle_is_return"
+            /> This is a return
+          </label>
+        </div>
       </div>
 
       <section
@@ -2091,7 +2433,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
         <form
           id="distributor-document-uploads-form"
           phx-change="validate_uploads"
-          class="mt-4 divide-y divide-[#e5e8df]"
+          class="mt-4 divide-y divide-td-hairline"
         >
           <.doc_upload_slot
             label="Delivery note"
@@ -2120,25 +2462,72 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
         </form>
       </section>
 
-      <div :if={@receiving_new?} class="rounded-2xl ff-surface-card p-5 sm:p-6">
-        <div :if={@delivery_items == []} class="py-6">
-          <.blank_state icon="hero-arrow-down-tray" title="No items added yet">
-            Scan or select the first product in this delivery.
-            <:actions>
-              <.button id="open-add-item-empty" variant="primary" phx-click="open_add_item">
-                <.icon name="hero-plus" class="size-4" /> Enter shipper SSCC
-              </.button>
-            </:actions>
-          </.blank_state>
-        </div>
-        <div :if={@delivery_items != []}>
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold text-thamani-forest">Items in this delivery</h3>
-            <.button id="open-add-item-bottom" variant="ghost" phx-click="open_add_item">
-              <.icon name="hero-plus" class="size-4" /> Enter shipper SSCC
-            </.button>
+      <div :if={@receiving_new?} class="td-card" id="delivery-items-card">
+        <.td_card_header
+          title="Items in this delivery"
+          subtitle={delivery_items_caption(@delivery_items)}
+        >
+          <:actions :if={@delivery_items != []}>
+            <.td_button
+              id="open-add-item-bottom"
+              variant="secondary"
+              glyph="plus"
+              phx-click="open_add_item"
+              label={if @receiving_portal == :organization, do: "Add item", else: "Add item by hand"}
+            />
+          </:actions>
+        </.td_card_header>
+        <.inline_scanner
+          :if={
+            @receiving_portal != :organization and not @add_item_open and
+              @receipt_step in [:sscc, :confirm_shipper]
+          }
+          {assigns}
+        />
+        <div
+          :if={@delivery_items == [] and @receipt_step != :confirm_shipper}
+          class="td-pad td-empty-wrap"
+        >
+          <div class="td-empty-card">
+            <p class="td-empty-title">
+              {if @receiving_portal == :organization,
+                do: "No items added yet",
+                else: "Scan the first shipper"}
+            </p>
+            <p class="td-note">
+              {if @receiving_portal == :organization,
+                do: "Scan or select the first product in this delivery.",
+                else:
+                  "Scanning a shipper SSCC loads everything packed inside it. No label? Add the item by hand."}
+            </p>
+            <.td_button
+              id="open-add-item-empty"
+              glyph={if @receiving_portal == :organization, do: "barcode", else: "plus"}
+              variant={if @receiving_portal == :organization, do: "primary", else: "secondary"}
+              phx-click="open_add_item"
+              label={if @receiving_portal == :organization, do: "Add item", else: "Add item by hand"}
+            />
           </div>
-          <div class="mt-3 space-y-4">
+        </div>
+        <div :if={@delivery_items != []} class="td-pad">
+          <div
+            :if={@pending_discrepancies != []}
+            id="delivery-discrepancy-banner"
+            class="td-ban is-warning mb-3"
+          >
+            <.td_icon name="warning" class="size-4" />
+            <span>
+              {length(@pending_discrepancies)} {if length(@pending_discrepancies) == 1,
+                do: "line doesn't",
+                else: "lines don't"} match what was sent. They will be recorded as discrepancies on the receipt for you to resolve.
+            </span>
+          </div>
+          <.expected_vs_received
+            :if={@receiving_portal != :organization}
+            items={@delivery_items}
+            discrepancies={@pending_discrepancies}
+          />
+          <div :if={@receiving_portal == :organization} class="mt-3 space-y-4">
             <article
               :for={{shipper, index} <- Enum.with_index(delivery_item_groups(@delivery_items), 1)}
               id={"delivery-shipper-#{index}"}
@@ -2161,7 +2550,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 </div>
                 <span
                   :if={shipper.sscc != "manual"}
-                  class="rounded-lg bg-thamani-lime px-3 py-1 text-xs font-semibold tabular-nums tracking-tight text-thamani-forest"
+                  class="rounded-lg bg-td-accent-tint px-3 py-1 text-xs font-semibold tabular-nums tracking-tight text-thamani-forest"
                 >
                   SSCC {shipper.sscc}
                 </span>
@@ -2170,632 +2559,727 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               <.delivery_batch :for={batch <- delivery_batch_groups(shipper.items)} batch={batch} />
             </article>
           </div>
-          <.button
-            id="finish-distributor-delivery"
-            class="mt-4 w-full"
-            variant="primary"
-            phx-click="finish_delivery"
-          >
-            Finish receiving ({length(@delivery_items)} items)
-          </.button>
         </div>
       </div>
 
       <.modal
-        :if={@add_item_open}
+        :if={@receiving_new? and @receiving_portal != :organization}
+        id="accept-delivery-modal"
+        size="confirm"
+        title="Accept this delivery?"
+        subtitle="You are about to add this stock to your warehouse."
+      >
+        <dl class="td-kv-list" id="accept-delivery-summary">
+          <div>
+            <dt>From</dt><dd>{accept_origin_name(@origin_check)}</dd>
+          </div>
+          <div>
+            <dt>Supplier GLN</dt><dd class="td-mono">{blank_dash(@origin_gln)}</dd>
+          </div>
+          <div>
+            <dt>Shippers</dt><dd>{delivery_shipper_count(@delivery_items)} scanned</dd>
+          </div>
+          <div>
+            <dt>Units received</dt><dd>
+              {ThamaniDawaWeb.DistributorComponents.number(shipper_units(@delivery_items))}
+            </dd>
+          </div>
+          <div>
+            <dt>Damaged</dt><dd>{damaged_caption(@delivery_items)}</dd>
+          </div>
+          <div>
+            <dt>Discrepancies</dt>
+            <dd>
+              {if @pending_discrepancies == [],
+                do: "None",
+                else: "#{length(@pending_discrepancies)} to resolve"}
+            </dd>
+          </div>
+        </dl>
+        <:footer>
+          <.td_button
+            variant="secondary"
+            label="Keep checking"
+            phx-click={hide_modal("accept-delivery-modal")}
+          />
+          <.td_button
+            id="finish-distributor-delivery"
+            variant="primary"
+            label="Accept delivery"
+            disabled={@delivery_items == []}
+            phx-click={JS.push("finish_delivery") |> hide_modal("accept-delivery-modal")}
+          />
+        </:footer>
+      </.modal>
+
+      <.td_modal
+        :if={@add_item_open and @receiving_portal == :organization}
+        id="distributor-add-item-modal"
+        show
+        width={640}
+        title={add_item_modal_title(@receipt_step, @receiving_portal)}
+        subtitle={add_item_modal_subtitle(@receipt_step, @receiving_portal)}
+        on_cancel={JS.push("close_add_item")}
+      >
+        <:body>
+          <.add_item_steps {assigns} />
+        </:body>
+      </.td_modal>
+
+      <.modal
+        :if={@add_item_open and @receiving_portal != :organization}
         id="distributor-add-item-modal"
         show
         on_cancel={JS.push("close_add_item")}
       >
         <div class="border-b border-thamani-stone pb-4">
           <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">
-            {cond do
-              @receipt_step == :sscc -> "Enter SSCC"
-              @receipt_step == :confirm_shipper -> "Confirm this case's contents"
-              @receipt_step == :new_product -> "Add to catalog"
-              true -> "Add item"
-            end}
+            {add_item_modal_title(@receipt_step, @receiving_portal)}
           </h2>
           <p class="mt-1 text-sm text-thamani-pewter">
-            {cond do
-              @receipt_step == :sscc ->
-                "Scan or type the case label's SSCC to pull in its contents."
-
-              @receipt_step == :confirm_shipper and @pending_shipper.review_unscanned? and
-                  unreviewed_serials(@pending_shipper) != [] ->
-                "These units weren't scanned. Confirm each one as accepted, damaged, or missing."
-
-              @receipt_step == :confirm_shipper and serialized_case?(@pending_shipper) ->
-                "Scan each unit's data matrix, or enter its serial number. Unmarked units stay accepted until you mark them damaged or missing."
-
-              @receipt_step == :confirm_shipper ->
-                "Unmarked contents stay accepted. Flag anything damaged or missing before adding it."
-
-              @receipt_step == :new_product ->
-                "This GTIN is not in your catalog yet. Save the product and its batch stays on this delivery."
-
-              true ->
-                "Scan or select the product, then add its batch details."
-            end}
+            {add_item_modal_subtitle(@receipt_step, @receiving_portal)}
           </p>
         </div>
-
-        <%= cond do %>
-          <% @receipt_step == :sscc -> %>
-            <.form
-              for={@entry_sscc_form}
-              id="distributor-entry-sscc-form"
-              phx-change="validate_entry_sscc"
-              class="mt-5"
-            >
-              <.input
-                field={@entry_sscc_form[:sscc]}
-                label="Case label SSCC"
-                placeholder="e.g. 007923810000000013"
-                autocomplete="off"
-                phx-debounce="350"
-                class="font-medium tabular-nums tracking-tight text-thamani-forest"
-              />
-            </.form>
-
-            <%= case @entry_sscc_check do %>
-              <% :checking -> %>
-                <p class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-thamani-pewter">
-                  <.icon name="hero-arrow-path" class="size-3.5 motion-safe:animate-spin" />
-                  Looking up this SSCC&hellip;
-                </p>
-              <% {:matched, _shipper} -> %>
-                <p class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-thamani-forest">
-                  <.icon name="hero-check-circle" class="size-4" /> Found it — contents loaded below.
-                </p>
-              <% :not_found -> %>
-                <p class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                  <.icon name="hero-exclamation-triangle" class="size-4" />
-                  GS1 has no record of this SSCC. Add the item manually instead.
-                </p>
-              <% :unavailable -> %>
-                <p class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                  <.icon name="hero-exclamation-triangle" class="size-4" />
-                  GS1 could not be reached for this SSCC. Try again, or add the item manually.
-                </p>
-              <% {:duplicate, sscc} -> %>
-                <p class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                  <.icon name="hero-exclamation-triangle" class="size-4" />
-                  Case {sscc} has already been added to this delivery — check "Items in this delivery" below.
-                </p>
-              <% _ -> %>
-                <p class="mt-2 text-xs text-thamani-pewter">
-                  Recognized SSCCs auto-fill their batch, quantity, and expiry details.
-                </p>
-            <% end %>
-
-            <div class="my-5 flex items-center gap-3 text-xs font-semibold tracking-widest text-thamani-subtle">
-              <span class="h-px flex-1 bg-thamani-stone"></span>OR<span class="h-px flex-1 bg-thamani-stone"></span>
-            </div>
-            <button
-              type="button"
-              phx-click="skip_to_manual_entry"
-              class="text-sm font-semibold text-thamani-forest hover:underline"
-            >
-              Scan or select the product instead
-            </button>
-          <% @receipt_step == :confirm_shipper -> %>
-            <div class="mt-5">
-              <.form
-                :if={serialized_case?(@pending_shipper)}
-                for={@serial_confirm_form}
-                id="serial-confirm-form"
-                phx-change="validate_serial_confirm"
-                phx-submit="confirm_serial"
-              >
-                <div class="flex items-end gap-2">
-                  <div class="min-w-0 flex-1">
-                    <.input
-                      field={@serial_confirm_form[:serial]}
-                      id="serial-confirm-input"
-                      type="text"
-                      label="Scan data matrix or enter serial number"
-                      placeholder="Scan the unit data matrix, or type the serial"
-                      autocomplete="off"
-                      autofocus
-                      phx-hook="ScanField"
-                      phx-debounce="150"
-                      class="font-medium tabular-nums tracking-tight"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    id="mark-serial-accepted"
-                    class="mb-3 inline-flex shrink-0 items-center rounded-full bg-thamani-forest px-4 py-[11px] text-sm font-semibold text-white transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent"
-                  >
-                    Mark accepted
-                  </button>
-                </div>
-              </.form>
-              <div
-                :if={@serial_confirm_notice}
-                id="serial-confirm-notice"
-                role={if(elem(@serial_confirm_notice, 0) == :error, do: "alert", else: "status")}
-              >
-                <p
-                  id={"serial-confirm-notice-body-#{@serial_confirm_tick}"}
-                  class={[
-                    "serial-confirm-notice mt-1 mb-3 inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold",
-                    elem(@serial_confirm_notice, 0) == :error && "bg-rose-50 text-thamani-error",
-                    elem(@serial_confirm_notice, 0) == :ok && "bg-thamani-lime text-thamani-forest"
-                  ]}
-                >
-                  <span
-                    :if={elem(@serial_confirm_notice, 0) == :ok}
-                    class="serial-confirm-check"
-                    aria-hidden="true"
-                  >
-                    <.icon name="hero-check" class="size-3.5" />
-                  </span>
-                  {elem(@serial_confirm_notice, 1)}
-                </p>
-              </div>
-              <p
-                :if={
-                  @pending_shipper.review_unscanned? and unreviewed_serials(@pending_shipper) != []
-                }
-                id="unscanned-confirm"
-                role="alert"
-                class="mb-3 rounded-xl bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-950"
-              >
-                {unscanned_confirm_message(length(unreviewed_serials(@pending_shipper)))}
-              </p>
-              <div class="mt-4 max-h-[min(28rem,55vh)] overflow-y-auto overscroll-contain rounded-2xl border border-thamani-frosted bg-white">
-                <section
-                  :for={section <- product_sections(@pending_shipper.groups)}
-                  class="border-b border-thamani-frosted last:border-b-0"
-                >
-                  <header class="bg-thamani-canvas px-4 py-3">
-                    <h3 class="text-sm font-semibold tracking-tight text-thamani-evergreen">
-                      {section.product_name}
-                    </h3>
-                    <p :if={section.shared_expiry} class="mt-0.5 text-sm text-thamani-pewter">
-                      Expires
-                      <span class="font-medium tabular-nums text-thamani-evergreen">
-                        {format_group_expiry(section.shared_expiry)}
-                      </span>
-                    </p>
-                  </header>
-
-                  <div
-                    :for={group <- section.groups}
-                    id={"pending-group-#{group.key}"}
-                    class="border-t border-thamani-frosted"
-                  >
-                    <div
-                      :if={group.small_group? and length(group.serials) == 1}
-                      id={"pending-serial-#{serial_dom_id(hd(group.serials))}"}
-                      class={[
-                        "relative isolate flex flex-col gap-2 overflow-hidden px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4",
-                        serial_needs_review?(@pending_shipper, hd(group.serials)) && "bg-amber-50"
-                      ]}
-                    >
-                      <.serial_row_flash
-                        serial={hd(group.serials)}
-                        last_serial={@last_scanned_serial}
-                        tick={@serial_confirm_tick}
-                      />
-                      <p class="relative z-[1] min-w-0 text-sm text-thamani-pewter">
-                        <span class="font-medium tabular-nums tracking-tight text-thamani-evergreen">
-                          {group.batch_no}
-                        </span>
-                        <span class="mx-1.5 text-thamani-pewter" aria-hidden="true">·</span>
-                        <span
-                          class="font-medium tabular-nums tracking-tight text-thamani-evergreen [overflow-wrap:anywhere]"
-                          title={hd(group.serials)}
-                        >
-                          {hd(group.serials)}
-                        </span>
-                        <.serial_status pending={@pending_shipper} serial={hd(group.serials)} />
-                        <span :if={is_nil(section.shared_expiry)} class="ml-1.5 tabular-nums">
-                          {format_group_expiry(group.expiry_date)}
-                        </span>
-                      </p>
-                      <.condition_control group={group} serial={hd(group.serials)} />
-                    </div>
-
-                    <div :if={group.small_group? and length(group.serials) != 1} class="px-4 py-3">
-                      <p class="text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen">
-                        {group.batch_no}
-                      </p>
-                      <p
-                        :if={is_nil(section.shared_expiry)}
-                        class="mt-0.5 text-xs tabular-nums text-thamani-pewter"
-                      >
-                        Expires {format_group_expiry(group.expiry_date)}
-                      </p>
-                      <div
-                        :for={serial <- group.serials}
-                        id={"pending-serial-#{serial_dom_id(serial)}"}
-                        class={[
-                          "relative isolate mt-2 flex flex-col gap-2 overflow-hidden sm:flex-row sm:items-center sm:justify-between sm:gap-4",
-                          serial_needs_review?(@pending_shipper, serial) &&
-                            "-mx-4 bg-amber-50 px-4 py-2"
-                        ]}
-                      >
-                        <.serial_row_flash
-                          serial={serial}
-                          last_serial={@last_scanned_serial}
-                          tick={@serial_confirm_tick}
-                        />
-                        <span
-                          class="relative z-[1] min-w-0 text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen [overflow-wrap:anywhere]"
-                          title={serial}
-                        >
-                          {serial}
-                          <.serial_status pending={@pending_shipper} serial={serial} />
-                        </span>
-                        <.condition_control group={group} serial={serial} />
-                      </div>
-                    </div>
-
-                    <div :if={!group.small_group?} class="px-4 py-3">
-                      <div class="flex items-baseline justify-between gap-3">
-                        <p class="min-w-0 text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen">
-                          {group.batch_no}
-                        </p>
-                        <p class="shrink-0 text-xs text-thamani-pewter">
-                          Expected
-                          <span class="font-semibold tabular-nums text-thamani-evergreen">
-                            {group.expected_quantity}
-                          </span>
-                        </p>
-                      </div>
-                      <p
-                        :if={is_nil(section.shared_expiry)}
-                        class="mt-0.5 text-xs tabular-nums text-thamani-pewter"
-                      >
-                        Expires {format_group_expiry(group.expiry_date)}
-                      </p>
-                      <form
-                        id={"pending-group-quantities-#{group.key}"}
-                        class="mt-3 grid gap-3 sm:grid-cols-2"
-                        phx-value-key={group.key}
-                      >
-                        <label class="block">
-                          <span class="text-xs font-medium text-thamani-pewter">Received</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max={group.expected_quantity}
-                            value={group.received_quantity}
-                            phx-change="set_group_received_quantity"
-                            name="value"
-                            class="thamani-input mt-1 w-full"
-                          />
-                        </label>
-                        <label class="block">
-                          <span class="text-xs font-medium text-thamani-pewter">
-                            Damaged, of those received
-                          </span>
-                          <input
-                            type="number"
-                            min="0"
-                            max={group.received_quantity}
-                            value={group.damaged_quantity}
-                            phx-change="set_group_damaged_quantity"
-                            name="value"
-                            class="thamani-input mt-1 w-full"
-                          />
-                        </label>
-                        <p
-                          :if={group.received_quantity < group.expected_quantity}
-                          class="text-xs font-medium text-amber-900 sm:col-span-2"
-                        >
-                          {group.expected_quantity - group.received_quantity} not received. These are flagged missing without serials.
-                        </p>
-                      </form>
-                    </div>
-                  </div>
-                </section>
-              </div>
-
-              <div class="mt-4 flex gap-3">
-                <button
-                  type="button"
-                  id="cancel-pending-shipper"
-                  phx-click="cancel_pending_shipper"
-                  class="flex-1 rounded-full border border-thamani-stone px-4 py-2.5 text-sm font-semibold text-thamani-forest transition-colors hover:bg-thamani-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  id="confirm-pending-shipper"
-                  phx-click="confirm_pending_shipper"
-                  class="flex-1 rounded-full bg-thamani-forest px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent"
-                >
-                  Yes, add to delivery
-                </button>
-              </div>
-            </div>
-          <% @receipt_step == :product -> %>
-            <.form
-              for={@scan_form}
-              id="distributor-scan-gtin-form"
-              phx-change="scan_gtin"
-              phx-submit="scan_gtin"
-              class="mt-5"
-            >
-              <.input
-                field={@scan_form[:gtin]}
-                label="Scan GTIN to identify product"
-                placeholder="Scan the product barcode, then press Enter"
-                autocomplete="off"
-                phx-debounce="350"
-              />
-              <p
-                :if={@scan_error}
-                id="distributor-scan-error"
-                role="alert"
-                class="mt-2 text-sm text-thamani-error"
-              >
-                {@scan_error}
-              </p>
-            </.form>
-            <div class="my-5 flex items-center gap-3 text-xs font-semibold tracking-widest text-thamani-subtle">
-              <span class="h-px flex-1 bg-thamani-stone"></span>OR CHOOSE MANUALLY<span class="h-px flex-1 bg-thamani-stone"></span>
-            </div>
-            <form id="distributor-choose-product-form" phx-change="choose_product">
-              <.input
-                name="product_id"
-                type="select"
-                label="Choose a product manually"
-                prompt="Select product"
-                options={Enum.map(@products, &{product_name(@products, &1.id), &1.id})}
-              />
-            </form>
-          <% @receipt_step == :new_product -> %>
-            <div class="mt-5 mb-4 flex items-center justify-between rounded-xl border border-thamani-stone bg-thamani-canvas px-4 py-3">
-              <div>
-                <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
-                  New product
-                </p>
-                <p class="mt-0.5 font-mono text-xs text-thamani-pewter">
-                  GTIN {@new_product_form[:gtin].value}
-                </p>
-              </div>
-              <button
-                type="button"
-                phx-click="cancel_new_product"
-                class="text-sm font-semibold text-thamani-forest hover:underline"
-              >
-                Cancel
-              </button>
-            </div>
-            <.form
-              for={@new_product_form}
-              id="distributor-new-product-form"
-              phx-change="validate_new_product"
-              phx-submit="save_new_product"
-            >
-              <input type="hidden" name="product[gtin]" value={@new_product_form[:gtin].value} />
-              <input type="hidden" name="product[uom]" value="C62" />
-              <div class="grid gap-x-4 sm:grid-cols-2">
-                <.input field={@new_product_form[:generic_name]} label="Generic name" />
-                <.input field={@new_product_form[:brand_name]} label="Brand name" />
-                <.input
-                  field={@new_product_form[:net_content_uom]}
-                  type="select"
-                  label="Unit of measure (UOM)"
-                  prompt="Tablets, capsules, ml"
-                  options={[
-                    {"Tablets", "U2"},
-                    {"Capsules", "AV"},
-                    {"Millilitres", "MLT"},
-                    {"Pieces", "H87"}
-                  ]}
-                />
-                <.input
-                  field={@new_product_form[:net_content_quantity]}
-                  type="number"
-                  label="Qty (optional)"
-                  placeholder="e.g. 20"
-                  min="1"
-                />
-                <.input field={@new_product_form[:category]} label="Category" />
-                <.input
-                  field={@new_product_form[:price]}
-                  type="number"
-                  label="Price (KSh)"
-                  min="0"
-                  required
-                />
-                <.input
-                  field={@new_product_form[:reorder_level]}
-                  label="Reorder level"
-                  type="number"
-                  min="0"
-                />
-              </div>
-              <.button class="mt-3 w-full" variant="primary">
-                Add product and continue
-              </.button>
-            </.form>
-          <% true -> %>
-            <div class="mt-5 mb-4 flex items-center justify-between rounded-xl border border-thamani-stone bg-thamani-canvas px-4 py-3">
-              <div>
-                <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
-                  Product
-                </p>
-                <p class="text-sm font-medium text-thamani-forest">
-                  {product_name(@products, @selected_product.id)}
-                </p>
-                <p class="mt-0.5 font-mono text-xs text-thamani-pewter">
-                  GTIN {@selected_product.gtin}
-                </p>
-              </div>
-              <button
-                type="button"
-                phx-click="change_product"
-                class="text-sm font-semibold text-thamani-forest hover:underline"
-              >
-                Change
-              </button>
-            </div>
-            <div
-              :if={@adding_supplier}
-              class="rounded-xl border border-thamani-stone bg-thamani-canvas p-4"
-            >
-              <div class="mb-3 flex items-center justify-between">
-                <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
-                  New supplier
-                </p>
-                <button
-                  type="button"
-                  phx-click="cancel_new_supplier"
-                  class="text-sm font-semibold text-thamani-forest hover:underline"
-                >
-                  Cancel
-                </button>
-              </div>
-              <.form
-                for={@new_supplier_form}
-                id="distributor-new-supplier-form"
-                phx-change="validate_new_supplier"
-                phx-submit="save_new_supplier"
-              >
-                <.input field={@new_supplier_form[:name]} label="Supplier name" required />
-                <div class="grid gap-x-4 sm:grid-cols-2">
-                  <.input field={@new_supplier_form[:phone]} label="Phone" required />
-                  <.input field={@new_supplier_form[:email]} label="Email" required />
-                </div>
-                <.button class="mt-3 w-full" variant="primary">Add supplier</.button>
-              </.form>
-            </div>
-            <.form
-              :if={!@adding_supplier}
-              for={@form}
-              id="distributor-receipt-form"
-              phx-change="validate"
-              phx-submit="add_to_delivery"
-            >
-              <input type="hidden" name="batch[product_id]" value={@selected_product.id} />
-              <input type="hidden" name="batch[gtin]" value={@selected_product.gtin} />
-              <input type="hidden" name="batch[site_id]" value={@form[:site_id].value} />
-              <div :if={!@distributor_org?}>
-                <.input
-                  field={@form[:supplier_id]}
-                  type="select"
-                  label="Supplier"
-                  options={Enum.map(@suppliers, &{&1.name, &1.id})}
-                  prompt="Select supplier"
-                  required
-                />
-                <button
-                  type="button"
-                  phx-click="toggle_new_supplier"
-                  class="-mt-2 mb-3 text-xs font-semibold text-thamani-forest hover:underline"
-                >
-                  + Add new supplier
-                </button>
-              </div>
-              <div class="grid gap-x-4 sm:grid-cols-2">
-                <.input field={@form[:batch_no]} label="Batch number" required />
-                <.input field={@form[:expiry_date]} type="date" label="Expiry date" required />
-              </div>
-              <div class="grid gap-x-4 sm:grid-cols-2">
-                <.input field={@form[:manufacturer]} label="Manufacturer (optional)" />
-                <.input
-                  field={@form[:manufacture_date]}
-                  type="date"
-                  label="Manufacture date (optional)"
-                />
-              </div>
-              <p
-                :if={Products.format_net_content(@selected_product)}
-                id="unit-net-content"
-                class="mb-3 text-xs text-thamani-pewter"
-              >
-                Each pack contains {Products.format_net_content(@selected_product)}.
-              </p>
-              <div class="grid gap-x-4 sm:grid-cols-2">
-                <div :if={@locked_unit_quantity} id="locked-unit-quantity">
-                  <p class="mb-1 text-sm font-medium text-thamani-forest">Quantity received</p>
-                  <p class="mb-3 text-sm font-medium tabular-nums text-thamani-evergreen">
-                    {Products.format_unit_count(@locked_unit_quantity)}
-                  </p>
-                  <input type="hidden" name="batch[quantity]" value={@locked_unit_quantity} />
-                </div>
-                <.input
-                  :if={is_nil(@locked_unit_quantity)}
-                  field={@form[:quantity]}
-                  type="number"
-                  label="Quantity received (units)"
-                  min="1"
-                  required
-                />
-                <.input
-                  field={@form[:cost_per_unit]}
-                  type="number"
-                  step="0.01"
-                  label="Cost per unit (optional)"
-                  min="0"
-                />
-              </div>
-              <.input
-                field={@form[:sscc]}
-                label="Case label SSCC"
-                placeholder="Scan the pallet/case label, or type its 18-digit SSCC"
-                autocomplete="off"
-                required
-                class="font-medium tabular-nums tracking-tight text-thamani-forest"
-              />
-              <p
-                :if={@sscc_warning}
-                id="sscc-destination-warning"
-                class="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800"
-              >
-                <.icon name="hero-exclamation-triangle" class="size-4" /> {@sscc_warning}
-              </p>
-              <.button class="mt-3 w-full" variant="primary">
-                {if is_nil(@editing_delivery_item_id),
-                  do: "Add received item",
-                  else: "Save item changes"}
-              </.button>
-            </.form>
-        <% end %>
+        <.add_item_steps {assigns} />
       </.modal>
 
-      <.table
-        :if={!@receiving_new?}
-        id="distributor-receipts"
-        rows={@streams.receipts}
-        row_click={
-          fn {_id, receipt} ->
-            JS.navigate("#{@receiving_index_path}/#{receipt.id}")
-          end
-        }
-      >
-        <:col :let={{_id, receipt}} label="Receipt">
-          <span class="font-semibold text-thamani-forest">{receipt.number}</span>
-          <p
-            :if={open_discrepancy_count(receipt) > 0}
-            id={"receipt-open-lines-#{receipt.id}"}
-            class="mt-1 text-xs font-semibold text-amber-800"
-          >
-            {open_discrepancy_count(receipt)} not confirmed
-          </p>
-        </:col>
-        <:col :let={{_id, receipt}} label="Supplier">{receipt_supplier(receipt)}</:col>
-        <:col :let={{_id, receipt}} label="Warehouse">{receipt_warehouse(receipt)}</:col>
-        <:col :let={{_id, receipt}} label="Received">
-          {Calendar.strftime(receipt.received_at, "%d %b %Y, %H:%M UTC")}
-        </:col>
-        <:col :let={{_id, receipt}} label="Items">{length(receipt.items)}</:col>
-        <:empty_state>
-          <.blank_state icon="hero-arrow-down-tray" title="No receipts yet">
-            Add a warehouse, product, and supplier, then receive the first delivery.
-          </.blank_state>
-        </:empty_state>
-      </.table>
+      <div :if={!@receiving_new?} class="td-list-page" id="receiving-list">
+        <div class="td-toolbar">
+          <.td_filter_menu
+            id="receiving"
+            field="supplier"
+            label="Supplier"
+            value={@receipt_filters["supplier"]}
+            options={[{"", "Any"} | Enum.map(@receipt_suppliers, &{&1, &1})]}
+          />
+          <.td_filter_menu
+            id="receiving"
+            field="discrepancies"
+            label="Discrepancies"
+            value={@receipt_filters["discrepancies"]}
+            options={[{"", "Any"}, {"open", "Open"}, {"none", "None open"}]}
+          />
+          <.td_date_filter
+            id="receiving-date"
+            label="Received"
+            preset={@receipt_filters["date"]}
+            date_from={@receipt_filters["date_from"]}
+            date_to={@receipt_filters["date_to"]}
+          />
+          <span class="flex-1"></span>
+        </div>
+
+        <div :if={@page_info.total_entries == 0} id="receiving-empty" class="td-pad td-empty-wrap">
+          <div class="td-card td-empty-card">
+            <%= if receipts_filtered?(@receipt_filters) and @receipt_total > 0 do %>
+              <p class="td-empty-title">Nothing matches</p>
+              <p class="td-note">Try a different search, or clear the filters.</p>
+              <.td_button
+                id="receiving-clear-filters"
+                phx-click="clear_filters"
+                label="Clear filters"
+              />
+            <% else %>
+              <p class="td-empty-title">No deliveries received yet</p>
+              <p class="td-note">
+                When stock arrives, scan the shipper SSCCs to check it against what was sent and post it to stock.
+              </p>
+              <.td_button
+                id="receiving-empty-receive"
+                variant="primary"
+                patch={@receiving_new_path}
+                label="Receive delivery"
+              />
+            <% end %>
+          </div>
+        </div>
+
+        <div class="td-list-table" hidden={@page_info.total_entries == 0}>
+          <table class="td-rows">
+            <thead>
+              <tr>
+                <th>Receipt</th>
+                <th>Received from</th>
+                <th class="is-num">Shippers</th>
+                <th class="is-num">Units</th>
+                <th>Discrepancies</th>
+                <th>Received (EAT)</th>
+                <th>Received by</th>
+              </tr>
+            </thead>
+            <tbody id="distributor-receipts" phx-update="stream">
+              <tr
+                :for={{dom_id, receipt} <- @streams.receipts}
+                id={dom_id}
+                class="is-link"
+                phx-click={
+                  JS.navigate(
+                    "#{@receiving_index_path}/#{receipt.id}?return_to=#{URI.encode_www_form(@receiving_index_path)}"
+                  )
+                }
+              >
+                <td>
+                  <b>{receipt.number}</b>
+                  <span :if={receipt.is_return} class="td-sub td-s12">Return</span>
+                </td>
+                <td>
+                  {receipt_supplier(receipt)}
+                  <span :if={receipt.origin_gln} class="td-sub td-mono td-s12">{receipt.origin_gln}</span>
+                </td>
+                <td class="is-num">{receipt_shippers(receipt)}</td>
+                <td class="is-num">
+                  {ThamaniDawaWeb.DistributorComponents.number(receipt_units(receipt))}
+                </td>
+                <td>
+                  <span
+                    :if={open_discrepancy_count(receipt) > 0}
+                    id={"receipt-open-lines-#{receipt.id}"}
+                  >
+                    <.td_badge
+                      tone="warning"
+                      label={"#{open_discrepancy_count(receipt)} not confirmed"}
+                    />
+                  </span>
+                  <.td_badge
+                    :if={open_discrepancy_count(receipt) == 0 and receipt.discrepancies != []}
+                    tone="neutral"
+                    label="Resolved"
+                  />
+                  <.td_badge :if={receipt.discrepancies == []} tone="success" label="None" />
+                </td>
+                <td>{TimeFormat.datetime(receipt.received_at)}</td>
+                <td>
+                  <.td_person_cell
+                    :if={receipt.received_by}
+                    name={receipt.received_by.name || receipt.received_by.email}
+                    seed={receipt.received_by.id}
+                  />
+                  <span :if={!receipt.received_by} class="td-sub">—</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
       <.pagination :if={!@receiving_new?} page={@page_info} path={@receiving_index_path} />
     </.receiving_shell>
+    """
+  end
+
+  defp add_item_modal_title(:new_product, portal) when portal != :organization,
+    do: "Add to catalog"
+
+  defp add_item_modal_title(:sscc, _), do: "Enter SSCC"
+  defp add_item_modal_title(:confirm_shipper, _), do: "Confirm this case's contents"
+  defp add_item_modal_title(_, _), do: "Add item"
+
+  defp add_item_modal_subtitle(:sscc, _),
+    do: "Scan or type the case label's SSCC to pull in its contents."
+
+  defp add_item_modal_subtitle(:confirm_shipper, _),
+    do: "Unmarked contents stay accepted. Flag anything damaged or missing before adding it."
+
+  defp add_item_modal_subtitle(:new_product, :organization),
+    do: "Scan or select the product, then add its batch details."
+
+  defp add_item_modal_subtitle(:new_product, _),
+    do:
+      "This GTIN is not in your catalog yet. Save the product and its batch stays on this delivery."
+
+  defp add_item_modal_subtitle(_, _),
+    do: "Scan or select the product, then add its batch details."
+
+  defp add_item_steps(assigns) do
+    ~H"""
+    <%= cond do %>
+      <% @receipt_step == :sscc -> %>
+        <.form
+          for={@entry_sscc_form}
+          id="distributor-entry-sscc-form"
+          phx-change="validate_entry_sscc"
+          class="mt-5"
+        >
+          <.input
+            field={@entry_sscc_form[:sscc]}
+            label="Case label SSCC"
+            placeholder="e.g. 007923810000000013"
+            autocomplete="off"
+            phx-debounce="350"
+            class="font-medium tabular-nums tracking-tight text-thamani-forest"
+          />
+        </.form>
+
+        <%= case @entry_sscc_check do %>
+          <% :checking -> %>
+            <p class="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-thamani-pewter">
+              <.icon name="hero-arrow-path" class="size-3.5 motion-safe:animate-spin" />
+              Looking up this SSCC&hellip;
+            </p>
+          <% {:matched, _shipper} -> %>
+            <p class="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-thamani-forest">
+              <.icon name="hero-check-circle" class="size-4" /> Found it — contents loaded below.
+            </p>
+          <% :not_found -> %>
+            <p class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              GS1 has no record of this SSCC. Add the item manually instead.
+            </p>
+          <% :unavailable -> %>
+            <p class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              GS1 could not be reached for this SSCC. Try again, or add the item manually.
+            </p>
+          <% {:duplicate, sscc} -> %>
+            <p class="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              Case {sscc} has already been added to this delivery — check "Items in this delivery" below.
+            </p>
+          <% _ -> %>
+            <p class="mt-2 text-xs text-thamani-pewter">
+              Recognized SSCCs auto-fill their batch, quantity, and expiry details.
+            </p>
+        <% end %>
+
+        <div class="my-5 flex items-center gap-3 text-xs font-semibold tracking-widest text-thamani-subtle">
+          <span class="h-px flex-1 bg-thamani-stone"></span>OR<span class="h-px flex-1 bg-thamani-stone"></span>
+        </div>
+        <button
+          type="button"
+          phx-click="skip_to_manual_entry"
+          class="text-sm font-semibold text-thamani-forest hover:underline"
+        >
+          Scan or select the product instead
+        </button>
+      <% @receipt_step == :confirm_shipper -> %>
+        <div class="mt-5">
+          <div class="mt-4 max-h-[min(28rem,55vh)] overflow-y-auto overscroll-contain rounded-2xl border border-thamani-frosted bg-td-surface">
+            <section
+              :for={section <- product_sections(@pending_shipper.groups)}
+              class="border-b border-thamani-frosted last:border-b-0"
+            >
+              <header class="bg-thamani-canvas px-4 py-3">
+                <h3 class="text-sm font-semibold tracking-tight text-thamani-evergreen">
+                  {section.product_name}
+                </h3>
+                <p :if={section.shared_expiry} class="mt-0.5 text-sm text-thamani-pewter">
+                  Expires
+                  <span class="font-medium tabular-nums text-thamani-evergreen">
+                    {format_group_expiry(section.shared_expiry)}
+                  </span>
+                </p>
+              </header>
+
+              <div
+                :for={group <- section.groups}
+                id={"pending-group-#{group.key}"}
+                class="border-t border-thamani-frosted"
+              >
+                <div
+                  :if={group.small_group? and length(group.serials) == 1}
+                  id={"pending-serial-#{serial_dom_id(hd(group.serials))}"}
+                  class={[
+                    "relative isolate flex flex-col gap-2 overflow-hidden px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4",
+                    serial_needs_review?(@pending_shipper, hd(group.serials)) && "bg-amber-50"
+                  ]}
+                >
+                  <.serial_row_flash
+                    serial={hd(group.serials)}
+                    last_serial={@last_scanned_serial}
+                    tick={@serial_confirm_tick}
+                  />
+                  <p class="relative z-[1] min-w-0 text-sm text-thamani-pewter">
+                    <span class="font-medium tabular-nums tracking-tight text-thamani-evergreen">
+                      {group.batch_no}
+                    </span>
+                    <span class="mx-1.5 text-thamani-pewter" aria-hidden="true">·</span>
+                    <span
+                      class="font-medium tabular-nums tracking-tight text-thamani-evergreen [overflow-wrap:anywhere]"
+                      title={hd(group.serials)}
+                    >
+                      {hd(group.serials)}
+                    </span>
+                    <.serial_status pending={@pending_shipper} serial={hd(group.serials)} />
+                    <span :if={is_nil(section.shared_expiry)} class="ml-1.5 tabular-nums">
+                      {format_group_expiry(group.expiry_date)}
+                    </span>
+                  </p>
+                  <.condition_control group={group} serial={hd(group.serials)} />
+                </div>
+
+                <div :if={group.small_group? and length(group.serials) != 1} class="px-4 py-3">
+                  <p class="text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen">
+                    {group.batch_no}
+                  </p>
+                  <p
+                    :if={is_nil(section.shared_expiry)}
+                    class="mt-0.5 text-xs tabular-nums text-thamani-pewter"
+                  >
+                    Expires {format_group_expiry(group.expiry_date)}
+                  </p>
+                  <div
+                    :for={serial <- group.serials}
+                    id={"pending-serial-#{serial_dom_id(serial)}"}
+                    class={[
+                      "relative isolate mt-2 flex flex-col gap-2 overflow-hidden sm:flex-row sm:items-center sm:justify-between sm:gap-4",
+                      serial_needs_review?(@pending_shipper, serial) &&
+                        "-mx-4 bg-amber-50 px-4 py-2"
+                    ]}
+                  >
+                    <.serial_row_flash
+                      serial={serial}
+                      last_serial={@last_scanned_serial}
+                      tick={@serial_confirm_tick}
+                    />
+                    <span
+                      class="relative z-[1] min-w-0 text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen [overflow-wrap:anywhere]"
+                      title={serial}
+                    >
+                      {serial}
+                      <.serial_status pending={@pending_shipper} serial={serial} />
+                    </span>
+                    <.condition_control group={group} serial={serial} />
+                  </div>
+                </div>
+
+                <div :if={!group.small_group?} class="px-4 py-3">
+                  <div class="flex items-baseline justify-between gap-3">
+                    <p class="min-w-0 text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen">
+                      {group.batch_no}
+                    </p>
+                    <p class="shrink-0 text-xs text-thamani-pewter">
+                      Expected
+                      <span class="font-semibold tabular-nums text-thamani-evergreen">
+                        {group.expected_quantity}
+                      </span>
+                    </p>
+                  </div>
+                  <p
+                    :if={is_nil(section.shared_expiry)}
+                    class="mt-0.5 text-xs tabular-nums text-thamani-pewter"
+                  >
+                    Expires {format_group_expiry(group.expiry_date)}
+                  </p>
+                  <form
+                    id={"pending-group-quantities-#{group.key}"}
+                    class="mt-3 grid gap-3 sm:grid-cols-2"
+                    phx-value-key={group.key}
+                  >
+                    <label class="block">
+                      <span class="text-xs font-medium text-thamani-pewter">Received</span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={group.expected_quantity}
+                        value={group.received_quantity}
+                        phx-change="set_group_received_quantity"
+                        name="value"
+                        class="thamani-input mt-1 w-full"
+                      />
+                    </label>
+                    <label class="block">
+                      <span class="text-xs font-medium text-thamani-pewter">
+                        Damaged, of those received
+                      </span>
+                      <input
+                        type="number"
+                        min="0"
+                        max={group.received_quantity}
+                        value={group.damaged_quantity}
+                        phx-change="set_group_damaged_quantity"
+                        name="value"
+                        class="thamani-input mt-1 w-full"
+                      />
+                    </label>
+                    <p
+                      :if={group.received_quantity < group.expected_quantity}
+                      class="text-xs font-medium text-amber-900 sm:col-span-2"
+                    >
+                      {group.expected_quantity - group.received_quantity} not received. These are flagged missing without serials.
+                    </p>
+                  </form>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="mt-4 flex gap-3">
+            <button
+              type="button"
+              id="cancel-pending-shipper"
+              phx-click="cancel_pending_shipper"
+              class="flex-1 rounded-full border border-thamani-stone px-4 py-2.5 text-sm font-semibold text-thamani-forest transition-colors hover:bg-thamani-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              id="confirm-pending-shipper"
+              phx-click="confirm_pending_shipper"
+              class="flex-1 rounded-full bg-thamani-forest px-4 py-2.5 text-sm font-semibold text-td-on-accent transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent"
+            >
+              Accept all and add to delivery
+            </button>
+          </div>
+        </div>
+      <% @receipt_step == :product -> %>
+        <.form
+          for={@scan_form}
+          id="distributor-scan-gtin-form"
+          phx-change="scan_gtin"
+          phx-submit="scan_gtin"
+          class="mt-5"
+        >
+          <.input
+            field={@scan_form[:gtin]}
+            label="Scan GTIN to identify product"
+            placeholder="Scan the product barcode, then press Enter"
+            autocomplete="off"
+            phx-debounce="350"
+          />
+          <p
+            :if={@scan_error}
+            id="distributor-scan-error"
+            role="alert"
+            class="mt-2 text-sm text-thamani-error"
+          >
+            {@scan_error}
+          </p>
+        </.form>
+        <div class="my-5 flex items-center gap-3 text-xs font-semibold tracking-widest text-thamani-subtle">
+          <span class="h-px flex-1 bg-thamani-stone"></span>OR CHOOSE MANUALLY<span class="h-px flex-1 bg-thamani-stone"></span>
+        </div>
+        <form id="distributor-choose-product-form" phx-change="choose_product">
+          <.input
+            name="product_id"
+            type="select"
+            label="Choose a product manually"
+            prompt="Select product"
+            options={Enum.map(@products, &{product_name(@products, &1.id), &1.id})}
+          />
+        </form>
+      <% @receipt_step == :new_product -> %>
+        <div class="mt-5 mb-4 flex items-center justify-between rounded-xl border border-thamani-stone bg-thamani-canvas px-4 py-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+              New product
+            </p>
+            <p class="mt-0.5 font-mono text-xs text-thamani-pewter">
+              GTIN {@new_product_form[:gtin].value}
+            </p>
+            <p
+              :if={@receiving_portal == :organization}
+              class="mt-1 text-xs font-medium text-thamani-pewter"
+            >
+              Not in your catalogue
+            </p>
+          </div>
+          <button
+            type="button"
+            phx-click="cancel_new_product"
+            class="text-sm font-semibold text-thamani-forest hover:underline"
+          >
+            Cancel
+          </button>
+        </div>
+        <.form
+          for={@new_product_form}
+          id="distributor-new-product-form"
+          phx-change="validate_new_product"
+          phx-submit="save_new_product"
+        >
+          <input type="hidden" name="product[gtin]" value={@new_product_form[:gtin].value} />
+          <input type="hidden" name="product[uom]" value="C62" />
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <.input field={@new_product_form[:generic_name]} label="Generic name" />
+            <.input field={@new_product_form[:brand_name]} label="Brand name" />
+            <.input
+              field={@new_product_form[:net_content_uom]}
+              type="select"
+              label={
+                if @receiving_portal == :organization,
+                  do: "Base inventory unit",
+                  else: "Unit of measure (UOM)"
+              }
+              prompt="Tablets, capsules, ml"
+              options={[
+                {"Tablets", "U2"},
+                {"Capsules", "AV"},
+                {"Millilitres", "MLT"},
+                {"Pieces", "H87"}
+              ]}
+            />
+            <.input
+              field={@new_product_form[:net_content_quantity]}
+              type="number"
+              label="Qty (optional)"
+              placeholder="e.g. 20"
+              min="1"
+            />
+            <.input field={@new_product_form[:category]} label="Category" />
+            <.input
+              field={@new_product_form[:price]}
+              type="number"
+              label={
+                if @receiving_portal == :organization, do: "Unit price (KSh)", else: "Price (KSh)"
+              }
+              min="0"
+              required
+            />
+            <.input
+              field={@new_product_form[:reorder_level]}
+              label="Reorder level"
+              type="number"
+              min="0"
+            />
+          </div>
+          <.button class="mt-3 w-full" variant="primary">
+            Add product and continue
+          </.button>
+        </.form>
+      <% true -> %>
+        <div class="mt-5 mb-4 flex items-center justify-between rounded-xl border border-thamani-stone bg-thamani-canvas px-4 py-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+              Product
+            </p>
+            <p class="text-sm font-medium text-thamani-forest">
+              {product_name(@products, @selected_product.id)}
+            </p>
+            <p class="mt-0.5 font-mono text-xs text-thamani-pewter">
+              GTIN {@selected_product.gtin}
+            </p>
+          </div>
+          <button
+            type="button"
+            phx-click="change_product"
+            class="text-sm font-semibold text-thamani-forest hover:underline"
+          >
+            Change
+          </button>
+        </div>
+        <div
+          :if={@adding_supplier}
+          class="rounded-xl border border-thamani-stone bg-thamani-canvas p-4"
+        >
+          <div class="mb-3 flex items-center justify-between">
+            <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+              New supplier
+            </p>
+            <button
+              type="button"
+              phx-click="cancel_new_supplier"
+              class="text-sm font-semibold text-thamani-forest hover:underline"
+            >
+              Cancel
+            </button>
+          </div>
+          <.form
+            for={@new_supplier_form}
+            id="distributor-new-supplier-form"
+            phx-change="validate_new_supplier"
+            phx-submit="save_new_supplier"
+          >
+            <.input field={@new_supplier_form[:name]} label="Supplier name" required />
+            <div class="grid gap-x-4 sm:grid-cols-2">
+              <.input field={@new_supplier_form[:phone]} label="Phone" required />
+              <.input field={@new_supplier_form[:email]} label="Email" required />
+            </div>
+            <.button class="mt-3 w-full" variant="primary">Add supplier</.button>
+          </.form>
+        </div>
+        <.form
+          :if={!@adding_supplier}
+          for={@form}
+          id="distributor-receipt-form"
+          phx-change="validate"
+          phx-submit="add_to_delivery"
+        >
+          <input type="hidden" name="batch[product_id]" value={@selected_product.id} />
+          <input type="hidden" name="batch[gtin]" value={@selected_product.gtin} />
+          <input type="hidden" name="batch[site_id]" value={@form[:site_id].value} />
+          <div :if={!@distributor_org?}>
+            <.input
+              field={@form[:supplier_id]}
+              type="select"
+              label="Supplier"
+              options={Enum.map(@suppliers, &{&1.name, &1.id})}
+              prompt="Select supplier"
+              required
+            />
+            <button
+              type="button"
+              phx-click="toggle_new_supplier"
+              class="-mt-2 mb-3 text-xs font-semibold text-thamani-forest hover:underline"
+            >
+              + Add new supplier
+            </button>
+          </div>
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <.input field={@form[:batch_no]} label="Batch number" required />
+            <.date_picker field={@form[:expiry_date]} label="Expiry date" required />
+          </div>
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <.input field={@form[:manufacturer]} label="Manufacturer (optional)" />
+            <.date_picker
+              field={@form[:manufacture_date]}
+              label="Manufacture date (optional)"
+            />
+          </div>
+          <p
+            :if={Products.format_net_content(@selected_product)}
+            id="unit-net-content"
+            class="mb-3 text-xs text-thamani-pewter"
+          >
+            Each pack contains {Products.format_net_content(@selected_product)}.
+          </p>
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <div :if={@locked_unit_quantity} id="locked-unit-quantity">
+              <p class="mb-1 text-sm font-medium text-thamani-forest">Quantity received</p>
+              <p class="mb-3 text-sm font-medium tabular-nums text-thamani-evergreen">
+                {Products.format_unit_count(@locked_unit_quantity)}
+              </p>
+              <input type="hidden" name="batch[quantity]" value={@locked_unit_quantity} />
+            </div>
+            <.input
+              :if={is_nil(@locked_unit_quantity)}
+              field={@form[:quantity]}
+              type="number"
+              label="Quantity received (units)"
+              min="1"
+              required
+            />
+            <.input
+              field={@form[:cost_per_unit]}
+              type="number"
+              step="0.01"
+              label="Cost per unit (optional)"
+              min="0"
+            />
+          </div>
+          <.input
+            field={@form[:sscc]}
+            label="Case label SSCC"
+            placeholder="Scan the pallet/case label, or type its 18-digit SSCC"
+            autocomplete="off"
+            required
+            class="font-medium tabular-nums tracking-tight text-thamani-forest"
+          />
+          <p
+            :if={@sscc_warning}
+            id="sscc-destination-warning"
+            class="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800"
+          >
+            <.icon name="hero-exclamation-triangle" class="size-4" /> {@sscc_warning}
+          </p>
+          <.button class="mt-3 w-full" variant="primary" id="add-to-delivery">
+            {cond do
+              not is_nil(@editing_delivery_item_id) -> "Save item changes"
+              @receiving_portal == :organization -> "Add to delivery"
+              true -> "Add received item"
+            end}
+          </.button>
+        </.form>
+    <% end %>
     """
   end
 
@@ -2803,6 +3287,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   attr :flash, :map, required: true
   attr :current_scope, :map, required: true
   attr :current_path, :string, required: true
+  slot :search
   slot :inner_block, required: true
 
   defp receiving_shell(%{portal: :organization} = assigns) do
@@ -2812,6 +3297,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
       current_scope={@current_scope}
       current_path={@current_path}
     >
+      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.org_shell>
     """
@@ -2824,6 +3310,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
       current_scope={@current_scope}
       current_path={@current_path}
     >
+      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.distributor_shell>
     """

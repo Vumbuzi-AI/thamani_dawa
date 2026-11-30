@@ -91,6 +91,54 @@ defmodule ThamaniDawaWeb.Router do
     get "/session/sites", SessionController, :sites
     patch "/session/site", SessionController, :switch_site
 
+    get "/manufacturer/aggregation/batches", ManufacturerAggregationController, :batches
+
+    post "/manufacturer/aggregation/batches/:batch_id/prepare",
+         ManufacturerAggregationController,
+         :prepare_batch
+
+    get "/manufacturer/aggregation/sessions/:id", ManufacturerAggregationController, :show_session
+
+    post "/manufacturer/aggregation/shipper-sessions",
+         ManufacturerAggregationController,
+         :start_shipper
+
+    post "/manufacturer/aggregation/shipper-sessions/:id/scans",
+         ManufacturerAggregationController,
+         :scan_product
+
+    post "/manufacturer/aggregation/shipper-sessions/:id/assign-sscc",
+         ManufacturerAggregationController,
+         :assign_shipper_sscc
+
+    post "/manufacturer/aggregation/shipper-sessions/:id/request-sscc",
+         ManufacturerAggregationController,
+         :request_shipper_sscc
+
+    post "/manufacturer/aggregation/shipper-sessions/:id/verify-parent",
+         ManufacturerAggregationController,
+         :verify_shipper
+
+    post "/manufacturer/aggregation/pallet-sessions",
+         ManufacturerAggregationController,
+         :start_pallet
+
+    post "/manufacturer/aggregation/pallet-sessions/:id/scans",
+         ManufacturerAggregationController,
+         :scan_shipper
+
+    post "/manufacturer/aggregation/pallet-sessions/:id/finish-loading",
+         ManufacturerAggregationController,
+         :finish_pallet
+
+    post "/manufacturer/aggregation/pallet-sessions/:id/allocate-sscc",
+         ManufacturerAggregationController,
+         :allocate_pallet_sscc
+
+    post "/manufacturer/aggregation/pallet-sessions/:id/verify-parent",
+         ManufacturerAggregationController,
+         :verify_pallet
+
     get "/pharmacy/dashboard", PharmacyController, :dashboard
     post "/pharmacy/scans", PharmacyController, :scan
     get "/pharmacy/stock", PharmacyController, :stock
@@ -238,6 +286,29 @@ defmodule ThamaniDawaWeb.Router do
     patch "/sites/:id", CatalogController, :update_site
   end
 
+  scope "/api/v1/manufacturer", ThamaniDawaWeb.Api.V1, as: :api_v1_manufacturer do
+    pipe_through :api
+
+    post "/login", ManufacturerSessionController, :login
+    post "/token/refresh", ManufacturerSessionController, :refresh
+  end
+
+  scope "/api/v1/manufacturer", ThamaniDawaWeb.Api.V1, as: :api_v1_manufacturer do
+    pipe_through [:api, ThamaniDawaWeb.Plugs.ManufacturerApiAuth]
+
+    post "/logout", ManufacturerSessionController, :logout
+    get "/glns", ManufacturerGlnController, :index
+    get "/batches", ManufacturerBatchController, :index
+    post "/resolve", ManufacturerBatchController, :resolve
+    get "/batches/:id", ManufacturerBatchController, :show
+    put "/batches/:id/parties", ManufacturerBatchController, :parties
+    post "/batches/:id/box", ManufacturerBatchController, :create_box
+    get "/boxes/:id", ManufacturerBoxController, :show
+    post "/boxes/:id/scans", ManufacturerBoxController, :scan
+    delete "/boxes/:id/scans/:serial", ManufacturerBoxController, :delete_scan
+    post "/boxes/:id/save", ManufacturerBoxController, :save
+  end
+
   scope "/", ThamaniDawaWeb do
     pipe_through :browser
 
@@ -269,9 +340,17 @@ defmodule ThamaniDawaWeb.Router do
       live "/org/dashboard", OrgDashboardLive, :index
       live "/org/earnings", EarningsLive, :index
 
+      live "/org/receiving", DistributorReceivingLive, :org_index
+      live "/org/receiving/new", DistributorReceivingLive, :org_new
+      live "/org/receiving/:id", DistributorGoodsReceiptLive, :org_show
+
       live "/org/team", TeamLive.Index, :index
       live "/org/team/new", TeamLive.Index, :new
       live "/org/team/:id/edit", TeamLive.Index, :edit
+
+      live "/org/mobile-users", OrgMobileUserLive.Index, :index
+      live "/org/mobile-users/new", OrgMobileUserLive.Index, :new
+      live "/org/mobile-users/:id/edit", OrgMobileUserLive.Index, :edit
 
       live "/org/sites", SiteLive.Index, :index
       live "/org/sites/new", SiteLive.Index, :new
@@ -314,11 +393,17 @@ defmodule ThamaniDawaWeb.Router do
 
     live_session :platform, on_mount: [{ThamaniDawaWeb.UserAuth, :require_superadmin}] do
       live "/platform", PlatformDashboardLive, :index
+      live "/platform/organizations", PlatformOrganizationsLive, :index
+      live "/platform/organizations/:id", PlatformOrganizationsLive, :show
       live "/platform/audit", PlatformAuditLive, :index
       live "/platform/recalls", PlatformRecallLive, :index
     end
 
-    live_session :pharmacy, on_mount: [{ThamaniDawaWeb.UserAuth, :require_pharmacy_access}] do
+    live_session :pharmacy,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_pharmacy_access},
+        {ThamaniDawaWeb.CarePortal, :pharmacy}
+      ] do
       live "/pharmacy", PharmacyDashboardLive, :index
       live "/pharmacy/transactions", EarningsLive, :pharmacy
       live "/pharmacy/scan", PharmacyScanLive, :index
@@ -353,13 +438,19 @@ defmodule ThamaniDawaWeb.Router do
       live "/pharmacy/patients/:id", PatientLive.Show, :show
     end
 
-    live_session :lab, on_mount: [{ThamaniDawaWeb.UserAuth, :require_lab_access}] do
+    live_session :lab,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_lab_access},
+        {ThamaniDawaWeb.CarePortal, :lab}
+      ] do
       live "/lab", LabDashboardLive, :index
       live "/lab/transactions", EarningsLive, :lab
+      live "/lab/transactions/:id", EarningsLive, :lab_show
+      live "/lab/transactions/:id/receipt", EarningsLive, :lab_receipt
       live "/lab/scan", LabScanLive, :index
 
-      live "/lab/patients", LabPatientLive.Index, :index
-      live "/lab/patients/:id", LabPatientLive.Show, :show
+      live "/lab/patients", PatientLive.Index, :index
+      live "/lab/patients/:id", PatientLive.Show, :show
 
       live "/lab/orders", LabOrderLive.Index, :index
       live "/lab/orders/new", LabOrderLive.Index, :new
@@ -379,21 +470,21 @@ defmodule ThamaniDawaWeb.Router do
       live "/lab/receive-stock", LabReceiveStockLive, :index
       live "/lab/receive-stock/:id/receive", LabReceiveStockLive, :receive
 
-      live "/lab/requisitions", LabRequisitionLive.Index, :index
-      live "/lab/requisitions/new", LabRequisitionLive.Index, :new
-      live "/lab/requisitions/:id", LabRequisitionLive.Show, :show
+      live "/lab/requisitions", RequisitionLive.Index, :index
+      live "/lab/requisitions/new", RequisitionLive.Index, :new
+      live "/lab/requisitions/:id", RequisitionLive.Show, :show
 
       live "/lab/stock", LabStockLive, :index
       live "/lab/stock/products/:id", LabStockProductLive, :show
       live "/lab/stock/batches/:id", LabStockBatchLive, :show
 
-      live "/lab/stock-takes", LabStockTakeLive.Index, :index
-      live "/lab/stock-takes/new", LabStockTakeLive.Index, :new
-      live "/lab/stock-takes/:id", LabStockTakeLive.Show, :show
+      live "/lab/stock-takes", StockTakeLive.Index, :index
+      live "/lab/stock-takes/new", StockTakeLive.Index, :new
+      live "/lab/stock-takes/:id", StockTakeLive.Show, :show
 
-      live "/lab/disposals", LabDisposalLive.Index, :index
-      live "/lab/disposals/new", LabDisposalLive.Index, :new
-      live "/lab/disposals/:id", LabDisposalLive.Show, :show
+      live "/lab/disposals", DisposalLive.Index, :index
+      live "/lab/disposals/new", DisposalLive.Index, :new
+      live "/lab/disposals/:id", DisposalLive.Show, :show
 
       live "/lab/tests", LabTestLive.Index, :index
       live "/lab/tests/new", LabTestLive.Index, :new
@@ -404,6 +495,8 @@ defmodule ThamaniDawaWeb.Router do
       on_mount: [{ThamaniDawaWeb.UserAuth, :require_distributor_access}] do
       live "/distributor", DistributorDashboardLive, :index
 
+      live "/distributor/orders", DistributorShipmentLive.Index, :orders
+      live "/distributor/orders/new", DistributorShipmentLive.Index, :new
       live "/distributor/shipments", DistributorShipmentLive.Index, :index
       live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
       live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
@@ -417,6 +510,7 @@ defmodule ThamaniDawaWeb.Router do
            :packing_list
 
       live "/distributor/shipments/:id", DistributorShipmentLive.Show, :show
+      live "/distributor/shipments/:id/edit-details", DistributorShipmentLive.Show, :edit
 
       live "/distributor/products", DistributorProductLive.Index, :index
       live "/distributor/products/new", DistributorProductLive.Index, :new
@@ -469,32 +563,64 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer", ManufacturerDashboardLive, :index
 
       live "/manufacturer/products", ManufacturerProductLive.Index, :index
-      live "/manufacturer/products/new", ManufacturerProductLive.Index, :new
       live "/manufacturer/products/:gtin/serials", ManufacturerProductLive.Serials, :index
+
+      live "/manufacturer/products/:gtin/serials/pack", ManufacturerProductLive.Pack, :pack
 
       live "/manufacturer/products/:gtin/serials/new",
            ManufacturerProductLive.Index,
            :new_serial
 
       live "/manufacturer/products/:gtin/ssccs", ManufacturerProductLive.Ssccs, :index
+      live "/manufacturer/products/:id/sscc", ManufacturerProductLive.Show, :create_sscc
       live "/manufacturer/products/:id", ManufacturerProductLive.Show, :show
 
       live "/manufacturer/inventory", ManufacturerInventoryLive, :index
       live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
       live "/manufacturer/shipments/new", ManufacturerShipmentLive.Form, :new
+      live "/manufacturer/shipments/create", ManufacturerShipmentLive.Index, :new
+
+      live "/manufacturer/shipments/packed/:id", ManufacturerShipmentLive.Show, :show
+
+      live "/manufacturer/shipments/:id/packing-list",
+           ManufacturerShipmentLive.Review,
+           :packing_list
+
       live "/manufacturer/shipments/:id", ManufacturerShipmentLive.Review, :show
 
-      live "/manufacturer/aggregations", ManufacturerAggregationLive.List, :index
-      live "/manufacturer/aggregations/new", ManufacturerAggregationLive.Form, :new
+      live "/manufacturer/aggregations", ManufacturerAggregationLive.Dashboard, :index
+
+      live "/manufacturer/aggregations/prepare", ManufacturerAggregationLive.Prepare, :gs1
+
+      live "/manufacturer/aggregations/batches/:id/prepare",
+           ManufacturerAggregationLive.Prepare,
+           :new
+
+      live "/manufacturer/aggregations/pallets/new",
+           ManufacturerAggregationLive.PalletNew,
+           :new
+
+      live "/manufacturer/aggregations/pallets/:id",
+           ManufacturerAggregationLive.PalletShow,
+           :show
+
+      live "/manufacturer/aggregations/ssccs/:id",
+           ManufacturerAggregationLive.SsccShow,
+           :show
+
       live "/manufacturer/aggregations/:id", ManufacturerAggregationLive.Review, :show
 
       live "/manufacturer/sscc/:id/serials", ManufacturerSsccLive.Serials, :show
-      live "/manufacturer/sscc/:id/label", ManufacturerSsccLive.Label, :show
+      live "/manufacturer/sscc/:id/label", ManufacturerSsccLive.Serials, :label
       live "/manufacturer/epcis", ManufacturerEpcisLive, :index
     end
 
     live_session :manufacturer_admin,
       on_mount: [{ThamaniDawaWeb.UserAuth, :require_manufacturer_admin_access}] do
+      live "/manufacturer/mobile-users", ManufacturerMobileUserLive.Index, :index
+      live "/manufacturer/mobile-users/new", ManufacturerMobileUserLive.Index, :new
+      live "/manufacturer/mobile-users/:id/edit", ManufacturerMobileUserLive.Index, :edit
+
       live "/manufacturer/api-keys", ApiKeysLive, :index
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end

@@ -147,9 +147,7 @@ defmodule ThamaniDawaWeb.LabTestLiveTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/lab/tests")
 
-      lv
-      |> form("#lab-tests-filters-form", filters: %{category: "Cat A"})
-      |> render_submit()
+      render_click(lv, "set_filter", %{"field" => "category", "value" => "Cat A"})
 
       assert render(lv) =~ test1.name
       refute render(lv) =~ test2.name
@@ -167,15 +165,32 @@ defmodule ThamaniDawaWeb.LabTestLiveTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/lab/tests")
 
-      lv
-      |> form("#lab-tests-filters-form", filters: %{category: "Cat X"})
-      |> render_submit()
+      render_click(lv, "set_filter", %{"field" => "category", "value" => "Cat X"})
 
       assert render(lv) =~ test.name
 
-      lv |> element("button[aria-label='Remove Category: Cat X filter']") |> render_click()
+      render_click(lv, "set_filter", %{"field" => "category", "value" => ""})
 
       assert render(lv) =~ test.name
+    end
+
+    test "catalog footer is TD Pagination with prev and next only", %{conn: conn, admin: admin} do
+      for n <- 1..9 do
+        lab_test_fixture(%{organization_id: admin.organization_id, name: "Pager #{n}"})
+      end
+
+      {:ok, view, html} = live(log_in_user(conn, admin), ~p"/lab/tests")
+
+      assert html =~ "1 to 8"
+      assert html =~ "of 9 results"
+
+      assert has_element?(
+               view,
+               "nav[aria-label='Pagination'] button[aria-label='Previous page'][disabled]"
+             )
+
+      assert has_element?(view, "nav[aria-label='Pagination'] a[aria-label='Next page']")
+      refute html =~ ~s(aria-current="page")
     end
   end
 

@@ -12,8 +12,7 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
   alias ThamaniDawa.StockTakes
-
-  @base_path "/pharmacy/stock-takes"
+  alias ThamaniDawaWeb.CarePortal
 
   def mount(%{"id" => id}, _session, socket) do
     scope = socket.assigns.current_scope
@@ -183,10 +182,15 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
   end
 
   def render(assigns) do
-    assigns = assign(assigns, :base_path, @base_path)
+    assigns = assign(assigns, :base_path, CarePortal.stock_takes(assigns.portal))
 
     ~H"""
-    <Layouts.pharmacy_shell flash={@flash} current_scope={@current_scope} current_path={@base_path}>
+    <Layouts.care_shell
+      portal={@portal}
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={@base_path}
+    >
       <div class="space-y-6">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
@@ -203,7 +207,7 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
         <section
           :if={@stock_take.status == :draft}
           id="add-batch-panel"
-          class="rounded-2xl border border-thamani-frosted bg-white p-4 sm:p-5"
+          class="rounded-2xl border border-thamani-frosted bg-td-surface p-4 sm:p-5"
         >
           <h2 class="text-sm font-semibold text-thamani-forest">Add a batch</h2>
           <p class="mt-1 text-sm text-thamani-pewter">
@@ -254,7 +258,7 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
           <div
             :if={@stock_take.items != []}
             id="stock-take-items"
-            class="overflow-hidden rounded-2xl border border-thamani-frosted bg-white"
+            class="overflow-hidden rounded-2xl border border-thamani-frosted bg-td-surface"
           >
             <article
               :for={item <- @stock_take.items}
@@ -373,14 +377,14 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
 
         <aside
           :if={@stock_take.status == :approved}
-          class="flex items-start gap-3 rounded-2xl border border-thamani-frosted bg-thamani-lime px-4 py-4 sm:px-5"
+          class="flex items-start gap-3 rounded-2xl border border-thamani-frosted bg-td-accent-tint px-4 py-4 sm:px-5"
         >
           <.icon name="hero-check-circle" class="mt-0.5 size-5 shrink-0 text-thamani-forest" />
           <div>
             <p class="text-sm font-semibold text-thamani-forest">Stock take approved</p>
             <p class="mt-0.5 text-sm text-thamani-pewter">
               Batch quantities were updated to match the physical counts recorded above. {if @stock_take.approved_at,
-                do: "Approved on #{Calendar.strftime(@stock_take.approved_at, "%d %b %Y at %H:%M")}.",
+                do: "Approved on #{ThamaniDawaWeb.TimeFormat.datetime(@stock_take.approved_at)}.",
                 else: ""}
             </p>
           </div>
@@ -399,7 +403,7 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
           </div>
         </aside>
       </div>
-    </Layouts.pharmacy_shell>
+    </Layouts.care_shell>
     """
   end
 

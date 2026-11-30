@@ -5,7 +5,7 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
   alias ThamaniDawa.Products
   alias ThamaniDawa.Requisitions
   alias ThamaniDawa.Sites
-  alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.CarePortal
   alias ThamaniDawaWeb.SiteScoping
 
   def mount(_params, _session, socket) do
@@ -18,7 +18,7 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
     sites =
       scope
       |> Accounts.list_sites_for_user()
-      |> Enum.filter(&Site.pharmacy?/1)
+      |> Enum.filter(&CarePortal.site?(socket.assigns.portal, &1))
 
     all_sites = Sites.list_sites(organization_id)
 
@@ -36,11 +36,15 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
   end
 
   def handle_params(params, _url, socket) do
+    preset = date_preset(params)
+    {from, to} = resolved_dates(preset, params)
+
     filters = %{
       "status" => params["status"] || "all",
       "search" => params["search"] || "",
-      "date_from" => params["date_from"] || "",
-      "date_to" => params["date_to"] || ""
+      "date" => preset,
+      "date_from" => from,
+      "date_to" => to
     }
 
     {:noreply,
@@ -70,7 +74,10 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
       |> Requisitions.list_requisitions()
       |> SiteScoping.for_current_site(scope)
       |> Enum.filter(fn r ->
-        Enum.any?(all_sites, &(&1.id == r.site_id and Site.pharmacy?(&1)))
+        Enum.any?(
+          all_sites,
+          &(&1.id == r.site_id and CarePortal.site?(socket.assigns.portal, &1))
+        )
       end)
 
     requisitions =
@@ -101,32 +108,55 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
       |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
       |> Map.new()
 
-    ~p"/pharmacy/requisitions?#{query}"
+    CarePortal.requisitions_query(socket.assigns.portal, query)
   end
 
-  defp active_filter_count(filters),
-    do:
-      Enum.count(
-        [filters["status"] != "all", filters["date_from"] != "", filters["date_to"] != ""],
-        & &1
-      )
+  defp date_preset(params) do
+    case ThamaniDawaWeb.DateRangeFilter.valid_preset(params["date"]) do
+      "" ->
+        if (params["date_from"] || "") != "" or (params["date_to"] || "") != "",
+          do: "custom",
+          else: ""
+
+      preset ->
+        preset
+    end
+  end
+
+  defp resolved_dates("custom", params), do: {params["date_from"] || "", params["date_to"] || ""}
+
+  defp resolved_dates(preset, _params) do
+    {from, to} = ThamaniDawaWeb.DateRangeFilter.resolve(preset, "", "")
+    {iso_date(from), iso_date(to)}
+  end
+
+  defp iso_date(nil), do: ""
+  defp iso_date(%Date{} = date), do: Date.to_iso8601(date)
 
   def handle_event("search", %{"search" => search}, socket) do
     {:noreply, push_patch(socket, to: filter_path(socket, %{"search" => search}))}
   end
 
-  def handle_event("apply_filters", %{"filters" => filters}, socket) do
-    changes = Map.take(filters, ["status", "date_from", "date_to"])
-    {:noreply, push_patch(socket, to: filter_path(socket, changes))}
+  def handle_event("set_filter", %{"field" => "status", "value" => value}, socket) do
+    {:noreply, push_patch(socket, to: filter_path(socket, %{"status" => value}))}
   end
 
-  def handle_event("clear_filter", %{"filter" => "status"}, socket) do
-    {:noreply, push_patch(socket, to: filter_path(socket, %{"status" => "all"}))}
+  def handle_event("set_date_preset", %{"value" => value}, socket) do
+    {:noreply,
+     push_patch(socket,
+       to: filter_path(socket, %{"date" => value, "date_from" => "", "date_to" => ""})
+     )}
   end
 
-  def handle_event("clear_filter", %{"filter" => filter}, socket)
-      when filter in ["date_from", "date_to"] do
-    {:noreply, push_patch(socket, to: filter_path(socket, %{filter => ""}))}
+  def handle_event("apply_date_range", params, socket) do
+    from = params["date_from"] || ""
+    to = params["date_to"] || ""
+    preset = if from == "" and to == "", do: "", else: "custom"
+
+    {:noreply,
+     push_patch(socket,
+       to: filter_path(socket, %{"date" => preset, "date_from" => from, "date_to" => to})
+     )}
   end
 
   def handle_event(
@@ -182,7 +212,7 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
              socket
              |> put_flash(:info, "Requisition sent to the organization.")
              |> stream_insert(:requisitions, requisition, at: 0)
-             |> push_patch(to: ~p"/pharmacy/requisitions")}
+             |> push_patch(to: CarePortal.requisitions(socket.assigns.portal))}
 
           {:error, _reason} ->
             {:noreply, put_flash(socket, :error, "Couldn't send that requisition.")}
@@ -290,239 +320,210 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
 
   def render(assigns) do
     ~H"""
-    <Layouts.pharmacy_shell
+    <Layouts.care_shell
+      portal={@portal}
       flash={@flash}
       current_scope={@current_scope}
-      current_path="/pharmacy/requisitions"
+      current_path={CarePortal.requisitions(@portal)}
     >
-      <.header icon="hero-clipboard-document-list">
-        Requisitions
-        <:subtitle>
-          Ask the organization for stock when your site's levels are running low.
-        </:subtitle>
-        <:actions>
-          <.button variant="primary" patch={~p"/pharmacy/requisitions/new"}>
-            <.icon name="hero-plus" class="size-4" /> New requisition
-          </.button>
-        </:actions>
-        <:toolbar>
-          <form id="requisition-search" phx-change="search" phx-submit="search">
-            <.search_input
-              name="search"
-              value={@filters["search"]}
-              placeholder="Search by reference"
-            />
-          </form>
-          <.filter_drawer
-            id="requisition-filters"
-            title="Filter requisitions"
-            apply_event="apply_filters"
-            active_count={active_filter_count(@filters)}
-          >
-            <:group label="Status">
-              <.input
-                type="select"
-                name="filters[status]"
-                value={@filters["status"]}
-                options={
-                  Enum.map(@tabs, fn {status, label} ->
-                    {"#{label} (#{@tab_counts[status]})", status}
-                  end)
-                }
-              />
-            </:group>
-            <:group label="Requested between">
-              <div class="grid grid-cols-2 gap-2">
-                <.input
-                  type="date"
-                  id="filter-date-from"
-                  name="filters[date_from]"
-                  value={@filters["date_from"]}
-                />
-                <.input
-                  type="date"
-                  id="filter-date-to"
-                  name="filters[date_to]"
-                  value={@filters["date_to"]}
-                />
-              </div>
-            </:group>
-            <:chip
-              :if={@filters["status"] != "all"}
-              label={"Status: #{Phoenix.Naming.humanize(@filters["status"])}"}
-              clear={JS.push("clear_filter", value: %{filter: "status"})}
-            />
-            <:chip
-              :if={@filters["date_from"] != ""}
-              label={"From #{@filters["date_from"]}"}
-              clear={JS.push("clear_filter", value: %{filter: "date_from"})}
-            />
-            <:chip
-              :if={@filters["date_to"] != ""}
-              label={"To #{@filters["date_to"]}"}
-              clear={JS.push("clear_filter", value: %{filter: "date_to"})}
-            />
-          </.filter_drawer>
-        </:toolbar>
-      </.header>
-
-      <.modal
-        :if={@live_action == :new}
-        id="new-requisition-modal"
-        show
-        on_cancel={JS.patch(~p"/pharmacy/requisitions")}
-      >
-        <h2 class="text-2xl font-medium tracking-tight text-thamani-forest mb-4">
-          New requisition
-        </h2>
-
-        <%= if length(@sites) == 1 do %>
-          <% site = hd(@sites) %>
-          <div class="mb-4">
-            <span class="thamani-label">Site</span>
-            <p class="text-sm font-medium text-slate-800">{site.name}</p>
-          </div>
-        <% end %>
-
-        <form phx-submit="add_item" id="add-item-form" class="mt-1">
-          <.input
-            type="select"
-            name="product_id"
-            label="Choose product"
-            options={
-              Enum.map(
-                available_products(@products_by_id, @draft_items, @editing_item_id),
-                &{product_name(@products_by_id, &1.id), &1.id}
-              )
-            }
-            value={
-              case editing_item(@draft_items, @editing_item_id) do
-                nil -> nil
-                item -> item.product_id
-              end
-            }
-            prompt="Choose a product"
+      <:search>
+        <form id="requisition-search" phx-change="search" phx-submit="search" onsubmit="return false">
+          <.td_search
+            name="search"
+            value={@filters["search"]}
+            placeholder="Search by reference"
+            shortcut="⌘K"
+            phx-debounce="200"
           />
-          <.input
-            type="number"
-            name="requested_quantity"
-            label="Quantity"
-            min="1"
-            value={
-              case editing_item(@draft_items, @editing_item_id) do
-                nil -> nil
-                item -> item.requested_quantity
-              end
-            }
-          />
-          <p :if={@item_error} class="mt-2 text-sm text-thamani-error">{@item_error}</p>
-          <div class="mt-3 flex items-center gap-3">
-            <.button variant="primary" class="flex-1">
-              {if @editing_item_id, do: "Save item changes", else: "Add item"}
-            </.button>
-            <button
-              :if={@editing_item_id}
-              type="button"
-              phx-click="cancel_edit_item"
-              class="text-sm font-semibold text-thamani-pewter hover:underline"
-            >
-              Cancel
-            </button>
-          </div>
         </form>
+      </:search>
+      <.td_list_page
+        title="Requisitions"
+        subtitle="Ask the organization for stock when your site's levels are running low."
+      >
+        <:actions>
+          <.td_button
+            variant="primary"
+            label="New requisition"
+            glyph="plus"
+            patch={CarePortal.requisitions_new(@portal)}
+          />
+        </:actions>
+        <:filters>
+          <.td_filter_menu
+            id="requisitions"
+            field="status"
+            label="Status"
+            value={@filters["status"]}
+            options={Enum.map(@tabs, fn {status, label} -> {status, label} end)}
+          />
+          <.td_date_filter
+            id="requisitions-date"
+            label="Date"
+            preset={@filters["date"]}
+            date_from={@filters["date_from"]}
+            date_to={@filters["date_to"]}
+          />
+        </:filters>
 
-        <div
-          :if={@draft_items != []}
-          class="mt-5 rounded-xl border border-thamani-stone bg-thamani-canvas p-4"
+        <.modal
+          :if={@live_action == :new}
+          id="new-requisition-modal"
+          show
+          on_cancel={JS.patch(CarePortal.requisitions(@portal))}
         >
-          <h3 class="text-sm font-semibold text-thamani-forest">Items in this requisition</h3>
-          <div class="mt-3 overflow-hidden rounded-lg border border-thamani-stone bg-white">
-            <table class="w-full table-fixed text-left text-sm">
-              <thead class="bg-thamani-canvas text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
-                <tr>
-                  <th class="w-[55%] px-3 py-2">Product</th>
-                  <th class="w-[20%] px-3 py-2">Quantity</th>
-                  <th class="w-[25%] px-3 py-2 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-thamani-stone">
-                <tr :for={item <- @draft_items} id={"draft-item-#{item.id}"}>
-                  <td class="truncate px-3 py-2 font-medium text-thamani-forest">
-                    {product_name(@products_by_id, item.product_id)}
-                  </td>
-                  <td class="px-3 py-2 whitespace-nowrap">{item.requested_quantity}</td>
-                  <td class="px-3 py-2">
-                    <div class="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        phx-click="edit_item"
-                        phx-value-id={item.id}
-                        class="text-xs font-semibold text-thamani-forest hover:underline"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        phx-click="remove_item"
-                        phx-value-id={item.id}
-                        class="text-xs font-semibold text-thamani-error hover:underline"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
+          <h2 class="text-2xl font-medium tracking-tight text-thamani-forest mb-4">
+            New requisition
+          </h2>
 
-        <form phx-submit="save" id="requisition-form" class="mt-5 flex flex-col gap-4">
-          <%= if length(@sites) > 1 do %>
+          <%= if length(@sites) == 1 do %>
+            <% site = hd(@sites) %>
+            <div class="mb-4">
+              <span class="thamani-label">Site</span>
+              <p class="text-sm font-medium text-td-ink">{site.name}</p>
+            </div>
+          <% end %>
+
+          <form phx-submit="add_item" id="add-item-form" class="mt-1">
             <.input
               type="select"
-              name="site_id"
-              label="Site"
-              options={Enum.map(@sites, &{&1.name, &1.id})}
-              prompt="Choose a site"
-              required
+              name="product_id"
+              label="Choose product"
+              options={
+                Enum.map(
+                  available_products(@products_by_id, @draft_items, @editing_item_id),
+                  &{product_name(@products_by_id, &1.id), &1.id}
+                )
+              }
+              value={
+                case editing_item(@draft_items, @editing_item_id) do
+                  nil -> nil
+                  item -> item.product_id
+                end
+              }
+              prompt="Choose a product"
             />
-          <% else %>
-            <input type="hidden" name="site_id" value={hd(@sites).id} />
-          <% end %>
-          <.input type="textarea" name="notes" label="Notes (optional)" />
-          <.button
-            variant="primary"
-            phx-disable-with="Sending…"
-            disabled={@draft_items == []}
-            class="w-full"
-          >
-            Send requisition{if @draft_items != [], do: " (#{length(@draft_items)} items)"}
-          </.button>
-        </form>
-      </.modal>
+            <.input
+              type="number"
+              name="requested_quantity"
+              label="Quantity"
+              min="1"
+              value={
+                case editing_item(@draft_items, @editing_item_id) do
+                  nil -> nil
+                  item -> item.requested_quantity
+                end
+              }
+            />
+            <p :if={@item_error} class="mt-2 text-sm text-thamani-error">{@item_error}</p>
+            <div class="mt-3 flex items-center gap-3">
+              <.button variant="primary" class="flex-1">
+                {if @editing_item_id, do: "Save item changes", else: "Add item"}
+              </.button>
+              <button
+                :if={@editing_item_id}
+                type="button"
+                phx-click="cancel_edit_item"
+                class="text-sm font-semibold text-thamani-pewter hover:underline"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
 
-      <.table
-        id="requisitions"
-        rows={@streams.requisitions}
-        row_click={fn {_id, r} -> JS.navigate(~p"/pharmacy/requisitions/#{r.id}") end}
-      >
-        <:col :let={{_id, r}} label="Reference">
-          <span class="font-semibold text-thamani-forest">{r.number}</span>
-        </:col>
-        <:col :let={{_id, r}} label="Items">{requisition_summary(@products_by_id, r)}</:col>
-        <:col :let={{_id, r}} label="Site">{site_name(@sites_by_id, r.site_id)}</:col>
-        <:col :let={{_id, r}} label="Status">
-          <.status_badge status={r.status} />
-        </:col>
-        <:col :let={{_id, r}} label="Requested">{r.inserted_at}</:col>
-        <:empty_state>
-          <.blank_state icon="hero-clipboard-document-list" title="No requisitions yet">
-            Raise a requisition when your site needs more stock than it currently has.
-          </.blank_state>
-        </:empty_state>
-      </.table>
-    </Layouts.pharmacy_shell>
+          <div
+            :if={@draft_items != []}
+            class="mt-5 rounded-xl border border-thamani-stone bg-thamani-canvas p-4"
+          >
+            <h3 class="text-sm font-semibold text-thamani-forest">Items in this requisition</h3>
+            <div class="mt-3 overflow-hidden rounded-lg border border-thamani-stone bg-td-surface">
+              <table class="w-full table-fixed text-left text-sm">
+                <thead class="bg-thamani-canvas text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+                  <tr>
+                    <th class="w-[55%] px-3 py-2">Product</th>
+                    <th class="w-[20%] px-3 py-2">Quantity</th>
+                    <th class="w-[25%] px-3 py-2 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-thamani-stone">
+                  <tr :for={item <- @draft_items} id={"draft-item-#{item.id}"}>
+                    <td class="truncate px-3 py-2 font-medium text-thamani-forest">
+                      {product_name(@products_by_id, item.product_id)}
+                    </td>
+                    <td class="px-3 py-2 whitespace-nowrap">{item.requested_quantity}</td>
+                    <td class="px-3 py-2">
+                      <div class="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          phx-click="edit_item"
+                          phx-value-id={item.id}
+                          class="text-xs font-semibold text-thamani-forest hover:underline"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          phx-click="remove_item"
+                          phx-value-id={item.id}
+                          class="text-xs font-semibold text-thamani-error hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <form phx-submit="save" id="requisition-form" class="mt-5 flex flex-col gap-4">
+            <%= if length(@sites) > 1 do %>
+              <.input
+                type="select"
+                name="site_id"
+                label="Site"
+                options={Enum.map(@sites, &{&1.name, &1.id})}
+                prompt="Choose a site"
+                required
+              />
+            <% else %>
+              <input type="hidden" name="site_id" value={hd(@sites).id} />
+            <% end %>
+            <.input type="textarea" name="notes" label="Notes (optional)" />
+            <.button
+              variant="primary"
+              phx-disable-with="Sending…"
+              disabled={@draft_items == []}
+              class="w-full"
+            >
+              Send requisition{if @draft_items != [], do: " (#{length(@draft_items)} items)"}
+            </.button>
+          </form>
+        </.modal>
+
+        <.table
+          id="requisitions"
+          rows={@streams.requisitions}
+          row_click={fn {_id, r} -> JS.navigate(CarePortal.requisition(@portal, r.id)) end}
+        >
+          <:col :let={{_id, r}} label="Reference">
+            <span class="font-semibold text-thamani-forest">{r.number}</span>
+          </:col>
+          <:col :let={{_id, r}} label="Items">{requisition_summary(@products_by_id, r)}</:col>
+          <:col :let={{_id, r}} label="Site">{site_name(@sites_by_id, r.site_id)}</:col>
+          <:col :let={{_id, r}} label="Status">
+            <.status_badge status={r.status} />
+          </:col>
+          <:col :let={{_id, r}} label="Requested">{r.inserted_at}</:col>
+          <:empty_state>
+            <.blank_state icon="hero-clipboard-document-list" title="No requisitions yet">
+              Raise a requisition when your site needs more stock than it currently has.
+            </.blank_state>
+          </:empty_state>
+        </.table>
+      </.td_list_page>
+    </Layouts.care_shell>
     """
   end
 end

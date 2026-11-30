@@ -22,7 +22,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    assert has_element?(view, "#epcis-events-#{accepted.id}", "Accepted")
+    assert has_element?(view, "#epcis-events-#{accepted.id}", "Sent")
     assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
   end
 
@@ -44,7 +44,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     view |> element("#epcis-filter-all") |> render_click()
 
     assert has_element?(view, "#epcis-filter-all[aria-pressed='true']")
-    assert has_element?(view, "#epcis-events-#{accepted.id}", "Accepted")
+    assert has_element?(view, "#epcis-events-#{accepted.id}", "Sent")
     assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
   end
 
@@ -57,10 +57,27 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
     assert has_element?(view, "#epcis-reporting-controls")
-    assert has_element?(view, "#epcis-mode-manual[aria-pressed='true']")
+    assert has_element?(view, "#epcis-mode-automatic[aria-pressed='true']")
     assert has_element?(view, "#epcis-send-now[disabled]")
     refute has_element?(view, "#epcis-api-key-settings")
     assert has_element?(view, "#epcis-api-keys-link", "API keys")
+  end
+
+  test "refuses to send events while no TNT API key is saved", %{
+    conn: conn,
+    distributor: distributor
+  } do
+    org = ThamaniDawa.Organizations.get_organization!(distributor.organization_id)
+    {:ok, _} = ThamaniDawa.Organizations.update_epcis_submission_mode(org, "manual")
+    pending = insert_event(distributor.organization_id, "pending")
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
+
+    assert has_element?(view, "#epcis-send-now[disabled]")
+    view |> element("#send-epcis-event-#{pending.id}") |> render_click()
+    view |> element("#send-epcis-event-#{pending.id}-confirm") |> render_click()
+
+    assert ThamaniDawa.Repo.reload!(pending).status == "pending"
   end
 
   test "flags a halted queue when a rejected event blocks the org", %{
@@ -72,8 +89,43 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
     assert has_element?(view, "#epcis-queue-halted")
-    assert has_element?(view, "#epcis-events-#{rejected.id}", "Rejected")
-    assert has_element?(view, "#resubmit-epcis-event-#{rejected.id}")
+    assert has_element?(view, "#epcis-events-#{rejected.id}", "Failed")
+    assert has_element?(view, "#discard-epcis-event-#{rejected.id}", "Discard")
+    assert has_element?(view, "#resubmit-epcis-event-#{rejected.id}", "Resubmit anyway")
+  end
+
+  test "opening a rejected event shows the Hub response first", %{
+    conn: conn,
+    distributor: distributor
+  } do
+    rejected = insert_event(distributor.organization_id, "rejected")
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
+
+    view |> element("#inspect-epcis-event-#{rejected.id}") |> render_click()
+
+    assert has_element?(view, "#epcis-payload-modal", "MISSING_NEEDED_FIELDS")
+  end
+
+  test "discarding a rejected event removes it and clears the halt", %{
+    conn: conn,
+    distributor: distributor
+  } do
+    rejected = insert_event(distributor.organization_id, "rejected")
+    pending = insert_event(distributor.organization_id, "pending")
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
+
+    assert has_element?(view, "#epcis-queue-halted")
+
+    view |> element("#discard-epcis-event-#{rejected.id}") |> render_click()
+    view |> element("#discard-epcis-event-#{rejected.id}-confirm") |> render_click()
+
+    assert ThamaniDawa.Repo.get(OutboxEvent, rejected.id) == nil
+    refute has_element?(view, "#epcis-events-#{rejected.id}")
+    refute has_element?(view, "#epcis-queue-halted")
+    assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
+    assert has_element?(view, "#flash-group .td-toast.is-success", "discarded")
   end
 
   test "resubmitting a rejected event requeues it with the same eventID", %{
@@ -85,12 +137,14 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
     view |> element("#resubmit-epcis-event-#{rejected.id}") |> render_click()
+    view |> element("#resubmit-epcis-event-#{rejected.id}-confirm") |> render_click()
 
     assert [%OutboxEvent{} = event] = Outbox.pending_for_organization(distributor.organization_id)
     assert event.id == rejected.id
     assert event.event_id == rejected.event_id
 
-    assert has_element?(view, "#flash-group", "requeued")
+    assert has_element?(view, "#flash-group .td-toast.is-success", "requeued")
+    refute has_element?(view, ".alert-info")
   end
 
   test "resubmitting a blocked event requeues it and clears the blocked reason", %{
@@ -101,18 +155,19 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    assert has_element?(view, "#epcis-events-#{blocked.id}", "Blocked")
-    assert has_element?(view, "#epcis-events-#{blocked.id}", "Review diagnostics")
+    assert has_element?(view, "#epcis-events-#{blocked.id}", "Failed")
     assert has_element?(view, "#resubmit-epcis-event-#{blocked.id}")
 
     view |> element("#resubmit-epcis-event-#{blocked.id}") |> render_click()
+    view |> element("#resubmit-epcis-event-#{blocked.id}-confirm") |> render_click()
 
     assert [%OutboxEvent{} = event] = Outbox.pending_for_organization(distributor.organization_id)
     assert event.id == blocked.id
     assert event.event_id == blocked.event_id
     assert event.blocked_reason == nil
 
-    assert has_element?(view, "#flash-group", "requeued")
+    assert has_element?(view, "#flash-group .td-toast.is-success", "requeued")
+    refute has_element?(view, ".alert-info")
   end
 
   test "warning events surface their stored warnings", %{conn: conn, distributor: distributor} do
@@ -120,7 +175,9 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    assert has_element?(view, "#epcis-events-#{event.id}", "Review diagnostics")
+    assert has_element?(view, "#epcis-events-#{event.id}", "Sent")
+    view |> element("#inspect-epcis-event-#{event.id}") |> render_click()
+    assert has_element?(view, "#epcis-payload-modal", "UNKNOWN_SGLN")
   end
 
   defp insert_event(organization_id, status) do

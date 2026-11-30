@@ -12,10 +12,9 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
   alias ThamaniDawa.InventoryDisposals
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.CarePortal
 
-  @base_path "/pharmacy/disposals"
-
-  def mount(%{"id" => id}, _session, socket) do
+  def mount(%{"id" => id} = params, _session, socket) do
     scope = socket.assigns.current_scope
     org_id = scope.organization_id
 
@@ -29,7 +28,14 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
      |> assign(:site, site)
      |> assign(:products_by_id, products_by_id)
      |> assign(:addable_batches, addable_batches(org_id, disposal))
-     |> assign(:confirm_submit, false)}
+     |> assign(:confirm_submit, false)
+     |> assign(
+       :return_to,
+       ThamaniDawaWeb.ReturnTo.safe(
+         params["return_to"],
+         CarePortal.disposals(socket.assigns.portal)
+       )
+     )}
   end
 
   defp addable_batches(org_id, disposal) do
@@ -203,14 +209,21 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
   defp kind_label(:returned), do: "Supplier return"
 
   def render(assigns) do
-    assigns = assign(assigns, :base_path, @base_path)
+    assigns = assign(assigns, :base_path, CarePortal.disposals(assigns.portal))
 
     ~H"""
-    <Layouts.pharmacy_shell flash={@flash} current_scope={@current_scope} current_path={@base_path}>
+    <Layouts.care_shell
+      portal={@portal}
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={@base_path}
+      back={@return_to}
+      back_label="Back to list"
+    >
       <div class="space-y-6">
         <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h1 class="text-2xl font-semibold tracking-tight text-slate-900">
+            <h1 class="text-2xl font-semibold tracking-tight text-td-ink">
               {kind_label(@disposal.kind)} — {@site.name}
             </h1>
             <p class="mt-1 text-sm text-thamani-pewter">{status_message(@disposal.status)}</p>
@@ -223,7 +236,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
           id="add-batch-panel"
           class="rounded-xl ff-surface-card p-4 sm:p-5"
         >
-          <h2 class="mb-3 text-sm font-semibold text-slate-700">Add a batch to dispose</h2>
+          <h2 class="mb-3 text-sm font-semibold text-td-ink">Add a batch to dispose</h2>
           <form
             phx-submit="add_batch"
             id="add-batch-form"
@@ -254,7 +267,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
         </section>
 
         <section id="disposal-items">
-          <h2 class="mb-3 text-sm font-semibold text-slate-700">
+          <h2 class="mb-3 text-sm font-semibold text-td-ink">
             Batches to dispose
             <span class="ml-1 rounded-full bg-thamani-stone px-2 py-0.5 text-xs font-normal text-thamani-pewter">
               {length(@disposal.items)}
@@ -275,7 +288,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
               <article id={"item-#{item.id}"} class="overflow-hidden rounded-xl ff-surface-card">
                 <div class="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div class="min-w-0">
-                    <p class="font-medium text-slate-900">
+                    <p class="font-medium text-td-ink">
                       {product_name(@products_by_id, batch && batch.product_id)}
                     </p>
                     <p class="mt-0.5 font-mono text-xs text-thamani-subtle">
@@ -291,7 +304,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
                       <dt class="text-[11px] font-medium uppercase tracking-wide text-thamani-subtle">
                         Available
                       </dt>
-                      <dd class="mt-0.5 font-semibold tabular-nums text-slate-900">
+                      <dd class="mt-0.5 font-semibold tabular-nums text-td-ink">
                         {item.available_quantity}
                       </dd>
                     </div>
@@ -299,7 +312,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
                       <dt class="text-[11px] font-medium uppercase tracking-wide text-thamani-subtle">
                         Requested
                       </dt>
-                      <dd class="mt-0.5 font-semibold tabular-nums text-slate-900">
+                      <dd class="mt-0.5 font-semibold tabular-nums text-td-ink">
                         {item.quantity}
                       </dd>
                     </div>
@@ -363,7 +376,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
             <p class="text-sm font-semibold text-emerald-800">Disposal approved</p>
             <p class="mt-0.5 text-sm text-emerald-700">
               Batch quantities were reduced to match the disposal recorded above. {if @disposal.approved_at,
-                do: "Approved on #{Calendar.strftime(@disposal.approved_at, "%d %b %Y at %H:%M")}.",
+                do: "Approved on #{ThamaniDawaWeb.TimeFormat.datetime(@disposal.approved_at)}.",
                 else: ""}
             </p>
           </div>
@@ -382,7 +395,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
           </div>
         </aside>
       </div>
-    </Layouts.pharmacy_shell>
+    </Layouts.care_shell>
     """
   end
 

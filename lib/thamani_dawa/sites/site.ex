@@ -86,27 +86,34 @@ defmodule ThamaniDawa.Sites.Site do
 
   @doc """
   Minimal changeset for system-created sites (signup default site) — no
-  address yet. Also requires a PPB facility name and license number
-  whenever the selected activities make this a PPB-licensable premises
-  (retail pharmacy or wholesale distribution — see `ppb_ftype/1`), and a
-  KMLTTB facility name and license number whenever a diagnostic lab is
-  among the activities (see `kmlttb_required?/1`) — PPB doesn't license
-  labs at all, that's KMLTTB's separate register. A pharmacy+lab site
-  requires both.
+  address yet. PPB licence details are not collected. Requires a KMLTTB
+  facility name and license number whenever a diagnostic lab is among the
+  activities (see `kmlttb_required?/1`), unless `licences: :optional`.
   """
-  def default_changeset(site, attrs) do
-    site
-    |> cast(attrs, @licensing_fields)
-    |> trim_changes()
-    |> validate_required([:name, :activities])
-    |> validate_length(:activities, min: 1, message: "Select at least one activity")
-    |> validate_format(:gln, ~r/^\d{13}$/, message: "must be 13 digits")
-    |> validate_gln_check_digit()
-    |> validate_activity_exclusivity()
-    |> validate_ppb_fields()
-    |> validate_kmlttb_fields()
-    |> unique_constraint(:gln)
+  def default_changeset(site, attrs, opts \\ []) do
+    changeset =
+      site
+      |> cast(attrs, @licensing_fields ++ [:gln_verified_at, :gln_verification_source])
+      |> trim_changes()
+      |> validate_required([:name, :activities])
+      |> validate_length(:activities, min: 1, message: "Select at least one activity")
+      |> validate_format(:gln, ~r/^\d{13}$/, message: "must be 13 digits")
+      |> validate_gln_check_digit()
+      |> validate_activity_exclusivity()
+      |> unique_constraint(:gln)
+
+    case Keyword.get(opts, :licences, :required) do
+      :optional -> changeset
+      :required -> validate_kmlttb_fields(changeset)
+    end
   end
+
+  @doc """
+  The signup main-location changeset (SIGNUP-1): a GS1 API key and GLN are
+  the only requirements, so no KMLTTB licence is asked for. Licence details
+  passed anyway are kept and verified in the background.
+  """
+  def signup_changeset(site, attrs), do: default_changeset(site, attrs, licences: :optional)
 
   defp trim_changes(changeset) do
     Enum.reduce(@trimmed_fields, changeset, &trim_change(&2, &1))
@@ -143,18 +150,6 @@ defmodule ThamaniDawa.Sites.Site do
 
       true ->
         changeset
-    end
-  end
-
-  defp validate_ppb_fields(changeset) do
-    activities = get_field(changeset, :activities) || []
-
-    if ppb_ftype(activities) do
-      validate_required(changeset, [:ppb_facility_name, :license_number],
-        message: "is required to verify this location's PPB license"
-      )
-    else
-      changeset
     end
   end
 

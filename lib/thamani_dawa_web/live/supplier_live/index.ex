@@ -55,18 +55,12 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
     {:noreply, socket |> assign(:search, search) |> reload_suppliers()}
   end
 
-  def handle_event("apply_filters", %{"filters" => filter_params}, socket) do
-    filters = %{status: Map.get(filter_params, "status", "")}
-    {:noreply, socket |> assign(:filters, filters) |> reload_suppliers()}
+  def handle_event("set_filter", %{"field" => "status", "value" => value}, socket) do
+    {:noreply, socket |> assign(:filters, %{status: value}) |> reload_suppliers()}
   end
 
   def handle_event("clear_filters", _params, socket) do
     {:noreply, socket |> assign(:filters, @default_filters) |> reload_suppliers()}
-  end
-
-  def handle_event("clear_chip", %{"field" => "status"}, socket) do
-    {:noreply,
-     socket |> assign(:filters, %{socket.assigns.filters | status: ""}) |> reload_suppliers()}
   end
 
   def handle_event("validate", %{"supplier" => attrs}, socket) do
@@ -190,14 +184,6 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
     Enum.count([filters.status != ""], & &1)
   end
 
-  defp filter_chips(filters) do
-    [
-      filters.status != "" &&
-        %{label: "Status: #{Phoenix.Naming.humanize(filters.status)}", field: "status"}
-    ]
-    |> Enum.filter(& &1)
-  end
-
   attr :form, :map, required: true
 
   defp supplier_form(assigns) do
@@ -276,7 +262,7 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
             id="onboarding-open-supplier"
             type="button"
             phx-click="open_onboarding_supplier"
-            class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-snow transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#10221e] hover:shadow-md"
+            class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
           >
             <.icon name="hero-plus" class="mr-2 size-4" /> Add a supplier
           </button>
@@ -287,7 +273,7 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
           id="onboarding-suppliers-empty"
           class="mt-8 flex min-h-52 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--thamani-stone)] bg-transparent px-6 text-center"
         >
-          <span class="flex size-12 items-center justify-center rounded-2xl bg-white text-[var(--thamani-forest)] shadow-sm ring-1 ring-black/[0.04]">
+          <span class="flex size-12 items-center justify-center rounded-2xl bg-td-surface text-[var(--thamani-forest)] shadow-sm ring-1 ring-black/[0.04]">
             <.icon name="hero-truck" class="size-6" />
           </span>
           <h3 class="mt-4 text-base font-semibold text-thamani-forest">No suppliers yet</h3>
@@ -346,7 +332,7 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
           id="onboarding-supplier-continue"
           type="button"
           phx-click="continue_onboarding"
-          class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-snow transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#10221e] hover:shadow-lg"
+          class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg"
         >
           Continue <.icon name="hero-arrow-right" class="ml-3 size-4" />
         </button>
@@ -368,118 +354,112 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
   defp render_index(assigns) do
     ~H"""
     <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/suppliers"}>
-      <.header icon="hero-truck">
-        Suppliers
-        <:subtitle>Search, filter, and manage your organization's suppliers.</:subtitle>
-        <:actions>
-          <.button id="supplier-new-button" variant="primary" patch={~p"/org/suppliers/new"}>
-            <.icon name="hero-plus" class="size-4" /> Add supplier
-          </.button>
-        </:actions>
-        <:toolbar>
-          <form phx-change="search" class="flex-1" id="search-form">
-            <.search_input
-              name="search"
-              value={@search}
-              placeholder="Search by name, contact, email, or GLN"
-            />
-          </form>
-
-          <.filter_drawer
-            id="suppliers-filters"
-            title="Filter suppliers"
-            apply_event="apply_filters"
-            active_count={active_filter_count(@filters)}
-          >
-            <:group label="Status">
-              <.input
-                type="select"
-                name="filters[status]"
-                value={@filters.status}
-                options={[{"Active", "active"}, {"Inactive", "inactive"}]}
-                prompt="All statuses"
-              />
-            </:group>
-            <:chip
-              :for={chip <- filter_chips(@filters)}
-              label={chip.label}
-              clear={JS.push("clear_chip", value: %{"field" => chip.field})}
-            />
-          </.filter_drawer>
-        </:toolbar>
-      </.header>
-
-      <.modal
-        :if={@live_action in [:new, :edit]}
-        id="supplier-modal"
-        show
-        on_cancel={
-          if @back_path == ~p"/onboarding",
-            do: JS.navigate(@back_path),
-            else: JS.patch(~p"/org/suppliers")
-        }
+      <:search>
+        <form phx-change="search" id="search-form" onsubmit="return false">
+          <.td_search
+            name="search"
+            value={@search}
+            placeholder="Search by name, contact, email, or GLN"
+            shortcut="⌘K"
+            phx-debounce="200"
+          />
+        </form>
+      </:search>
+      <.td_list_page
+        title="Suppliers"
+        subtitle="Search, filter, and manage your organization's suppliers."
       >
-        <h2 class="text-2xl font-medium tracking-tight text-thamani-forest mb-4">
-          {if @live_action == :new, do: "Add a supplier", else: "Edit supplier"}
-        </h2>
-        <.supplier_form form={@form} />
-      </.modal>
+        <:actions>
+          <.td_button
+            id="supplier-new-button"
+            variant="primary"
+            label="Add supplier"
+            glyph="plus"
+            patch={~p"/org/suppliers/new"}
+          />
+        </:actions>
+        <:filters>
+          <.td_filter_menu
+            id="suppliers"
+            field="status"
+            label="Status"
+            value={@filters.status}
+            options={[{"", "Any"}, {"active", "Active"}, {"inactive", "Inactive"}]}
+          />
+        </:filters>
 
-      <.table id="suppliers" rows={@streams.suppliers}>
-        <:col :let={{_id, supplier}} label="Name">{supplier.name}</:col>
-        <:col :let={{_id, supplier}} label="Contact">
-          <span class="block">
-            <span class="block">{supplier.contact}</span>
-            <span class="mt-0.5 block text-xs font-normal text-thamani-pewter sm:hidden">
-              {supplier.phone}
+        <.modal
+          :if={@live_action in [:new, :edit]}
+          id="supplier-modal"
+          show
+          on_cancel={
+            if @back_path == ~p"/onboarding",
+              do: JS.navigate(@back_path),
+              else: JS.patch(~p"/org/suppliers")
+          }
+        >
+          <h2 class="text-2xl font-medium tracking-tight text-thamani-forest mb-4">
+            {if @live_action == :new, do: "Add a supplier", else: "Edit supplier"}
+          </h2>
+          <.supplier_form form={@form} />
+        </.modal>
+
+        <.table id="suppliers" rows={@streams.suppliers}>
+          <:col :let={{_id, supplier}} label="Name">{supplier.name}</:col>
+          <:col :let={{_id, supplier}} label="Contact">
+            <span class="block">
+              <span class="block">{supplier.contact}</span>
+              <span class="mt-0.5 block text-xs font-normal text-thamani-pewter sm:hidden">
+                {supplier.phone}
+              </span>
             </span>
-          </span>
-        </:col>
-        <:col :let={{_id, supplier}} label="Phone" mobile="hidden">{supplier.phone}</:col>
-        <:col :let={{_id, supplier}} label="Email" mobile="hidden">{supplier.email}</:col>
-        <:col :let={{_id, supplier}} label="GLN" mobile="hidden">{supplier.gln}</:col>
-        <:col :let={{_id, supplier}} label="Status" mobile="aside">
-          <.status_badge status={if supplier.is_active, do: :active, else: :inactive} />
-        </:col>
-        <:action :let={{_id, supplier}}>
-          <.button
-            variant="ghost-edit"
-            patch={~p"/org/suppliers/#{supplier.id}/edit"}
-            class="px-3 py-1.5 text-xs"
-            id={"btn-edit-supplier-#{supplier.id}"}
-          >
-            Edit
-          </.button>
-        </:action>
-        <:action :let={{_id, supplier}}>
-          <.button
-            type="button"
-            phx-click="toggle_active"
-            phx-value-id={supplier.id}
-            class="px-3 py-1.5 text-xs"
-            variant={if supplier.is_active, do: "destructive", else: "ghost"}
-            id={"btn-toggle-supplier-#{supplier.id}"}
-          >
-            {if supplier.is_active, do: "Deactivate", else: "Reactivate"}
-          </.button>
-        </:action>
-        <:empty_state>
-          <.blank_state
-            icon="hero-truck"
-            title={
-              if @search != "" or active_filter_count(@filters) > 0,
-                do: "No suppliers match your search or filters",
-                else: "No suppliers yet"
-            }
-          >
-            {if @search != "" or active_filter_count(@filters) > 0,
-              do: "Try a different search term, or clear the applied filters.",
-              else: "Suppliers you add will appear here."}
-          </.blank_state>
-        </:empty_state>
-      </.table>
+          </:col>
+          <:col :let={{_id, supplier}} label="Phone" mobile="hidden">{supplier.phone}</:col>
+          <:col :let={{_id, supplier}} label="Email" mobile="hidden">{supplier.email}</:col>
+          <:col :let={{_id, supplier}} label="GLN" mobile="hidden">{supplier.gln}</:col>
+          <:col :let={{_id, supplier}} label="Status" mobile="aside">
+            <.status_badge status={if supplier.is_active, do: :active, else: :inactive} />
+          </:col>
+          <:action :let={{_id, supplier}}>
+            <.button
+              variant="ghost-edit"
+              patch={~p"/org/suppliers/#{supplier.id}/edit"}
+              class="px-3 py-1.5 text-xs"
+              id={"btn-edit-supplier-#{supplier.id}"}
+            >
+              Edit
+            </.button>
+          </:action>
+          <:action :let={{_id, supplier}}>
+            <.button
+              type="button"
+              phx-click="toggle_active"
+              phx-value-id={supplier.id}
+              class="px-3 py-1.5 text-xs"
+              variant={if supplier.is_active, do: "destructive", else: "ghost"}
+              id={"btn-toggle-supplier-#{supplier.id}"}
+            >
+              {if supplier.is_active, do: "Deactivate", else: "Reactivate"}
+            </.button>
+          </:action>
+          <:empty_state>
+            <.blank_state
+              icon="hero-truck"
+              title={
+                if @search != "" or active_filter_count(@filters) > 0,
+                  do: "No suppliers match your search or filters",
+                  else: "No suppliers yet"
+              }
+            >
+              {if @search != "" or active_filter_count(@filters) > 0,
+                do: "Try a different search term, or clear the applied filters.",
+                else: "Suppliers you add will appear here."}
+            </.blank_state>
+          </:empty_state>
+        </.table>
 
-      <.pagination page={@page_info} path={~p"/org/suppliers"} />
+        <.pagination page={@page_info} path={~p"/org/suppliers"} />
+      </.td_list_page>
     </Layouts.org_shell>
     """
   end

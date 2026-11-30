@@ -3,15 +3,14 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
 
   import Phoenix.LiveViewTest
   import ThamaniDawa.AccountsFixtures
-  import ThamaniDawa.OrganizationsFixtures
 
   alias ThamaniDawa.Organizations.Organization
+  alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
 
   @org_name "Afya Test Org"
   @site_gln "0614141000784"
-  @unique_pharmacy_ppb %{ppb_facility_name: "Unique Pharmacy", license_number: "AB1XXXX9999"}
 
   describe "authenticated access" do
     test "redirects an authenticated user out of the signup wizard", %{conn: conn} do
@@ -23,7 +22,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
   end
 
   describe "signup" do
-    test "creates an organization, admin, and selected first site in three steps",
+    test "creates an organization, admin, and selected first site from GS1 details",
          %{
            conn: conn
          } do
@@ -34,7 +33,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       assert has_element?(view, "#site-setup-form")
 
       view
-      |> complete_site_step(Map.merge(%{gln: @site_gln}, @unique_pharmacy_ppb))
+      |> complete_site_step(%{gln: @site_gln})
 
       assert has_element?(view, "#signup-form")
       assert has_element?(view, "#signup-submit", "Create account")
@@ -57,6 +56,10 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       organization = Repo.get_by!(Organization, name: @org_name)
       assert organization.operating_models == [:pharmacy]
       assert is_nil(organization.license_number)
+      assert organization.gs1_api_key_last4 == "-key"
+
+      assert [%{prefix: "6160001", is_primary: true}] =
+               Organizations.list_gs1_prefixes(organization.id)
 
       site = Repo.get_by!(Site, organization_id: organization.id)
       assert site.name == "Test Licensee"
@@ -82,38 +85,44 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       assert has_element?(
                view,
                distributor_card,
-               "Supply medicines to pharmacies, hospitals, and other authorized buyers"
+               "Supply medicines to pharmacies, hospitals and other buyers."
              )
     end
 
-    test "requires an organization name before continuing", %{conn: conn} do
+    test "does not render an organization name field and advances to GS1 verification", %{
+      conn: conn
+    } do
       {:ok, view, _html} = live(conn, ~p"/signup")
 
-      html =
-        view
-        |> form("#organization-setup-form",
-          organization: %{operating_models: ["pharmacy"], name: ""}
-        )
-        |> render_submit()
+      refute has_element?(view, "input[name='organization[name]']")
 
-      assert html =~ "Please enter your organization name"
-      refute has_element?(view, "#site-setup-form")
+      view
+      |> form("#organization-setup-form", organization: %{operating_models: ["pharmacy"]})
+      |> render_submit()
+
+      assert has_element?(view, "#gs1-key-form")
+      assert has_element?(view, "#gs1_api_key[type='text'][autocomplete='off']")
+      assert has_element?(view, "#gs1_api_key-toggle")
+      refute has_element?(view, "#gs1-key-form input[type='password']")
     end
 
-    test "blocks continue when the organization name is already taken", %{conn: conn} do
-      organization_fixture(%{name: @org_name})
-
+    test "shows the verified organization without asking for a primary prefix", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/signup")
 
-      html =
-        view
-        |> form("#organization-setup-form",
-          organization: %{operating_models: ["pharmacy"], name: @org_name}
-        )
-        |> render_submit()
+      view
+      |> form("#organization-setup-form", organization: %{operating_models: ["pharmacy"]})
+      |> render_submit()
 
-      assert html =~ "already exists"
-      refute has_element?(view, "#site-setup-form")
+      view
+      |> form("#gs1-key-form", gs1: %{api_key: "test-member-key"})
+      |> render_submit()
+
+      render_async(view, 5_000)
+
+      assert has_element?(view, "#gs1-organization-badge", @org_name)
+      assert has_element?(view, "#gs1-organization-badge", "Verified organization")
+      refute has_element?(view, "input[name='prefix']")
+      refute render(view) =~ "Primary company prefix"
     end
 
     test "shows the error on the admin form when the email is already taken", %{conn: conn} do
@@ -123,7 +132,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
 
       view = complete_operating_model_step(view, ["pharmacy"])
 
-      view |> complete_site_step(Map.merge(%{gln: @site_gln}, @unique_pharmacy_ppb))
+      view |> complete_site_step(%{gln: @site_gln})
 
       html =
         view
@@ -142,7 +151,9 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       refute Repo.get_by(Organization, name: @org_name)
     end
 
-    test "restores a saved onboarding step and reverifies its registry data", %{conn: conn} do
+    test "restores only the operating-model step because GS1 credentials are never drafted", %{
+      conn: conn
+    } do
       {:ok, view, _html} = live(conn, ~p"/signup")
 
       render_hook(view, "restore_signup_draft", %{
@@ -158,13 +169,8 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
         }
       })
 
-      assert has_element?(view, "#step-panel-main_location")
-      assert has_element?(view, "#site-setup-form input[name='site[gln]'][value='#{@site_gln}']")
-
-      render_async(view, 5_000)
-      view |> element("#main-location-back") |> render_click()
-
-      assert has_element?(view, "input[name='organization[name]'][value='#{@org_name}']")
+      assert has_element?(view, "#step-panel-operating_model")
+      refute has_element?(view, "input[name='organization[name]']")
 
       for model <- ~w(pharmacy laboratory distributor) do
         assert has_element?(
@@ -192,13 +198,13 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
         }
       })
 
-      assert has_element?(view, "#signup-form")
+      assert has_element?(view, "#organization-setup-form")
       refute has_element?(view, "#signup-form input[value='saved@example.com']")
       refute render(view) =~ "must-not-be-restored"
       refute has_element?(view, "input[name='user[accepted_legal_terms]'][checked]")
     end
 
-    test "blocks continue when the location GLN is found but no longer active", %{conn: conn} do
+    test "treats a GLN from the GS1 member account as verified", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/signup")
 
       view = complete_operating_model_step(view, ["pharmacy"])
@@ -207,21 +213,13 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
 
       inactive_gln = "0614141000456"
 
-      view
-      |> form("#site-setup-form", site: %{gln: inactive_gln})
-      |> render_submit()
-
-      html = render_async(view, 5_000)
-
-      assert html =~ "not currently active in the GS1 registry"
-
       html =
         view
         |> form("#site-setup-form", site: %{gln: inactive_gln})
-        |> render_submit()
+        |> render_change(%{"_target" => ["site", "gln"]})
 
-      assert html =~ "isn&#39;t currently active"
-      refute has_element?(view, "#signup-form")
+      assert html =~ "Verified · Test Licensee Annex"
+      refute html =~ "Checking with the GS1 registry"
     end
 
     test "validates each wizard step", %{conn: conn} do
@@ -237,7 +235,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       assert html =~ "GLN is required"
       refute has_element?(view, "#signup-form")
 
-      view |> complete_site_step(Map.merge(%{gln: @site_gln}, @unique_pharmacy_ppb))
+      view |> complete_site_step(%{gln: @site_gln})
 
       html =
         view
@@ -256,8 +254,11 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       submit_site(view, %{gln: @site_gln})
       render_async(view, 5_000)
 
-      assert has_element?(view, "input[name='site[activity_choice]'][value='laboratory']")
+      # SIGNUP-1: no KMLTTB licence either, so a lab-only site with a
+      # verified GLN goes straight on to the administrator step too.
+      refute has_element?(view, "#site_kmlttb_facility_name")
       refute has_element?(view, "input[name='site[activity_choice]'][value='pharmacy']")
+      assert has_element?(view, "#signup-form")
 
       {:ok, view, _html} = live(conn, ~p"/signup")
 
@@ -265,10 +266,10 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       submit_site(view, %{gln: @site_gln})
       render_async(view, 5_000)
 
-      assert has_element?(view, "input[name='site[activity_choice]'][value='distribution']")
-      refute has_element?(view, "input[name='site[activity_choice]'][value='pharmacy']")
-      assert has_element?(view, "#site_ppb_facility_name[value='Test Licensee']")
-      refute has_element?(view, "#single-site-activity")
+      # No PPB licence is collected at signup, so a distributor site with a
+      # verified GLN goes straight on to the administrator step.
+      refute has_element?(view, "#site_ppb_facility_name")
+      assert has_element?(view, "#signup-form")
     end
 
     test "offers the four real-world site types but not wholesale + lab", %{conn: conn} do
@@ -332,7 +333,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
 
       view = complete_operating_model_step(view, ["pharmacy"])
 
-      view |> complete_site_step(Map.merge(%{gln: @site_gln}, @unique_pharmacy_ppb))
+      view |> complete_site_step(%{gln: @site_gln})
 
       assert has_element?(view, "input[name='user[accepted_legal_terms]'][required]")
       assert has_element?(view, "a[href='/terms'][target='_blank']", "Terms of Service")
@@ -389,8 +390,9 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       view = complete_operating_model_step(view, ["laboratory", "distributor"])
 
       view |> element("#main-location-back") |> render_click()
+      view |> element("#gs1-key-back") |> render_click()
 
-      assert has_element?(view, "input[name='organization[name]'][value='#{@org_name}']")
+      assert has_element?(view, "#organization-setup-form")
 
       assert has_element?(
                view,
@@ -409,12 +411,19 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
     end
   end
 
-  # Completes the operating-model step (step 1): ticks the given models,
-  # fills in the organization name, and submits, advancing straight to the
-  # main-location step.
-  defp complete_operating_model_step(view, models, name \\ @org_name) do
+  defp complete_operating_model_step(view, models, _name \\ @org_name) do
     view
-    |> form("#organization-setup-form", organization: %{operating_models: models, name: name})
+    |> form("#organization-setup-form", organization: %{operating_models: models})
+    |> render_submit()
+
+    view
+    |> form("#gs1-key-form", gs1: %{api_key: "test-member-key"})
+    |> render_submit()
+
+    render_async(view, 5_000)
+
+    view
+    |> form("#gs1-continue-form", %{})
     |> render_submit()
 
     view
@@ -423,7 +432,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
   defp stringify_keys(attrs), do: Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
 
   # Raw event dispatch rather than `form/3`, since some of these fields
-  # (activity_choice, ppb_facility_name, license_number, kmlttb_*) don't
+  # (activity_choice, kmlttb_*) don't
   # exist as actual inputs in the DOM until an earlier field (the GLN, the
   # activity choice) has already resolved — `form/3` can only set values on
   # inputs that are currently rendered.
@@ -431,34 +440,26 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
     render_submit(view, "continue_site", %{"site" => stringify_keys(attrs)})
   end
 
-  # Completes the main-location step of the wizard. Each of the GLN, PPB,
-  # and KMLTTB checks is async and gated behind the previous one resolving
-  # (PPB/KMLTTB fields aren't even rendered until the GLN matches), so
+  # Completes the main-location step of the wizard. Each of the GLN and
+  # KMLTTB checks is async and gated behind the previous one resolving
+  # (KMLTTB fields aren't even rendered until the GLN matches), so
   # `continue_site` itself triggers the next pending check and flashes an
   # "press Continue again" error each time it's submitted with that check
   # still idle — this just keeps pressing it, once per check present in
   # `site`, until the step actually advances.
   defp complete_site_step(view, site) do
     gln_attrs = Map.take(site, [:gln])
-    ppb_attrs = Map.take(site, [:ppb_facility_name, :license_number])
     kmlttb_attrs = Map.take(site, [:kmlttb_facility_name, :kmlttb_license_number])
 
     view |> form("#site-setup-form", site: gln_attrs) |> render_submit()
 
-    if site[:gln] do
+    if site[:gln] && has_element?(view, "#site-setup-form") do
       render_async(view, 5_000)
       view |> form("#site-setup-form", site: gln_attrs) |> render_submit()
     end
 
-    if ppb_attrs != %{} do
-      full = Map.merge(gln_attrs, ppb_attrs)
-      view |> form("#site-setup-form", site: full) |> render_submit()
-      render_async(view, 5_000)
-      view |> form("#site-setup-form", site: full) |> render_submit()
-    end
-
-    if kmlttb_attrs != %{} do
-      full = gln_attrs |> Map.merge(ppb_attrs) |> Map.merge(kmlttb_attrs)
+    if kmlttb_attrs != %{} && has_element?(view, "#site-setup-form") do
+      full = Map.merge(gln_attrs, kmlttb_attrs)
       view |> form("#site-setup-form", site: full) |> render_submit()
       render_async(view, 5_000)
       view |> form("#site-setup-form", site: full) |> render_submit()

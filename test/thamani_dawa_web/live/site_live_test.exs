@@ -57,15 +57,12 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/sites")
 
-      lv
-      |> form("#sites-filters-form", filters: %{activities: "laboratory"})
-      |> render_submit()
+      render_click(lv, "set_filter", %{"field" => "activities", "value" => "laboratory"})
 
-      html = render(lv)
       table_html = render(element(lv, "#sites-table"))
       assert table_html =~ "Lab One"
       refute table_html =~ "Pharmacy One"
-      assert html =~ "Activity: Laboratory"
+      assert has_element?(lv, "#sites-chip-activities", "Laboratory")
     end
 
     test "filters by active status", %{conn: conn, admin: admin} do
@@ -80,15 +77,12 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/sites")
 
-      lv
-      |> form("#sites-filters-form", filters: %{status: "inactive"})
-      |> render_submit()
+      render_click(lv, "set_filter", %{"field" => "status", "value" => "inactive"})
 
-      html = render(lv)
       table_html = render(element(lv, "#sites-table"))
       assert table_html =~ inactive.name
       refute table_html =~ active.name
-      assert html =~ "Status: Inactive"
+      assert has_element?(lv, "#sites-chip-status", "Inactive")
     end
 
     test "a stray validate event on the plain index view is a no-op", %{conn: conn, admin: admin} do
@@ -338,6 +332,43 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
 
       assert %{name: "Keep This Name"} =
                ThamaniDawa.Sites.get_site!(admin.organization_id, site.id)
+    end
+  end
+
+  describe "GLN picker" do
+    setup do
+      organization = organization_fixture(%{operating_models: [:distributor, :manufacturer]})
+      {:ok, organization} = ThamaniDawa.Organizations.set_gs1_api_key(organization, "gs1-secret")
+      {:ok, admin: user_fixture(%{organization_id: organization.id})}
+    end
+
+    test "lists the member's GLNs and filters them by name", %{conn: conn, admin: admin} do
+      {:ok, lv, _} = live(log_in_user(conn, admin), ~p"/org/sites/new")
+
+      assert has_element?(lv, "#gln-option-0614141000784")
+      assert has_element?(lv, "#gln-option-0614141000456")
+
+      lv
+      |> form("#site-form")
+      |> render_change(%{"_target" => ["gln_query"], "gln_query" => "annex"})
+
+      refute has_element?(lv, "#gln-option-0614141000784")
+      assert has_element?(lv, "#gln-option-0614141000456")
+    end
+
+    test "picking a GLN selects it and offers manufacturer activities", %{
+      conn: conn,
+      admin: admin
+    } do
+      {:ok, lv, _} = live(log_in_user(conn, admin), ~p"/org/sites/new")
+
+      lv |> element("#gln-option-0614141000784 button") |> render_click()
+      render_async(lv, 5_000)
+
+      assert has_element?(lv, "#gln-picker-selected")
+      html = render(lv)
+      assert html =~ "Pharmaceutical manufacturer"
+      assert html =~ "Manufacturer + distributor"
     end
   end
 end

@@ -86,10 +86,10 @@ defmodule ThamaniDawa.Sites do
     })
   end
 
-  def create_default_site(organization_id, attrs)
+  def create_default_site(organization_id, attrs, opts \\ [])
       when is_integer(organization_id) and is_map(attrs) do
     %Site{}
-    |> Site.default_changeset(attrs)
+    |> Site.default_changeset(attrs, opts)
     |> Ecto.Changeset.put_change(:organization_id, organization_id)
     |> Repo.audited_insert()
   end
@@ -100,6 +100,14 @@ defmodule ThamaniDawa.Sites do
     |> Site.changeset(attrs)
     |> Ecto.Changeset.put_change(:organization_id, organization_id)
     |> Repo.audited_insert()
+    |> tap(fn
+      {:ok, %Site{activities: activities}} ->
+        if :manufacturing in (activities || []),
+          do: ThamaniDawa.Manufacturing.ProductSyncWorker.enqueue(organization_id)
+
+      _ ->
+        :ok
+    end)
   end
 
   @doc "Updates a site."

@@ -2,6 +2,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Manufacturing
+  alias ThamaniDawaWeb.DateRangeFilter
 
   @tabs [
     {"", "All"},
@@ -20,6 +22,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     filters = %{
       "status" => valid_status(params["status"]),
       "search" => params["search"] || "",
+      "date" => DateRangeFilter.valid_preset(params["date"]),
       "date_from" => params["date_from"] || "",
       "date_to" => params["date_to"] || ""
     }
@@ -28,36 +31,93 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
      socket |> assign(:filters, filters) |> assign(:page, page_number(params)) |> load_shipments()}
   end
 
+  def handle_event("refresh", _params, socket) do
+    {:noreply,
+     socket
+     |> load_shipments()
+     |> put_flash(:info, "Shipments refreshed.")}
+  end
+
   def handle_event("search", %{"search" => search}, socket),
     do: {:noreply, push_patch(socket, to: filter_path(socket, %{"search" => search}))}
 
-  def handle_event("apply_filters", %{"filters" => filters}, socket),
-    do:
-      {:noreply,
-       push_patch(socket,
-         to: filter_path(socket, Map.take(filters, ["status", "date_from", "date_to"]))
-       )}
+  def handle_event("set_filter", %{"field" => "status", "value" => value}, socket),
+    do: {:noreply, push_patch(socket, to: filter_path(socket, %{"status" => value}))}
 
-  def handle_event("clear_filter", %{"filter" => filter}, socket)
-      when filter in ["status", "date_from", "date_to"],
-      do: {:noreply, push_patch(socket, to: filter_path(socket, %{filter => ""}))}
+  def handle_event("set_date_preset", %{"value" => value}, socket) do
+    changes = %{"date" => value, "date_from" => "", "date_to" => ""}
+    {:noreply, push_patch(socket, to: filter_path(socket, changes))}
+  end
+
+  def handle_event("apply_date_range", params, socket) do
+    from = params["date_from"] || ""
+    to = params["date_to"] || ""
+    preset = if from == "" and to == "", do: "", else: "custom"
+    changes = %{"date" => preset, "date_from" => from, "date_to" => to}
+    {:noreply, push_patch(socket, to: filter_path(socket, changes))}
+  end
 
   defp load_shipments(socket) do
     f = socket.assigns.filters
+    organization_id = socket.assigns.current_scope.organization_id
+    {date_from, date_to} = DateRangeFilter.resolve(f["date"], f["date_from"], f["date_to"])
 
-    result =
-      Distributor.list_shipments(socket.assigns.current_scope.organization_id, %{
-        participant_tier: "manufacturer",
+    filters = %{
+      participant_tier: "manufacturer",
+      status: f["status"],
+      search: f["search"],
+      date_from: date_from,
+      date_to: date_to,
+      page: socket.assigns.page
+    }
+
+    distributor = Distributor.list_shipments(organization_id, filters)
+
+    packed =
+      Manufacturing.list_shipments_page(organization_id, %{
         status: f["status"],
         search: f["search"],
-        date_from: parse_date(f["date_from"]),
-        date_to: parse_date(f["date_to"]),
+        date_from: date_from,
+        date_to: date_to,
         page: socket.assigns.page
       })
 
+    rows =
+      (Enum.map(distributor.entries, &distributor_row/1) ++
+         Enum.map(packed.entries, &packed_row/1))
+      |> Enum.sort_by(& &1.updated_at, {:desc, DateTime})
+
     socket
-    |> assign(:page_info, Map.delete(result, :entries))
-    |> stream(:shipments, result.entries, reset: true)
+    |> assign(:page_info, Map.delete(distributor, :entries))
+    |> stream(:shipments, rows, reset: true)
+  end
+
+  defp distributor_row(shipment) do
+    %{
+      id: "d-#{shipment.id}",
+      order_number: shipment.order_number,
+      reference: shipment.reference,
+      status: shipment.status,
+      origin_company: shipment.origin_company,
+      destination_company: shipment.destination_company,
+      shipper_count: length(shipment.shippers),
+      updated_at: shipment.updated_at,
+      path: ~p"/manufacturer/shipments/#{shipment.id}"
+    }
+  end
+
+  defp packed_row(shipment) do
+    %{
+      id: "m-#{shipment.id}",
+      order_number: shipment.order_number,
+      reference: shipment.reference,
+      status: shipment.status,
+      origin_company: shipment.origin_company,
+      destination_company: shipment.destination_company,
+      shipper_count: length(shipment.shipper_ssccs),
+      updated_at: shipment.updated_at,
+      path: ~p"/manufacturer/shipments/packed/#{shipment.id}"
+    }
   end
 
   defp filter_path(socket, changes), do: shipment_path(Map.merge(socket.assigns.filters, changes))
@@ -77,135 +137,134 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     end
   end
 
-  defp parse_date(value) do
-    case Date.from_iso8601(value || "") do
-      {:ok, date} -> date
-      _ -> nil
-    end
-  end
-
-  defp active_filter_count(filters),
-    do: Enum.count(["status", "date_from", "date_to"], &(filters[&1] not in [nil, ""]))
-
-  defp unit_count(shipment),
-    do: shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum()
-
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/shipments"}
+      crumb="Shipments"
     >
-      <.header icon="hero-truck">
-        Shipments
-        <:subtitle>
-          Create shipments, then review packed SSCCs and approve them for dispatch.
-        </:subtitle>
-        <:actions>
-          <.button
-            id="new-manufacturer-shipment"
-            variant="primary"
-            navigate={~p"/manufacturer/shipments/new"}
-          ><.icon name="hero-plus" class="size-4" /> New shipment</.button>
-        </:actions>
-        <:toolbar>
-          <form id="manufacturer-shipment-search" phx-change="search" phx-submit="search">
-            <.search_input
-              name="search"
-              value={@filters["search"]}
-              placeholder="Search order, reference, GLN, customer, GTIN or SSCC"
-            />
-          </form>
-          <div class="flex flex-wrap items-center gap-2">
-            <.filter_drawer
-              id="manufacturer-shipment-filters"
-              title="Filter shipments"
-              apply_event="apply_filters"
-              active_count={active_filter_count(@filters)}
-            >
-              <:group label="Status">
-                <.input
-                  type="select"
-                  id="filter-status"
-                  name="filters[status]"
-                  value={@filters["status"]}
-                  options={Enum.map(@tabs, fn {value, label} -> {label, value} end)}
-                />
-              </:group>
-              <:group label="Created between">
-                <div class="grid grid-cols-2 gap-2">
-                  <.input
-                    type="date"
-                    id="filter-date-from"
-                    name="filters[date_from]"
-                    value={@filters["date_from"]}
-                  /><.input
-                    type="date"
-                    id="filter-date-to"
-                    name="filters[date_to]"
-                    value={@filters["date_to"]}
-                  />
-                </div>
-              </:group>
-              <:chip
-                :if={@filters["status"] != ""}
-                label={"Status: #{Phoenix.Naming.humanize(@filters["status"])}"}
-                clear={JS.push("clear_filter", value: %{filter: "status"})}
-              />
-              <:chip
-                :if={@filters["date_from"] != ""}
-                label={"From #{@filters["date_from"]}"}
-                clear={JS.push("clear_filter", value: %{filter: "date_from"})}
-              />
-              <:chip
-                :if={@filters["date_to"] != ""}
-                label={"To #{@filters["date_to"]}"}
-                clear={JS.push("clear_filter", value: %{filter: "date_to"})}
-              />
-            </.filter_drawer>
-          </div>
-        </:toolbar>
-      </.header>
-
-      <.table
-        id="manufacturer-shipments"
-        rows={@streams.shipments}
-        row_click={fn {_id, shipment} -> JS.navigate(~p"/manufacturer/shipments/#{shipment.id}") end}
+      <:search>
+        <form id="manufacturer-shipment-search" phx-change="search" phx-submit="search">
+          <.td_search
+            name="search"
+            value={@filters["search"]}
+            placeholder="Search order, reference, GLN, customer, GTIN or SSCC"
+            shortcut="⌘K"
+            phx-debounce="300"
+          />
+        </form>
+      </:search>
+      <.td_list_page
+        title="Shipments"
+        subtitle="Create a shipment from packed SSCCs, then dispatch it when it leaves the plant."
       >
-        <:col :let={{_id, shipment}} label="Order">
-          <div class="min-w-0">
-            <p class="font-medium text-thamani-forest">{shipment.order_number}</p><p class="font-mono text-xs text-thamani-pewter">
-              {shipment.reference}
-            </p>
-          </div>
-        </:col>
-        <:col :let={{_id, shipment}} label="Status" mobile="aside">
-          <.shipment_status_badge status={shipment.status} />
-        </:col>
-        <:col :let={{_id, shipment}} label="From">
-          <span class="text-sm">{shipment.origin_company}</span>
-        </:col>
-        <:col :let={{_id, shipment}} label="To">
-          <span class="text-sm">{shipment.destination_company}</span>
-        </:col>
-        <:col :let={{_id, shipment}} label="Shippers / units">
-          {length(shipment.shippers)} / {unit_count(shipment)}
-        </:col>
-        <:col :let={{_id, shipment}} label="Mobile user" tablet="hidden">
-          {(shipment.assigned_to && shipment.assigned_to.name) || "Unclaimed"}
-        </:col>
-        <:col :let={{_id, shipment}} label="Updated" mobile="hidden">
-          <span class="text-xs text-thamani-pewter">{date_time(shipment.updated_at)}</span>
-        </:col>
-        <:empty_state>
-          <.blank_state icon="hero-truck" title="No shipments here">
-            Nothing matches this status and filter combination yet.
-          </.blank_state>
-        </:empty_state>
-      </.table>
+        <:actions>
+          <.td_button
+            id="refresh-manufacturer-shipments"
+            variant="secondary"
+            glyph="arrows-clockwise"
+            label="Refresh"
+            phx-click="refresh"
+            phx-disable-with="Refreshing…"
+          />
+          <.td_button
+            id="create-manufacturer-shipment-from-ssccs"
+            variant="primary"
+            label="New shipment"
+            navigate={~p"/manufacturer/shipments/create"}
+          />
+        </:actions>
+        <:filters>
+          <.td_filter_menu
+            id="manufacturer-shipments"
+            field="status"
+            label="Status"
+            value={@filters["status"]}
+            options={@tabs}
+          />
+          <.td_date_filter
+            id="manufacturer-shipments-date"
+            label="Date"
+            preset={@filters["date"]}
+            date_from={@filters["date_from"]}
+            date_to={@filters["date_to"]}
+          />
+          <span class="flex-1"></span>
+        </:filters>
+
+        <.td_data_table
+          id="manufacturer-shipments"
+          rows={@streams.shipments}
+          row_id={fn {id, _shipment} -> id end}
+        >
+          <:col :let={{_id, shipment}} label="Order">
+            <.td_pid
+              id={"shipment-#{shipment.id}-order"}
+              label={shipment.order_number}
+              mono
+              navigate={shipment.path}
+            >
+              <:peek>
+                <.td_peek
+                  kind="Order"
+                  title={shipment.order_number}
+                  subtitle={shipment.reference}
+                  icon="clipboard-text"
+                >
+                  <:row label="From">{shipment.origin_company}</:row>
+                  <:row label="To">{shipment.destination_company}</:row>
+                  <:row label="Shippers">{shipment.shipper_count}</:row>
+                  <:action>
+                    <.td_button label="Review" navigate={shipment.path} />
+                  </:action>
+                </.td_peek>
+              </:peek>
+            </.td_pid>
+          </:col>
+          <:col :let={{_id, shipment}} label="Status">
+            <.td_badge
+              tone={status_tone(shipment.status)}
+              label={Phoenix.Naming.humanize(shipment.status)}
+            />
+          </:col>
+          <:col :let={{_id, shipment}} label="From">{shipment.origin_company}</:col>
+          <:col :let={{_id, shipment}} label="To">{shipment.destination_company}</:col>
+          <:col :let={{_id, shipment}} label="Last updated">{date_time(shipment.updated_at)}</:col>
+          <:action :let={{_id, shipment}}>
+            <.td_button
+              id={"review-#{shipment.id}"}
+              variant="secondary"
+              label="Review"
+              navigate={shipment.path}
+            />
+          </:action>
+          <:empty>
+            <.td_empty
+              icon="truck"
+              title="No shipments here"
+              hint="Nothing matches this status and filter combination yet."
+            >
+              <:action>
+                <.td_button
+                  id="empty-create-manufacturer-shipment-from-ssccs"
+                  variant="primary"
+                  label="New shipment"
+                  navigate={~p"/manufacturer/shipments/create"}
+                />
+              </:action>
+            </.td_empty>
+          </:empty>
+        </.td_data_table>
+      </.td_list_page>
       <.pagination page={@page_info} path={pagination_path(@filters)} />
     </Layouts.manufacturer_shell>
     """
   end
+
+  defp status_tone("approved"), do: "success"
+  defp status_tone("submitted"), do: "warning"
+  defp status_tone("rejected"), do: "danger"
+  defp status_tone(_), do: "neutral"
 end

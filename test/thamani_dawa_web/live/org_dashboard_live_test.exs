@@ -42,6 +42,12 @@ defmodule ThamaniDawaWeb.OrgDashboardLiveTest do
 
     refute has_element?(view, "#organization-onboarding-welcome")
     assert has_element?(view, "#admin-dashboard-stats")
+
+    assert has_element?(
+             view,
+             ".td-tip[data-side=auto][data-align=end][data-tooltip='Add a pharmacy, lab, warehouse, or plant to this organisation.']"
+           )
+
     assert has_element?(view, "#admin-dashboard-charts")
     assert has_element?(view, "input[name='search']")
 
@@ -139,10 +145,10 @@ defmodule ThamaniDawaWeb.OrgDashboardLiveTest do
 
     {:ok, view, _html} = live(log_in_user(conn, admin), ~p"/org/dashboard")
 
-    view |> element("button", "Filters") |> render_click()
-
-    assert has_element?(view, "#filter-date-from-dp[data-max='today']")
-    assert has_element?(view, "#filter-date-to-dp[data-max='today']")
+    # the custom range sits in the date chip, not a second Filters panel
+    assert has_element?(view, "#filter-dates-dp.is-range[data-max='today']")
+    assert has_element?(view, ~s(#filter-dates-dp [data-dp-input="from"][name="from"]))
+    assert has_element?(view, ~s(#filter-dates-dp [data-dp-input="to"][name="to"]))
 
     html =
       render_submit(view, "apply_custom_range", %{
@@ -151,7 +157,7 @@ defmodule ThamaniDawaWeb.OrgDashboardLiveTest do
       })
 
     assert html =~ "Date From must be on or before Date To."
-    assert has_element?(view, "#filter-date-from-dp")
+    assert has_element?(view, "#filter-dates-dp")
 
     html =
       render_submit(view, "apply_custom_range", %{
@@ -160,6 +166,6 @@ defmodule ThamaniDawaWeb.OrgDashboardLiveTest do
       })
 
     assert html =~ "Date range cannot include future dates."
-    assert has_element?(view, "#filter-date-to-dp")
+    assert has_element?(view, "#filter-dates-dp")
   end
 end

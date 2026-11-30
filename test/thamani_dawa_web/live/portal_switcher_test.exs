@@ -49,7 +49,9 @@ defmodule ThamaniDawaWeb.PortalSwitcherTest do
       assert has_element?(view, "#site-switch-form")
       assert has_element?(view, "#site-switch-trigger")
       assert has_element?(view, "#site-switch-organization-heading", "Organization")
-      assert has_element?(view, "#site-switch-sites-heading", "Sites")
+      assert has_element?(view, "#site-switch-group-pharmacies", "Pharmacies")
+      assert has_element?(view, "#site-switch-group-laboratories", "Laboratories")
+      refute has_element?(view, "#site-switch-sites-heading")
       assert has_element?(view, "#site-switch-org", "All sites")
       assert has_element?(view, "#site-switch-dropdown button", "Branch A")
       assert has_element?(view, "#site-switch-dropdown button", "Branch B")
@@ -76,8 +78,8 @@ defmodule ThamaniDawaWeb.PortalSwitcherTest do
     } do
       {:ok, view, _html} = live(conn, ~p"/org/sites")
 
-      assert has_element?(view, "#site-switch-org .hero-check")
-      refute has_element?(view, "#site-switch-option-#{lab_site.id} .hero-check")
+      assert has_element?(view, "#site-switch-org .td-ss-check")
+      refute has_element?(view, "#site-switch-option-#{lab_site.id} .td-ss-check")
     end
 
     test "after picking a site, that site's entry is marked active", %{
@@ -89,8 +91,32 @@ defmodule ThamaniDawaWeb.PortalSwitcherTest do
 
       {:ok, view, _html} = live(log_in_user(conn, admin), ~p"/org/sites")
 
-      assert has_element?(view, "#site-switch-option-#{lab_site.id} .hero-check")
-      refute has_element?(view, "#site-switch-org .hero-check")
+      assert has_element?(view, "#site-switch-option-#{lab_site.id} .td-ss-check")
+      refute has_element?(view, "#site-switch-org .td-ss-check")
+    end
+
+    test "labels distributor and manufacturer sites by their site type", %{
+      conn: conn,
+      admin: admin
+    } do
+      distributor_site =
+        site_fixture(%{
+          organization_id: admin.organization_id,
+          name: "Distribution Centre",
+          activities: [:distribution]
+        })
+
+      manufacturer_site =
+        site_fixture(%{
+          organization_id: admin.organization_id,
+          name: "Manufacturing Plant",
+          activities: [:manufacturing]
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/org/sites")
+
+      assert has_element?(view, "#site-switch-option-#{distributor_site.id}", "Distributor")
+      assert has_element?(view, "#site-switch-option-#{manufacturer_site.id}", "Manufacturer")
     end
   end
 

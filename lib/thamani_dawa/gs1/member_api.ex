@@ -3,13 +3,18 @@ defmodule ThamaniDawa.GS1.MemberApi do
   Client for the GS1 Kenya member API (`/activate`, plus the sibling
   `/HBS/products` endpoint on the same host).
 
-  SSCC numbers are minted by `POST /create_sscc`. The serials inside a case
+  Standalone SSCC numbers are minted by `POST /create_sscc`; shipper SSCCs
+  around already-issued primary serials are minted by `POST /create_shipper_sscc`,
+  and pallet SSCCs around those shippers by `POST /create_pallet_sscc`.
+  The serials inside a case
   are read with `POST /get_sscc_contents`. Both calls use the sandbox
   contract as-is: the API chooses the SSCC, and contents returns every
   serial that member account has already issued for each GTIN and batch
   listed on the case. `GET /HBS/products` lists every GTIN registered to
   the member account — unlike every other call here, it isn't under
   `/activate`, so it's requested against the base URL's host directly.
+  `POST /get_company_prefixes` and `POST /list_glns` read the member's
+  company prefixes and GLNs, used during signup.
 
   The base URL comes from the environment; the bearer token never does —
   every call must pass the calling organization's own token as `:api_token`
@@ -25,9 +30,23 @@ defmodule ThamaniDawa.GS1.MemberApi do
   """
 
   @callback post_create_sscc(map()) :: {:ok, String.t()} | {:error, term()}
+  @callback post_create_shipper_sscc(map()) :: {:ok, String.t()} | {:error, term()}
+  @callback post_create_pallet_sscc(map()) :: {:ok, String.t()} | {:error, term()}
   @callback post_sscc_contents(String.t()) :: {:ok, map()} | {:error, term()}
   @callback post_create_serials(map()) :: {:ok, map()} | {:error, term()}
   @callback post_list_products(map()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_get_company_prefixes(map()) :: {:ok, [String.t()]} | {:error, term()}
+  @callback post_list_glns(map()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_search_glns(map()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_barcode_batches(String.t()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_batch_serials(String.t(), String.t()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_batch_serial_page(String.t(), String.t(), map()) ::
+              {:ok, map()} | {:error, term()}
+  @callback post_unpacked_serials(String.t(), String.t() | nil) ::
+              {:ok, [map()]} | {:error, term()}
+  @callback post_mobile_users(String.t(), map()) :: {:ok, map()} | {:error, term()}
+
+  @mobile_user_actions ~w(list create update resend_pin set_active)
 
   @doc """
   Mints an SSCC. `params` is the member-API body: `batch_info` and `address`
@@ -35,6 +54,21 @@ defmodule ThamaniDawa.GS1.MemberApi do
   """
   def create_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
     dispatch(:post_create_sscc, [params], opts)
+  end
+
+  @doc "Mints a shipper SSCC around previously issued primary serials."
+  def create_shipper_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
+    dispatch(:post_create_shipper_sscc, [params], opts)
+  end
+
+  @doc """
+  Aggregates shipper SSCCs (`%{"ssccs" => [...]}`) onto a new pallet SSCC on
+  the GS1 side, so GS1 Kenya records which shippers are on the pallet. Every
+  SSCC must be a shipper GS1 issued to this member and not yet on a pallet.
+  Not retried, like `create_sscc`.
+  """
+  def create_pallet_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
+    dispatch(:post_create_pallet_sscc, [params], opts)
   end
 
   @doc "Products, batches, and serials packed in `sscc`."
@@ -60,9 +94,189 @@ defmodule ThamaniDawa.GS1.MemberApi do
     dispatch(:post_list_products, [params], opts)
   end
 
+  @doc """
+  Lists the company prefixes registered to the member account behind
+  `opts[:api_token]`, via `POST /get_company_prefixes`.
+  """
+  def get_company_prefixes(opts \\ []) when is_list(opts) do
+    dispatch(:post_get_company_prefixes, [%{}], opts)
+  end
+
+  @doc """
+  Lists the GLNs registered to the member account behind
+  `opts[:api_token]`, via `POST /list_glns`.
+  """
+  def list_glns(opts \\ []) when is_list(opts) do
+    dispatch(:post_list_glns, [%{"per_page" => 500, "page" => 1}], opts)
+  end
+
+  @doc "Searches the GS1 directory for GLNs available to the supplied API token."
+  def search_glns(query, opts \\ []) when is_binary(query) and is_list(opts) do
+    dispatch(:post_search_glns, [%{"query" => query, "per_page" => 25, "page" => 1}], opts)
+  end
+
+  @doc """
+  Every batch row GS1 has recorded for a GTIN, via
+  `POST /getbarcode_batches`. One row per batch carrying `batch`,
+  `production`, `expiry` and `serial_count`; use `batch_serials/3` for the
+  serials themselves.
+  """
+  def barcode_batches(gtin, opts \\ []) when is_binary(gtin) and is_list(opts) do
+    dispatch(:post_barcode_batches, [gtin], opts)
+  end
+
+  @doc """
+  Every serial GS1 has issued for a GTIN + batch, via
+  `POST /get_batch_serials`. Each result carries `serial`, `payload`,
+  `human_readable`, and `image`.
+  """
+  def batch_serials(gtin, batch, opts \\ [])
+      when is_binary(gtin) and is_binary(batch) and is_list(opts) do
+    dispatch(:post_batch_serials, [gtin, batch], opts)
+  end
+
+  @doc """
+  One page of a batch's serials via `POST /get_batch_serials` with paging.
+  `query` takes `"page"`, `"per_page"`, `"search"` and `"exclude_serials"`.
+  Returns `%{results:, page:, per_page:, total:, total_pages:}`, serials
+  ordered by serial.
+  """
+  def batch_serial_page(gtin, batch, query, opts \\ [])
+      when is_binary(gtin) and is_binary(batch) and is_map(query) and is_list(opts) do
+    dispatch(:post_batch_serial_page, [gtin, batch, query], opts)
+  end
+
+  @doc """
+  Primary serials for a GTIN (optionally one batch) not yet packed into a
+  shipper, via `POST /list_unpacked_serials` — the candidates for
+  `create_shipper_sscc/2`. Each carries `serial`, `batch`, `production`,
+  `expiry`.
+  """
+  def unpacked_serials(gtin, batch \\ nil, opts \\ []) when is_binary(gtin) and is_list(opts) do
+    dispatch(:post_unpacked_serials, [gtin, batch], opts)
+  end
+
+  @doc """
+  Healthcare mobile users on the member account, via
+  `POST /list_healthcare_mobile_users`. Each is the API's JSON map: `id`
+  (a UUID), `name`, `username`, `email`, `phone`, `active`, `role`
+  (`"distribution"`/`"manufacturing"`), `access_scope`
+  (`"full"`/`"aggregation_only"`), `last_login_at`.
+  """
+  def list_mobile_users(opts \\ []) when is_list(opts) do
+    with {:ok, body} <- dispatch(:post_mobile_users, ["list", %{}], opts) do
+      {:ok, List.wrap(body["mobile_users"])}
+    end
+  end
+
+  @doc "Creates a mobile user; GS1 generates and emails the PIN."
+  def create_mobile_user(params, opts \\ []) when is_map(params) and is_list(opts) do
+    dispatch(:post_mobile_users, ["create", params], opts)
+  end
+
+  def update_mobile_user(id, params, opts \\ [])
+      when is_binary(id) and is_map(params) and is_list(opts) do
+    dispatch(:post_mobile_users, ["update", Map.put(params, "id", id)], opts)
+  end
+
+  @doc "Generates a new PIN, emails it, and signs the user out everywhere."
+  def resend_mobile_user_pin(id, opts \\ []) when is_binary(id) and is_list(opts) do
+    dispatch(:post_mobile_users, ["resend_pin", %{"id" => id}], opts)
+  end
+
+  def set_mobile_user_active(id, active, opts \\ [])
+      when is_binary(id) and is_boolean(active) and is_list(opts) do
+    dispatch(:post_mobile_users, ["set_active", %{"id" => id, "active" => active}], opts)
+  end
+
+  def post_mobile_users(action, params, opts \\ []) when action in @mobile_user_actions do
+    params
+    |> post(mobile_users_path(action), opts)
+    |> decode_mobile_users_response()
+  end
+
+  defp mobile_users_path("list"), do: "/list_healthcare_mobile_users"
+  defp mobile_users_path("create"), do: "/create_healthcare_mobile_user"
+  defp mobile_users_path("update"), do: "/update_healthcare_mobile_user"
+  defp mobile_users_path("resend_pin"), do: "/resend_healthcare_mobile_user_pin"
+  defp mobile_users_path("set_active"), do: "/set_healthcare_mobile_user_active"
+
+  @doc false
+  def decode_mobile_users_response({:ok, status, body}) when status in 200..299,
+    do: {:ok, body}
+
+  def decode_mobile_users_response({:ok, 422, %{"errors" => errors}}) when is_map(errors),
+    do: {:error, {:validation, errors}}
+
+  def decode_mobile_users_response({:ok, 404, _body}), do: {:error, :not_found}
+
+  # A 403 with a message means the key is valid but the member isn't a
+  # healthcare account; without one it's an auth failure.
+  def decode_mobile_users_response({:ok, 403, %{"result" => message}})
+      when is_binary(message),
+      do: {:error, {:invalid, message}}
+
+  def decode_mobile_users_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, :unauthorized}
+
+  def decode_mobile_users_response({:ok, status, %{"result" => message}})
+      when status in 400..499 and is_binary(message),
+      do: {:error, {:invalid, message}}
+
+  def decode_mobile_users_response({:ok, _status, _body}), do: {:error, :unavailable}
+  def decode_mobile_users_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_mobile_users_response({:error, _reason}), do: {:error, :unavailable}
+
+  def post_unpacked_serials(gtin, batch, opts \\ []) when is_binary(gtin) and is_list(opts) do
+    %{"barcode" => gtin, "limit" => 1_000}
+    |> then(&if(is_binary(batch) and batch != "", do: Map.put(&1, "batch", batch), else: &1))
+    |> post("/list_unpacked_serials", opts)
+    |> decode_unpacked_serials_response()
+  end
+
+  def post_barcode_batches(gtin, opts \\ []) when is_binary(gtin) and is_list(opts) do
+    %{"barcode" => gtin}
+    |> post("/getbarcode_batches", opts)
+    |> decode_barcode_batches_response()
+  end
+
+  def post_batch_serials(gtin, batch, opts \\ [])
+      when is_binary(gtin) and is_binary(batch) and is_list(opts) do
+    # A whole batch can hold tens of thousands of serials, so allow longer
+    # than the default.
+    opts = Keyword.put_new(opts, :receive_timeout, 120_000)
+
+    %{"barcode" => gtin, "batch" => batch}
+    |> post("/get_batch_serials", opts)
+    |> decode_batch_serials_response()
+  end
+
+  def post_batch_serial_page(gtin, batch, query, opts \\ [])
+      when is_binary(gtin) and is_binary(batch) and is_map(query) and is_list(opts) do
+    # Sending the batch's packed serials to exclude can be a large body.
+    opts = Keyword.put_new(opts, :receive_timeout, 60_000)
+
+    query
+    |> Map.merge(%{"barcode" => gtin, "batch" => batch})
+    |> post("/get_batch_serials", opts)
+    |> decode_batch_serial_page_response()
+  end
+
   def post_create_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
     params
     |> post("/create_sscc", opts)
+    |> decode_create_response()
+  end
+
+  def post_create_shipper_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/create_shipper_sscc", opts)
+    |> decode_create_response()
+  end
+
+  def post_create_pallet_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/create_pallet_sscc", opts)
     |> decode_create_response()
   end
 
@@ -84,6 +298,24 @@ defmodule ThamaniDawa.GS1.MemberApi do
     |> decode_products_response()
   end
 
+  def post_get_company_prefixes(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/get_company_prefixes", opts)
+    |> decode_prefixes_response()
+  end
+
+  def post_list_glns(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/list_glns", opts)
+    |> decode_glns_response()
+  end
+
+  def post_search_glns(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/search_glns", opts)
+    |> decode_glns_response()
+  end
+
   # The test stub implements the callbacks at arity 1. The live client
   # carries the organization's token through to the request.
   defp dispatch(fun, args, opts) do
@@ -101,8 +333,11 @@ defmodule ThamaniDawa.GS1.MemberApi do
   def decode_create_response({:ok, status, body}) when status in [401, 403],
     do: {:error, auth_error(status, body)}
 
-  def decode_create_response({:ok, 400, %{"result" => message}}) when is_binary(message),
-    do: {:error, {:invalid, message}}
+  # 400 bad request; 402 plan/allocation exhausted; 404 GLN not found;
+  # 422 serials missing, already packed, or mixed batches.
+  def decode_create_response({:ok, status, %{"result" => message}})
+      when status in [400, 402, 404, 422] and is_binary(message),
+      do: {:error, {:invalid, message}}
 
   def decode_create_response({:ok, 400, _body}),
     do: {:error, {:invalid, "GS1 rejected the SSCC request"}}
@@ -156,12 +391,145 @@ defmodule ThamaniDawa.GS1.MemberApi do
   def decode_products_response({:error, :unconfigured}), do: {:error, :unconfigured}
   def decode_products_response({:error, _reason}), do: {:error, :unavailable}
 
+  @doc false
+  def decode_unpacked_serials_response({:ok, status, %{"serials" => serials}})
+      when status in 200..299 and is_list(serials),
+      do: {:ok, Enum.filter(serials, &is_map/1)}
+
+  def decode_unpacked_serials_response({:ok, status, _body}) when status in 200..299,
+    do: {:ok, []}
+
+  def decode_unpacked_serials_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, auth_error(status, nil)}
+
+  def decode_unpacked_serials_response({:ok, 400, %{"result" => message}})
+      when is_binary(message),
+      do: {:error, {:invalid, message}}
+
+  def decode_unpacked_serials_response({:ok, _status, _body}), do: {:error, :unavailable}
+  def decode_unpacked_serials_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_unpacked_serials_response({:error, _reason}), do: {:error, :unavailable}
+
+  @doc false
+  def decode_barcode_batches_response({:ok, status, %{"product" => %{"batches" => batches}}})
+      when status in 200..299 and is_list(batches),
+      do: {:ok, Enum.filter(batches, &is_map/1)}
+
+  def decode_barcode_batches_response({:ok, status, _body}) when status in 200..299,
+    do: {:ok, []}
+
+  # GS1 answers 404 when the GTIN has no record yet: no batches.
+  def decode_barcode_batches_response({:ok, 404, _body}), do: {:ok, []}
+
+  def decode_barcode_batches_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, auth_error(status, nil)}
+
+  def decode_barcode_batches_response({:ok, _status, _body}), do: {:error, :unavailable}
+  def decode_barcode_batches_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_barcode_batches_response({:error, _reason}), do: {:error, :unavailable}
+
+  @doc false
+  def decode_batch_serial_page_response({:ok, status, %{"results" => results} = body})
+      when status in 200..299 and is_list(results) do
+    {:ok,
+     %{
+       results: Enum.filter(results, &is_map/1),
+       page: body["page"] || 1,
+       per_page: body["per_page"] || length(results),
+       total: body["total"] || length(results),
+       total_pages: body["total_pages"] || 1
+     }}
+  end
+
+  # GS1 answers 404 when the batch carries no serials yet.
+  def decode_batch_serial_page_response({:ok, 404, _body}),
+    do: {:ok, %{results: [], page: 1, per_page: 0, total: 0, total_pages: 1}}
+
+  def decode_batch_serial_page_response(other) do
+    case decode_batch_serials_response(other) do
+      {:ok, _results} ->
+        {:error, {:unavailable, describe_response(other)}}
+
+      {:error, :unavailable} ->
+        {:error, {:unavailable, describe_response(other)}}
+
+      error ->
+        error
+    end
+  end
+
+  # Enough of an unexpected answer to tell a GS1 error from a network one.
+  defp describe_response({:ok, status, body}),
+    do: "HTTP #{status}: #{body |> inspect() |> String.slice(0, 300)}"
+
+  defp describe_response({:error, reason}), do: inspect(reason)
+
+  @doc false
+  def decode_batch_serials_response({:ok, status, %{"results" => results}})
+      when status in 200..299 and is_list(results),
+      do: {:ok, Enum.filter(results, &is_map/1)}
+
+  def decode_batch_serials_response({:ok, status, _body}) when status in 200..299,
+    do: {:ok, []}
+
+  # GS1 answers 404 when the batch carries no serials yet.
+  def decode_batch_serials_response({:ok, 404, _body}), do: {:ok, []}
+
+  def decode_batch_serials_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, auth_error(status, nil)}
+
+  def decode_batch_serials_response({:ok, 400, %{"result" => message}}) when is_binary(message),
+    do: {:error, {:invalid, message}}
+
+  def decode_batch_serials_response({:ok, _status, _body}), do: {:error, :unavailable}
+  def decode_batch_serials_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_batch_serials_response({:error, _reason}), do: {:error, :unavailable}
+
+  @doc false
+  def decode_prefixes_response({:ok, status, %{"company_prefixes" => prefixes}})
+      when status in 200..299 and is_list(prefixes) do
+    {:ok, prefixes}
+  end
+
+  def decode_prefixes_response({:ok, status, _body}) when status in 200..299, do: {:ok, []}
+
+  def decode_prefixes_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, auth_error(status, nil)}
+
+  def decode_prefixes_response({:ok, _status, _body}), do: {:error, :unavailable}
+  def decode_prefixes_response({:error, :unconfigured}), do: {:error, :unavailable}
+  def decode_prefixes_response({:error, _reason}), do: {:error, :unavailable}
+
+  @doc false
+  def decode_glns_response({:ok, status, body}) when status in 200..299 do
+    case gln_rows(body) do
+      rows when is_list(rows) -> {:ok, Enum.map(rows, &normalize_gln_row/1)}
+      nil -> {:error, :unavailable}
+    end
+  end
+
+  def decode_glns_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, auth_error(status, nil)}
+
+  def decode_glns_response({:ok, _status, _body}), do: {:error, :unavailable}
+  def decode_glns_response({:error, :unconfigured}), do: {:error, :unavailable}
+  def decode_glns_response({:error, _reason}), do: {:error, :unavailable}
+
+  defp gln_rows(%{"glns" => rows}) when is_list(rows), do: rows
+  defp gln_rows(%{"data" => rows}) when is_list(rows), do: rows
+  defp gln_rows(_body), do: nil
+
+  defp normalize_gln_row(%{} = row), do: Map.put_new(row, "company", row["company_name"])
+  defp normalize_gln_row(row), do: row
+
   defp normalize_product(product) do
     %{
       "gtin" => product["gtin"],
       "name" => product["name"],
       "description" => product["description"],
-      "status" => if(product["status"] == "true", do: "active", else: "inactive")
+      "status" => if(product["status"] == "true", do: "active", else: "inactive"),
+      "serial_count" => product["serial_count"],
+      "sscc_count" => product["sscc_count"]
     }
   end
 
@@ -181,7 +549,7 @@ defmodule ThamaniDawa.GS1.MemberApi do
         url: path,
         headers: [{"authorization", "Bearer " <> token}],
         json: params,
-        receive_timeout: 15_000,
+        receive_timeout: Keyword.get(opts, :receive_timeout, 15_000),
         retry: false
       ]
 
