@@ -1619,7 +1619,7 @@ unless Repo.exists?(
          from s in Shipment,
            where:
              s.organization_id == ^organization_id and
-               (s.status == "submitted" or s.order_number == "PO-2026-APPROVAL-TEST")
+               s.order_number == "PO-2026-APPROVAL-TEST"
        ) do
   product = Enum.at(drug_products, 0)
 
