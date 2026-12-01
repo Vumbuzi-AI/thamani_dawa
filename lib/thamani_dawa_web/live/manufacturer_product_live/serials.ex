@@ -124,14 +124,21 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           batch
 
         local ->
-          Map.merge(batch, Map.take(local, [:pack_quantity, :packs_per_shipper, :expected_shipper_count]))
+          Map.merge(
+            batch,
+            Map.take(local, [:pack_quantity, :packs_per_shipper, :expected_shipper_count])
+          )
       end
     end)
   end
 
   defp finish_batches(socket, batches, error) do
     socket
-    |> assign(batches: overlay_packaging(socket, batches), batches_error: error, batches_loading: false)
+    |> assign(
+      batches: overlay_packaging(socket, batches),
+      batches_error: error,
+      batches_loading: false
+    )
     |> select_batch(
       socket.assigns.requested_batch,
       socket.assigns.search,
@@ -657,11 +664,29 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                   "We couldn't finish setting up the serials for this batch."}
               </p>
               <p
+                :if={@generation_op.serial_allocation_status == "failed"}
+                class="td-note"
+              >
+                GS1 rejected this request, so no serials were created. Review the batch details and try again.
+              </p>
+              <p
                 :if={@generation_op.serial_allocation_status == "reconciliation_required"}
                 class="td-note"
               >
                 We can check with GS1 now. We'll only create new serials if GS1 confirms none were made.
               </p>
+              <div
+                :if={@generation_op.serial_allocation_status == "failed"}
+                class="mt-3"
+              >
+                <.link
+                  id="retry-failed-generation"
+                  patch={~p"/manufacturer/products/#{@product.gtin}/serials/new"}
+                  class="td-link"
+                >
+                  Set up serials again
+                </.link>
+              </div>
               <div
                 :if={@generation_op.serial_allocation_status == "reconciliation_required"}
                 class="mt-3"
@@ -716,7 +741,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             </p>
             <div :if={@batches_error} id="serial-batches-error" class="td-ban is-danger m-3">
               <span>{error_message(@batches_error)}</span>
-              <.td_button id="retry-serial-batches" label="Retry" phx-click="retry" />
+              <.td_button id="retry-serial-batches" label="Refresh" phx-click="retry" />
             </div>
             <.link
               :for={batch <- @batches || []}
@@ -815,7 +840,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
             <div :if={@serials_error} id="manufacturer-serials-error" class="td-ban is-danger">
               <span>{error_message(@serials_error)}</span>
-              <.td_button id="retry-manufacturer-serials" label="Retry" phx-click="retry" />
+              <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
             </div>
 
             <div :if={@serial_page} class="td-card" id="serial-preview-card">
@@ -1149,7 +1174,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
     <div :if={@serials_error} id="manufacturer-serials-error" class="td-ban is-danger m-4">
       <span>{error_message(@serials_error)}</span>
-      <.td_button id="retry-manufacturer-serials" label="Retry" phx-click="retry" />
+      <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
     </div>
 
     <div
