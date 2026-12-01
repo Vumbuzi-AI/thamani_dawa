@@ -883,12 +883,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               />
             </div>
 
-            <div :if={@batch_shippers != []} id="batch-shipper-ssccs" class="td-card">
+            <div id="batch-shipper-ssccs" class="td-card">
               <.td_card_header
                 title={"Shipper SSCCs for #{@selected_batch.batch_no}"}
-                subtitle={"#{length(@batch_shippers)} #{if length(@batch_shippers) == 1, do: "shipper", else: "shippers"} packed from this batch"}
+                subtitle={"#{length(@batch_shippers)} #{if length(@batch_shippers) == 1, do: "shipper", else: "shippers"} created from this batch"}
               />
-              <table class="td-rows is-static">
+              <div
+                :if={@batch_shippers == []}
+                id="batch-shippers-empty"
+                class="td-empty-wrap td-pad"
+              >
+                <div class="td-empty-card">
+                  <p class="td-empty-title">No shippers yet</p>
+                  <p class="td-note">
+                    Create shippers to assign these serials to shipper SSCCs. They will appear here ready to view, print, or download.
+                  </p>
+                </div>
+              </div>
+              <table :if={@batch_shippers != []} class="td-rows is-static">
                 <thead>
                   <tr>
                     <th>SSCC</th><th>To GLN</th><th class="is-num">Serials</th><th>Packed</th><th>
@@ -914,6 +926,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                         label="Print label"
                         phx-click="open_shipper_label"
                         phx-value-id={shipper.id}
+                      />
+                      <.td_button
+                        id={"batch-shipper-download-#{shipper.id}"}
+                        glyph="download-simple"
+                        label="Download CSV"
+                        href={~p"/manufacturer/sscc/#{shipper.id}/export"}
+                        tip="Download this shipper SSCC and its packed serials as CSV."
+                        tip_align="end"
                       />
                     </td>
                   </tr>

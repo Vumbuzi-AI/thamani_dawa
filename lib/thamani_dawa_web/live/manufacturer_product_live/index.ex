@@ -55,7 +55,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def handle_event("search", %{"search" => search}, socket) do
     {:noreply,
      push_patch(socket,
-       to: ~p"/manufacturer/products?#{%{search: search, view: socket.assigns.view_mode}}"
+       to: ~p"/manufacturer/products?#{product_query(socket, search: search, page: nil)}"
      )}
   end
 
@@ -75,7 +75,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def handle_event("set_view", %{"view" => mode}, socket) when mode in ["list", "grid"] do
     {:noreply,
      push_patch(socket,
-       to: ~p"/manufacturer/products?#{%{search: socket.assigns.search, view: mode}}"
+       to: ~p"/manufacturer/products?#{product_query(socket, view: mode)}"
      )}
   end
 
@@ -241,6 +241,20 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       mode when mode in ["list", "grid"] -> mode
       _other -> "list"
     end
+  end
+
+  defp product_query(source, overrides)
+
+  defp product_query(%{assigns: assigns}, overrides), do: product_query(assigns, overrides)
+
+  defp product_query(assigns, overrides) do
+    [
+      search: Keyword.get(overrides, :search, assigns.search),
+      serials: Keyword.get(overrides, :serials, assigns.serials_filter),
+      view: Keyword.get(overrides, :view, assigns.view_mode),
+      page: Keyword.get(overrides, :page, assigns.page_number)
+    ]
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", 1] end)
   end
 
   defp generation_error(%Ecto.Changeset{}),
@@ -461,7 +475,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       <.pagination
         :if={@page_info.total_entries > 0}
         page={@page_info}
-        path={~p"/manufacturer/products?#{%{search: @search, view: @view_mode}}"}
+        path={~p"/manufacturer/products?#{product_query(assigns, page: nil)}"}
       />
 
       <.td_modal

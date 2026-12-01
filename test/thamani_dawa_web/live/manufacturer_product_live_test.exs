@@ -73,6 +73,48 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(lv, "#amount-to-pay")
   end
 
+  test "searches the GS1 catalogue by product name or GTIN", %{conn: conn} do
+    %{user: user, product: product} = manufacturer_session(conn)
+    other_gtin = "6164005056692"
+
+    ThamaniDawa.GS1.MemberApiStub.put_products([
+      %{
+        "gtin" => product.gtin,
+        "name" => product.name,
+        "description" => product.description,
+        "serial_count" => 0,
+        "sscc_count" => 0
+      },
+      %{
+        "gtin" => other_gtin,
+        "name" => "Western Pain Relief",
+        "description" => "Ibuprofen tablets",
+        "serial_count" => 0,
+        "sscc_count" => 0
+      }
+    ])
+
+    {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products?serials=none")
+    other_product = Manufacturing.get_product_by_gtin!(user.organization_id, other_gtin)
+
+    assert has_element?(lv, "#manufacturer-product-search")
+
+    lv
+    |> form("#manufacturer-product-search", %{"search" => "western"})
+    |> render_change()
+
+    assert has_element?(lv, "#manufacturer-product-#{other_product.id}")
+    refute has_element?(lv, "#manufacturer-product-#{product.id}")
+    assert has_element?(lv, "#manufacturer-product-search input[value='western']")
+
+    lv
+    |> form("#manufacturer-product-search", %{"search" => product.gtin})
+    |> render_change()
+
+    assert has_element?(lv, "#manufacturer-product-#{product.id}")
+    refute has_element?(lv, "#manufacturer-product-#{other_product.id}")
+  end
+
   test "uses GS1 product counts for matching GTINs", %{conn: conn} do
     %{user: user, product: product} = manufacturer_session(conn)
 
@@ -659,6 +701,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(serials, "#serial-label-preview [phx-hook=DataMatrix]")
     assert has_element?(serials, "#serial-label-sample-datamatrix[data-gs1-text*='(17)']")
     assert has_element?(serials, "#export-batch-serials")
+    assert has_element?(serials, "#batch-shipper-ssccs", "Shipper SSCCs")
+    assert has_element?(serials, "#batch-shippers-empty", "No shippers yet")
 
     assert has_element?(
              serials,
@@ -1106,6 +1150,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(lv, "#batch-shipper-#{shipper.id}")
     assert has_element?(lv, "#batch-shipper-serials-#{shipper.id}")
+    refute has_element?(lv, "#batch-shippers-empty")
+
+    assert has_element?(
+             lv,
+             "#batch-shipper-download-#{shipper.id}[href='/manufacturer/sscc/#{shipper.id}/export']",
+             "Download CSV"
+           )
 
     assert has_element?(
              lv,
