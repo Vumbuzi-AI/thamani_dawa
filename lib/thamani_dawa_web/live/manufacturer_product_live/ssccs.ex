@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.PalletSite
 
   def mount(%{"gtin" => gtin}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -16,6 +17,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
     {:ok,
      socket
      |> assign(:page_title, "Shipper SSCCs")
+     |> assign(:pallet_site, PalletSite.current(socket.assigns.current_scope))
      |> assign(:product, product)
      |> assign(:rows, rows)
      |> assign(:batch, "")
@@ -77,8 +79,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
           (sscc.pallet && sscc.pallet.code) || "",
           if(sscc.pallet, do: "on_pallet", else: "packed")
         ]
-        |> Enum.map(&csv_cell/1)
-        |> Enum.join(",")
+        |> Enum.map_join(",", &csv_cell/1)
       end)
 
     {:noreply,
@@ -122,6 +123,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
     end)
   end
 
+  defp site_loose(_rows, nil), do: 0
+
+  defp site_loose(rows, site) do
+    Enum.count(rows, fn %{sscc: sscc} ->
+      is_nil(sscc.pallet) and String.trim(sscc.from_gln || "") == site.gln
+    end)
+  end
+
   def render(assigns) do
     rows = visible(assigns)
     on_pallet = Enum.count(rows, & &1.sscc.pallet)
@@ -140,6 +149,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
       |> assign(:visible, rows)
       |> assign(:on_pallet, on_pallet)
       |> assign(:loose, length(rows) - on_pallet)
+      |> assign(:site_loose, site_loose(rows, assigns.pallet_site))
       |> assign(:batches, batches)
       |> assign(:pallets, pallets)
       |> assign(:units, units)
@@ -162,14 +172,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
       <div class="td-idh">
         <div>
           <h1 class="td-idh-title">Shipper SSCCs</h1>
+
           <p class="td-idh-sub">
             {@product.name} · GTIN <span class="font-mono">{@product.gtin}</span>
             · {length(@visible)} shippers · {@units} units
           </p>
         </div>
+
         <div class="td-idh-actions">
           <.td_button
-            :if={@loose > 0}
+            :if={@pallet_site && @site_loose > 0}
             id="build-pallet"
             variant="primary"
             glyph="stack"
@@ -177,7 +189,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
             navigate={~p"/manufacturer/aggregations/pallets/new"}
           />
           <.td_button
-            :if={@loose == 0}
+            :if={@pallet_site && @site_loose == 0}
             id="build-pallet"
             variant="primary"
             glyph="stack"
@@ -190,7 +202,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
       <div :if={@rows == []} id="manufacturer-sscc-empty-state" class="td-pad">
         <div class="td-card td-empty-card td-pad">
           <p class="td-empty-title">No shipper SSCCs yet</p>
+
           <p class="td-note">Shipper SSCCs are created when you pack serials into a shipper.</p>
+
           <.td_button
             id="pack-a-shipper"
             variant="primary"
@@ -223,8 +237,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
             value={@pallet}
             prompt="Any"
             options={[{"Not on a pallet", "none"} | Enum.map(@pallets, &{&1, &1})]}
-          />
-          <span class="td-toolbar-count">{@on_pallet} on a pallet · {@loose} not on a pallet</span>
+          /> <span class="td-toolbar-count">{@on_pallet} on a pallet · {@loose} not on a pallet</span>
           <.td_button
             id="export-ssccs"
             type="button"
@@ -244,10 +257,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
               </th><th>State</th><th></th>
             </tr>
           </thead>
+
           <tbody>
             <tr :if={@visible == []} id="sscc-filter-empty">
               <td colspan="7">No shippers match these filters.</td>
             </tr>
+
             <tr :for={%{sscc: sscc, serial_count: count} <- @visible} id={"shipper-row-#{sscc.id}"}>
               <td class="font-mono">
                 <.link navigate={
@@ -256,16 +271,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
                   {sscc.code}
                 </.link>
               </td>
+
               <td class="font-mono">{sscc.batch}</td>
+
               <td>{count}</td>
+
               <td>{ThamaniDawaWeb.TimeFormat.short_datetime(sscc.inserted_at)}</td>
+
               <td class="font-mono">
                 {if sscc.pallet, do: sscc.pallet.code, else: "Not on a pallet"}
               </td>
+
               <td>
                 <.td_badge :if={sscc.pallet} tone="success" label="On pallet" />
                 <.td_badge :if={!sscc.pallet} tone="neutral" label="Packed" />
               </td>
+
               <td>
                 <.td_button
                   id={"print-label-#{sscc.id}"}
@@ -278,6 +299,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
             </tr>
           </tbody>
         </table>
+
         <p class="td-note td-pad">
           Showing 1 to {length(@visible)} of {length(@visible)} shipper SSCCs
         </p>

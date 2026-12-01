@@ -228,9 +228,15 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
           </:col>
           <:action :let={{_id, st}}>
             <div :if={st.status in [:draft, :pending]} class="flex gap-2">
-              <.button type="button" variant="primary" phx-click="approve" phx-value-id={st.id}>
+              <button
+                type="button"
+                id={"approve-stock-take-#{st.id}"}
+                phx-click="approve"
+                phx-value-id={st.id}
+                class="td-btn is-primary"
+              >
                 Approve
-              </.button>
+              </button>
               <.button
                 :if={st.status == :pending}
                 variant="ghost"

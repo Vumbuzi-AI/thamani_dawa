@@ -231,7 +231,7 @@ defmodule ThamaniDawa.InventoryDisposalsTest do
 
   describe "approve_disposal/3" do
     test "decrements the batch and marks it expired when fully disposed (kind: :expiry)" do
-      org = organization_fixture()
+      org = organization_with_prefix_fixture()
       requester = user_fixture(%{organization_id: org.id})
       admin = user_fixture(%{organization_id: org.id})
       disposal = disposal_fixture(%{organization_id: org.id, requested_by_id: requester.id})
@@ -248,7 +248,7 @@ defmodule ThamaniDawa.InventoryDisposalsTest do
     end
 
     test "decrements the batch and marks it returned when fully disposed (kind: :returned)" do
-      org = organization_fixture()
+      org = organization_with_prefix_fixture()
       supplier = supplier_fixture(%{organization_id: org.id})
       requester = user_fixture(%{organization_id: org.id})
       admin = user_fixture(%{organization_id: org.id})
@@ -272,7 +272,7 @@ defmodule ThamaniDawa.InventoryDisposalsTest do
     end
 
     test "a partial supplier return decrements quantity but leaves status :active" do
-      org = organization_fixture()
+      org = organization_with_prefix_fixture()
       supplier = supplier_fixture(%{organization_id: org.id})
       requester = user_fixture(%{organization_id: org.id})
       admin = user_fixture(%{organization_id: org.id})
@@ -298,14 +298,14 @@ defmodule ThamaniDawa.InventoryDisposalsTest do
     end
 
     test "fully disposing an already-quarantined batch zeroes it without changing status" do
-      org = organization_fixture()
+      org = organization_with_prefix_fixture()
       requester = user_fixture(%{organization_id: org.id})
       admin = user_fixture(%{organization_id: org.id})
       disposal = disposal_fixture(%{organization_id: org.id, requested_by_id: requester.id})
       batch = batch_fixture(expired_batch_attrs(%{organization_id: org.id, quantity: 15}))
 
       {:ok, quarantined} =
-        batch |> ThamaniDawa.Batches.Batch.status_changeset(:quarantined) |> Repo.update()
+        batch |> Ecto.Changeset.change(status: :quarantined) |> Repo.update()
 
       {:ok, _item} = InventoryDisposals.add_item(disposal, quarantined, 15)
       {:ok, _pending} = InventoryDisposals.submit_disposal(org.id, disposal.id, requester.id)
@@ -318,7 +318,7 @@ defmodule ThamaniDawa.InventoryDisposalsTest do
     end
 
     test "allows an admin to approve directly from draft (skip-the-request path)" do
-      org = organization_fixture()
+      org = organization_with_prefix_fixture()
       admin = user_fixture(%{organization_id: org.id})
       disposal = disposal_fixture(%{organization_id: org.id, admin_id: admin.id})
       batch = batch_fixture(expired_batch_attrs(%{organization_id: org.id, quantity: 12}))

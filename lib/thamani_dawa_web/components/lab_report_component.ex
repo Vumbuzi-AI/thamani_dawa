@@ -110,10 +110,14 @@ defmodule ThamaniDawaWeb.LabReportComponent do
           [row(test_name(result), entry, defs[key])]
 
         entries ->
-          Enum.map(entries, fn {key, entry} ->
-            row(Phoenix.Naming.humanize(key), entry, defs[key])
-          end)
+          named_rows(entries, defs)
       end
+    end)
+  end
+
+  defp named_rows(entries, defs) do
+    Enum.map(entries, fn {key, entry} ->
+      row(Phoenix.Naming.humanize(key), entry, defs[key])
     end)
   end
 

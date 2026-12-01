@@ -8,10 +8,12 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
 
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -27,6 +29,10 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
      |> assign(:app_download_url, app_download_url())
      |> assign(:sites, sites)
      |> assign(:search, "")
+     |> assign(
+       :capability_entries,
+       Catalog.mobile_capability_entries(socket.assigns.current_scope.operating_models)
+     )
      |> assign(:deactivate_user, nil)
      |> load_users()}
   end
@@ -61,12 +67,19 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   end
 
   def handle_event("save", %{"mobile_user" => params}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
+    scope = socket.assigns.current_scope
 
     result =
       case socket.assigns.live_action do
-        :new -> Distributor.create_mobile_user(organization_id, params)
-        :edit -> Distributor.update_mobile_user(socket.assigns.mobile_user, params)
+        :new ->
+          Distributor.create_mobile_user(
+            scope,
+            scope.organization_id,
+            with_default_capabilities(scope, params)
+          )
+
+        :edit ->
+          Distributor.update_mobile_user(scope, socket.assigns.mobile_user, params)
       end
 
     case result do
@@ -81,6 +94,9 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
          |> put_flash(:info, message)
          |> load_users()
          |> push_patch(to: ~p"/distributor/mobile-users")}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset, as: :mobile_user))}
@@ -102,16 +118,22 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   end
 
   def handle_event("resend_pin", %{"id" => id}, socket) do
-    mobile_user = Distributor.get_mobile_user!(socket.assigns.current_scope.organization_id, id)
-    {:ok, mobile_user} = Distributor.resend_mobile_user_pin(mobile_user)
+    scope = socket.assigns.current_scope
+    mobile_user = Distributor.get_mobile_user!(scope.organization_id, id)
 
-    {:noreply,
-     socket
-     |> put_flash(
-       :info,
-       "A new PIN was emailed to #{mobile_user.email}. They've been signed out of the app."
-     )
-     |> load_users()}
+    case Distributor.resend_mobile_user_pin(scope, mobile_user) do
+      {:ok, mobile_user} ->
+        {:noreply,
+         socket
+         |> put_flash(
+           :info,
+           "A new PIN was emailed to #{mobile_user.email}. They've been signed out of the app."
+         )
+         |> load_users()}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+    end
   end
 
   def handle_event("ask_deactivate", %{"id" => id}, socket) do
@@ -124,23 +146,54 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   end
 
   def handle_event("confirm_deactivate", _params, socket) do
-    {:ok, mobile_user} = Distributor.set_mobile_user_active(socket.assigns.deactivate_user, false)
+    case Distributor.set_mobile_user_active(
+           socket.assigns.current_scope,
+           socket.assigns.deactivate_user,
+           false
+         ) do
+      {:ok, mobile_user} ->
+        {:noreply,
+         socket
+         |> assign(:deactivate_user, nil)
+         |> put_flash(:info, "#{mobile_user.name} has been deactivated and signed out.")
+         |> load_users()}
 
-    {:noreply,
-     socket
-     |> assign(:deactivate_user, nil)
-     |> put_flash(:info, "#{mobile_user.name} has been deactivated and signed out.")
-     |> load_users()}
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+    end
   end
 
   def handle_event("activate", %{"id" => id}, socket) do
-    mobile_user = Distributor.get_mobile_user!(socket.assigns.current_scope.organization_id, id)
-    {:ok, mobile_user} = Distributor.set_mobile_user_active(mobile_user, true)
+    scope = socket.assigns.current_scope
+    mobile_user = Distributor.get_mobile_user!(scope.organization_id, id)
 
-    {:noreply,
-     socket
-     |> put_flash(:info, "#{mobile_user.name} can sign in to the app again.")
-     |> load_users()}
+    case Distributor.set_mobile_user_active(scope, mobile_user, true) do
+      {:ok, mobile_user} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "#{mobile_user.name} can sign in to the app again.")
+         |> load_users()}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+    end
+  end
+
+  defp with_default_capabilities(%{operating_models: models}, params) do
+    selected =
+      params
+      |> Map.get("capabilities", [])
+      |> List.wrap()
+      |> Enum.reject(&(&1 in [nil, ""]))
+
+    if selected == [] do
+      defaults =
+        Enum.map(Catalog.preset_capabilities(:packer_full, models), &Catalog.key_string/1)
+
+      Map.put(params, "capabilities", defaults)
+    else
+      params
+    end
   end
 
   defp load_users(socket) do
@@ -198,7 +251,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           >
             <.icon name="hero-arrow-path" class="size-4" /> Refresh
           </.button>
-          
+
           <.button
             :if={@app_download_url}
             id="download-distributor-app"
@@ -206,7 +259,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           >
             <.icon name="hero-arrow-down-tray" class="size-4" /> Get the app
           </.button>
-          
+
           <.button
             id="add-distributor-mobile-user"
             variant="primary"
@@ -215,7 +268,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
             <.icon name="hero-plus" class="size-4" /> Add mobile user
           </.button>
         </:actions>
-        
+
         <:filters>
           <.td_table_search
             id="distributor-mobile-user-table-search"
@@ -223,7 +276,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
             placeholder="Search name, username or email"
           />
         </:filters>
-        
+
         <.modal
           :if={@live_action in [:new, :edit]}
           id="distributor-mobile-user-modal"
@@ -233,11 +286,11 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           <h2 class="mb-1 text-2xl font-medium tracking-tight text-thamani-forest">
             {if @live_action == :new, do: "Add mobile user", else: "Edit mobile user"}
           </h2>
-          
+
           <p :if={@live_action == :new} class="mb-4 text-sm text-thamani-pewter">
             We'll email a 4-digit PIN to this address. They sign in to the app with their username and PIN.
           </p>
-          
+
           <.form
             for={@form}
             id="distributor-mobile-user-form"
@@ -262,7 +315,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
                 title="Use digits, spaces, hyphens, parentheses, and an optional leading +"
               />
             </div>
-            
+
             <.input
               field={@form[:site_id]}
               type="select"
@@ -270,12 +323,46 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               options={Enum.map(@sites, &{&1.name, &1.id})}
               prompt="Leave blank to allow this account to see shipments from any of your warehouses."
             />
+            <fieldset class="td-fieldset">
+              <legend class="td-field-label">Permissions</legend>
+              <input type="hidden" name="mobile_user[capabilities][]" value="" />
+              <%= for {group, entries} <- Catalog.grouped(@capability_entries) do %>
+                <div class="mt-3">
+                  <p class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
+                    {group}
+                  </p>
+
+                  <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                    <%= for entry <- entries do %>
+                      <label class="td-check">
+                        <input
+                          type="checkbox"
+                          name="mobile_user[capabilities][]"
+                          value={Catalog.key_string(entry.key)}
+                          checked={
+                            Catalog.key_string(entry.key) in Enum.map(
+                              List.wrap(@form[:capabilities].value),
+                              &Catalog.key_string/1
+                            )
+                          }
+                        /> <span>{entry.label}</span>
+                      </label>
+                    <% end %>
+                  </div>
+                </div>
+              <% end %>
+
+              <p :for={error <- @form[:capabilities].errors} class="mt-2 text-xs text-red-700">
+                {translate_error(error)}
+              </p>
+            </fieldset>
+
             <.button id="save-distributor-mobile-user" class="mt-3 w-full" variant="primary">
               {if @live_action == :new, do: "Add and email PIN", else: "Save changes"}
             </.button>
           </.form>
         </.modal>
-        
+
         <.modal
           :if={@deactivate_user}
           id="deactivate-distributor-mobile-user"
@@ -285,11 +372,11 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           <h2 class="mb-1 pr-10 text-base font-medium" style="color: var(--color-td-ink);">
             Deactivate {@deactivate_user.name}
           </h2>
-          
+
           <p class="mb-4 text-sm" style="color: var(--color-td-ink-2);">
             They will be signed out of the app and cannot sign in until you activate them again.
           </p>
-          
+
           <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <.button type="button" variant="ghost" phx-click="cancel_deactivate">Cancel</.button>
             <.button
@@ -301,32 +388,32 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
             </.button>
           </div>
         </.modal>
-        
+
         <.table id="distributor-mobile-users" rows={@streams.mobile_users}>
           <:col :let={{_id, mobile_user}} label="Name">
             <div class="min-w-0 max-w-full">
               <p class="break-words font-medium text-thamani-forest">{mobile_user.name}</p>
-              
+
               <p class="break-words font-mono text-xs text-thamani-pewter">@{mobile_user.username}</p>
             </div>
           </:col>
-          
+
           <:col :let={{_id, mobile_user}} label="Status" mobile="aside">
             <.status_badge status={if mobile_user.active, do: :active, else: :inactive} />
           </:col>
-          
+
           <:col :let={{_id, mobile_user}} label="Contact" tablet="hidden">
             <p class="max-w-full break-words text-sm">{mobile_user.email}</p>
-            
+
             <p class="max-w-full break-words text-xs text-thamani-pewter">
               {mobile_user.phone || "—"}
             </p>
           </:col>
-          
+
           <:col :let={{_id, mobile_user}} label="Last sign-in">
             <span class="text-sm">{date_time(mobile_user.last_login_at)}</span>
           </:col>
-          
+
           <:col :let={{_id, mobile_user}} label="Shipments">
             <span class="max-w-full break-words text-sm">
               {activity(@activity, mobile_user, :total)} total
@@ -335,7 +422,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               </span>
             </span>
           </:col>
-          
+
           <:action :let={{_id, mobile_user}}>
             <div
               id={"mobile-user-actions-#{mobile_user.id}"}
@@ -349,7 +436,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               >
                 Edit
               </.button>
-              
+
               <.button
                 id={"resend-pin-#{mobile_user.id}"}
                 variant="ghost"
@@ -360,7 +447,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               >
                 Resend PIN
               </.button>
-              
+
               <.button
                 :if={mobile_user.active}
                 id={"deactivate-mobile-user-#{mobile_user.id}"}
@@ -371,7 +458,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               >
                 Deactivate
               </.button>
-              
+
               <.button
                 :if={!mobile_user.active}
                 id={"activate-mobile-user-#{mobile_user.id}"}
@@ -384,7 +471,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               </.button>
             </div>
           </:action>
-          
+
           <:empty_state>
             <.blank_state
               icon="hero-device-phone-mobile"

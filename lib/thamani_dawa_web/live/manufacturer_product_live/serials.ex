@@ -5,6 +5,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.RegistryCache
   alias ThamaniDawaWeb.DistributorPagination
+  import ThamaniDawaWeb.SerialLabelComponents, only: [serial_label: 1, print_labels_modal: 1]
 
   @page_size 50
   @preview_size 10
@@ -107,6 +108,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     op.create_shippers and op.serial_allocation_status == "completed" and
       op.sscc_allocation_status in ["pending", "allocating"]
   end
+
+  defp shipper_generation_pending?(_), do: false
 
   defp generation_reconciliation?(op) do
     is_map(op) and
@@ -465,7 +468,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       {:noreply,
        apply_reconciliation(
          socket,
-         Operations.reconcile_serial_allocation(operation.id)
+         Operations.reconcile_serial_allocation(
+           socket.assigns.current_scope,
+           socket.assigns.current_scope.organization_id,
+           operation.id
+         )
        )}
     else
       {:noreply,
@@ -506,6 +513,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   end
 
   defp apply_reconciliation(socket, {:ok, %{operation: op}}),
+    do: socket |> assign(:generation_op, op) |> reload_after_generation()
+
+  defp apply_reconciliation(socket, {:ok, op}) when is_map(op),
     do: socket |> assign(:generation_op, op) |> reload_after_generation()
 
   defp apply_reconciliation(socket, {:error, :forbidden}),
@@ -625,9 +635,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   defp current_page(assigns),
     do:
       ~p"/manufacturer/products/#{assigns.product.gtin}/serials?#{page_query(assigns, search: "")}"
-
-  defp label_date(nil), do: ""
-  defp label_date(date), do: Calendar.strftime(date, "%d.%m.%Y")
 
   defp org_id(socket), do: socket.assigns.current_scope.organization_id
 
@@ -797,7 +804,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               <div
                 :if={
                   generation_reconciliation?(@generation_op) and
-                    ThamaniDawa.Accounts.Scope.manufacturer_access?(@current_scope)
+                    ThamaniDawa.Authorization.can?(@current_scope, :mfg_reconcile)
                 }
                 class="mt-3"
               >
@@ -1131,90 +1138,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         </.link>
       </td>
     </tr>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :product, :map, required: true
-  attr :batch, :map, required: true
-  attr :serial, :map, required: true
-  attr :class, :string, default: nil
-
-  defp serial_label(assigns) do
-    ~H"""
-    <div id={@id} class={["td-serial-label", @class]}>
-      <canvas
-        id={"#{@id}-datamatrix"}
-        phx-hook="DataMatrix"
-        phx-update="ignore"
-        data-gs1-text={gs1_text(@product, @batch, @serial)}
-        class="td-serial-label-dm"
-      ></canvas>
-      <div class="td-serial-label-tx">
-        <b>{@product.name}</b>
-        <span>GTIN {@product.gtin}</span>
-        <span>BATCH {@batch.batch_no}</span>
-        <span>MFD {label_date(@batch.production_date)}</span>
-        <span>EXP {label_date(@batch.expiry_date)}</span>
-        <span>SN {@serial.serial}</span>
-      </div>
-    </div>
-    """
-  end
-
-  attr :product, :map, required: true
-  attr :batch, :map, required: true
-  attr :serials, :list, required: true
-
-  defp print_labels_modal(assigns) do
-    ~H"""
-    <.modal
-      id="print-labels-modal"
-      show
-      size="form"
-      title="Print labels"
-      subtitle={"#{length(@serials)} DataMatrix labels for batch #{@batch.batch_no}, one per serial."}
-      on_cancel={JS.push("close_print")}
-    >
-      <div class="td-kv-list">
-        <div class="td-kv">
-          <span class="td-kv-label">Product</span><span class="td-kv-value">{@product.name}</span>
-        </div>
-        <div class="td-kv">
-          <span class="td-kv-label">Batch</span><span class="td-kv-value is-mono">{@batch.batch_no}</span>
-        </div>
-        <div class="td-kv">
-          <span class="td-kv-label">Label size</span><span class="td-kv-value">50 × 25 mm</span>
-        </div>
-        <div class="td-kv">
-          <span class="td-kv-label">Labels</span><span class="td-kv-value">{length(@serials)}</span>
-        </div>
-      </div>
-      <div id="print-labels-sheet" class="td-print-sheet" aria-hidden="true">
-        <.serial_label
-          :for={serial <- @serials}
-          id={"print-label-#{dom_key(serial.serial)}"}
-          class="printable-serial-label"
-          product={@product}
-          batch={@batch}
-          serial={serial}
-        />
-      </div>
-      <:footer>
-        <.td_button id="cancel-print-labels" label="Cancel" phx-click="close_print" />
-        <.td_button
-          id="print-batch-labels"
-          variant="primary"
-          glyph="printer"
-          label={"Print #{length(@serials)} labels"}
-          phx-hook="PrintAllLabels"
-          data-print-target=".printable-serial-label"
-          data-label-size="50mm 25mm"
-          data-print-mode="clone"
-          disabled={@serials == []}
-        />
-      </:footer>
-    </.modal>
     """
   end
 

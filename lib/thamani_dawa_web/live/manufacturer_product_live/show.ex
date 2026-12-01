@@ -1,14 +1,16 @@
 defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
   @moduledoc """
-  A manufactured product's batches and the pallet-SSCC groups packed
-  around them. Generating serials and creating an SSCC both call the GS1
-  member API directly and enqueue the matching EPCIS event.
+  A manufactured product's batches and its most recent shipper SSCCs. Shipper SSCCs are prepared from the aggregation workflow.
   """
 
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Batch
+  alias ThamaniDawaWeb.LiveAuthorization
+
+  @recent_shipper_limit 5
+  @serial_preview_limit 50
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -19,13 +21,18 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
      |> assign(:page_title, product.name)
      |> assign(:product, product)
      |> assign(:label_sscc, nil)
-     |> load_batches()
-     |> load_groups()}
+     |> assign(:contents, nil)
+     |> assign(:serial_preview_limit, @serial_preview_limit)}
   end
 
   def handle_params(params, _url, socket) do
     socket =
-      assign(socket, :back_path, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/products"))
+      socket
+      |> assign(:back_path, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/products"))
+      |> assign(:tab, tab_from(params))
+      |> assign(:page_number, page_from(params))
+      |> load_batches()
+      |> load_shippers()
 
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
@@ -35,100 +42,36 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
     |> assign(:batch_form, to_form(Manufacturing.change_batch(), as: :batch))
   end
 
-  defp apply_action(socket, :generate_serials, _params) do
-    socket
-    |> assign(:serials_form, to_form(serials_default_params(), as: :serials))
-  end
-
-  defp apply_action(socket, :create_sscc, _params) do
-    socket
-    |> put_flash(
-      :info,
-      "Prepare shipper SSCCs from the batch aggregation workflow so allocation, label verification, and actual contents stay connected."
-    )
-    |> push_navigate(to: ~p"/manufacturer/aggregations")
-  end
-
   defp apply_action(socket, :show, _params), do: socket
 
-  defp serials_default_params do
-    %{trade_item_qty: 10, shipper_qty: nil, create_shippers: false, from_gln: nil, to_gln: nil}
-  end
-
   def handle_event("validate_batch", %{"batch" => params}, socket) do
-    changeset = Manufacturing.change_batch(%Batch{}, params) |> Map.put(:action, :validate)
+    changeset = Map.put(Manufacturing.change_batch(%Batch{}, params), :action, :validate)
     {:noreply, assign(socket, :batch_form, to_form(changeset, as: :batch))}
   end
 
   def handle_event("save_batch", %{"batch" => params}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
+    scope = socket.assigns.current_scope
     product_id = socket.assigns.product.id
 
-    case Manufacturing.create_batch(organization_id, product_id, params) do
+    case Manufacturing.create_batch(scope, scope.organization_id, product_id, params) do
       {:ok, batch} ->
         {:noreply,
          socket
          |> put_flash(:info, "Batch #{batch.batch_no} added.")
-         |> load_batches()
          |> push_patch(to: ~p"/manufacturer/products/#{product_id}")}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, changeset} ->
         {:noreply, assign(socket, :batch_form, to_form(changeset, as: :batch))}
     end
   end
 
-  def handle_event("generate_serials", %{"serials" => params}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    product = socket.assigns.product
-
-    with {:ok, batch} <- fetch_batch(organization_id, params["manufacturer_batch_id"]),
-         member_params <- serials_member_params(params),
-         {:ok, _result} <-
-           Manufacturing.generate_serials(organization_id, product, batch, member_params) do
-      {:noreply,
-       socket
-       |> put_flash(:info, "Serials generated for batch #{batch.batch_no}.")
-       |> load_batches()
-       |> load_groups()
-       |> push_patch(to: ~p"/manufacturer/products/#{product.id}")}
-    else
-      {:error, :batch_not_found} ->
-        {:noreply, put_flash(socket, :error, "Choose a batch first.")}
-
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, generation_error(reason))}
-    end
-  end
-
-  def handle_event("create_sscc", %{"sscc" => params}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    product = socket.assigns.product
-
-    with {:ok, batch} <- fetch_batch(organization_id, params["manufacturer_batch_id"]),
-         member_params <- sscc_member_params(params, batch),
-         {:ok, shipper_sscc} <-
-           Manufacturing.create_sscc(organization_id, product, [batch], member_params) do
-      {:noreply,
-       socket
-       |> put_flash(:info, "Shipper label #{shipper_sscc.code} created.")
-       |> load_groups()
-       |> push_patch(to: ~p"/manufacturer/products/#{product.id}")}
-    else
-      {:error, :batch_not_found} ->
-        {:noreply, put_flash(socket, :error, "Choose a batch first.")}
-
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, sscc_error(reason))}
-    end
-  end
-
   def handle_event("open_label", %{"id" => id}, socket) do
     case Integer.parse(id) do
       {sscc_id, ""} ->
-        sscc =
-          socket.assigns.pallet_groups
-          |> Enum.flat_map(fn {_pallet, rows} -> rows end)
-          |> Enum.find(&(&1.sscc.id == sscc_id))
+        sscc = Enum.find(socket.assigns.recent_shippers, &(&1.sscc.id == sscc_id))
 
         case sscc do
           nil -> {:noreply, socket}
@@ -140,116 +83,78 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
     end
   end
 
+  def handle_event("show_serials", %{"id" => id}, socket) do
+    contents =
+      Enum.find(socket.assigns.recent_shippers, &(Integer.to_string(&1.sscc.id) == id))
+
+    {:noreply, assign(socket, :contents, contents)}
+  end
+
+  def handle_event("close_serials", _params, socket),
+    do: {:noreply, assign(socket, :contents, nil)}
+
   def handle_event("close_label", _params, socket),
     do: {:noreply, assign(socket, :label_sscc, nil)}
 
-  defp generation_error(:unconfigured),
-    do:
-      "GS1 isn't set up for your organization. Add your GS1 key in organization settings, then try again."
-
-  defp generation_error(reason) when reason in [:unauthorized, :forbidden],
-    do: "GS1 rejected your API key. Check it in organization settings, then try again."
-
-  defp generation_error(:not_found),
-    do: "This product isn't in your GS1 account. Sync it from GS1 first, then try again."
-
-  defp generation_error(:unavailable), do: "We couldn't reach GS1. Try again in a moment."
-
-  defp generation_error({:invalid, _message}),
-    do: "GS1 couldn't accept the batch details. Check them and try again."
-
-  defp generation_error(_reason),
-    do: "We couldn't complete that request. Try again in a moment."
-
-  defp sscc_error(:unconfigured),
-    do:
-      "GS1 isn't set up for your organization. Add your GS1 key in organization settings, then try again."
-
-  defp sscc_error(reason) when reason in [:unauthorized, :forbidden],
-    do: "GS1 rejected your API key. Check it in organization settings, then try again."
-
-  defp sscc_error(:unavailable),
-    do: "We couldn't reach GS1 to create the shipper label. Try again in a moment."
-
-  defp sscc_error({:invalid, _message}),
-    do: "GS1 couldn't accept the shipper details. Check them and try again."
-
-  defp sscc_error(_reason),
-    do: "We couldn't create the shipper label. Try again in a moment."
-
-  defp fetch_batch(_organization_id, batch_id) when batch_id in [nil, ""],
-    do: {:error, :batch_not_found}
-
-  defp fetch_batch(organization_id, batch_id) do
-    {:ok, Manufacturing.get_batch!(organization_id, batch_id)}
-  rescue
-    Ecto.NoResultsError -> {:error, :batch_not_found}
-  end
-
-  defp serials_member_params(params) do
-    %{
-      "trade_item_qty" => params["trade_item_qty"],
-      "create_shippers" => params["create_shippers"] in ["true", "on"],
-      "shipper_qty" => blank_to_nil(params["shipper_qty"]),
-      "from" => %{"gln" => blank_to_nil(params["from_gln"])},
-      "to" => %{"gln" => blank_to_nil(params["to_gln"])}
-    }
-  end
-
-  defp sscc_member_params(params, batch) do
-    %{
-      "batch_info" => [
-        %{
-          "batch" => batch.batch_no,
-          "production_date" => Date.to_iso8601(batch.production_date),
-          "expiry_date" => Date.to_iso8601(batch.expiry_date)
-        }
-      ],
-      "address" => %{
-        "from_address" => params["from_address"],
-        "to_address" => params["to_address"]
-      },
-      "count_of_trade_items" => params["count_of_trade_items"]
-    }
-  end
-
-  defp blank_to_nil(value) when value in [nil, ""], do: nil
-  defp blank_to_nil(value), do: value
-
   defp load_batches(socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    batches = Manufacturing.list_batches(organization_id, socket.assigns.product.id)
-    assign(socket, :batches, batches)
-  end
-
-  defp load_groups(socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    groups = Manufacturing.list_sscc_groups(organization_id, socket.assigns.product.id)
-
-    pallet_groups =
-      Enum.group_by(groups, fn %{sscc: sscc} -> sscc.pallet && sscc.pallet.code end)
-
-    label_sscc =
-      case socket.assigns[:label_sscc] do
-        %{id: sscc_id} ->
-          case Enum.find(groups, &(&1.sscc.id == sscc_id)) do
-            %{sscc: sscc} -> sscc
-            nil -> nil
-          end
-
-        _ ->
-          nil
-      end
+    %{current_scope: scope, product: product, page_number: page_number} = socket.assigns
+    page = Manufacturing.paginate_batches(scope.organization_id, product.id, page_number)
 
     socket
-    |> assign(:pallet_groups, pallet_groups)
-    |> assign(:label_sscc, label_sscc)
+    |> assign(:batch_page, page)
+    |> assign(:page_number, page.page_number)
   end
 
-  defp pallet_label(nil), do: "Loose shippers (no pallet)"
-  defp pallet_label(code), do: "Pallet #{code}"
+  defp load_shippers(socket) do
+    %{current_scope: scope, product: product} = socket.assigns
+
+    socket
+    |> assign(:shipper_count, Manufacturing.count_sscc_groups(scope.organization_id, product.id))
+    |> assign(
+      :recent_shippers,
+      Manufacturing.list_sscc_groups(scope.organization_id, product.id,
+        limit: @recent_shipper_limit
+      )
+    )
+  end
+
+  defp tab_from(%{"tab" => "shippers"}), do: :shippers
+  defp tab_from(_params), do: :batches
+
+  defp page_from(%{"page" => page}) when is_binary(page) do
+    case Integer.parse(page) do
+      {number, ""} when number > 0 -> number
+      _ -> 1
+    end
+  end
+
+  defp page_from(_params), do: 1
+
+  defp product_path(product, back_path, query) do
+    query =
+      if back_path == ~p"/manufacturer/products",
+        do: query,
+        else: query ++ [return_to: back_path]
+
+    ~p"/manufacturer/products/#{product.id}?#{query}"
+  end
+
+  defp tab_query(:shippers, _page_number), do: [tab: "shippers"]
+  defp tab_query(:batches, 1), do: []
+  defp tab_query(:batches, page_number), do: [page: page_number]
 
   def render(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :return_to,
+        product_path(
+          assigns.product,
+          assigns.back_path,
+          tab_query(assigns.tab, assigns.page_number)
+        )
+      )
+
     ~H"""
     <Layouts.manufacturer_shell
       flash={@flash}
@@ -268,46 +173,48 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
       >
         <:actions>
           <.td_button
-            variant="secondary"
+            variant="primary"
             label="Generate serials"
             patch={~p"/manufacturer/products/#{@product.gtin}/serials/new"}
             tip="Issue a GS1 batch and DataMatrix serials. You will set quantity, dates, and facility."
-          />
-          <.td_button
-            variant="primary"
-            label="Create SSCC"
-            patch={~p"/manufacturer/products/#{@product.id}/sscc"}
-            tip="Pack serials into a shipper SSCC for this product."
-            tip_align="end"
           />
         </:actions>
         <.td_key_value label="GTIN" value={@product.gtin} mono />
         <.td_key_value label="Description" value={@product.description} />
         <:body>
-          <section>
-            <.td_card_header title="Batches" />
+          <nav class="td-tabs" aria-label="Product records">
+            <.td_tab
+              id="product-tab-batches"
+              label="Batches"
+              count={@batch_page.total_entries}
+              active={@tab == :batches}
+              aria-current={@tab == :batches && "page"}
+              patch={product_path(@product, @back_path, [])}
+            />
+            <.td_tab
+              id="product-tab-shippers"
+              label="Shippers"
+              count={@shipper_count}
+              active={@tab == :shippers}
+              aria-current={@tab == :shippers && "page"}
+              patch={product_path(@product, @back_path, tab: "shippers")}
+            />
+          </nav>
+
+          <section :if={@tab == :batches} id="product-batches">
             <.td_data_table
               id="manufacturer-batches"
-              rows={@batches}
+              rows={@batch_page.entries}
               row_id={fn {batch, _} -> "manufacturer-batch-#{batch.id}" end}
             >
-              <:col :let={{batch, serial_count}} label="Batch no.">
-                <.td_pid id={"manufacturer-batch-#{batch.id}-peek"} label={batch.batch_no} mono>
-                  <:peek>
-                    <.td_peek
-                      kind="Batch"
-                      title={batch.batch_no}
-                      subtitle={@product.name}
-                      icon="stack"
-                    >
-                      <:row label="Production">
-                        {ThamaniDawaWeb.TimeFormat.date(batch.production_date)}
-                      </:row>
-                      <:row label="Expiry">{ThamaniDawaWeb.TimeFormat.date(batch.expiry_date)}</:row>
-                      <:row label="Serials">{serial_count}</:row>
-                    </.td_peek>
-                  </:peek>
-                </.td_pid>
+              <:col :let={{batch, _serial_count}} label="Batch no.">
+                <.link
+                  id={"manufacturer-batch-#{batch.id}-open"}
+                  navigate={~p"/manufacturer/batches/#{batch.id}?#{%{return_to: @return_to}}"}
+                  class="td-table-link font-mono"
+                >
+                  {batch.batch_no}
+                </.link>
               </:col>
               <:col :let={{batch, _serial_count}} label="Production">
                 {ThamaniDawaWeb.TimeFormat.date(batch.production_date)}
@@ -333,111 +240,145 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
                 </.td_empty>
               </:empty>
             </.td_data_table>
+            <.pagination
+              id="product-batches-pagination"
+              page={@batch_page}
+              path={product_path(@product, @back_path, [])}
+              noun="batches"
+              patch
+            />
           </section>
 
-          <section class="mt-8">
-            <h2 class="dashboard-section-label">Pallet-SSCC groups</h2>
-            <div class="mt-3 space-y-4">
-              <div
-                :for={{pallet_code, rows} <- @pallet_groups}
-                class="rounded-2xl border border-thamani-frosted bg-td-surface p-5"
+          <section :if={@tab == :shippers} id="product-recent-shippers">
+            <.td_card_header :if={@shipper_count > 0} title="Recent shippers" />
+            <div class="overflow-x-auto">
+              <.td_data_table
+                id="product-shippers"
+                class="[&_tbody_tr:not(.td-data-empty)]:whitespace-nowrap [&_td]:px-2! [&_th]:px-2! [&_td:first-child]:pl-4! [&_th:first-child]:pl-4!"
+                rows={@recent_shippers}
+                row_id={fn %{sscc: sscc} -> "product-shipper-#{sscc.id}" end}
               >
-                <div class="flex items-center justify-between gap-4">
-                  <h3 class="text-sm font-semibold text-thamani-forest">
-                    {pallet_label(pallet_code)}
-                  </h3>
-                  <span class="text-xs text-thamani-pewter">
-                    {length(rows)} shippers · {Enum.sum(Enum.map(rows, & &1.serial_count))} primary serials
-                  </span>
-                </div>
-
-                <div class="mt-4 space-y-3">
-                  <div
-                    :for={%{sscc: sscc, serial_count: serial_count} <- rows}
-                    class="grid grid-cols-2 gap-3 rounded-xl border border-thamani-frosted bg-thamani-canvas px-4 py-3 text-sm sm:grid-cols-4"
+                <:col :let={%{sscc: sscc}} label="SSCC">
+                  <.link
+                    id={"product-sscc-#{sscc.id}-open"}
+                    navigate={~p"/manufacturer/sscc/#{sscc.id}/serials?#{%{return_to: @return_to}}"}
+                    class="td-table-link font-mono"
                   >
-                    <div>
-                      <p class="text-xs text-thamani-pewter">SSCC</p>
-                      <p class="font-mono">{sscc.code}</p>
-                    </div>
-                    <div>
-                      <p class="text-xs text-thamani-pewter">Batch</p>
-                      <p>{sscc.batch || "—"}</p>
-                    </div>
-                    <div>
-                      <p class="text-xs text-thamani-pewter">Produced / Expires</p>
-                      <p>
-                        {sscc.production_date && ThamaniDawaWeb.TimeFormat.date(sscc.production_date)} – {sscc.expiry_date &&
-                          ThamaniDawaWeb.TimeFormat.date(sscc.expiry_date)}
-                      </p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2 sm:justify-end">
-                      <.td_button
-                        variant="secondary"
-                        label={"Serials (#{serial_count})"}
-                        navigate={~p"/manufacturer/sscc/#{sscc.id}/serials"}
-                      />
-                      <.td_button
-                        id={"product-sscc-label-#{sscc.id}"}
-                        variant="secondary"
-                        label="Shipper label"
-                        phx-click="open_label"
-                        phx-value-id={sscc.id}
-                      />
-                      <.td_button
-                        variant="secondary"
-                        label="Export CSV"
-                        href={~p"/manufacturer/sscc/#{sscc.id}/export"}
-                      />
-                    </div>
+                    {sscc.code}
+                  </.link>
+                </:col>
+                <:col :let={%{sscc: sscc}} label="Batch">
+                  <span :if={sscc.batches == []}>{sscc.batch || "—"}</span>
+                  <span :for={{batch, index} <- Enum.with_index(sscc.batches)}>
+                    <span :if={index > 0}>, </span>
+                    <.link
+                      id={"product-sscc-#{sscc.id}-batch-#{batch.id}"}
+                      navigate={~p"/manufacturer/batches/#{batch.id}?#{%{return_to: @return_to}}"}
+                      class="td-table-link font-mono"
+                    >
+                      {batch.batch_no}
+                    </.link>
+                  </span>
+                </:col>
+                <:col :let={%{serial_count: serial_count}} label="Units">{serial_count}</:col>
+                <:col :let={%{sscc: sscc}} label="Pallet">
+                  <.link
+                    :if={sscc.pallet}
+                    id={"product-sscc-#{sscc.id}-pallet"}
+                    navigate={
+                      ~p"/manufacturer/aggregations/pallets/#{sscc.pallet.id}?#{%{return_to: @return_to}}"
+                    }
+                    class="td-table-link font-mono"
+                  >
+                    {sscc.pallet.code || "Pallet #{sscc.pallet.id}"}
+                  </.link>
+                  <span :if={!sscc.pallet}>—</span>
+                </:col>
+                <:action :let={%{sscc: sscc}}>
+                  <div class="flex items-center justify-end gap-2">
+                    <.td_button
+                      id={"product-sscc-#{sscc.id}-view-serials"}
+                      variant="secondary"
+                      label="View serials"
+                      phx-click="show_serials"
+                      phx-value-id={sscc.id}
+                    />
+                    <.td_button
+                      id={"product-sscc-label-#{sscc.id}"}
+                      variant="secondary"
+                      label="Print label"
+                      phx-click="open_label"
+                      phx-value-id={sscc.id}
+                    />
                   </div>
-                </div>
-              </div>
-
-              <.td_empty
-                :if={@pallet_groups == %{}}
-                icon="package"
-                title="No SSCCs yet"
-                hint="Prepare shipper labels from the batch aggregation workflow."
-              >
-                <:action>
-                  <.td_button
-                    variant="secondary"
-                    glyph="arrow-right"
-                    label="Open aggregation"
-                    navigate={~p"/manufacturer/aggregations"}
-                  />
                 </:action>
-              </.td_empty>
+                <:empty>
+                  <.td_empty
+                    icon="package"
+                    title="No SSCCs yet"
+                    hint="Prepare shipper labels from the batch aggregation workflow."
+                  >
+                    <:action>
+                      <.td_button
+                        variant="secondary"
+                        glyph="arrow-right"
+                        label="Open aggregation"
+                        navigate={~p"/manufacturer/aggregations"}
+                      />
+                    </:action>
+                  </.td_empty>
+                </:empty>
+              </.td_data_table>
+            </div>
+            <div :if={@shipper_count > length(@recent_shippers)} class="px-4 py-3">
+              <.link
+                id="product-shippers-view-all"
+                navigate={~p"/manufacturer/products/#{@product.gtin}/ssccs"}
+                class="td-table-link text-sm"
+              >
+                View all {@shipper_count} shippers
+              </.link>
             </div>
           </section>
         </:body>
       </.td_detail_page>
 
-      <.td_overlay_form
-        :if={@live_action == :create_sscc}
-        id="manufacturer-sscc-modal"
-        title="Create SSCC"
-        submit="Create SSCC"
-        on_cancel={JS.patch(~p"/manufacturer/products/#{@product.id}")}
+      <.td_modal
+        :if={@contents}
+        id="product-shipper-serials-modal"
+        show
+        title="Shipper serials"
+        subtitle={"SSCC #{@contents.sscc.code} · Batch #{@contents.sscc.batch || "—"} · #{@contents.serial_count} #{if @contents.serial_count == 1, do: "unit", else: "units"}"}
+        on_cancel={JS.push("close_serials")}
       >
-        <.form for={@sscc_form} id="manufacturer-sscc-modal-form" phx-submit="create_sscc">
-          <.td_select
-            name="sscc[manufacturer_batch_id]"
-            id="sscc_manufacturer_batch_id"
-            label="Batch"
-            options={Enum.map(@batches, fn {batch, _count} -> {batch.batch_no, batch.id} end)}
-            required
+        <:body>
+          <p :if={@contents.serials == []} class="td-note">No serials recorded for this shipper.</p>
+          <div id="product-shipper-serials-list" class="flex max-h-80 flex-wrap gap-2 overflow-y-auto">
+            <span
+              :for={serial <- Enum.take(@contents.serials, @serial_preview_limit)}
+              class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
+            >
+              {serial}
+            </span>
+          </div>
+          <p
+            :if={@contents.serial_count > @serial_preview_limit}
+            id="product-shipper-serials-more"
+            class="td-note mt-3"
+          >
+            Showing {@serial_preview_limit} of {@contents.serial_count}. Export the CSV to see the rest.
+          </p>
+        </:body>
+        <:footer>
+          <.td_button
+            id="product-shipper-serials-export"
+            variant="primary"
+            glyph="download-simple"
+            label="Export XLSX"
+            href={~p"/manufacturer/sscc/#{@contents.sscc.id}/export"}
           />
-          <.td_input
-            field={@sscc_form[:count_of_trade_items]}
-            type="number"
-            label="Trade items packed"
-          />
-          <.td_input field={@sscc_form[:from_address]} label="From address" />
-          <.td_input field={@sscc_form[:to_address]} label="To address" />
-        </.form>
-      </.td_overlay_form>
+        </:footer>
+      </.td_modal>
 
       <ThamaniDawaWeb.ManufacturerSsccLive.Label.modal
         :if={@label_sscc}

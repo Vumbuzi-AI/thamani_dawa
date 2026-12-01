@@ -417,4 +417,92 @@ defmodule ThamaniDawa.RequisitionsTest do
       end
     end
   end
+
+  describe "list helpers" do
+    test "tabs/0 returns the status tabs in display order" do
+      assert Requisitions.tabs() == [
+               {"pending", "Pending"},
+               {"approved", "Approved"},
+               {"fulfilled", "Fulfilled"},
+               {"rejected", "Rejected"}
+             ]
+    end
+
+    test "tab_counts/1 groups requisitions by tab" do
+      rows =
+        for status <- [:pending, :approved, :partially_approved, :rejected],
+            do: %Requisition{status: status}
+
+      assert Requisitions.tab_counts(rows) == %{
+               "pending" => 1,
+               "approved" => 2,
+               "fulfilled" => 0,
+               "rejected" => 1
+             }
+    end
+
+    test "filter_by_tab/2 filters known tabs and passes unknown tabs through" do
+      rows = [
+        %Requisition{status: :pending},
+        %Requisition{status: :fulfilled},
+        %Requisition{status: :cancelled}
+      ]
+
+      assert Enum.map(Requisitions.filter_by_tab(rows, "fulfilled"), & &1.status) == [:fulfilled]
+      assert Enum.map(Requisitions.filter_by_tab(rows, "rejected"), & &1.status) == [:cancelled]
+      assert Requisitions.filter_by_tab(rows, "all") == rows
+    end
+
+    test "filter_by_date_range/3 applies inclusive bounds" do
+      rows = [
+        %Requisition{inserted_at: ~U[2026-01-01 10:00:00Z]},
+        %Requisition{inserted_at: ~U[2026-01-05 10:00:00Z]},
+        %Requisition{inserted_at: ~U[2026-01-10 10:00:00Z]}
+      ]
+
+      assert Requisitions.filter_by_date_range(rows, nil, nil) == rows
+
+      filtered = Requisitions.filter_by_date_range(rows, ~D[2026-01-02], ~D[2026-01-09])
+      assert Enum.map(filtered, & &1.inserted_at) == [~U[2026-01-05 10:00:00Z]]
+
+      assert Requisitions.filter_by_date_range(rows, ~D[2026-01-01], nil) == rows
+      assert Requisitions.filter_by_date_range(rows, nil, ~D[2026-01-10]) == rows
+    end
+
+    test "filter_by_search/2 matches the reference case-insensitively" do
+      rows = [
+        %Requisition{number: "REQ-001"},
+        %Requisition{number: "req-002"},
+        %Requisition{number: "OTHER"}
+      ]
+
+      assert Requisitions.filter_by_search(rows, nil) == rows
+      assert Requisitions.filter_by_search(rows, "") == rows
+
+      assert Enum.map(Requisitions.filter_by_search(rows, "req"), & &1.number) == [
+               "REQ-001",
+               "req-002"
+             ]
+    end
+
+    test "count_pending/1 and list_requisitions_for_site/2 stay scoped" do
+      organization = organization_fixture()
+      site = site_fixture(%{organization_id: organization.id})
+      other_site = site_fixture(%{organization_id: organization.id})
+
+      site_requisition =
+        requisition_fixture(%{organization_id: organization.id, site_id: site.id})
+
+      requisition_fixture(%{organization_id: organization.id, site_id: other_site.id})
+      requisition_fixture(%{organization_id: organization.id, site_id: other_site.id})
+
+      other_organization = organization_fixture()
+      requisition_fixture(%{organization_id: other_organization.id})
+
+      assert Requisitions.count_pending(organization.id) == 3
+
+      assert Enum.map(Requisitions.list_requisitions_for_site(organization.id, site.id), & &1.id) ==
+               [site_requisition.id]
+    end
+  end
 end

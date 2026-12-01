@@ -1,15 +1,17 @@
 defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   use ThamaniDawaWeb, :live_view
 
-  import ThamaniDawaWeb.EpcisReporting, only: [epcis_body: 1]
+  import ThamaniDawaWeb.EpcisReporting,
+    only: [manufacturer_batch_search: 1, manufacturer_epcis_body: 1]
 
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Epcis.Client
   alias ThamaniDawa.Epcis.Outbox
-  alias ThamaniDawa.Epcis.OutboxEvent
   alias ThamaniDawa.Epcis.SubmissionWorker
+  alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(_params, _session, socket) do
     epcis_portal =
@@ -25,23 +27,13 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
      |> assign(:page_title, "TNT reporting")
      |> assign(:inspecting_event, nil)
      |> assign(:inspection_tab, :request)
-     |> assign(:selected_status, "all")
      |> assign(:search_query, "")
      |> assign(:confirm_action, nil)
-     |> stream_configure(:events, dom_id: fn event -> "epcis-events-#{event.id}" end)
+     |> stream_configure(:batches, dom_id: fn batch -> "epcis-batch-#{batch.id}" end)
      |> reload()}
   end
 
-  def handle_event("refresh", _params, socket) do
-    {:noreply, reload(socket)}
-  end
-
-  def handle_event("filter_status", %{"status" => status}, socket)
-      when status in ["all", "pending", "warning", "blocked", "rejected", "dead", "accepted"] do
-    {:noreply, socket |> assign(:selected_status, status) |> reload()}
-  end
-
-  def handle_event("filter_status", _params, socket), do: {:noreply, socket}
+  def handle_event("refresh", _params, socket), do: {:noreply, reload(socket)}
 
   def handle_event("search", %{"search" => query}, socket) do
     {:noreply, socket |> assign(:search_query, query) |> reload()}
@@ -70,179 +62,75 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     {:noreply, assign(socket, :inspection_tab, String.to_existing_atom(tab))}
   end
 
-  def handle_event("resubmit", %{"id" => id}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    event = Outbox.get_event!(organization_id, id)
+  def handle_event("prompt_send_batch", %{"id" => id}, socket) do
+    case Map.fetch(socket.assigns.batch_index, id) do
+      {:ok, batch_no} ->
+        {:noreply, assign(socket, :confirm_action, {:send_batch, id, batch_no})}
 
-    case Outbox.resubmit(event) do
-      %OutboxEvent{status: "pending"} ->
-        socket = reload(socket) |> assign(:confirm_action, nil)
-
-        {:noreply,
-         put_flash(
-           socket,
-           :info,
-           "Event #{short_id(event.event_id)} is ready to send again. It keeps the same reference."
-         )}
-
-      _ ->
-        {:noreply,
-         put_flash(socket, :error, "Only rejected, dead, or blocked events can be resubmitted.")}
+      :error ->
+        {:noreply, put_flash(socket, :error, "That batch could not be found.")}
     end
   end
 
-  def handle_event("discard", %{"id" => id}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    event = Outbox.get_event!(organization_id, id)
-
-    case Outbox.discard(event) do
-      {:ok, _event} ->
-        {:noreply,
-         socket
-         |> reload()
-         |> assign(:confirm_action, nil)
-         |> put_flash(
-           :info,
-           "Event #{short_id(event.event_id)} discarded. Pending events can send again."
-         )}
-
-      {:error, _reason} ->
-        {:noreply, put_flash(socket, :error, "Only rejected or blocked events can be discarded.")}
-    end
+  def handle_event("send_batch", %{"id" => id}, socket) do
+    if LiveAuthorization.can?(socket, :integrations_retry),
+      do: do_send_batch(id, socket),
+      else: LiveAuthorization.deny(socket)
   end
-
-  def handle_event("send_event", %{"id" => id}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    event = Outbox.get_event!(organization_id, id)
-
-    cond do
-      not Organizations.epcis_api_key_configured?(
-        socket.assigns.organization,
-        event.participant_tier
-      ) ->
-        {:noreply, put_flash(socket, :error, missing_key_message())}
-
-      event.status == "pending" ->
-        {kind, message} = submission_feedback(SubmissionWorker.submit_now(event), event)
-
-        {:noreply,
-         socket
-         |> reload()
-         |> assign(:confirm_action, nil)
-         |> put_flash(kind, message)}
-
-      true ->
-        {:noreply, put_flash(socket, :error, "Only pending events can be sent individually.")}
-    end
-  end
-
-  def handle_event("set_submission_mode", %{"mode" => mode}, socket)
-      when mode in ["automatic", "manual"] do
-    organization = socket.assigns.organization
-
-    case Organizations.update_epcis_submission_mode(organization, mode) do
-      {:ok, updated} ->
-        {:noreply,
-         socket
-         |> assign(:organization, updated)
-         |> put_flash(
-           :info,
-           if(mode == "automatic",
-             do: "Events will now be sent to PPB automatically as they're queued.",
-             else: "Events will now wait here until you send them manually."
-           )
-         )}
-
-      {:error, _changeset} ->
-        {:noreply, put_flash(socket, :error, "Couldn't update the submission mode.")}
-    end
-  end
-
-  def handle_event("send_now", _params, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    pending = socket.assigns.status_counts["pending"]
-
-    cond do
-      socket.assigns.tnt_keys_missing? ->
-        {:noreply, put_flash(socket, :error, missing_key_message())}
-
-      pending > 0 ->
-        SubmissionWorker.enqueue_now(organization_id)
-
-        {:noreply,
-         socket
-         |> reload()
-         |> assign(:confirm_action, nil)
-         |> put_flash(
-           :info,
-           "Sending #{pending} pending event#{if pending == 1, do: "", else: "s"} to PPB now."
-         )}
-
-      true ->
-        {:noreply, put_flash(socket, :error, "There are no pending events to send.")}
-    end
-  end
-
-  def handle_event("prompt_send_now", _params, socket),
-    do: {:noreply, assign(socket, :confirm_action, :send_now)}
-
-  def handle_event("prompt_send_event", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, :confirm_action, {:send_event, id})}
-
-  def handle_event("prompt_resubmit", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, :confirm_action, {:resubmit, id})}
-
-  def handle_event("prompt_discard", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, :confirm_action, {:discard, id})}
 
   def handle_event("cancel_confirm", _params, socket),
     do: {:noreply, assign(socket, :confirm_action, nil)}
 
-  defp missing_key_message,
-    do: "Add your PPB TNT API key before sending EPCIS events."
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp submission_feedback({status, _updated}, event)
-       when status in [:accepted, :duplicate],
-       do: {:info, "Event #{short_id(event.event_id)} sent to PPB."}
+  defp do_send_batch(id, socket) do
+    organization = socket.assigns.organization
 
-  defp submission_feedback({:rejected, _updated}, event),
-    do: {:error, "PPB rejected event #{short_id(event.event_id)}."}
+    cond do
+      not Organizations.epcis_api_key_configured?(organization, "manufacturer") ->
+        {:noreply, put_flash(socket, :error, missing_key_message())}
 
-  defp submission_feedback({:retry, _updated}, event),
-    do:
-      {:error,
-       "Couldn't reach PPB for event #{short_id(event.event_id)} — it will retry automatically."}
+      Organizations.epcis_tier_paused?(organization, "manufacturer") ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Reporting is paused. Update the PPB API key to resume sending."
+         )}
 
-  defp submission_feedback(
-         {:blocked, {:dependencies_not_satisfied, dependencies}, _updated},
-         _event
-       ),
-       do: {:error, dependency_message(dependencies)}
-
-  defp submission_feedback({:blocked, updated}, _event),
-    do: {:error, updated.blocked_reason || missing_key_message()}
-
-  defp dependency_message(dependencies) do
-    details =
-      Enum.map_join(dependencies, "; ", fn dependency ->
-        event_reference =
-          if dependency.event_id,
-            do: " #{short_id(dependency.event_id)}",
-            else: " event not created"
-
-        status = dependency.status |> String.replace("_", " ") |> String.capitalize()
-
-        "#{String.capitalize(dependency.event_type)}#{event_reference} for #{dependency.source_label} #{dependency.source_identifier} (#{status})"
-      end)
-
-    "Cannot send yet. Waiting for: #{details}."
+      true ->
+        send_pending_batch(socket, organization, id)
+    end
   end
+
+  defp send_pending_batch(socket, organization, id) do
+    case Map.fetch(socket.assigns.batch_pending_counts, id) do
+      {:ok, count} when is_integer(count) and count > 0 ->
+        SubmissionWorker.enqueue_now_for_batch(organization.id, String.to_integer(id))
+
+        {:noreply,
+         socket
+         |> reload()
+         |> assign(:confirm_action, nil)
+         |> put_flash(
+           :info,
+           "Sending #{count} pending event#{if count == 1, do: "", else: "s"} for this batch to PPB now."
+         )}
+
+      _other ->
+        {:noreply, put_flash(socket, :error, "This batch has no pending events to send.")}
+    end
+  end
+
+  defp missing_key_message, do: "Add your PPB TNT API key before sending EPCIS events."
 
   defp tnt_keys_missing?(organization),
     do: not Organizations.epcis_api_key_configured?(organization, "manufacturer")
 
-  defp api_keys_path(%{assigns: %{epcis_portal: :organization}}), do: ~p"/org/api-keys"
-  defp api_keys_path(_socket), do: ~p"/manufacturer/api-keys"
+  defp api_keys_path(%{assigns: %{epcis_portal: :organization}}),
+    do: ~p"/org/settings?tab=integrations"
+
+  defp api_keys_path(_socket), do: ~p"/manufacturer/settings?tab=integrations"
 
   defp reload(socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -251,19 +139,48 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     events =
       organization_id
       |> Outbox.list_events(limit: 200, tier: "manufacturer")
-      |> filter_events(socket.assigns.selected_status)
-      |> filter_by_search(socket.assigns.search_query)
+
+    events_by_batch = Enum.group_by(events, & &1.manufacturer_batch_id)
+
+    batch_ids =
+      events
+      |> Enum.map(& &1.manufacturer_batch_id)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    batches =
+      organization_id
+      |> Manufacturing.list_batches_for_epcis(batch_ids)
+      |> filter_batches_by_search(socket.assigns.search_query)
+      |> Enum.map(fn row ->
+        batch_events = Map.get(events_by_batch, row.id, [])
+
+        %{
+          id: row.id,
+          batch_no: row.batch_no,
+          product_name: row.product_name,
+          gtin: row.gtin,
+          events: batch_events,
+          pending_count: Enum.count(batch_events, &(&1.status == "pending"))
+        }
+      end)
 
     socket
     |> assign(:organization, organization)
     |> assign(:tnt_keys_missing?, tnt_keys_missing?(organization))
+    |> assign(:paused?, Organizations.epcis_tier_paused?(organization, "manufacturer"))
     |> assign(:api_keys_path, api_keys_path(socket))
     |> assign(:submission_enabled?, Client.enabled?())
-    |> assign(:queue_halted?, Outbox.halted?(organization_id))
+    |> assign(:paused_tiers, paused_tiers(organization, ["manufacturer"]))
+    |> assign(:batch_index, Map.new(batches, &{to_string(&1.id), &1.batch_no}))
+    |> assign(:batch_pending_counts, Map.new(batches, &{to_string(&1.id), &1.pending_count}))
     |> assign(:status_counts, status_counts(organization_id))
     |> assign(:site_names, site_names_by_gln(organization_id))
-    |> stream(:events, events, reset: true)
+    |> stream(:batches, batches, reset: true)
   end
+
+  defp paused_tiers(organization, tiers),
+    do: Enum.filter(tiers, &Organizations.epcis_tier_paused?(organization, &1))
 
   defp site_names_by_gln(organization_id) do
     organization_id
@@ -271,16 +188,14 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     |> Map.new(&{&1.gln, &1.name})
   end
 
-  defp filter_by_search(events, query) when is_binary(query) do
+  defp filter_batches_by_search(batches, query) when is_binary(query) do
     query = query |> String.trim() |> String.downcase()
 
     if query == "" do
-      events
+      batches
     else
-      Enum.filter(events, fn event ->
-        String.contains?(String.downcase(event.event_type), query) or
-          String.contains?(String.downcase(event.event_id), query) or
-          String.contains?(String.downcase(short_id(event.event_id)), query)
+      Enum.filter(batches, fn batch ->
+        String.contains?(String.downcase(batch.batch_no || ""), query)
       end)
     end
   end
@@ -288,43 +203,38 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   defp status_counts(organization_id) do
     counts = Outbox.count_by_status(organization_id, tier: "manufacturer")
 
-    Map.merge(
-      %{
-        "pending" => 0,
-        "blocked" => 0,
-        "accepted" => 0,
-        "warning" => 0,
-        "rejected" => 0,
-        "dead" => 0
-      },
-      counts
+    counts
+    |> Map.take(["pending", "accepted", "warning", "rejected", "dead"])
+    |> then(
+      &Map.merge(
+        %{
+          "pending" => 0,
+          "accepted" => 0,
+          "warning" => 0,
+          "rejected" => 0,
+          "dead" => 0
+        },
+        &1
+      )
     )
   end
 
-  defp filter_events(events, "all"), do: events
-  defp filter_events(events, status), do: Enum.filter(events, &(&1.status == status))
-
-  defp short_id(event_id), do: String.slice(event_id, -8, 8)
-
   def render(%{epcis_portal: :organization} = assigns) do
     ~H"""
-    <Layouts.org_shell
-      table_search
-      flash={@flash}
-      current_scope={@current_scope}
-      current_path={@epcis_path}
-    >
-      <.epcis_body
-        empty_copy="Generate serials or create an SSCC and its events will appear here."
-        organization={@organization}
+    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={@epcis_path}>
+      <:search>
+        <.manufacturer_batch_search search_query={@search_query} />
+      </:search>
+
+      <.manufacturer_epcis_body
+        empty_copy="Generate serials or complete a batch and its events will appear here."
         status_counts={@status_counts}
-        selected_status={@selected_status}
-        search_query={@search_query}
         submission_enabled?={@submission_enabled?}
-        queue_halted?={@queue_halted?}
+        paused_tiers={@paused_tiers}
+        paused?={@paused?}
         tnt_keys_missing?={@tnt_keys_missing?}
         api_keys_path={@api_keys_path}
-        streams={@streams}
+        batches={@streams.batches}
         site_names={@site_names}
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}
@@ -337,22 +247,23 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
-      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={@epcis_path}
     >
-      <.epcis_body
-        empty_copy="Generate serials or create an SSCC and its events will appear here."
-        organization={@organization}
+      <:search>
+        <.manufacturer_batch_search search_query={@search_query} />
+      </:search>
+
+      <.manufacturer_epcis_body
+        empty_copy="Generate serials or complete a batch and their events will appear here."
         status_counts={@status_counts}
-        selected_status={@selected_status}
-        search_query={@search_query}
         submission_enabled?={@submission_enabled?}
-        queue_halted?={@queue_halted?}
+        paused_tiers={@paused_tiers}
+        paused?={@paused?}
         tnt_keys_missing?={@tnt_keys_missing?}
         api_keys_path={@api_keys_path}
-        streams={@streams}
+        batches={@streams.batches}
         site_names={@site_names}
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}

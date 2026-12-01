@@ -8,6 +8,8 @@ defmodule ThamaniDawa.Distributor.MobileUser do
   use Ecto.Schema
   import Ecto.Changeset
 
+  alias ThamaniDawa.Authorization.Catalog
+
   @type t :: %__MODULE__{}
 
   schema "distributor_mobile_users" do
@@ -20,6 +22,7 @@ defmodule ThamaniDawa.Distributor.MobileUser do
     field :failed_attempts, :integer, default: 0
     field :locked_until, :utc_datetime
     field :last_login_at, :utc_datetime
+    field :capabilities, {:array, :string}, default: []
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :site, ThamaniDawa.Sites.Site
@@ -31,11 +34,18 @@ defmodule ThamaniDawa.Distributor.MobileUser do
   @doc "Changeset for the details a portal administrator can edit."
   def changeset(mobile_user, attrs) do
     mobile_user
-    |> cast(attrs, [:name, :username, :email, :phone, :site_id])
+    |> cast(attrs, [:name, :username, :email, :phone, :site_id, :capabilities])
     |> update_change(:name, &trim/1)
     |> update_change(:username, &normalize_username/1)
     |> update_change(:email, &trim/1)
+    |> update_change(:capabilities, fn capabilities ->
+      capabilities
+      |> List.wrap()
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.map(&Catalog.key_string/1)
+    end)
     |> validate_required([:name, :username, :email])
+    |> validate_capabilities()
     |> validate_length(:username, min: 3, max: 40)
     |> validate_format(:phone, ~r/^(?=.*\d)\+?[0-9 ()-]+$/,
       message:
@@ -49,6 +59,21 @@ defmodule ThamaniDawa.Distributor.MobileUser do
     )
     |> unique_constraint(:username, message: "is already taken")
     |> foreign_key_constraint(:site_id)
+  end
+
+  defp validate_capabilities(changeset) do
+    capabilities = get_field(changeset, :capabilities) || []
+
+    cond do
+      capabilities == [] ->
+        add_error(changeset, :capabilities, "select at least one permission")
+
+      Enum.all?(capabilities, &(Catalog.normalize(&1) != nil)) ->
+        changeset
+
+      true ->
+        add_error(changeset, :capabilities, "contains an unknown permission")
+    end
   end
 
   defp trim(value) when is_binary(value), do: String.trim(value)

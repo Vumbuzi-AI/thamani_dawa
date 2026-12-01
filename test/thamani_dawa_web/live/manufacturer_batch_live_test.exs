@@ -1,0 +1,413 @@
+defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
+  use ThamaniDawaWeb.ConnCase, async: false
+
+  import Phoenix.LiveViewTest
+  import ThamaniDawa.ManufacturerFixtures
+
+  alias Ecto.UUID
+  alias ThamaniDawa.AccountsFixtures
+  alias ThamaniDawa.GS1.Sscc
+  alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.GenerationOperation
+  alias ThamaniDawa.Manufacturing.Serial
+  alias ThamaniDawa.Organizations
+  alias ThamaniDawa.Repo
+
+  setup %{conn: conn} do
+    organization = manufacturer_organization_fixture()
+    site = manufacturing_site_fixture(organization.id)
+
+    product = manufacturer_product_fixture(organization.id, %{name: "Amoxicillin 500mg"})
+
+    batch =
+      manufacturer_batch_fixture(organization.id, product.id, %{
+        batch_no: "BATCH-1",
+        from_gln: site.gln,
+        pack_quantity: 2,
+        packs_per_shipper: 2
+      })
+
+    %{
+      conn: conn,
+      organization: organization,
+      site: site,
+      product: product,
+      batch: batch
+    }
+  end
+
+  test "shows the lifecycle, figures and primary action", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    complete_operation(organization, product, batch)
+    create_serials(organization, product, batch, [{"BATCH-S1", "available"}])
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+
+    assert has_element?(view, "#batch-lifecycle", "Ready to pack")
+    refute has_element?(view, "#batch-progress")
+    assert has_element?(view, "#batch-tab-overview.is-active")
+    assert has_element?(view, "#batch-more")
+    assert has_element?(view, "#batch-next-title", "Pack 1 serial into shippers")
+    assert has_element?(view, "#batch-progress-packed", "0 of 1 packed")
+    assert has_element?(view, "#batch-progress-left", "1 left to pack")
+    assert has_element?(view, "#batch-ppb-line", "not reported yet")
+    assert has_element?(view, "#batch-primary-action", "Create shippers")
+    assert has_element?(view, "#batch-declare-damaged")
+    assert has_element?(view, "#batch-print-labels")
+  end
+
+  test "tabs switch through the URL and the More menu opens in place", %{
+    conn: conn,
+    organization: organization,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+    return_to = URI.encode_www_form("/manufacturer/inventory?tab=batches")
+
+    view |> element("#batch-tab-shippers") |> render_click()
+    assert_patch(view, "/manufacturer/batches/#{batch.id}?tab=shippers&return_to=#{return_to}")
+    assert has_element?(view, "#batch-tab-shippers.is-active")
+    assert has_element?(view, "#batch-shippers")
+
+    view |> element("#batch-tab-serials") |> render_click()
+    assert_patch(view, "/manufacturer/batches/#{batch.id}?tab=serials&return_to=#{return_to}")
+    assert has_element?(view, "#batch-tab-serials.is-active")
+    assert has_element?(view, "#batch-serial-rows")
+
+    view |> element("#batch-tab-pallets") |> render_click()
+    assert_patch(view, "/manufacturer/batches/#{batch.id}?tab=pallets&return_to=#{return_to}")
+    assert has_element?(view, "#batch-pallets-empty")
+
+    view |> element("#batch-tab-reporting") |> render_click()
+    assert_patch(view, "/manufacturer/batches/#{batch.id}?tab=reporting&return_to=#{return_to}")
+    assert has_element?(view, "#batch-tab-reporting.is-active")
+    assert has_element?(view, "#batch-reporting")
+    assert has_element?(view, "#batch-reporting-status.is-before")
+    assert has_element?(view, "#batch-reporting-preview")
+
+    view |> element("#batch-more") |> render_click()
+    assert has_element?(view, "#batch-more-menu:not(.hidden)")
+    assert has_element?(view, "#batch-print-labels")
+  end
+
+  test "serials tab lists every serial and filters by state", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    complete_operation(organization, product, batch)
+
+    create_serials(organization, product, batch, [
+      {"BATCH-A1", "available"},
+      {"BATCH-D9", "damaged"}
+    ])
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
+
+    assert has_element?(view, "#batch-serial-rows tr", "BATCH-A1")
+    assert has_element?(view, "#batch-serial-rows tr", "BATCH-D9")
+    assert has_element?(view, "#batch-serial-filter-damaged")
+    refute has_element?(view, "#batch-serial-filter-unused")
+
+    view |> element("#batch-serial-filter-not_packed") |> render_click()
+    assert has_element?(view, "#batch-serial-rows tr", "BATCH-A1")
+    refute has_element?(view, "#batch-serial-rows tr", "BATCH-D9")
+
+    view |> element("#batch-serial-filter-all") |> render_click()
+    view |> element("#batch-serial-search") |> render_change(%{"search" => "d9"})
+    assert has_element?(view, "#batch-serial-rows tr", "BATCH-D9")
+    refute has_element?(view, "#batch-serial-rows tr", "BATCH-A1")
+  end
+
+  test "an admin can review and complete a ready batch", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_admin(conn, organization, nil)
+    complete_operation(organization, product, batch)
+
+    create_serials(organization, product, batch, [
+      {"BATCH-D1", "damaged"},
+      {"BATCH-U1", "unused"}
+    ])
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+
+    view |> element("#batch-primary-action") |> render_click()
+
+    assert has_element?(view, "#batch-complete-modal")
+    assert has_element?(view, "#batch-complete-confirm")
+    refute has_element?(view, "#batch-complete-blockers")
+
+    view |> element("#batch-complete-confirm") |> render_click()
+
+    assert has_element?(view, "#batch-lifecycle", "Completed")
+    refute has_element?(view, "#batch-complete-modal")
+  end
+
+  test "print-now batch gates completion behind packing confirmation", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_admin(conn, organization, nil)
+    complete_operation(organization, product, batch)
+    create_serials(organization, product, batch, [{"BATCH-P1", "damaged"}])
+    _shipper = completed_shipper(organization, product, batch)
+    batch = enable_print_now(batch, 1)
+
+    assert Manufacturing.batch_stage(organization.id, batch.id) ==
+             :ready_to_confirm_packing
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+
+    assert has_element?(view, "#batch-lifecycle", "Awaiting packing")
+    assert has_element?(view, "#batch-progress-packed", "shippers checked")
+    assert has_element?(view, "#batch-primary-action", "Scan shippers")
+
+    view |> element("#batch-mark-packing-done") |> render_click()
+
+    assert has_element?(view, "#batch-packing-modal")
+    assert has_element?(view, "#batch-packing-confirm")
+
+    view |> element("#batch-packing-confirm") |> render_click()
+
+    assert has_element?(view, "#batch-primary-action", "Complete batch")
+    assert has_element?(view, "#batch-progress-packed", "packed")
+    refute has_element?(view, "#batch-progress-packed", "shippers checked")
+    assert Manufacturing.get_batch!(organization.id, batch.id).packing_confirmed_at
+  end
+
+  test "shows complete blockers when the batch changes before confirmation", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_admin(conn, organization, nil)
+    complete_operation(organization, product, batch)
+    create_serials(organization, product, batch, [{"BATCH-D2", "damaged"}])
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+
+    view |> element("#batch-primary-action") |> render_click()
+    create_serials(organization, product, batch, [{"BATCH-LATE", "available"}])
+
+    view |> element("#batch-complete-confirm") |> render_click()
+
+    assert has_element?(view, "#batch-complete-blockers")
+    assert has_element?(view, "#batch-complete-blocker-1")
+    refute has_element?(view, "#batch-complete-confirm")
+  end
+
+  test "operators do not see the complete batch action", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    complete_operation(organization, product, batch)
+    create_serials(organization, product, batch, [{"BATCH-D3", "damaged"}])
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+
+    assert has_element?(view, "#batch-lifecycle", "Ready to complete")
+    refute has_element?(view, "#batch-primary-action")
+  end
+
+  test "shows the paused reporting banner without an API key link for operators", %{
+    conn: conn,
+    organization: organization,
+    site: site,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, site)
+    {:ok, _organization} = Organizations.pause_epcis_tier(organization, "manufacturer", "bad key")
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+    assert has_element?(view, "#batch-ppb-line", "reporting paused")
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=reporting")
+
+    assert has_element?(view, "#batch-reporting-paused")
+    refute has_element?(view, "#batch-reporting-paused a")
+    assert has_element?(view, "#batch-reporting-status", "Reporting paused")
+  end
+
+  test "accepts a scan, shows an in-shipper error and confirms once", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+
+    create_serials(organization, product, batch, [
+      {"DECLARE-1", "available"},
+      {"DECLARE-2", "available"}
+    ])
+
+    {:ok, shipper} =
+      Manufacturing.create_manual_sscc(organization.id, nil, %{
+        "code" => "100000000000000001",
+        "gtin" => product.gtin,
+        "batch" => batch.batch_no,
+        "count_of_trade_items" => 1,
+        "status" => "available"
+      })
+
+    declare_2 =
+      Repo.get_by!(Serial, organization_id: organization.id, serial: "DECLARE-2")
+
+    {:ok, _serial} =
+      declare_2
+      |> Ecto.Changeset.change(manufacturer_shipper_sscc_id: shipper.id)
+      |> Repo.update()
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}/declare/damaged")
+
+    view
+    |> form("#declare-scan-form", scan: %{serial: "DECLARE-1"})
+    |> render_change()
+
+    assert has_element?(view, "#declare-accepted-DECLARE-1")
+    assert has_element?(view, "#declare-pending-count", "1 selected")
+
+    view
+    |> form("#declare-scan-form", scan: %{serial: "DECLARE-2"})
+    |> render_change()
+
+    assert has_element?(view, "#declare-error-1", shipper.code)
+    refute has_element?(view, "#declare-accepted-DECLARE-2")
+
+    batch_path = ~p"/manufacturer/batches/#{batch.id}"
+
+    view
+    |> form("#declare-confirm-form", declaration: %{note: "broken"})
+    |> render_submit()
+
+    assert_redirect(view, batch_path)
+
+    assert Repo.get_by!(Serial, organization_id: organization.id, serial: "DECLARE-1").status ==
+             "damaged"
+  end
+
+  test "a completed batch closes the declaration page", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    create_serials(organization, product, batch, [{"DECLARE-3", "available"}])
+
+    {:ok, _batch} =
+      batch
+      |> Ecto.Changeset.change(manufacturing_completed_at: DateTime.utc_now(:second))
+      |> Repo.update()
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}/declare/unused")
+
+    assert has_element?(view, "#declare-completed")
+    assert has_element?(view, ~s(#declare-scan:disabled))
+    assert has_element?(view, "#declare-confirm:disabled")
+  end
+
+  defp log_in_admin(conn, organization, site) do
+    site = site || manufacturing_site_fixture(organization.id)
+    site_id = if is_struct(site), do: site.id, else: site
+
+    user =
+      AccountsFixtures.staff_fixture(%{
+        organization_id: organization.id,
+        site_ids: [site_id],
+        roles: [:admin, :manufacturer]
+      })
+
+    conn |> init_test_session(%{}) |> log_in_user(user)
+  end
+
+  defp log_in_operator(conn, organization, site) do
+    site_id = site || manufacturing_site_fixture(organization.id)
+    site_id = if is_struct(site_id), do: site_id.id, else: site_id
+
+    user =
+      manufacturer_user_fixture(%{
+        organization_id: organization.id,
+        site_id: site_id
+      })
+
+    conn |> init_test_session(%{}) |> log_in_user(user)
+  end
+
+  defp enable_print_now(batch, expected_shipper_count) do
+    batch
+    |> Ecto.Changeset.change(
+      shipper_labels_requested: true,
+      expected_shipper_count: expected_shipper_count
+    )
+    |> Repo.update!()
+  end
+
+  defp completed_shipper(organization, product, batch) do
+    body =
+      "06160000" <>
+        String.pad_leading(Integer.to_string(System.unique_integer([:positive])), 9, "0")
+
+    code = body <> Integer.to_string(Sscc.mod10_check_digit(body))
+
+    {:ok, shipper} =
+      Manufacturing.create_manual_sscc(organization.id, nil, %{
+        code: code,
+        gtin: product.gtin,
+        batch: batch.batch_no,
+        count_of_trade_items: 1,
+        status: "completed"
+      })
+
+    {:ok, _link} = Manufacturing.add_batch_to_sscc(organization.id, shipper.id, batch.id)
+    shipper
+  end
+
+  defp complete_operation(organization, product, batch) do
+    %GenerationOperation{
+      organization_id: organization.id,
+      manufacturer_product_id: product.id,
+      manufacturer_batch_id: batch.id,
+      operation_key: UUID.generate(),
+      serial_quantity: 2,
+      sscc_quantity: 0,
+      status: "completed",
+      serial_allocation_status: "completed",
+      sscc_allocation_status: "not_required",
+      create_shippers: false,
+      serials_allocated_at: DateTime.utc_now(:second)
+    }
+    |> Repo.insert!()
+  end
+
+  defp create_serials(organization, product, batch, entries) do
+    Enum.each(entries, fn {value, status} ->
+      %Serial{
+        organization_id: organization.id,
+        manufacturer_product_id: product.id,
+        manufacturer_batch_id: batch.id,
+        serial: value,
+        status: status
+      }
+      |> Repo.insert!()
+    end)
+  end
+end

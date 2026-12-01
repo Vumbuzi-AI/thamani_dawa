@@ -18,6 +18,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Review do
     scope = socket.assigns.current_scope
 
     case Manufacturing.approve_aggregation(
+           scope,
            scope.organization_id,
            scope.user,
            socket.assigns.aggregation.id
@@ -64,6 +65,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Review do
     scope = socket.assigns.current_scope
 
     case Manufacturing.reject_aggregation(
+           scope,
            scope.organization_id,
            scope.user,
            socket.assigns.aggregation.id,

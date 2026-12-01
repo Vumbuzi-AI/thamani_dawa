@@ -10,7 +10,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
 
   @batch_sorts ~w(newest oldest expiry_soonest expiry_latest)
   @pallet_sorts ~w(newest oldest)
-  @batch_statuses ~w(all ready_to_pack packing_in_progress packed)
+  @batch_statuses ~w(all generating ready_to_pack packing ready_to_complete completed needs_attention)
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -62,6 +62,12 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   end
 
   def handle_event("set_filter", _params, socket), do: {:noreply, socket}
+
+  def handle_event("open_batch", %{"id" => id}, socket) do
+    {:noreply, push_navigate(socket, to: ~p"/manufacturer/batches/#{id}")}
+  end
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   def render(assigns) do
     ~H"""
@@ -136,13 +142,6 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
             >
               <:icon><.td_icon name="barcode" /></:icon>
             </.td_glance_cell>
-            <.td_glance_cell
-              value={to_string(@summary.unpacked_serials)}
-              caption="Unpacked serials"
-              tone="warning"
-            >
-              <:icon><.td_icon name="package" /></:icon>
-            </.td_glance_cell>
             <.td_glance_cell value={to_string(@summary.shippers)} caption="Shippers" tone="success">
               <:icon><.td_icon name="package" /></:icon>
             </.td_glance_cell>
@@ -168,49 +167,65 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   defp batches_table(assigns) do
     ~H"""
     <section id="inventory-batches" class="td-card">
-      <.td_data_table
-        id="inventory-batches-table"
-        rows={@rows}
-        row_id={fn row -> "inventory-batch-#{row.batch.id}" end}
-      >
-        <:col :let={row} label="Product">
-          <div class="td-stack-sm">
-            <div class="font-medium text-td-ink">{row.product.name}</div>
-            <div class="td-mono">{row.product.gtin}</div>
-          </div>
-        </:col>
-        <:col :let={row} label="Batch">
-          <.link
-            id={"inventory-batch-serials-#{row.batch.id}"}
-            class="td-mono td-table-link"
-            navigate={
-              ~p"/manufacturer/products/#{row.product.gtin}/serials?#{%{batch: row.batch.batch_no}}"
-            }
-          >
-            {row.batch.batch_no}
-          </.link>
-        </:col>
-        <:col :let={row} label="Production">
-          {ThamaniDawaWeb.TimeFormat.date(row.batch.production_date)}
-        </:col>
-        <:col :let={row} label="Expiry">
-          {ThamaniDawaWeb.TimeFormat.date(row.batch.expiry_date)}
-        </:col>
-        <:col :let={row} label="Generated">{row.generated_count}</:col>
-        <:col :let={row} label="Packed">{row.packed_count}</:col>
-        <:col :let={row} label="Unpacked">{max(row.generated_count - row.packed_count, 0)}</:col>
-        <:col :let={row} label="Status">
-          <.td_badge tone={batch_status_tone(row)} label={batch_status_label(row)} />
-        </:col>
-        <:action :let={row}>
-          <.td_button
-            id={"inventory-batch-action-#{row.batch.id}"}
-            variant="secondary"
-            label={batch_action_label(row)}
-            navigate={~p"/manufacturer/aggregations/batches/#{row.batch.id}/prepare"}
-          />
-        </:action>
-      </.td_data_table>
+      <div id="inventory-batches-table" class="td-table">
+        <table class="td-rows is-static">
+          <thead>
+            <tr>
+              <th>Batch</th>
+              <th>Product</th>
+              <th>GTIN</th>
+              <th>Production</th>
+              <th>Expiry</th>
+              <th>Generated</th>
+              <th>Packed</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              :for={row <- @rows}
+              id={"inventory-batch-#{row.batch.id}"}
+              phx-click="open_batch"
+              phx-value-id={row.batch.id}
+            >
+              <td>
+                <.link
+                  id={"inventory-batch-serials-#{row.batch.id}"}
+                  class="td-table-link"
+                  navigate={~p"/manufacturer/batches/#{row.batch.id}"}
+                >
+                  <span class="td-mono font-medium text-td-ink">{row.batch.batch_no}</span>
+                </.link>
+              </td>
+              <td>
+                <.link
+                  id={"inventory-batch-product-#{row.batch.id}"}
+                  class="td-table-link"
+                  navigate={~p"/manufacturer/batches/#{row.batch.id}"}
+                >
+                  <span>{row.product.name}</span>
+                </.link>
+              </td>
+              <td id={"inventory-batch-gtin-#{row.batch.id}"} class="td-mono">{row.product.gtin}</td>
+              <td>{ThamaniDawaWeb.TimeFormat.date(row.batch.production_date)}</td>
+              <td>{ThamaniDawaWeb.TimeFormat.date(row.batch.expiry_date)}</td>
+              <td>{row.generated_count}</td>
+              <td>{row.packed_count}</td>
+              <td>
+                <span id={"inventory-batch-lifecycle-#{row.batch.id}"}>
+                  <.td_badge
+                    tone={lifecycle_tone(row.lifecycle)}
+                    label={lifecycle_label(row.lifecycle)}
+                  />
+                </span>
+                <span :if={row.needs_attention?} id={"inventory-batch-attention-#{row.batch.id}"}>
+                  <.td_badge tone="warning" label="Needs attention" />
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
       <.td_empty
         :if={@rows == []}
         icon="stack"
@@ -257,10 +272,10 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
           </.link>
         </:col>
         <:col :let={row} label="Product">
-          <div class="td-stack-sm">
-            <div class="font-medium text-td-ink">{row.product_name || "Unknown product"}</div>
-            <div :if={row.product_gtin} class="td-mono">{row.product_gtin}</div>
-          </div>
+          <span class="font-medium text-td-ink">{row.product_name || "Unknown product"}</span>
+        </:col>
+        <:col :let={row} label="GTIN">
+          <span class="td-mono">{row.product_gtin || "—"}</span>
         </:col>
         <:col :let={row} label="Batch">
           <.link
@@ -386,28 +401,32 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   end
 
   defp matches_batch_status?(_row, "all"), do: true
-  defp matches_batch_status?(row, "ready_to_pack"), do: batch_status(row) == :ready_to_pack
-
-  defp matches_batch_status?(row, "packing_in_progress"),
-    do: batch_status(row) == :packing_in_progress
-
-  defp matches_batch_status?(row, "packed"), do: batch_status(row) == :packed
-  defp matches_batch_status?(_row, _), do: true
+  defp matches_batch_status?(row, "needs_attention"), do: row.needs_attention?
+  defp matches_batch_status?(row, status), do: Atom.to_string(row.lifecycle) == status
 
   defp sort_batches(rows, "oldest"),
-    do: Enum.sort_by(rows, &{&1.batch.inserted_at, &1.batch.id})
+    do: Enum.sort_by(rows, &{time_key(&1.batch.inserted_at), &1.batch.id})
 
   defp sort_batches(rows, "expiry_soonest"),
-    do: Enum.sort_by(rows, &{&1.batch.expiry_date, &1.batch.id})
+    do: Enum.sort_by(rows, &{date_key(&1.batch.expiry_date), &1.batch.id})
 
   defp sort_batches(rows, "expiry_latest"),
-    do: Enum.sort_by(rows, &{&1.batch.expiry_date, &1.batch.id}, :desc)
+    do: Enum.sort_by(rows, &{date_key(&1.batch.expiry_date), &1.batch.id}, :desc)
 
   defp sort_batches(rows, _),
-    do: Enum.sort_by(rows, &{&1.batch.inserted_at, &1.batch.id}, :desc)
+    do: Enum.sort_by(rows, &{time_key(&1.batch.inserted_at), &1.batch.id}, :desc)
 
-  defp sort_rows(rows, "oldest"), do: Enum.sort_by(rows, &{inserted_at(&1), row_id(&1)})
-  defp sort_rows(rows, _), do: Enum.sort_by(rows, &{inserted_at(&1), row_id(&1)}, :desc)
+  defp sort_rows(rows, "oldest"),
+    do: Enum.sort_by(rows, &{time_key(inserted_at(&1)), row_id(&1)})
+
+  defp sort_rows(rows, _),
+    do: Enum.sort_by(rows, &{time_key(inserted_at(&1)), row_id(&1)}, :desc)
+
+  defp time_key(%DateTime{} = value), do: DateTime.to_unix(value, :microsecond)
+  defp time_key(%NaiveDateTime{} = value), do: NaiveDateTime.to_gregorian_seconds(value)
+
+  defp date_key(nil), do: nil
+  defp date_key(%Date{} = value), do: Date.to_gregorian_days(value)
 
   defp inserted_at(%{shipper: shipper}), do: shipper.inserted_at
   defp inserted_at(%{pallet: pallet}), do: pallet.inserted_at
@@ -417,54 +436,28 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
 
   defp summary(batch_rows, shipper_rows, pallet_rows) do
     generated = Enum.reduce(batch_rows, 0, fn row, acc -> acc + row.generated_count end)
-    packed = Enum.reduce(batch_rows, 0, fn row, acc -> acc + row.packed_count end)
 
     %{
       batches: length(batch_rows),
       generated_serials: generated,
-      unpacked_serials: max(generated - packed, 0),
       shippers: length(shipper_rows),
       pallets: length(pallet_rows)
     }
   end
 
-  defp batch_status(row) do
-    generated = row.generated_count
-    packed = row.packed_count
+  defp lifecycle_label(:generating), do: "Generating"
+  defp lifecycle_label(:ready_to_pack), do: "Ready to pack"
+  defp lifecycle_label(:packing), do: "Packing"
+  defp lifecycle_label(:ready_to_complete), do: "Ready to complete"
+  defp lifecycle_label(:completed), do: "Completed"
 
-    cond do
-      generated > 0 and packed >= generated -> :packed
-      packed > 0 -> :packing_in_progress
-      true -> :ready_to_pack
-    end
-  end
-
-  defp batch_status_label(row) do
-    case batch_status(row) do
-      :packed -> "Packed"
-      :packing_in_progress -> "Packing in progress"
-      :ready_to_pack -> "Ready to pack"
-    end
-  end
-
-  defp batch_status_tone(row) do
-    case batch_status(row) do
-      :packed -> "success"
-      :packing_in_progress -> "warning"
-      :ready_to_pack -> "info"
-    end
-  end
-
-  defp batch_action_label(row) do
-    case batch_status(row) do
-      :packed -> "View shippers"
-      :packing_in_progress -> "Continue packing"
-      :ready_to_pack -> "Create shippers"
-    end
-  end
+  defp lifecycle_tone(:generating), do: "info"
+  defp lifecycle_tone(:ready_to_pack), do: "info"
+  defp lifecycle_tone(:packing), do: "warning"
+  defp lifecycle_tone(:ready_to_complete), do: "success"
+  defp lifecycle_tone(:completed), do: "success"
 
   defp shipper_status_tone("available"), do: "info"
-  defp shipper_status_tone("assigned"), do: "neutral"
   defp shipper_status_tone("awaiting_verification"), do: "warning"
   defp shipper_status_tone("completed"), do: "success"
   defp shipper_status_tone("in_transit"), do: "success"
@@ -519,9 +512,12 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   defp batch_status_options do
     [
       {"all", "All statuses"},
+      {"generating", "Generating"},
       {"ready_to_pack", "Ready to pack"},
-      {"packing_in_progress", "Packing in progress"},
-      {"packed", "Packed"}
+      {"packing", "Packing"},
+      {"ready_to_complete", "Ready to complete"},
+      {"completed", "Completed"},
+      {"needs_attention", "Needs attention"}
     ]
   end
 

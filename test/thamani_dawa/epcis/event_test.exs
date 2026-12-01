@@ -218,6 +218,14 @@ defmodule ThamaniDawa.Epcis.EventTest do
            ]
 
     assert [
+             %{"type" => "owning_party", "source" => source_party},
+             %{"type" => "location", "source" => source_location}
+           ] = event["sourceList"]
+
+    assert source_party == "urn:epc:id:sgln:0614141.00001.0"
+    assert source_location == source_party
+
+    assert [
              %{"type" => "owning_party", "destination" => destination},
              %{"type" => "location", "destination" => destination}
            ] = event["destinationList"]
@@ -303,6 +311,61 @@ defmodule ThamaniDawa.Epcis.EventTest do
     assert {:ok, event} = Event.commission(args)
     assert event["epcList"] == ["urn:epc:id:sgtin:6164005.005651.1001"]
     assert event["ilmd"] == %{"lotNumber" => "LOT-1001", "itemExpirationDate" => "2028-11-30"}
+  end
+
+  test "damaged builds a manufacturer inspection ObjectEvent with declared SGTINs" do
+    args = %{
+      event_id: @event_id,
+      event_time: @event_time,
+      org_prefix: @org_prefix,
+      biz_location_gln: @gln,
+      epcs: [
+        %{gtin: "00614141107346", serial: "1001"},
+        %{gtin: "00614141107346", serial: "1002"}
+      ]
+    }
+
+    assert {:ok, event} = Event.damaged(args)
+
+    assert event == %{
+             "type" => "ObjectEvent",
+             "eventID" => "urn:uuid:" <> @event_id,
+             "eventTime" => "2026-11-10T08:30:00Z",
+             "eventTimeZoneOffset" => "+03:00",
+             "epcList" => [
+               "urn:epc:id:sgtin:0614141.010734.1001",
+               "urn:epc:id:sgtin:0614141.010734.1002"
+             ],
+             "action" => "OBSERVE",
+             "bizStep" => "inspecting",
+             "disposition" => "damaged",
+             "readPoint" => %{"id" => "urn:epc:id:sgln:0614141.00001.0"},
+             "bizLocation" => %{"id" => "urn:epc:id:sgln:0614141.00001.0"}
+           }
+  end
+
+  test "damaged with no biz location names the field" do
+    args = %{
+      event_id: @event_id,
+      event_time: @event_time,
+      org_prefix: @org_prefix,
+      biz_location_gln: nil,
+      epcs: [%{gtin: "00614141107346", serial: "1001"}]
+    }
+
+    assert {:error, {:biz_location_gln, :missing}} = Event.damaged(args)
+  end
+
+  test "damaged with no declared serials is refused" do
+    args = %{
+      event_id: @event_id,
+      event_time: @event_time,
+      org_prefix: @org_prefix,
+      biz_location_gln: @gln,
+      epcs: []
+    }
+
+    assert {:error, :empty_event} = Event.damaged(args)
   end
 
   test "manufacturer pallet packing uses SSCC children and an active disposition" do

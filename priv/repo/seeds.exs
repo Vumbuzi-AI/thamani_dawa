@@ -2,9 +2,9 @@ alias ThamaniDawa.Accounts
 alias ThamaniDawa.Accounts.User
 alias ThamaniDawa.Batches
 alias ThamaniDawa.Batches.Batch
+alias ThamaniDawa.CustomerReturns
 alias ThamaniDawa.Distributor
 alias ThamaniDawa.Distributor.{Billing, MobileUser, Shipment}
-alias ThamaniDawa.CustomerReturns
 alias ThamaniDawa.GoodsReceipts
 alias ThamaniDawa.Gtin
 alias ThamaniDawa.InventoryDisposals
@@ -208,14 +208,10 @@ unless gs1_live? do
 
     @impl true
     def post_create_sscc(_params) do
-      body =
-        "0" <>
-          "6160001" <>
-          (System.unique_integer([:positive, :monotonic])
-           |> Kernel.+(System.os_time(:millisecond))
-           |> rem(1_000_000_000)
-           |> Integer.to_string()
-           |> String.pad_leading(9, "0"))
+      n = System.unique_integer([:positive, :monotonic]) + System.os_time(:millisecond)
+      n = rem(n, 1_000_000_000)
+      suffix = String.pad_leading(Integer.to_string(n), 9, "0")
+      body = "0" <> "6160001" <> suffix
 
       {:ok, body <> check_digit(body)}
     end
@@ -1521,13 +1517,19 @@ mobile_pin = "4321"
 mobile_user =
   case Repo.get_by(MobileUser, username: "packer.demo") do
     nil ->
+      preset_capabilities = ThamaniDawa.Authorization.Catalog.preset_capabilities(:packer_full)
+
+      packer_capabilities =
+        Enum.map(preset_capabilities, &ThamaniDawa.Authorization.Catalog.key_string/1)
+
       {:ok, created} =
         Distributor.create_mobile_user(organization_id, %{
           "name" => "Peter Packer",
           "username" => "packer.demo",
           "email" => "packer@gmail.com",
           "phone" => "0712000111",
-          "site_id" => warehouse_site.id
+          "site_id" => warehouse_site.id,
+          "capabilities" => packer_capabilities
         })
 
       created

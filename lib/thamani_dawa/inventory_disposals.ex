@@ -26,6 +26,8 @@ defmodule ThamaniDawa.InventoryDisposals do
 
   import Ecto.Query, warn: false
 
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Epcis
@@ -39,6 +41,66 @@ defmodule ThamaniDawa.InventoryDisposals do
     "approved" => [:approved],
     "rejected" => [:rejected]
   }
+
+  @doc false
+  def create_disposal(%Scope{} = scope, organization_id, attrs)
+      when scope.organization_id == organization_id do
+    kind = Map.get(attrs, :kind) || Map.get(attrs, "kind")
+
+    with :ok <- Authorization.authorize(scope, capability_for_kind(kind)) do
+      create_disposal(organization_id, attrs)
+    end
+  end
+
+  @doc false
+  def add_item(%Scope{} = scope, %InventoryDisposal{} = disposal, %Batch{} = batch, quantity)
+      when scope.organization_id == disposal.organization_id do
+    with :ok <- Authorization.authorize(scope, capability_for_kind(disposal.kind)) do
+      add_item(disposal, batch, quantity)
+    end
+  end
+
+  @doc false
+  def remove_item(%Scope{} = scope, %InventoryDisposalItem{} = item)
+      when scope.organization_id == item.organization_id do
+    parent = Repo.get!(InventoryDisposal, item.inventory_disposal_id)
+
+    with :ok <- Authorization.authorize(scope, capability_for_kind(parent.kind)) do
+      remove_item(item)
+    end
+  end
+
+  @doc false
+  def submit_disposal(%Scope{} = scope, organization_id, disposal_id, requester_id)
+      when scope.organization_id == organization_id do
+    with :ok <- authorize_disposal_id(scope, organization_id, disposal_id) do
+      submit_disposal(organization_id, disposal_id, requester_id)
+    end
+  end
+
+  @doc false
+  def approve_disposal(%Scope{} = scope, organization_id, disposal_id, admin_id)
+      when scope.organization_id == organization_id do
+    with :ok <- authorize_disposal_id(scope, organization_id, disposal_id) do
+      approve_disposal(organization_id, disposal_id, admin_id)
+    end
+  end
+
+  @doc false
+  def reject_disposal(%Scope{} = scope, organization_id, disposal_id, admin_id, rejection_reason)
+      when scope.organization_id == organization_id do
+    with :ok <- authorize_disposal_id(scope, organization_id, disposal_id) do
+      reject_disposal(organization_id, disposal_id, admin_id, rejection_reason)
+    end
+  end
+
+  @doc false
+  def reopen_disposal(%Scope{} = scope, organization_id, disposal_id, requester_id)
+      when scope.organization_id == organization_id do
+    with :ok <- authorize_disposal_id(scope, organization_id, disposal_id) do
+      reopen_disposal(organization_id, disposal_id, requester_id)
+    end
+  end
 
   @doc "The status tabs for a disposal queue, in display order."
   def tabs,
@@ -286,19 +348,26 @@ defmodule ThamaniDawa.InventoryDisposals do
   end
 
   defp record_disposal_status(batch, disposal) do
-    case disposal.kind do
-      :expiry ->
-        Epcis.record_batch_status(batch, "expired", "inspecting", "expired", nil, nil)
+    result =
+      case disposal.kind do
+        :expiry ->
+          Epcis.record_batch_status(batch, "expired", "inspecting", "expired", nil, nil)
 
-      :returned ->
-        Epcis.record_batch_status(
-          batch,
-          "returned",
-          "returning",
-          "returned",
-          "DISPOSAL-#{disposal.id}",
-          "return"
-        )
+        :returned ->
+          Epcis.record_batch_status(
+            batch,
+            "returned",
+            "returning",
+            "returned",
+            "DISPOSAL-#{disposal.id}",
+            "return"
+          )
+      end
+
+    case result do
+      {:ok, _event} -> :ok
+      {:error, reason} -> Repo.rollback(reason)
+      other -> Repo.rollback(other)
     end
   end
 
@@ -316,6 +385,7 @@ defmodule ThamaniDawa.InventoryDisposals do
     case result do
       {:ok, _batch} -> :ok
       {:error, reason} -> Repo.rollback(reason)
+      other -> Repo.rollback(other)
     end
   end
 
@@ -368,6 +438,20 @@ defmodule ThamaniDawa.InventoryDisposals do
         {:error, reason} -> Repo.rollback(reason)
       end
     end)
+  end
+
+  defp capability_for_kind(kind) when kind in [:returned, "returned"], do: :dist_returns
+  defp capability_for_kind(kind) when kind in [:expiry, "expiry"], do: :dist_disposals
+  defp capability_for_kind(_kind), do: :dist_returns
+
+  defp authorize_disposal_id(scope, organization_id, disposal_id) do
+    capability =
+      case Repo.get_by(InventoryDisposal, id: disposal_id, organization_id: organization_id) do
+        nil -> :dist_returns
+        %{kind: kind} -> capability_for_kind(kind)
+      end
+
+    Authorization.authorize(scope, capability)
   end
 
   defp lock_disposal(organization_id, disposal_id) do

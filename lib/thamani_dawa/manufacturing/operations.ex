@@ -9,6 +9,8 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
   import Ecto.Query, warn: false
 
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Epcis
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.GS1Decoder
@@ -30,6 +32,22 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   alias ThamaniDawa.Repo
 
   require Logger
+
+  @doc false
+  def prepare_generation(%Scope{} = scope, organization_id, product_id, attrs)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :mfg_serials_generate) do
+      prepare_generation(organization_id, product_id, attrs)
+    end
+  end
+
+  @doc false
+  def reconcile_serial_allocation(%Scope{} = scope, organization_id, operation_id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :mfg_reconcile) do
+      reconcile_serial_allocation(operation_id)
+    end
+  end
 
   @active_session_statuses ~w(scanning awaiting_sscc awaiting_label_verification)
 
@@ -1059,6 +1077,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   defp reconcile_generation_requests(operation) do
     case ThamaniDawa.Manufacturing.Generation.reconcile_operation(operation.id) do
       {:ok, %{result: result, operation: op}} -> {:ok, %{result: result, operation: op}}
+      {:ok, op} -> {:ok, %{result: :recovered, operation: op}}
       error -> error
     end
   end

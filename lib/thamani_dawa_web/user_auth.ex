@@ -13,6 +13,7 @@ defmodule ThamaniDawaWeb.UserAuth do
 
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawaWeb.Portals
 
   # The router imports this module, dragging it into the first wave of
@@ -41,6 +42,7 @@ defmodule ThamaniDawaWeb.UserAuth do
     conn
     |> renew_session()
     |> put_session(@user_token_key, token)
+    |> put_session(:live_socket_id, Accounts.user_disconnect_topic(user.id))
     |> configure_session(renew: true)
     |> write_remember_cookie(token, remember?)
   end
@@ -124,7 +126,7 @@ defmodule ThamaniDawaWeb.UserAuth do
       ThamaniDawa.Repo.clear_audit_actor()
     end
 
-    assign(conn, :current_scope, Scope.for_user(user))
+    assign(conn, :current_scope, Authorization.scope_for_user(user))
   end
 
   @doc """
@@ -387,6 +389,26 @@ defmodule ThamaniDawaWeb.UserAuth do
     end
   end
 
+  def on_mount({:require_cap, capability}, _params, _session, socket) do
+    scope = socket.assigns[:current_scope]
+
+    cond do
+      is_nil(scope) or is_nil(scope.user) ->
+        socket =
+          socket
+          |> Phoenix.LiveView.put_flash(:error, "You must log in to access this page.")
+          |> Phoenix.LiveView.redirect(to: ~p"/")
+
+        {:halt, socket}
+
+      Authorization.can?(scope, capability) ->
+        {:cont, Phoenix.Component.assign(socket, :required_cap, capability)}
+
+      true ->
+        {:halt, deny_capability(socket)}
+    end
+  end
+
   @doc """
   Whether the scope's organization operates as a distributor — the
   equivalent of ErpLive's "Healthcare Distributor" sector check. Demoting an
@@ -413,6 +435,22 @@ defmodule ThamaniDawaWeb.UserAuth do
     |> Phoenix.LiveView.redirect(to: Portals.default_path(scope))
   end
 
+  defp deny_capability(socket) do
+    scope = socket.assigns.current_scope
+
+    to =
+      if Portals.portal_access?(scope, :manufacturer) or
+           Portals.portal_access?(scope, :distributor) do
+        Portals.default_path(scope)
+      else
+        ~p"/"
+      end
+
+    socket
+    |> Phoenix.LiveView.put_flash(:error, "You don't have permission for that action.")
+    |> Phoenix.LiveView.redirect(to: to)
+  end
+
   defp scope_for_session(session) do
     token = session[@user_token_key]
 
@@ -424,7 +462,7 @@ defmodule ThamaniDawaWeb.UserAuth do
 
     if user, do: Accounts.touch_user_session(token)
 
-    Scope.for_user(user)
+    Authorization.scope_for_user(user)
   end
 
   defp set_audit_actor(%{assigns: %{current_scope: %{user: user}}} = socket)
@@ -436,15 +474,16 @@ defmodule ThamaniDawaWeb.UserAuth do
   defp set_audit_actor(socket), do: socket
 
   defp attach_session_guard(socket, session) do
-    if Phoenix.LiveView.connected?(socket) do
+    if Phoenix.LiveView.connected?(socket) and !socket.assigns[:session_guard_attached] do
       token = session[@user_token_key]
 
-      Phoenix.LiveView.attach_hook(
-        socket,
+      socket
+      |> Phoenix.LiveView.attach_hook(
         :enforce_session_timeout,
         :handle_event,
         &enforce_session_timeout(&1, &2, &3, token)
       )
+      |> Phoenix.Component.assign(:session_guard_attached, true)
     else
       socket
     end
@@ -462,9 +501,27 @@ defmodule ThamaniDawaWeb.UserAuth do
          |> Phoenix.LiveView.redirect(to: ~p"/")}
 
       user ->
-        Accounts.touch_user_session(token)
-        ThamaniDawa.Repo.put_audit_actor(user)
+        enforce_capability(socket, user, token)
+    end
+  end
+
+  defp enforce_capability(socket, user, token) do
+    Accounts.touch_user_session(token)
+    ThamaniDawa.Repo.put_audit_actor(user)
+
+    scope = Authorization.scope_for_user(user)
+    socket = Phoenix.Component.assign(socket, :current_scope, scope)
+
+    case socket.assigns[:required_cap] do
+      nil ->
         {:cont, socket}
+
+      capability ->
+        if Authorization.can?(scope, capability) do
+          {:cont, socket}
+        else
+          {:halt, deny_capability(socket)}
+        end
     end
   end
 end

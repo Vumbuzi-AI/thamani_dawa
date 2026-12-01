@@ -6,6 +6,7 @@ defmodule ThamaniDawa.DistributorFixtures do
   """
 
   alias ThamaniDawa.AccountsFixtures
+  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.Billing
@@ -101,8 +102,21 @@ defmodule ThamaniDawa.DistributorFixtures do
         "name" => "Packer #{unique}",
         "username" => "packer#{unique}",
         "email" => "packer#{unique}@example.com",
-        "phone" => "0712#{String.pad_leading(Integer.to_string(rem(unique, 1_000_000)), 6, "0")}"
+        "phone" => "0712#{String.pad_leading(Integer.to_string(rem(unique, 1_000_000)), 6, "0")}",
+        "capabilities" =>
+          Enum.map(Catalog.preset_capabilities(:packer_full), &Catalog.key_string/1)
       })
+
+    attrs =
+      if Map.has_key?(attrs, "capabilities") or Map.has_key?(attrs, :capabilities) do
+        attrs
+      else
+        Map.put(
+          attrs,
+          "capabilities",
+          Enum.map(Catalog.preset_capabilities(:packer_full), &Catalog.key_string/1)
+        )
+      end
 
     {:ok, mobile_user} = Distributor.create_mobile_user(organization_id, attrs)
     mobile_user

@@ -8,14 +8,15 @@ defmodule ThamaniDawa.Epcis.Client do
   never a platform-wide default — it is always the calling organization's
   own key (`Organizations.set_epcis_api_key/3`), passed in as
   `api_key_override`. An organization with no key saved for that tier never
-  reaches the Hub; `submit/3` returns `{:blocked, reason}` instead.
+  reaches the Hub; `submit/3` returns `{:paused, reason}` instead.
   Responses are classified for the submission worker:
 
     * `{:accepted, status, body}` — stored by the Hub (2xx)
     * `{:duplicate, status, body}` — 409; the event already made it
-    * `{:rejected, status, body}` — 400-level; never auto-retried
-    * `{:retry, reason}` — transient (429/5xx/transport); retried with backoff
-    * `{:blocked, reason}` — no API key configured for this org/tier; never submitted
+    * `{:rejected, status, body}` — hard 400-level reject; never auto-retried
+    * `{:retry, reason}` — transient (408/429/5xx/transport); retried with backoff
+    * `{:paused, reason}` — missing or refused API key (401/403); sending for
+      that tier stops until the key is replaced
 
   The real HTTP call sits behind the `submit_document/3` callback so tests
   swap it via the `:client` application env.
@@ -31,27 +32,59 @@ defmodule ThamaniDawa.Epcis.Client do
   def submit(payload, tier, api_key_override \\ nil)
       when is_map(payload) and is_binary(tier) do
     if blank?(api_key_override) do
-      {:blocked, "No EPCIS #{tier} API key configured for this organization."}
+      {:paused, "No EPCIS #{tier} API key configured for this organization."}
     else
       document = Document.wrap(payload)
-
-      case impl().submit_document(document, tier, api_key_override) do
-        {:ok, status, body} when status in 200..299 -> {:accepted, status, body}
-        {:ok, 409, body} -> {:duplicate, 409, body}
-        {:ok, status, body} when status in [408, 429] -> {:retry, {:http, status, body}}
-        {:ok, status, body} when status in 400..499 -> {:rejected, status, body}
-        {:ok, status, body} -> {:retry, {:http, status, body}}
-        {:error, reason} -> {:retry, reason}
-      end
+      result = impl().submit_document(document, tier, api_key_override)
+      classify_submission(result, tier)
     end
   end
 
-  defp blank?(value), do: value in [nil, ""]
+  @doc """
+  Checks a tier's API key by posting an empty document, which records
+  nothing. The Hub authenticates before it reads the body, so a body
+  rejection means the key was accepted.
+  """
+  def verify_key(tier, api_key) when is_binary(tier) and is_binary(api_key) do
+    case impl().submit_document(%{}, tier, api_key) do
+      {:ok, status, _body} when status in 200..299 or status in [400, 422] -> :ok
+      {:ok, 401, _body} -> {:error, :unauthorized}
+      {:ok, 403, _body} -> {:error, :forbidden}
+      _other -> {:error, :unavailable}
+    end
+  end
+
+  defp classify_submission({:ok, status, body}, _tier) when status in 200..299,
+    do: {:accepted, status, body}
+
+  defp classify_submission({:ok, 409, body}, _tier), do: {:duplicate, 409, body}
+
+  defp classify_submission({:ok, status, _body}, tier) when status in [401, 403],
+    do: {:paused, "PPB refused the #{tier} API key (HTTP #{status})."}
+
+  defp classify_submission({:ok, status, body}, _tier) when status in [408, 429],
+    do: {:retry, {:http, status, body}}
+
+  defp classify_submission({:ok, status, body}, _tier) when status in 400..499,
+    do: {:rejected, status, body}
+
+  defp classify_submission({:ok, status, body}, _tier), do: {:retry, {:http, status, body}}
+
+  defp classify_submission({:error, reason}, _tier), do: {:retry, reason}
+
+  defp blank?(value) when is_binary(value), do: String.trim(value) == ""
+  defp blank?(value), do: value in [nil, false]
 
   @behaviour __MODULE__
 
   @impl true
   def submit_document(document, tier, api_key_override) do
+    if blank?(config()[:base_url]),
+      do: {:error, :unconfigured},
+      else: post_document(document, tier, api_key_override)
+  end
+
+  defp post_document(document, tier, api_key_override) do
     creds = credentials(tier)
 
     request =

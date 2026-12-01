@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
 
   alias ThamaniDawa.InventoryDisposals
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -102,42 +103,69 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
   end
 
   def handle_event("approve", %{"id" => id}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    admin_id = socket.assigns.current_scope.user.id
+    scope = socket.assigns.current_scope
+    organization_id = scope.organization_id
+    admin_id = scope.user.id
+    disposal_id = String.to_integer(id)
+    disposal = InventoryDisposals.get_disposal!(organization_id, disposal_id)
 
-    case InventoryDisposals.approve_disposal(organization_id, String.to_integer(id), admin_id) do
-      {:ok, disposal} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Disposal approved. Batch quantities updated.")
-         |> stream_insert(:disposals, reloaded(organization_id, disposal.id))
-         |> push_patch(to: ~p"/org/disposals")}
+    if LiveAuthorization.can?(socket, disposal_capability(disposal)) do
+      case InventoryDisposals.approve_disposal(scope, organization_id, disposal_id, admin_id) do
+        {:ok, disposal} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "Disposal approved. Batch quantities updated.")
+           |> stream_insert(:disposals, reloaded(organization_id, disposal.id))
+           |> push_patch(to: ~p"/org/disposals")}
 
-      {:error, :not_approvable} ->
-        {:noreply, put_flash(socket, :error, "That disposal can no longer be approved.")}
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
+
+        {:error, :not_approvable} ->
+          {:noreply, put_flash(socket, :error, "That disposal can no longer be approved.")}
+      end
+    else
+      LiveAuthorization.deny(socket)
     end
   end
 
   def handle_event("reject", %{"reject" => %{"rejection_reason" => reason}}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    admin_id = socket.assigns.current_scope.user.id
+    scope = socket.assigns.current_scope
+    organization_id = scope.organization_id
+    admin_id = scope.user.id
     disposal = socket.assigns.reject_disposal
 
-    case InventoryDisposals.reject_disposal(organization_id, disposal.id, admin_id, reason) do
-      {:ok, rejected} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Disposal rejected.")
-         |> stream_insert(:disposals, reloaded(organization_id, rejected.id))
-         |> push_patch(to: ~p"/org/disposals")}
+    if LiveAuthorization.can?(socket, disposal_capability(disposal)) do
+      case InventoryDisposals.reject_disposal(
+             scope,
+             organization_id,
+             disposal.id,
+             admin_id,
+             reason
+           ) do
+        {:ok, rejected} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "Disposal rejected.")
+           |> stream_insert(:disposals, reloaded(organization_id, rejected.id))
+           |> push_patch(to: ~p"/org/disposals")}
 
-      {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, :reject_form, to_form(changeset, as: :reject))}
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
 
-      {:error, _reason} ->
-        {:noreply, put_flash(socket, :error, "Couldn't reject that disposal.")}
+        {:error, %Ecto.Changeset{} = changeset} ->
+          {:noreply, assign(socket, :reject_form, to_form(changeset, as: :reject))}
+
+        {:error, _reason} ->
+          {:noreply, put_flash(socket, :error, "Couldn't reject that disposal.")}
+      end
+    else
+      LiveAuthorization.deny(socket)
     end
   end
+
+  defp disposal_capability(%{kind: :returned}), do: :dist_returns
+  defp disposal_capability(_disposal), do: :dist_disposals
 
   defp reloaded(organization_id, disposal_id),
     do: InventoryDisposals.get_disposal!(organization_id, disposal_id)

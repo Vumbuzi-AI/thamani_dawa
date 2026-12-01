@@ -10,11 +10,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
 
   use ThamaniDawaWeb, :live_view
 
-  alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.DestinationAddress
 
+  @address_keys ~w(to_company_name to_address to_city to_country to_contact_name to_contact_phone)
   @default_shipper_size 50
   @page_size 10
 
@@ -39,6 +41,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
      |> assign(:pack_facilities, [])
      |> assign(:pack_form, pack_form(%{}))
      |> assign(:pack_to_party, nil)
+     |> assign(:address_mode?, false)
      |> assign(:to_gln_query, "")
      |> assign(:to_gln_results, [])
      |> assign(:to_gln_search_status, :idle)
@@ -96,12 +99,29 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
   def handle_event("to_serials", _params, socket), do: {:noreply, patch_step(socket, "serials")}
 
   def handle_event("to_review", _params, socket) do
-    if valid_destination?(socket.assigns.pack_form.params["to_gln"]) do
-      {:noreply, patch_step(socket, "review")}
-    else
-      {:noreply,
-       assign(socket, :pack_error, {:invalid, "Enter the 13-digit GLN the shipper is going to."})}
+    case destination_problem(socket.assigns) do
+      nil -> {:noreply, patch_step(socket, "review")}
+      message -> {:noreply, assign(socket, :pack_error, {:invalid, message})}
     end
+  end
+
+  def handle_event("toggle_address_destination", _params, socket) do
+    address_mode? = not socket.assigns.address_mode?
+
+    params =
+      socket.assigns.pack_form.params
+      |> Map.put("to_gln", "")
+      |> Map.merge(Map.new(@address_keys, &{&1, ""}))
+      |> then(&if(address_mode?, do: Map.put(&1, "to_country", "KE"), else: &1))
+
+    {:noreply,
+     socket
+     |> assign(:address_mode?, address_mode?)
+     |> assign(:pack_to_party, nil)
+     |> assign(:to_gln_query, "")
+     |> assign(:to_gln_search_status, :idle)
+     |> assign(:pack_error, nil)
+     |> assign(:pack_form, pack_form(params))}
   end
 
   def handle_event("toggle_pack_serial", %{"serial" => serial}, socket) do
@@ -205,13 +225,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
       {:noreply, assign(socket, :to_gln_search_status, :idle)}
     else
       api_token = Organizations.gs1_api_key(org_id(socket))
+      organization_id = org_id(socket)
 
       {:noreply,
        socket
        |> assign(:to_gln_search_status, :searching)
        |> start_async(:to_gln_search, fn ->
-         result = GlnLookup.search_destination(api_token, query)
-         {query, result}
+         {query, destination_results(organization_id, api_token, query)}
        end)}
     end
   end
@@ -244,6 +264,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
     attrs = put_pack_parties(params, socket.assigns)
 
     case Manufacturing.pack_serials_into_shipper(
+           socket.assigns.current_scope,
            org_id(socket),
            product,
            batch,
@@ -282,6 +303,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
      socket |> assign(:to_gln_results, []) |> assign(:to_gln_search_status, :unavailable)}
   end
 
+  defp destination_results(organization_id, api_token, query) do
+    case ThamaniDawaWeb.GlnField.search(organization_id, api_token, :all, nil, query) do
+      {[], true} -> {:error, :unavailable}
+      {results, _gs1_error?} -> {:ok, results}
+    end
+  end
+
   defp load_pack(%{assigns: %{batch_no: batch_no}} = socket) when batch_no in [nil, ""] do
     assign(socket, :load_error, {:invalid, "Choose a batch before packing a shipper."})
   end
@@ -294,35 +322,144 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
       gtin = socket.assigns.product.gtin
       batch_no = socket.assigns.batch_no
 
-      with {:ok, batches} <- Manufacturing.fetch_product_batches(org, gtin),
-           %{} = batch <- Enum.find(batches, &(&1.batch_no == batch_no)),
-           {:ok, serials} <- Manufacturing.fetch_unpacked_serials(org, gtin, batch_no) do
-        facilities = org |> Sites.list_sites() |> Enum.filter(&(&1.gln not in [nil, ""]))
-        from_gln = current_site_gln(socket) || Enum.find_value(facilities, & &1.gln)
-        shipper_size = shipper_size(org, socket.assigns.product, batch_no)
+      local_batch =
+        Manufacturing.get_batch_by_product_and_no(org, socket.assigns.product.id, batch_no)
 
+      if completed_batch?(local_batch) do
         socket
-        |> assign(:batch, batch)
-        |> assign(:shipper_size, shipper_size)
-        |> assign(:pack_serials, serials)
-        |> assign(:pack_selected, MapSet.new(first_shipper(serials, shipper_size)))
-        |> assign(:pack_facilities, facilities)
-        |> assign(:pack_form, pack_form(%{"from_gln" => from_gln || ""}))
-        |> assign(:load_error, nil)
-        |> assign(:loaded_batch, batch_no)
+        |> assign(:load_error, :batch_completed)
+        |> assign(:pack_serials, [])
+        |> assign(:pack_selected, MapSet.new())
       else
-        nil ->
-          assign(socket,
-            load_error: {:invalid, "That batch is not on this product."},
-            pack_serials: []
-          )
-
-        {:error, reason} ->
-          assign(socket, load_error: reason, pack_serials: [])
+        load_pack_batches(socket, org, gtin, batch_no, local_batch)
       end
     else
       socket
     end
+  end
+
+  defp load_pack_batches(socket, org, gtin, batch_no, local_batch) do
+    with {:ok, batches} <- Manufacturing.fetch_product_batches(org, gtin),
+         %{} = batch <- Enum.find(batches, &(&1.batch_no == batch_no)),
+         {:ok, serials} <- Manufacturing.fetch_unpacked_serials(org, gtin, batch_no) do
+      facilities = org |> Sites.list_sites() |> Enum.filter(&(&1.gln not in [nil, ""]))
+      from_gln = current_site_gln(socket) || Enum.find_value(facilities, & &1.gln)
+      shipper_size = shipper_size(org, socket.assigns.product, batch_no)
+      available = available_serials(org, local_batch, serials)
+
+      to_party = batch_destination(org, local_batch)
+      address = batch_address_params(local_batch)
+
+      socket
+      |> assign(:batch, batch)
+      |> assign(:shipper_size, shipper_size)
+      |> assign(:pack_serials, available)
+      |> assign(:pack_selected, MapSet.new(first_shipper(available, shipper_size)))
+      |> assign(:pack_facilities, facilities)
+      |> assign(
+        :pack_form,
+        %{
+          "from_gln" => from_gln || "",
+          "to_gln" => (to_party && to_party.gln) || "",
+          "order_number" => (local_batch && local_batch.order_number) || ""
+        }
+        |> Map.merge(address)
+        |> pack_form()
+      )
+      |> assign(:address_mode?, address != %{})
+      |> assign(:pack_to_party, to_party)
+      |> assign(
+        :to_gln_query,
+        if(to_party, do: "#{to_party.company} · #{to_party.gln}", else: "")
+      )
+      |> assign(:to_gln_search_status, if(to_party, do: :selected, else: :idle))
+      |> assign(:load_error, nil)
+      |> assign(:loaded_batch, batch_no)
+    else
+      nil ->
+        assign(socket,
+          load_error: {:invalid, "That batch is not on this product."},
+          pack_serials: []
+        )
+
+      {:error, reason} ->
+        assign(socket, load_error: reason, pack_serials: [])
+    end
+  end
+
+  defp destination_problem(%{address_mode?: true, pack_form: form}) do
+    case Destination.errors(form.params) do
+      [] -> nil
+      [{field, {message, _}} | _] -> "#{Destination.field_label(field)} #{message}"
+    end
+  end
+
+  defp destination_problem(%{pack_form: form}) do
+    if valid_destination?(form.params["to_gln"]),
+      do: nil,
+      else: "Enter the 13-digit GLN the shipper is going to, or its address if it has no GLN."
+  end
+
+  defp destination_company(%{address_mode?: true, pack_form: form}),
+    do: presence(form.params["to_company_name"])
+
+  defp destination_company(%{pack_to_party: %{company: company}}), do: company
+  defp destination_company(_assigns), do: nil
+
+  defp destination_address(%{address_mode?: true, pack_form: form}) do
+    [form.params["to_address"], form.params["to_city"], form.params["to_country"]]
+    |> Enum.map(&presence/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(", ")
+  end
+
+  defp destination_address(%{pack_to_party: %{address: address}}), do: address
+  defp destination_address(_assigns), do: nil
+
+  defp presence(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp presence(_value), do: nil
+
+  defp batch_address_params(%{} = batch) do
+    if Destination.address?(batch) do
+      Map.new(Destination.address_fields(), &{Atom.to_string(&1), Map.get(batch, &1) || ""})
+    else
+      %{}
+    end
+  end
+
+  defp batch_address_params(_batch), do: %{}
+
+  defp batch_destination(org, %{to_gln: gln}) when is_binary(gln) and gln != "" do
+    case ThamaniDawaWeb.GlnField.resolve_party(org, Organizations.gs1_api_key(org), gln) do
+      {:ok, party} -> party
+      _ -> nil
+    end
+  end
+
+  defp batch_destination(_org, _batch), do: nil
+
+  defp completed_batch?(%{manufacturing_completed_at: completed_at})
+       when not is_nil(completed_at),
+       do: true
+
+  defp completed_batch?(_batch), do: false
+
+  defp available_serials(_org_id, nil, serials), do: serials
+
+  defp available_serials(org_id, batch, serials) do
+    unavailable =
+      org_id
+      |> Manufacturing.list_serials(batch.id)
+      |> Enum.filter(&(&1.status != "available"))
+      |> MapSet.new(& &1.serial)
+
+    Enum.reject(serials, &MapSet.member?(unavailable, &1))
   end
 
   defp patch_step(socket, step) do
@@ -333,6 +470,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
     push_patch(socket,
       to: ~p"/manufacturer/products/#{socket.assigns.product.gtin}/serials/pack?#{query}"
     )
+  end
+
+  defp put_pack_parties(params, %{address_mode?: true} = assigns) do
+    from = Enum.find(assigns.pack_facilities, &(&1.gln == params["from_gln"]))
+
+    Map.merge(params, %{
+      "to_gln" => "",
+      "from_company_name" => from && from.name,
+      "from_address" => from && from.address
+    })
   end
 
   defp put_pack_parties(params, assigns) do
@@ -356,6 +503,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
 
   defp pack_form(params) do
     %{"from_gln" => "", "to_gln" => "", "order_number" => ""}
+    |> Map.merge(Map.new(@address_keys, &{&1, ""}))
     |> Map.merge(params)
     |> to_form(as: :pack)
   end
@@ -413,11 +561,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
   defp error_message(:unconfigured),
     do: "Add your GS1 API key in organization settings to pack serials."
 
-  defp error_message(reason) when reason in [:unauthorized, :forbidden],
+  defp error_message(:unauthorized),
     do: "GS1 rejected your API key."
+
+  defp error_message(:forbidden),
+    do: "You do not have permission to pack shippers."
+
+  defp error_message({:invalid, message}) when is_binary(message) and message != "",
+    do: message
 
   defp error_message({:invalid, _message}),
     do: "Check the selected serials and shipper details, then try again."
+
+  defp error_message(:serial_not_available),
+    do:
+      "One of these serials was declared damaged, unused or packed elsewhere. Go back and choose different serials."
+
+  defp error_message(:batch_completed),
+    do: "This batch is complete. New shippers can no longer be packed."
 
   defp error_message(_reason),
     do:
@@ -427,9 +588,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
   defp step_locked?("parties", assigns), do: MapSet.size(assigns.pack_selected) == 0
 
   defp step_locked?("review", assigns),
-    do:
-      MapSet.size(assigns.pack_selected) == 0 or
-        not valid_destination?(assigns.pack_form.params["to_gln"])
+    do: MapSet.size(assigns.pack_selected) == 0 or not is_nil(destination_problem(assigns))
 
   defp enforce_step(%{assigns: %{pack_serials: serials, step: step}} = socket)
        when is_list(serials) and step in ~w(parties review) do
@@ -709,7 +868,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
                 </div>
               </div>
               <h2 class="td-idh-title">To</h2>
-              <div class="td-field w-full">
+              <DestinationAddress.address_fields
+                :if={@address_mode?}
+                id="pack-destination-address"
+                form={@pack_form}
+              />
+              <div :if={not @address_mode?} class="td-field w-full">
                 <label class="td-field-label" for="pack_to_gln_search">Destination GLN</label>
                 <input type="hidden" name="pack[to_gln]" value={@pack_form[:to_gln].value} />
                 <div id="pack-to-gln-combobox" class="relative w-full">
@@ -734,7 +898,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
                   />
                 </div>
               </div>
-              <div :if={@pack_to_party} id="pack-to-party" class="td-kv-grid is-pad">
+              <DestinationAddress.address_toggle
+                id="pack-address-toggle"
+                address_mode={@address_mode?}
+              />
+              <div
+                :if={@pack_to_party && not @address_mode?}
+                id="pack-to-party"
+                class="td-kv-grid is-pad"
+              >
                 <div class="td-kv">
                   <span class="td-kv-label">Company</span><span class="td-kv-value">{@pack_to_party.company}</span>
                 </div>
@@ -776,7 +948,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
               {error_message(@pack_error)}
             </p>
             <p
-              :if={@pack_error && !match?({:invalid, _}, @pack_error)}
+              :if={@pack_error == :serial_not_available}
+              id="pack-serial-unavailable-error"
+              class="td-ban is-danger"
+            >
+              {error_message(@pack_error)}
+            </p>
+            <p
+              :if={@pack_error == :batch_completed}
+              id="pack-batch-completed-error"
+              class="td-ban is-danger"
+            >
+              {error_message(@pack_error)}
+            </p>
+            <p
+              :if={
+                @pack_error != nil and !match?({:invalid, _}, @pack_error) and
+                  @pack_error not in [:serial_not_available, :batch_completed]
+              }
               id="pack-gs1-error"
               class="td-ban is-danger"
             >
@@ -816,9 +1005,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
               </div>
               <div id="pack-review-to" class="td-choice">
                 <span class="td-kv-label">To</span>
-                <strong>{@pack_to_party && @pack_to_party.company}</strong>
+                <strong>{destination_company(assigns)}</strong>
                 <span class="td-note font-mono">{@pack_form[:to_gln].value}</span>
-                <span class="td-note">{@pack_to_party && @pack_to_party.address}</span>
+                <span class="td-note">{destination_address(assigns)}</span>
               </div>
             </div>
           </.form>
@@ -834,8 +1023,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
 
         <div class="td-pack-foot">
           <span id="pack-foot-count">
-            {if @step == "parties" && @pack_to_party,
-              do: "Shipper for #{@pack_to_party.company}",
+            {if @step == "parties" && destination_company(assigns),
+              do: "Shipper for #{destination_company(assigns)}",
               else: "#{@selected_count} serials selected for 1 shipper SSCC"}
           </span>
           <div style="display:flex;gap:8px;">

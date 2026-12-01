@@ -228,3 +228,36 @@ export const PrintAllLabels = {
     this.el.removeEventListener("click", this.handleClick)
   },
 }
+
+export const PrintShipperSet = {
+  mounted() {
+    this.handleClick = async () => {
+      const shipper = document.querySelector(this.el.dataset.shipperTarget)
+      const serialContainer = document.querySelector(this.el.dataset.serialContainer)
+      if (!shipper) return
+
+      try {
+        await printLabelDivs([shipper], this.el.dataset.shipperSize || "100mm auto")
+        const serials = serialContainer
+          ? Array.from(
+              serialContainer.querySelectorAll(
+                this.el.dataset.serialTarget || ".printable-serial-label"
+              )
+            )
+          : []
+        if (serials.length > 0) {
+          await printClonedDivs(serials, this.el.dataset.serialSize || "50mm 25mm")
+        }
+      } catch (error) {
+        console.error("Could not print shipper set", error)
+        window.alert("Could not prepare the shipper set for printing. Please try again.")
+      }
+    }
+
+    this.el.addEventListener("click", this.handleClick)
+  },
+
+  destroyed() {
+    this.el.removeEventListener("click", this.handleClick)
+  },
+}

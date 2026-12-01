@@ -548,6 +548,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
     with {:ok, %{batch: batch, operation: operation}} <-
            Operations.prepare_generation(
+             socket.assigns.scope,
              socket.assigns.organization_id,
              socket.assigns.product.id,
              attrs
@@ -911,9 +912,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
             id="serial-wizard-existing-batch"
             variant="secondary"
             label="View existing batch"
-            navigate={
-              ~p"/manufacturer/products/#{@product.gtin}/serials?#{%{batch: @batch_check.existing}}"
-            }
+            navigate={~p"/manufacturer/batches/#{@batch_check.batch_id}"}
           />
         </div>
         <.date_picker field={@form[:production_date]} label="Production date" required />

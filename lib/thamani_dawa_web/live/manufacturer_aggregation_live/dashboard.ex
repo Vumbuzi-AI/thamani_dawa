@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
 
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Operations
+  alias ThamaniDawa.Manufacturing.PalletSite
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -14,6 +15,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
     {:ok,
      socket
      |> assign(:page_title, "Aggregation")
+     |> assign(:pallet_site, PalletSite.current(socket.assigns.current_scope))
      |> assign(:tab, "shippers")
      |> assign(:pallets, Manufacturing.list_pallets(organization_id))
      |> assign(:batches, active_batches)
@@ -97,6 +99,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
               </.link>
 
               <.link
+                :if={@pallet_site}
                 id="start-pallet-aggregation"
                 navigate={~p"/manufacturer/aggregations/pallets/new"}
                 class="td-menu-item td-menu-item-rich"
@@ -184,7 +187,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
             rows={@matching_batches}
             row_id={fn row -> "aggregation-batch-#{row.batch.id}" end}
           >
-            <:col :let={row} label="Batch">{row.batch.batch_no}</:col>
+            <:col :let={row} label="Batch">
+              <.link
+                id={"aggregation-batch-link-#{row.batch.id}"}
+                class="td-mono td-table-link"
+                navigate={~p"/manufacturer/batches/#{row.batch.id}"}
+              >
+                {row.batch.batch_no}
+              </.link>
+            </:col>
 
             <:col :let={row} label="Product">{row.product.name}</:col>
 
@@ -227,11 +238,16 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
           <div :if={@pallets == []} id="aggregation-pallets-empty" class="td-empty-card">
             <p class="td-empty-title">No pallets yet</p>
 
-            <p class="td-note">
+            <p :if={@pallet_site} class="td-note">
               Build a pallet by scanning completed shipper SSCCs that share a destination.
             </p>
 
+            <p :if={!@pallet_site} id="aggregation-pallets-site-hint" class="td-note">
+              To build a pallet, choose a manufacturing site.
+            </p>
+
             <.td_button
+              :if={@pallet_site}
               id="create-pallet"
               variant="primary"
               label="Build a pallet"

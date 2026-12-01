@@ -1,5 +1,5 @@
 defmodule ThamaniDawaWeb.ProductLiveTest do
-  use ThamaniDawaWeb.ConnCase, async: true
+  use ThamaniDawaWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
   import ThamaniDawa.AccountsFixtures

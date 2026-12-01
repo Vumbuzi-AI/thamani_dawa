@@ -15,6 +15,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Index do
      |> assign(:site, site)
      |> assign(:form, shipment_form(site.gln))
      |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(scope.organization_id))
+     |> assign(:destination, nil)
      |> load()}
   end
 
@@ -33,8 +34,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Index do
   def handle_event("create", %{"shipment" => params}, socket) do
     {sscc_ids, attrs} = Map.pop(params, "sscc_ids", [])
     scope = socket.assigns.current_scope
+    selections = dispatch_selections(sscc_ids, socket.assigns.available_ssccs)
 
-    case Manufacturing.create_shipment(scope.organization_id, scope.user, attrs, sscc_ids) do
+    case Manufacturing.create_shipment(
+           scope,
+           scope.organization_id,
+           scope.user,
+           attrs,
+           selections
+         ) do
       {:ok, shipment} ->
         {:noreply,
          socket
@@ -55,11 +63,50 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Index do
     end
   end
 
+  @impl true
+  def handle_info({:gln_selected, "destination-gln-search", party}, socket) do
+    {:noreply, assign(socket, :destination, party)}
+  end
+
   defp load(socket) do
     organization_id = socket.assigns.current_scope.organization_id
+    units = Manufacturing.list_dispatchable_units(organization_id)
+
+    pallet_shippers =
+      units.pallets
+      |> Enum.flat_map(fn pallet ->
+        Enum.map(pallet.shipper_ssccs, &%{&1 | pallet: pallet})
+      end)
+
+    available_ssccs =
+      (pallet_shippers ++ units.shippers)
+      |> Enum.uniq_by(& &1.id)
 
     socket
-    |> assign(:available_ssccs, Manufacturing.list_available_ssccs(organization_id))
+    |> assign(:available_ssccs, available_ssccs)
+  end
+
+  defp dispatch_selections(sscc_ids, available_ssccs) do
+    by_id = Map.new(available_ssccs, &{&1.id, &1})
+
+    sscc_ids
+    |> Enum.map(&dispatch_selection_id(&1, by_id))
+    |> Enum.uniq()
+  end
+
+  defp dispatch_selection_id(id, by_id) do
+    case Integer.parse(to_string(id)) do
+      {parsed_id, ""} -> dispatch_parsed_selection_id(parsed_id, by_id)
+      _ -> id
+    end
+  end
+
+  defp dispatch_parsed_selection_id(parsed_id, by_id) do
+    case Map.get(by_id, parsed_id) do
+      %{pallet: %{id: pallet_id}} -> {:pallet, pallet_id}
+      %{manufacturer_pallet_id: pallet_id} when is_integer(pallet_id) -> {:pallet, pallet_id}
+      _ -> {:shipper, parsed_id}
+    end
   end
 
   defp sscc_title(sscc) do
@@ -129,6 +176,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Index do
                 id="destination-gln-search"
                 name="shipment[destination_gln]"
                 label="Destination GLN (ship to)"
+                selected={@destination}
                 api_token={@gs1_api_key}
                 required
               />

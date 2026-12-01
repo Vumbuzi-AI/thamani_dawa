@@ -102,28 +102,30 @@ defmodule ThamaniDawa.Kmlttb do
   end
 
   defp do_verify_license(facility_name, license_number) do
-    with {:ok, facilities} <- search_facilities(facility_name) do
-      if facilities == [] do
-        {:error, :name_not_found}
-      else
-        case fetch_details(facilities) do
-          {:ok, details} ->
-            case Enum.filter(details, &license_match?(license_number, &1.license_no)) do
-              [one] ->
-                if active?(one), do: {:ok, :verified, one}, else: {:ok, :license_inactive, one}
-
-              [] ->
-                {:error, :license_mismatch}
-
-              many ->
-                {:ok, :ambiguous, many}
-            end
-
-          error ->
-            error
-        end
-      end
+    with {:ok, facilities} <- search_facilities(facility_name),
+         {:ok, details} <- facility_details(facilities) do
+      resolve_license_matches(details, license_number)
     end
+  end
+
+  defp facility_details([]), do: {:error, :name_not_found}
+  defp facility_details(facilities), do: fetch_details(facilities)
+
+  defp resolve_license_matches(details, license_number) do
+    case Enum.filter(details, &license_match?(license_number, &1.license_no)) do
+      [one] ->
+        verification_for(one)
+
+      [] ->
+        {:error, :license_mismatch}
+
+      many ->
+        {:ok, :ambiguous, many}
+    end
+  end
+
+  defp verification_for(detail) do
+    if active?(detail), do: {:ok, :verified, detail}, else: {:ok, :license_inactive, detail}
   end
 
   defp active?(%{status: status}) when is_binary(status) do
