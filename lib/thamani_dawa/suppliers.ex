@@ -6,6 +6,8 @@ defmodule ThamaniDawa.Suppliers do
   """
 
   import Ecto.Query, warn: false
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Gln
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Suppliers.Supplier
@@ -31,6 +33,14 @@ defmodule ThamaniDawa.Suppliers do
   @doc "Gets a single supplier scoped to an organization. Raises if not found."
   def get_supplier!(organization_id, id) do
     Repo.get_by!(Supplier, id: id, organization_id: organization_id)
+  end
+
+  @doc false
+  def create_supplier(%Scope{} = scope, organization_id, attrs)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_receive) do
+      create_supplier(organization_id, attrs)
+    end
   end
 
   @doc "Creates a supplier under the given organization."

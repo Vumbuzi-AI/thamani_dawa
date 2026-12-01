@@ -7,11 +7,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentExportController do
 
   use ThamaniDawaWeb, :controller
 
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.Reports
 
+  plug ThamaniDawaWeb.Plugs.RequireCapability, :dist_view
+
   def show(conn, %{"id" => id}) do
     shipment = Distributor.get_shipment!(conn.assigns.current_scope.organization_id, id)
+    Authorization.audit_export(conn.assigns.current_scope, "export_shipment", shipment.id)
     filename = "shipment-#{shipment.reference}-#{Date.to_iso8601(Date.utc_today())}.csv"
 
     conn

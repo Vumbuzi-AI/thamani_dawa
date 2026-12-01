@@ -10,6 +10,10 @@ defmodule ThamaniDawa.Manufacturing.ShipperSscc do
     field :to_gln, :string
     field :to_company_name, :string
     field :to_address, :string
+    field :to_city, :string
+    field :to_country, :string
+    field :to_contact_name, :string
+    field :to_contact_phone, :string
     field :gtin, :string
     field :batch, :string
     field :production_date, :date
@@ -18,15 +22,24 @@ defmodule ThamaniDawa.Manufacturing.ShipperSscc do
     field :order_number, :string
     field :packed_serials, {:array, :string}, default: []
     field :status, :string, default: "available"
+    field :blocked_reason, :string
     field :allocated_at, :utc_datetime
     field :assigned_at, :utc_datetime
     field :label_prepared_at, :utc_datetime
     field :label_print_requested_at, :utc_datetime
     field :verified_at, :utc_datetime
     field :completed_at, :utc_datetime
+    field :packed_at, :utc_datetime
+    field :packed_by_id, :id
     field :trackiq_status, :string, default: "not_started"
+    field :shipper_index, :integer
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    belongs_to :batch_record, ThamaniDawa.Manufacturing.Batch, foreign_key: :manufacturer_batch_id
+
+    belongs_to :generation_operation, ThamaniDawa.Manufacturing.GenerationOperation,
+      foreign_key: :generation_operation_id
+
     belongs_to :pallet, ThamaniDawa.Manufacturing.Pallet, foreign_key: :manufacturer_pallet_id
 
     has_many :serials, ThamaniDawa.Manufacturing.Serial,
@@ -45,12 +58,19 @@ defmodule ThamaniDawa.Manufacturing.ShipperSscc do
 
   @fields [
     :code,
+    :manufacturer_batch_id,
+    :generation_operation_id,
+    :shipper_index,
     :from_gln,
     :from_company_name,
     :from_address,
     :to_gln,
     :to_company_name,
     :to_address,
+    :to_city,
+    :to_country,
+    :to_contact_name,
+    :to_contact_phone,
     :gtin,
     :batch,
     :production_date,
@@ -80,7 +100,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperSscc do
     |> validate_required([:code])
     |> validate_inclusion(
       :status,
-      ~w(available assigned awaiting_verification completed in_transit)
+      ~w(available awaiting_verification completed in_transit blocked)
     )
     |> validate_inclusion(
       :trackiq_status,

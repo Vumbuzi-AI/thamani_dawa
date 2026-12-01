@@ -141,28 +141,30 @@ defmodule ThamaniDawa.Ppb do
   end
 
   defp do_verify_license(facility_name, license_number, ftype) do
-    with {:ok, facilities} <- search_facilities(facility_name, ftype) do
-      if facilities == [] do
-        {:error, :name_not_found}
-      else
-        case fetch_details(facilities) do
-          {:ok, details} ->
-            case Enum.filter(details, &license_match?(license_number, &1.masked_license)) do
-              [one] ->
-                if active?(one), do: {:ok, :verified, one}, else: {:ok, :license_inactive, one}
-
-              [] ->
-                {:error, :license_mismatch}
-
-              many ->
-                {:ok, :ambiguous, many}
-            end
-
-          error ->
-            error
-        end
-      end
+    with {:ok, facilities} <- search_facilities(facility_name, ftype),
+         {:ok, details} <- facility_details(facilities) do
+      resolve_license_matches(details, license_number)
     end
+  end
+
+  defp facility_details([]), do: {:error, :name_not_found}
+  defp facility_details(facilities), do: fetch_details(facilities)
+
+  defp resolve_license_matches(details, license_number) do
+    case Enum.filter(details, &license_match?(license_number, &1.masked_license)) do
+      [one] ->
+        verification_for(one)
+
+      [] ->
+        {:error, :license_mismatch}
+
+      many ->
+        {:ok, :ambiguous, many}
+    end
+  end
+
+  defp verification_for(detail) do
+    if active?(detail), do: {:ok, :verified, detail}, else: {:ok, :license_inactive, detail}
   end
 
   # Only "VALID" is a confirmed status value from a real response; every
@@ -202,7 +204,9 @@ defmodule ThamaniDawa.Ppb do
     entered = normalize(entered)
     masked = normalize(masked)
 
-    case String.split(masked, "*", trim: false) |> Enum.reject(&(&1 == "")) do
+    parts = Enum.reject(String.split(masked, "*", trim: false), &(&1 == ""))
+
+    case parts do
       [prefix, suffix] ->
         String.length(entered) == String.length(masked) and
           String.starts_with?(entered, prefix) and String.ends_with?(entered, suffix)

@@ -1,16 +1,25 @@
 defmodule ThamaniDawa.Epcis.SubmissionWorker do
   @moduledoc """
-  Oban worker that drains one organization's EPCIS outbox in strict
-  `occurred_at` order (docs/PPB_TNT_INTEGRATION.md §4.2). One unique job per
-  (organization, forced?) pair; a retrying head event snoozes the whole
-  queue, a hard-rejected or dead event halts it until a human resubmits.
+  Oban worker that drains one organization's EPCIS outbox in `occurred_at`
+  order (docs/PPB_TNT_INTEGRATION.md §4.2). One unique job per
+  (organization, forced?) pair. Events whose prerequisites are not accepted
+  stay pending and are skipped; an accepted prerequisite unlocks its
+  dependants in a later pass of the same drain.
+
+  Manufacturer events never halt the queue after a hard rejection because
+  their dependencies are explicit. Distributor and facility tiers keep a
+  conservative halt, scoped to the failing tier, until a human resubmits or
+  discards. A missing or refused API key pauses that tier until a working key
+  is saved, without consuming an event retry.
 
   An org whose `epcis_submission_mode` is `:manual` skips draining when the
   job was enqueued automatically (i.e. not `forced`) — events still land in
   the outbox as `pending`, they just sit there until an explicit trigger.
-  `enqueue_now/1` is that trigger: it's what the "send now" admin action and
-  `Outbox.resubmit/1` use, and it always drains regardless of mode, since
-  both are a human explicitly asking for this to go out right now.
+  `enqueue_now/1` is that trigger for a whole organization, while
+  `enqueue_now_for_batch/2` is the manufacturer page's per-batch trigger.
+  Both always drain regardless of mode, since a human explicitly asked for
+  them to go out right now. Batch-scoped drains keep the same cross-batch
+  dependency checks, so an event waiting on another batch stays pending.
   """
 
   use Oban.Worker,
@@ -18,7 +27,7 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
     max_attempts: 1,
     unique: [
       period: 60,
-      keys: [:organization_id, :forced],
+      keys: [:organization_id, :forced, :batch_id],
       states: [:available, :scheduled]
     ]
 
@@ -35,6 +44,14 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
     |> Oban.insert!()
   end
 
+  @doc "Enqueues a forced drain limited to one manufacturer batch."
+  def enqueue_now_for_batch(organization_id, batch_id)
+      when is_integer(organization_id) and is_integer(batch_id) do
+    %{organization_id: organization_id, batch_id: batch_id, forced: true}
+    |> new()
+    |> Oban.insert!()
+  end
+
   @doc """
   Submits one pending event directly to PPB, independent of its position in
   the outbox queue. Unlike `enqueue_now/1`, this does not drain in
@@ -45,62 +62,105 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
     organization = Organizations.get_organization!(event.organization_id)
     dependencies = Outbox.unsatisfied_dependencies(event)
 
-    if dependencies == [] do
-      submit_event(event, organization)
-    else
-      {:blocked, {:dependencies_not_satisfied, dependencies}, event}
+    cond do
+      dependencies != [] ->
+        {:blocked, {:dependencies_not_satisfied, dependencies}, event}
+
+      Organizations.epcis_tier_paused?(organization, event.participant_tier) ->
+        {:paused, pause_reason(organization, event.participant_tier), event}
+
+      true ->
+        submit_event(event, organization)
     end
   end
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"organization_id" => organization_id} = args}) do
-    forced? = Map.get(args, "forced", false)
+  def perform(%Oban.Job{
+        args: %{"organization_id" => organization_id, "batch_id" => batch_id} = args
+      }) do
     organization = Organizations.get_organization!(organization_id)
+    perform_drain(organization, args, batch_id)
+  end
+
+  def perform(%Oban.Job{args: %{"organization_id" => organization_id} = args}) do
+    organization = Organizations.get_organization!(organization_id)
+    perform_drain(organization, args, nil)
+  end
+
+  defp perform_drain(organization, args, batch_id) do
+    forced? = Map.get(args, "forced", false)
 
     cond do
       not Client.enabled?() -> :ok
-      Outbox.halted?(organization_id) -> :ok
       not forced? and organization.epcis_submission_mode == :manual -> :ok
-      true -> drain(Outbox.pending_for_organization(organization_id), organization)
+      batch_id -> drain(organization, batch_id)
+      true -> drain(organization)
     end
   end
 
-  defp drain([], _organization), do: :ok
+  defp drain(organization, batch_id \\ nil) do
+    events =
+      if batch_id,
+        do: Outbox.pending_for_batch(organization.id, batch_id),
+        else: Outbox.pending_for_organization(organization.id)
 
-  defp drain([event | rest], organization) do
-    case wait_seconds(event) do
-      0 -> submit(event, rest, organization)
-      seconds -> {:snooze, seconds}
+    {progress?, skipped} = drain_pass(events)
+
+    if progress? do
+      organization.id |> Organizations.get_organization!() |> drain(batch_id)
+    else
+      snooze_or_finish(skipped)
     end
   end
 
-  defp submit(event, rest, organization) do
-    case Outbox.dependencies_satisfied?(event) do
-      false ->
-        # Keep the event pending: local aggregation has completed, but TrackIQ
-        # must see its prerequisite first. The queue remains chronological.
-        {:snooze, 60}
+  defp drain_pass(events) do
+    Enum.reduce(events, {false, []}, fn event, {progress?, skipped} ->
+      drain_pass_event(event, progress?, skipped)
+    end)
+  end
 
-      true ->
-        submit_satisfied_event(event, rest, organization)
+  defp drain_pass_event(event, progress?, skipped) do
+    organization = Organizations.get_organization!(event.organization_id)
+    tier = event.participant_tier
+
+    cond do
+      Organizations.epcis_tier_paused?(organization, tier) -> {progress?, skipped}
+      Outbox.halted?(organization.id, tier) -> {progress?, skipped}
+      wait_seconds(event) > 0 -> {progress?, [%{event: event, dependencies: []} | skipped]}
+      true -> handle_pass_dependencies(event, organization, progress?, skipped)
     end
   end
 
-  defp submit_satisfied_event(event, rest, organization) do
+  defp handle_pass_dependencies(event, organization, progress?, skipped) do
+    dependencies = Outbox.unsatisfied_dependencies(event)
+
+    if dependencies != [] do
+      {progress?, [%{event: event, dependencies: dependencies} | skipped]}
+    else
+      submit_pass_event(event, organization, progress?, skipped)
+    end
+  end
+
+  defp submit_pass_event(event, organization, progress?, skipped) do
     case submit_event(event, organization) do
-      {:accepted, _updated} -> drain(rest, organization)
-      {:duplicate, _updated} -> drain(rest, organization)
-      {:rejected, _updated} -> :ok
-      {:blocked, _updated} -> :ok
-      {:retry, updated} -> retry_or_stop(updated)
+      {:accepted, _updated} -> {true, skipped}
+      {:duplicate, _updated} -> {true, skipped}
+      {:rejected, _updated} -> {true, skipped}
+      {:retry, _updated} -> {true, skipped}
+      {:paused, _reason, _event} -> {progress?, skipped}
     end
   end
 
-  defp retry_or_stop(updated) do
-    case updated.status do
-      "pending" -> {:snooze, max(wait_seconds(updated), 1)}
-      _dead -> :ok
-    end
+  defp snooze_or_finish(skipped) do
+    seconds =
+      skipped
+      |> Enum.map(& &1.event)
+      |> Enum.map(& &1.next_attempt_at)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.map(&max(DateTime.diff(&1, DateTime.utc_now()), 0))
+      |> Enum.min(fn -> 0 end)
+
+    if seconds > 0, do: {:snooze, seconds}, else: :ok
   end
 
   defp submit_event(event, organization) do
@@ -111,7 +171,21 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
       {:duplicate, status, body} -> {:duplicate, Outbox.mark_accepted(event, status, body)}
       {:rejected, status, body} -> {:rejected, Outbox.mark_rejected(event, status, body)}
       {:retry, reason} -> {:retry, Outbox.mark_retry(event, reason)}
-      {:blocked, reason} -> {:blocked, Outbox.mark_blocked(event, reason)}
+      {:paused, reason} -> pause_tier(event, organization, reason)
+    end
+  end
+
+  defp pause_tier(event, organization, reason) do
+    case Organizations.pause_epcis_tier(organization, event.participant_tier, reason) do
+      {:ok, _updated} -> {:paused, reason, event}
+      {:error, error} -> {:paused, error, event}
+    end
+  end
+
+  defp pause_reason(organization, tier) do
+    case Organizations.epcis_pause(organization, tier) do
+      %{"reason" => reason} -> reason
+      _other -> "EPCIS sending is paused for the #{tier} tier."
     end
   end
 

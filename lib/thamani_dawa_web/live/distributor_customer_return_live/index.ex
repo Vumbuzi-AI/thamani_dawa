@@ -15,6 +15,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.LiveAuthorization
 
   @shipment_match_limit 8
 
@@ -164,14 +165,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
       name = String.trim(params["customer_name"] || "")
       gln = String.trim(params["customer_gln"] || socket.assigns.customer_gln)
 
-      selected =
-        case socket.assigns.selected_customer do
-          %{name: selected_name} = customer ->
-            if names_match?(selected_name, name), do: customer, else: nil
-
-          _ ->
-            nil
-        end
+      selected = retained_customer(socket.assigns.selected_customer, name)
 
       {:noreply,
        socket
@@ -202,10 +196,14 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   end
 
   def handle_event("save", %{"customer_return" => attrs} = params, socket) do
-    if message = missing_return_document(socket) do
-      {:noreply, assign(socket, :document_error, message)}
+    if LiveAuthorization.can?(socket, :dist_returns) do
+      if message = missing_return_document(socket) do
+        {:noreply, assign(socket, :document_error, message)}
+      else
+        save_return(params, attrs, socket)
+      end
     else
-      save_return(params, attrs, socket)
+      LiveAuthorization.deny(socket)
     end
   end
 
@@ -232,38 +230,31 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
       when product_id_str != "" do
     scope = socket.assigns.current_scope
 
-    with {return_id, ""} <- Integer.parse(return_id_str) do
-      customer_return = CustomerReturns.get_return!(scope.organization_id, return_id)
+    case Integer.parse(return_id_str) do
+      {return_id, ""} ->
+        customer_return = CustomerReturns.get_return!(scope.organization_id, return_id)
 
-      if customer_return.shipment_id do
-        {:noreply,
-         put_flash(
-           socket,
-           :error,
-           "This return is linked to a shipment — only packs from that shipment can be added."
-         )}
-      else
-        attrs = %{
-          "product_id" => product_id_str,
-          "quantity" => quantity_str,
-          "batch_no" => batch_no,
-          "expiry_date" => expiry_date_str,
-          "matched" => false
-        }
+        if customer_return.shipment_id do
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "This return is linked to a shipment — only packs from that shipment can be added."
+           )}
+        else
+          attrs = %{
+            "product_id" => product_id_str,
+            "quantity" => quantity_str,
+            "batch_no" => batch_no,
+            "expiry_date" => expiry_date_str,
+            "matched" => false
+          }
 
-        case CustomerReturns.add_item(customer_return, attrs) do
-          {:ok, _item} ->
-            {:noreply, socket |> put_flash(:info, "Item added.") |> load_returns()}
-
-          {:error, :not_draft} ->
-            {:noreply, put_flash(socket, :error, "This return is no longer a draft.")}
-
-          {:error, changeset} ->
-            {:noreply, put_flash(socket, :error, item_error(changeset))}
+          add_item_result(socket, customer_return, attrs, "Item added.")
         end
-      end
-    else
-      _ -> {:noreply, socket}
+
+      _ ->
+        {:noreply, socket}
     end
   end
 
@@ -307,17 +298,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
             "matched" => true
           }
 
-          case CustomerReturns.add_item(customer_return, attrs) do
-            {:ok, _item} ->
-              {:noreply,
-               socket |> put_flash(:info, "Pack added to the return.") |> load_returns()}
-
-            {:error, :not_draft} ->
-              {:noreply, put_flash(socket, :error, "This return is no longer a draft.")}
-
-            {:error, changeset} ->
-              {:noreply, put_flash(socket, :error, item_error(changeset))}
-          end
+          add_item_result(socket, customer_return, attrs, "Pack added to the return.")
       end
     else
       _ -> {:noreply, socket}
@@ -331,7 +312,8 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
       ) do
     scope = socket.assigns.current_scope
 
-    with {return_id, ""} <- Integer.parse(return_id_str) do
+    with :ok <- LiveAuthorization.authorize(socket, :dist_returns),
+         {return_id, ""} <- Integer.parse(return_id_str) do
       customer_return = CustomerReturns.get_return!(scope.organization_id, return_id)
 
       {added, skipped} =
@@ -343,7 +325,11 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
 
       {:noreply, socket |> put_flash(:info, bulk_add_message(added, skipped)) |> load_returns()}
     else
-      _ -> {:noreply, socket}
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      _ ->
+        {:noreply, socket}
     end
   end
 
@@ -359,9 +345,12 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
       customer_return = CustomerReturns.get_return!(scope.organization_id, return_id)
       item = Enum.find(customer_return.items, &(&1.id == item_id))
 
-      case item && CustomerReturns.remove_item(item) do
+      case item && CustomerReturns.remove_item(scope, item) do
         {:ok, _item} ->
           {:noreply, socket |> put_flash(:info, "Item removed.") |> load_returns()}
+
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
 
         {:error, :not_draft} ->
           {:noreply, put_flash(socket, :error, "This return is no longer a draft.")}
@@ -379,9 +368,12 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     {id, ""} = Integer.parse(id_str)
     customer_return = CustomerReturns.get_return!(scope.organization_id, id)
 
-    case CustomerReturns.mark_received(customer_return, scope.user.id) do
+    case CustomerReturns.mark_received(scope, customer_return, scope.user.id) do
       {:ok, _received} ->
         {:noreply, socket |> put_flash(:info, "Marked received.") |> load_returns()}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, :no_items} ->
         {:noreply, put_flash(socket, :error, "Add at least one item first.")}
@@ -406,8 +398,9 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     customer_return = CustomerReturns.get_return!(scope.organization_id, return_id)
     item = Enum.find(customer_return.items, &(&1.id == item_id))
 
-    case item && CustomerReturns.set_item_condition(item, condition) do
+    case item && CustomerReturns.set_item_condition(scope, item, condition) do
       {:ok, _item} -> {:noreply, load_returns(socket)}
+      {:error, :forbidden} -> LiveAuthorization.deny(socket)
       _ -> {:noreply, put_flash(socket, :error, "Couldn't set that item's condition.")}
     end
   end
@@ -417,9 +410,12 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     {id, ""} = Integer.parse(id_str)
     customer_return = CustomerReturns.get_return!(scope.organization_id, id)
 
-    case CustomerReturns.mark_inspected(customer_return) do
+    case CustomerReturns.mark_inspected(scope, customer_return) do
       {:ok, _inspected} ->
         {:noreply, socket |> put_flash(:info, "Inspection complete.") |> load_returns()}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, :items_not_inspected} ->
         {:noreply, put_flash(socket, :error, "Every item needs a condition first.")}
@@ -430,7 +426,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     scope = socket.assigns.current_scope
     {id, ""} = Integer.parse(id_str)
 
-    case CustomerReturns.complete_return(scope.organization_id, id, scope.user.id) do
+    case CustomerReturns.complete_return(scope, scope.organization_id, id, scope.user.id) do
       {:ok, _completed} ->
         socket =
           socket
@@ -442,6 +438,9 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         else
           {:noreply, socket}
         end
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, "Couldn't complete this return.")}
@@ -464,7 +463,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
       Enum.any?(entries, &(not &1.done?)) ->
         "Wait for the documents to finish uploading."
 
-      Enum.count(entries, &(&1.done? and &1.valid?)) == 0 ->
+      not Enum.any?(entries, &(&1.done? and &1.valid?)) ->
         "Attach the related documents."
 
       true ->
@@ -556,15 +555,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   defp customer_for_name(_organization_id, _socket, "", _gln), do: {:error, :name_required}
 
   defp customer_for_name(organization_id, socket, name, gln) do
-    selected =
-      case socket.assigns.selected_customer do
-        %{name: selected_name} = customer ->
-          if names_match?(selected_name, name), do: customer, else: nil
-
-        _ ->
-          nil
-      end
-
+    selected = retained_customer(socket.assigns.selected_customer, name)
     by_name = Enum.find(socket.assigns.customers, &names_match?(&1.name, name))
     by_gln = if gln == "", do: nil, else: Customers.get_by_gln(organization_id, gln)
 
@@ -579,10 +570,13 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         {:ok, by_gln}
 
       true ->
-        attrs = %{"name" => name, "customer_type" => "other"}
-        attrs = if gln == "", do: attrs, else: Map.put(attrs, "gln", gln)
-        Customers.create_customer(organization_id, attrs)
+        Customers.create_customer(organization_id, new_customer_attrs(name, gln))
     end
+  end
+
+  defp new_customer_attrs(name, gln) do
+    attrs = %{"name" => name, "customer_type" => "other"}
+    if gln == "", do: attrs, else: Map.put(attrs, "gln", gln)
   end
 
   defp customer_matches(customers, query, selected) do
@@ -601,6 +595,12 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         |> Enum.take(8)
     end
   end
+
+  defp retained_customer(%{name: selected_name} = customer, name) do
+    if names_match?(selected_name, name), do: customer, else: nil
+  end
+
+  defp retained_customer(_customer, _name), do: nil
 
   defp names_match?(left, right) do
     String.downcase(String.trim(left || "")) == String.downcase(String.trim(right || ""))
@@ -717,6 +717,24 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   end
 
   defp form_value(_socket, _field), do: nil
+
+  defp add_item_result(socket, customer_return, attrs, success_message) do
+    scope = socket.assigns.current_scope
+
+    case CustomerReturns.add_item(scope, customer_return, attrs) do
+      {:ok, _item} ->
+        {:noreply, socket |> put_flash(:info, success_message) |> load_returns()}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, :not_draft} ->
+        {:noreply, put_flash(socket, :error, "This return is no longer a draft.")}
+
+      {:error, changeset} ->
+        {:noreply, put_flash(socket, :error, item_error(changeset))}
+    end
+  end
 
   defp item_error(changeset) do
     if Keyword.has_key?(changeset.errors, :shipment_item_id) do

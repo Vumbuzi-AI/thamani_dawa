@@ -33,7 +33,7 @@ import {ProductTour} from "./hooks/product_tour"
 import {FlashAutoDismiss} from "./hooks/flash_auto_dismiss"
 import {QuickSaleReceiptPrint} from "./hooks/quick_sale_receipt_print"
 import {ConditionalBatchField} from "./hooks/conditional_batch_field"
-import {LabelPrint, PrintAllLabels} from "./hooks/label_print"
+import {LabelPrint, PrintAllLabels, PrintShipperSet} from "./hooks/label_print"
 import {TdPeek} from "./hooks/td_peek"
 import {TdChartTip} from "./hooks/td_chart_tip"
 import {bindTdTips, hideTip} from "./hooks/td_tip"
@@ -58,7 +58,7 @@ const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, GoogleMaps, Chart, DataMatrix, ScanCapture, ScanField, ProductTour, FlashAutoDismiss, QuickSaleReceiptPrint, ConditionalBatchField, LabelPrint, PrintAllLabels, LabelSvgDownload, DownloadAllLabelsSvg, TdPeek, TdChartTip, TdSelect},
+  hooks: {...colocatedHooks, GoogleMaps, Chart, DataMatrix, ScanCapture, ScanField, ProductTour, FlashAutoDismiss, QuickSaleReceiptPrint, ConditionalBatchField, LabelPrint, PrintAllLabels, PrintShipperSet, LabelSvgDownload, DownloadAllLabelsSvg, TdPeek, TdChartTip, TdSelect},
 })
 
 // Show progress bar on live navigation and form submits

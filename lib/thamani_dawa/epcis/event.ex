@@ -2,7 +2,8 @@ defmodule ThamaniDawa.Epcis.Event do
   @moduledoc """
   Builders for the EPCIS 2.0 JSON-LD events v1 submits to the PPB Hub
   (docs/PPB_TNT_INTEGRATION.md §5): distributor Receiving, Packing,
-  Unpacking and Shipping. Builders are pure — they take plain maps and return
+  Unpacking and Shipping, plus manufacturer Commission, Pallet Packing and
+  Damage. Builders are pure — they take plain maps and return
   `{:ok, event_map}` or `{:error, {field, reason}}`; persistence and
   submission live in `ThamaniDawa.Epcis.Outbox` / `SubmissionWorker`.
 
@@ -174,8 +175,16 @@ defmodule ThamaniDawa.Epcis.Event do
   shipper SSCCs — child SGTINs must never appear here.
   """
   def shipping(args) do
+    destination_party_args =
+      Map.put(
+        args,
+        :destination_party_gln,
+        Map.get(args, :destination_party_gln, args.destination_gln)
+      )
+
     with {:ok, biz_location} <- sgln(args, :biz_location_gln),
          {:ok, destination} <- sgln(args, :destination_gln),
+         {:ok, destination_party} <- sgln(destination_party_args, :destination_party_gln),
          {:ok, epcs} <- sscc_urns(args),
          :ok <- require_content(epcs, []) do
       {:ok,
@@ -193,9 +202,12 @@ defmodule ThamaniDawa.Epcis.Event do
          "bizTransactionList" => [
            biz_transaction("desadv", args.org_prefix, args.order_number)
          ],
-         "sourceList" => [%{"type" => "owning_party", "source" => biz_location}],
+         "sourceList" => [
+           %{"type" => "owning_party", "source" => biz_location},
+           %{"type" => "location", "source" => biz_location}
+         ],
          "destinationList" => [
-           %{"type" => "owning_party", "destination" => destination},
+           %{"type" => "owning_party", "destination" => destination_party},
            %{"type" => "location", "destination" => destination}
          ]
        }}
@@ -256,6 +268,31 @@ defmodule ThamaniDawa.Epcis.Event do
          "bizStep" => "commissioning",
          "disposition" => "active",
          "ilmd" => ilmd,
+         "readPoint" => %{"id" => biz_location},
+         "bizLocation" => %{"id" => biz_location}
+       }}
+    end
+  end
+
+  @doc """
+  Manufacturer damage declaration — ObjectEvent OBSERVE/`inspecting`/
+  `damaged` for serials that were labelled but will not be packed. The
+  declared serials were commissioned, so they stay in the `epcList`.
+  """
+  def damaged(args) do
+    with {:ok, biz_location} <- sgln(args, :biz_location_gln),
+         {:ok, epcs} <- sgtin_urns(args, :epcs, :epc),
+         :ok <- require_content(epcs, []) do
+      {:ok,
+       %{
+         "type" => "ObjectEvent",
+         "eventID" => event_id(args),
+         "eventTime" => event_time(args),
+         "eventTimeZoneOffset" => @time_zone_offset,
+         "epcList" => epcs,
+         "action" => "OBSERVE",
+         "bizStep" => "inspecting",
+         "disposition" => "damaged",
          "readPoint" => %{"id" => biz_location},
          "bizLocation" => %{"id" => biz_location}
        }}

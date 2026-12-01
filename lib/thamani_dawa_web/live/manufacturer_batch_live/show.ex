@@ -1,0 +1,1385 @@
+defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
+  use ThamaniDawaWeb, :live_view
+
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Epcis.Outbox
+  alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Organizations
+  alias ThamaniDawaWeb.EpcisReporting
+
+  @tabs ~w(overview serials shippers pallets reporting)
+  @serial_filters ~w(all not_packed packed damaged unused)
+  @sealed_shipper_statuses ~w(completed in_transit)
+
+  def mount(%{"id" => id}, _session, socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+    batch = Manufacturing.get_batch!(organization_id, id)
+    product = Manufacturing.get_product!(organization_id, batch.manufacturer_product_id)
+
+    if connected?(socket) do
+      ThamaniDawa.Manufacturing.Operations.subscribe_product(product.id)
+      Outbox.subscribe_batch(batch.id)
+    end
+
+    {:ok,
+     socket
+     |> assign(:page_title, "Batch #{batch.batch_no}")
+     |> assign(:organization_id, organization_id)
+     |> assign(:batch, batch)
+     |> assign(:product, product)
+     |> assign(:tab, "overview")
+     |> assign(:more_open?, false)
+     |> assign(:admin?, Scope.admin?(socket.assigns.current_scope))
+     |> assign(:return_to, ~p"/manufacturer/inventory?tab=batches")
+     |> assign(:serial_filter, "all")
+     |> assign(:serial_query, "")
+     |> assign(:packing_open?, false)
+     |> assign(:packing_review, nil)
+     |> assign(:packing_blockers, [])
+     |> assign(:complete_open?, false)
+     |> assign(:complete_review, nil)
+     |> assign(:completion_blockers, [])
+     |> stream_configure(:serials, dom_id: fn row -> "batch-serial-#{row.id}" end)
+     |> reload()}
+  end
+
+  def handle_params(params, _url, socket) do
+    tab = if params["tab"] in @tabs, do: params["tab"], else: "overview"
+
+    {:noreply,
+     socket
+     |> assign(:tab, tab)
+     |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, socket.assigns.return_to))}
+  end
+
+  def handle_event("toggle_more", _params, socket),
+    do: {:noreply, assign(socket, :more_open?, !socket.assigns.more_open?)}
+
+  def handle_event("close_more", _params, socket),
+    do: {:noreply, assign(socket, :more_open?, false)}
+
+  def handle_event("filter_serials", %{"mode" => filter}, socket)
+      when filter in @serial_filters do
+    {:noreply,
+     socket
+     |> assign(:serial_filter, filter)
+     |> stream_serials()}
+  end
+
+  def handle_event("filter_serials", _params, socket), do: {:noreply, socket}
+
+  def handle_event("search_serials", %{"search" => query}, socket) when is_binary(query) do
+    {:noreply,
+     socket
+     |> assign(:serial_query, String.trim(query))
+     |> stream_serials()}
+  end
+
+  def handle_event("search_serials", _params, socket), do: {:noreply, socket}
+
+  def handle_event(
+        "open_packing",
+        _params,
+        %{assigns: %{status: %{stage: :ready_to_confirm_packing}}} = socket
+      ) do
+    reconciliation =
+      Manufacturing.batch_reconciliation(socket.assigns.organization_id, socket.assigns.batch)
+
+    review =
+      reconciliation
+      |> Map.put(:planned_quantity, socket.assigns.batch.pack_quantity)
+      |> Map.put(
+        :policy,
+        "Confirm packing once every generated shipper is filled and every serial is accounted for."
+      )
+
+    {:noreply,
+     socket
+     |> assign(:packing_open?, true)
+     |> assign(:packing_review, review)
+     |> assign(:packing_blockers, [])}
+  end
+
+  def handle_event("open_packing", _params, socket), do: {:noreply, socket}
+
+  def handle_event("cancel_packing", _params, socket),
+    do:
+      {:noreply,
+       socket
+       |> assign(:packing_open?, false)
+       |> assign(:packing_blockers, [])}
+
+  def handle_event(
+        "confirm_packing",
+        _params,
+        %{
+          assigns: %{
+            packing_open?: true,
+            status: %{stage: :ready_to_confirm_packing},
+            batch: batch,
+            organization_id: org_id
+          }
+        } = socket
+      ) do
+    case Manufacturing.confirm_packing(socket.assigns.current_scope, org_id, batch.id) do
+      {:ok, _updated} ->
+        {:noreply,
+         socket
+         |> reload()
+         |> assign(:packing_open?, false)
+         |> assign(:packing_blockers, [])
+         |> put_flash(:info, "Packing is confirmed for batch #{batch.batch_no}.")}
+
+      {:error, :already_confirmed} ->
+        {:noreply,
+         socket
+         |> reload()
+         |> assign(:packing_open?, false)
+         |> put_flash(:info, "Packing was already confirmed for this batch.")}
+
+      {:error, {:not_ready, blockers}} ->
+        {:noreply, assign(socket, :packing_blockers, blockers)}
+
+      {:error, :unauthorized} ->
+        {:noreply,
+         socket
+         |> assign(:packing_open?, false)
+         |> put_flash(:error, "You cannot confirm packing for this batch.")}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:packing_open?, false)
+         |> put_flash(:error, "Packing could not be confirmed. Try again.")}
+    end
+  end
+
+  def handle_event("confirm_packing", _params, socket), do: {:noreply, socket}
+
+  def handle_event(
+        "open_complete",
+        _params,
+        %{assigns: %{status: %{stage: :ready_to_complete}, admin?: true}} = socket
+      ) do
+    org_id = socket.assigns.organization_id
+    reconciliation = Manufacturing.batch_reconciliation(org_id, socket.assigns.batch)
+
+    review =
+      reconciliation
+      |> Map.put(:planned_quantity, socket.assigns.batch.pack_quantity)
+      |> Map.put(:policy, "Everything on the TNT reporting tab is sent to TNT when you complete.")
+
+    {:noreply,
+     socket
+     |> assign(:complete_open?, true)
+     |> assign(:complete_review, review)
+     |> assign(:completion_blockers, [])}
+  end
+
+  def handle_event("open_complete", _params, socket), do: {:noreply, socket}
+
+  def handle_event("cancel_complete", _params, socket),
+    do:
+      {:noreply,
+       socket
+       |> assign(:complete_open?, false)
+       |> assign(:completion_blockers, [])}
+
+  def handle_event(
+        "confirm_complete",
+        _params,
+        %{assigns: %{complete_open?: true, batch: batch, organization_id: org_id}} = socket
+      ) do
+    case Manufacturing.complete_batch(socket.assigns.current_scope, org_id, batch.id) do
+      {:ok, _updated} ->
+        {:noreply,
+         socket
+         |> reload()
+         |> assign(:complete_open?, false)
+         |> assign(:completion_blockers, [])
+         |> put_flash(:info, "Batch #{batch.batch_no} is complete. Sending its reports to TNT.")}
+
+      {:error, :already_completed} ->
+        {:noreply,
+         socket
+         |> reload()
+         |> assign(:complete_open?, false)
+         |> put_flash(:info, "This batch is already complete.")}
+
+      {:error, {:not_ready, blockers}} ->
+        {:noreply, assign(socket, :completion_blockers, blockers)}
+
+      {:error, :unauthorized} ->
+        {:noreply,
+         socket
+         |> assign(:complete_open?, false)
+         |> put_flash(:error, "Only a manufacturer administrator can complete a batch.")}
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:complete_open?, false)
+         |> put_flash(:error, "This batch could not be completed. Try again.")}
+    end
+  end
+
+  def handle_event("confirm_complete", _params, socket), do: {:noreply, socket}
+
+  def handle_info({:generation_updated, _operation_id}, socket), do: {:noreply, reload(socket)}
+  def handle_info({:epcis_batch_updated, _batch_id}, socket), do: {:noreply, reload(socket)}
+
+  defp reload(socket) do
+    %{organization_id: org_id, batch: batch, product: product} = socket.assigns
+    batch = Manufacturing.get_batch!(org_id, batch.id)
+    status = Manufacturing.batch_status(org_id, batch)
+    events = Outbox.list_events_for_batch(org_id, batch.id)
+    organization = Organizations.get_organization!(org_id)
+
+    {shippers, _by_serial} =
+      Manufacturing.list_batch_shippers(org_id, product.gtin, batch.batch_no)
+
+    pallet_ids =
+      shippers |> Enum.map(& &1.manufacturer_pallet_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    pallets = Manufacturing.list_pallets_by_ids(org_id, pallet_ids)
+    shipper_codes = Map.new(shippers, &{&1.id, &1.code})
+
+    serial_rows =
+      org_id
+      |> Manufacturing.list_serials(batch.id)
+      |> Enum.map(&serial_row(&1, shipper_codes))
+
+    socket
+    |> assign(:batch, batch)
+    |> assign(:status, status)
+    |> assign(:organization, organization)
+    |> assign(:events, events)
+    |> assign(:shippers, shippers)
+    |> assign(:pallets, pallets)
+    |> assign(:serial_rows, serial_rows)
+    |> assign(:serial_counts, serial_counts(serial_rows))
+    |> assign(:report, report_state(events, organization, status.lifecycle))
+    |> stream_serials()
+  end
+
+  defp stream_serials(socket) do
+    %{serial_rows: rows, serial_filter: filter, serial_query: query} = socket.assigns
+    query = String.downcase(query)
+
+    visible =
+      Enum.filter(rows, fn row ->
+        (filter == "all" or row.state == filter) and
+          (query == "" or String.contains?(String.downcase(row.serial), query))
+      end)
+
+    socket
+    |> assign(:serials_visible, length(visible))
+    |> stream(:serials, visible, reset: true)
+  end
+
+  defp serial_row(serial, shipper_codes) do
+    state =
+      cond do
+        serial.status == "damaged" -> "damaged"
+        serial.status == "unused" -> "unused"
+        serial.manufacturer_shipper_sscc_id -> "packed"
+        true -> "not_packed"
+      end
+
+    %{
+      id: serial.id,
+      serial: serial.serial,
+      state: state,
+      shipper_id: serial.manufacturer_shipper_sscc_id,
+      shipper_code: Map.get(shipper_codes, serial.manufacturer_shipper_sscc_id)
+    }
+  end
+
+  defp serial_counts(rows) do
+    counts = Enum.frequencies_by(rows, & &1.state)
+    Map.put(counts, "all", length(rows))
+  end
+
+  defp report_state(events, organization, lifecycle) do
+    failed = Enum.filter(events, &(&1.status in ["rejected", "dead", "blocked"]))
+    accepted_events = Enum.filter(events, &(&1.status in ["accepted", "warning"]))
+    paused? = Organizations.epcis_tier_paused?(organization, "manufacturer")
+
+    %{
+      state: report_phase(events, length(accepted_events), failed, paused?, lifecycle),
+      total: length(events),
+      accepted: length(accepted_events),
+      failed: failed,
+      last_accepted_at:
+        accepted_events |> Enum.map(& &1.updated_at) |> Enum.max(NaiveDateTime, fn -> nil end)
+    }
+  end
+
+  defp report_phase(events, accepted, _failed, true, _lifecycle)
+       when events == [] or accepted < length(events),
+       do: :paused
+
+  defp report_phase(_events, _accepted, [_ | _], _paused?, _lifecycle), do: :failed
+
+  defp report_phase(_events, _accepted, _failed, _paused?, lifecycle)
+       when lifecycle != :completed,
+       do: :before
+
+  defp report_phase([_ | _] = events, accepted, _failed, _paused?, _lifecycle)
+       when accepted == length(events),
+       do: :accepted
+
+  defp report_phase(_events, _accepted, _failed, _paused?, _lifecycle), do: :sending
+
+  @report_order ~w(commissioning packing pallet_packing damaged decommissioning shipping)
+
+  defp report_rows(events) do
+    events
+    |> Enum.group_by(& &1.event_type)
+    |> Enum.map(fn {type, group} ->
+      %{
+        id: "batch-report-#{type}",
+        type: type,
+        label: event_label(type),
+        quantity: report_quantity(type, group),
+        status: group_status(group),
+        accepted_at:
+          group
+          |> Enum.filter(&(&1.status in ["accepted", "warning"]))
+          |> Enum.map(& &1.updated_at)
+          |> Enum.max(NaiveDateTime, fn -> nil end)
+      }
+    end)
+    |> Enum.sort_by(&(Enum.find_index(@report_order, fn t -> t == &1.type end) || 99))
+  end
+
+  defp report_quantity(type, group) when type in ~w(commissioning damaged decommissioning),
+    do: plural(group |> Enum.map(&epc_count/1) |> Enum.sum(), "serial")
+
+  defp report_quantity("packing", group), do: plural(length(group), "shipper")
+  defp report_quantity("pallet_packing", group), do: plural(length(group), "pallet")
+  defp report_quantity(_type, group), do: plural(length(group), "report")
+
+  defp epc_count(%{payload: %{"epcList" => epcs}}) when is_list(epcs), do: length(epcs)
+  defp epc_count(_event), do: 0
+
+  defp group_status(group) do
+    statuses = Enum.map(group, & &1.status)
+
+    cond do
+      Enum.any?(statuses, &(&1 in ["rejected", "dead", "blocked"])) -> :rejected
+      Enum.any?(group, &(&1.status == "pending" and &1.attempts > 0)) -> :retrying
+      Enum.any?(statuses, &(&1 == "pending")) -> :sending
+      true -> :accepted
+    end
+  end
+
+  defp row_badge(:accepted), do: {"success", "Accepted"}
+  defp row_badge(:sending), do: {"info", "Sending"}
+  defp row_badge(:retrying), do: {"warning", "Retrying"}
+  defp row_badge(:rejected), do: {"danger", "Rejected"}
+
+  defp event_label("commissioning"), do: "Serials commissioned"
+  defp event_label("packing"), do: "Shippers packed"
+  defp event_label("pallet_packing"), do: "Pallets built"
+  defp event_label("damaged"), do: "Damaged declared"
+  defp event_label("decommissioning"), do: "Damaged declared"
+  defp event_label("shipping"), do: "Shipped"
+  defp event_label(type) when is_binary(type), do: Phoenix.Naming.humanize(type)
+  defp event_label(_type), do: "Report"
+
+  defp old_event_note(events) do
+    threshold = DateTime.utc_now() |> DateTime.add(-5 * 24 * 60 * 60, :second)
+
+    oldest_waiting =
+      events
+      |> Enum.filter(&(&1.status == "pending"))
+      |> Enum.min_by(& &1.occurred_at, fn -> nil end)
+
+    if oldest_waiting && DateTime.compare(oldest_waiting.occurred_at, threshold) == :lt,
+      do: "TNT flags events older than 7 days. Send this batch soon.",
+      else: nil
+  end
+
+  defp back_label("/manufacturer/products/" <> _ = path),
+    do: ThamaniDawaWeb.ReturnTo.label(path, "Back to batches")
+
+  defp back_label(_path), do: "Back to batches"
+
+  defp batch_tab_path(batch_id, tab, return_to),
+    do:
+      ThamaniDawaWeb.ReturnTo.with_query(
+        ~p"/manufacturer/batches/#{batch_id}?tab=#{tab}",
+        return_to
+      )
+
+  defp batch_aggregation_path(batch_id, return_to),
+    do:
+      ThamaniDawaWeb.ReturnTo.with_query(
+        ~p"/manufacturer/aggregations/batches/#{batch_id}/prepare",
+        return_to
+      )
+
+  defp batch_label_path(batch_id, return_to),
+    do: batch_aggregation_path(batch_id, return_to) <> "#prepare-shipper-labels"
+
+  defp lifecycle_label(:generating), do: "Generating"
+  defp lifecycle_label(:ready_to_pack), do: "Ready to pack"
+  defp lifecycle_label(:packing), do: "Packing"
+  defp lifecycle_label(:ready_to_confirm_packing), do: "Awaiting packing"
+  defp lifecycle_label(:ready_to_complete), do: "Ready to complete"
+  defp lifecycle_label(:completed), do: "Completed"
+
+  defp lifecycle_tone(:generating), do: "info"
+  defp lifecycle_tone(:ready_to_pack), do: "info"
+  defp lifecycle_tone(:packing), do: "warning"
+  defp lifecycle_tone(:ready_to_confirm_packing), do: "warning"
+  defp lifecycle_tone(:ready_to_complete), do: "success"
+  defp lifecycle_tone(:completed), do: "success"
+
+  defp pre_assigned?(batch),
+    do: batch.shipper_labels_requested and is_nil(batch.packing_confirmed_at)
+
+  defp packed_word(_batch), do: "packed"
+
+  defp checked_shippers(shippers),
+    do:
+      {Enum.count(shippers, &(&1.generation_operation_id && &1.packed_at)),
+       Enum.count(shippers, & &1.generation_operation_id)}
+
+  defp left_to_pack(%{reconciliation: r}), do: r.outstanding
+
+  defp shippers_needed(batch, left) do
+    case batch.packs_per_shipper do
+      per when is_integer(per) and per > 0 -> div(left + per - 1, per)
+      _other -> nil
+    end
+  end
+
+  defp plural(1, word), do: "1 #{word}"
+  defp plural(n, word), do: "#{n} #{word}s"
+
+  defp next_step(assigns) do
+    %{status: status, batch: batch, admin?: admin?, return_to: return_to} = assigns
+    left = left_to_pack(status)
+
+    ctx = %{
+      generated: status.reconciliation.generated,
+      left: left,
+      hint: shipper_hint(batch.packs_per_shipper, shippers_needed(batch, left)),
+      pack_path: batch_aggregation_path(batch.id, return_to),
+      check_path: ~p"/manufacturer/batches/#{batch.id}/pack",
+      checked: checked_shippers(assigns.shippers)
+    }
+
+    step_for(status.stage, admin?, ctx)
+  end
+
+  defp shipper_hint(_per, nil), do: nil
+  defp shipper_hint(per, 1), do: "#{per} units per shipper · 1 more shipper needed"
+  defp shipper_hint(per, needed), do: "#{per} units per shipper · #{needed} shippers needed"
+
+  defp step_for(:generating, _admin?, _ctx),
+    do: %{title: "Generating serials", hint: "This page updates when allocation finishes."}
+
+  defp step_for(:ready_to_pack, _admin?, ctx),
+    do: %{
+      title: "Pack #{plural(ctx.generated, "serial")} into shippers",
+      hint: ctx.hint,
+      label: "Create shippers",
+      navigate: ctx.pack_path
+    }
+
+  defp step_for(:packing, _admin?, %{left: 0} = ctx),
+    do: %{title: "Finish the open shippers", label: "Continue packing", navigate: ctx.pack_path}
+
+  defp step_for(:packing, _admin?, ctx),
+    do: %{
+      title: "Pack the remaining #{plural(ctx.left, "serial")}",
+      hint: ctx.hint,
+      label: "Continue packing",
+      navigate: ctx.pack_path
+    }
+
+  defp step_for(:ready_to_confirm_packing, _admin?, %{checked: {checked, total}} = ctx),
+    do: %{
+      title: "Scan shippers to check packing",
+      hint:
+        "Shippers were registered with their serials when the labels were generated. Pack them as printed, then scan each shipper and its serials. #{checked} of #{total} checked.",
+      label: if(checked > 0, do: "Continue checking", else: "Scan shippers"),
+      navigate: ctx.check_path
+    }
+
+  defp step_for(:ready_to_complete, true, _ctx),
+    do: %{
+      title: "Complete this batch",
+      hint: "Its reports are sent to TNT when you complete it.",
+      label: "Complete batch",
+      event: "open_complete"
+    }
+
+  defp step_for(:ready_to_complete, _admin?, _ctx),
+    do: %{
+      title: "Ready to complete",
+      hint: "A manufacturer administrator can complete this batch."
+    }
+
+  defp step_for(:completed, _admin?, _ctx),
+    do: %{
+      title: "Batch complete",
+      hint: "Its shippers remain available in inventory.",
+      label: "View shippers",
+      navigate: ~p"/manufacturer/inventory?tab=shippers",
+      secondary?: true
+    }
+
+  defp overview_percent(%{batch: batch, checked: {checked, total}} = assigns) do
+    cond do
+      not pre_assigned?(batch) -> progress_percent(assigns.status)
+      total == 0 -> 0
+      true -> round(checked * 100 / total)
+    end
+  end
+
+  defp progress_percent(%{reconciliation: %{generated: 0}}), do: 0
+
+  defp progress_percent(%{reconciliation: r}),
+    do: round((r.packed + r.damaged + r.unused) * 100 / r.generated)
+
+  defp shipper_tone("completed"), do: "success"
+  defp shipper_tone("in_transit"), do: "success"
+  defp shipper_tone("awaiting_verification"), do: "warning"
+  defp shipper_tone("available"), do: "neutral"
+  defp shipper_tone(_status), do: "neutral"
+
+  defp shipper_label("completed"), do: "Sealed"
+  defp shipper_label("in_transit"), do: "Shipped"
+  defp shipper_label("awaiting_verification"), do: "Awaiting label scan"
+  defp shipper_label("available"), do: "Empty"
+  defp shipper_label(status), do: Phoenix.Naming.humanize(status)
+
+  defp pallet_tone("completed"), do: "success"
+  defp pallet_tone("draft"), do: "neutral"
+  defp pallet_tone(_status), do: "info"
+
+  defp serial_state_label("packed"), do: "Packed"
+  defp serial_state_label("not_packed"), do: "Not packed"
+  defp serial_state_label("damaged"), do: "Damaged"
+  defp serial_state_label("unused"), do: "Unused"
+
+  defp serial_state_tone("packed"), do: "success"
+  defp serial_state_tone("not_packed"), do: "warning"
+  defp serial_state_tone("damaged"), do: "danger"
+  defp serial_state_tone("unused"), do: "neutral"
+
+  defp serial_filter_label("all"), do: "All"
+  defp serial_filter_label(state), do: serial_state_label(state)
+
+  defp sealed_count(shippers), do: Enum.count(shippers, &(&1.status in @sealed_shipper_statuses))
+
+  defp unpalletized_sealed(shippers),
+    do:
+      Enum.count(
+        shippers,
+        &(&1.status in @sealed_shipper_statuses and is_nil(&1.manufacturer_pallet_id))
+      )
+
+  defp ppb_summary(%{state: :before}), do: {"neutral", "TNT: not reported yet"}
+  defp ppb_summary(%{state: :sending}), do: {"info", "TNT: sending reports…"}
+  defp ppb_summary(%{state: :accepted}), do: {"success", "TNT: reported"}
+  defp ppb_summary(%{state: :paused}), do: {"warning", "TNT: reporting paused"}
+
+  defp ppb_summary(%{state: :failed, failed: failed}),
+    do: {"danger", "TNT: #{plural(length(failed), "report")} need attention"}
+
+  defp blocker_rows(assigns) do
+    ~H"""
+    <div :if={@blockers != []} id={@id_prefix <> "-blockers"} class="td-stack">
+      <p
+        :for={{blocker, index} <- Enum.with_index(@blockers, 1)}
+        id={"#{@id_prefix}-blocker-#{index}"}
+        class="td-bnr is-warning"
+      >
+        <.td_icon name="warning-circle" />
+        <span>
+          {blocker.message}
+          <.link
+            :if={is_binary(blocker.path) and blocker.path != ""}
+            navigate={blocker.path}
+            class="td-table-link"
+          >
+            Open
+          </.link>
+        </span>
+      </p>
+    </div>
+    """
+  end
+
+  defp review_list(assigns) do
+    ~H"""
+    <dl class="td-kv-list">
+      <div>
+        <dt>Planned quantity</dt>
+        <dd>{@review.planned_quantity || "—"}</dd>
+      </div>
+      <div>
+        <dt>Serials generated</dt>
+        <dd>{@review.generated}</dd>
+      </div>
+      <div>
+        <dt>{String.capitalize(packed_word(@batch))}</dt>
+        <dd>{@review.packed}</dd>
+      </div>
+      <div>
+        <dt>Declared damaged</dt>
+        <dd>{@review.damaged}</dd>
+      </div>
+      <div>
+        <dt>Declared unused</dt>
+        <dd>{@review.unused}</dd>
+      </div>
+      <div>
+        <dt>Not packed</dt>
+        <dd>{@review.outstanding}</dd>
+      </div>
+      <div>
+        <dt>Sealed shippers</dt>
+        <dd>{@review.completed_shippers}</dd>
+      </div>
+      <div :if={Map.get(@review, :allocated_unused_shipper_codes, []) != []}>
+        <dt>Allocated, unused SSCCs</dt>
+        <dd class="td-batch-code">{Enum.join(@review.allocated_unused_shipper_codes, ", ")}</dd>
+      </div>
+    </dl>
+    """
+  end
+
+  def render(assigns) do
+    assigns = assign(assigns, :next, next_step(assigns))
+
+    ~H"""
+    <Layouts.manufacturer_shell
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={~p"/manufacturer/batches/#{@batch.id}"}
+      crumb="Batch"
+      crumb_parent="Inventory"
+    >
+      <.td_back_link id="batch-back" to={@return_to} label={back_label(@return_to)} />
+
+      <.td_page_header
+        title={"#{@product.name} · #{@batch.batch_no}"}
+        subtitle={"GTIN #{@product.gtin} · produced #{ThamaniDawaWeb.TimeFormat.date(@batch.production_date)} · expires #{ThamaniDawaWeb.TimeFormat.date(@batch.expiry_date)}"}
+      >
+        <:status>
+          <span id="batch-lifecycle">
+            <.td_badge
+              tone={lifecycle_tone(@status.stage)}
+              label={lifecycle_label(@status.stage)}
+            />
+          </span>
+          <span :if={@status.needs_attention?} id="batch-attention">
+            <.td_badge tone="warning" label="Needs attention" />
+          </span>
+        </:status>
+        <:actions>
+          <div
+            id="batch-more-wrap"
+            class="td-chip-wrap"
+            phx-click-away={JS.push("close_more")}
+          >
+            <.td_button
+              id="batch-more"
+              variant="secondary"
+              label="Actions"
+              glyph="caret-down"
+              phx-click="toggle_more"
+              aria-haspopup="menu"
+            />
+            <div
+              id="batch-more-menu"
+              class={["td-popover td-filter-menu", !@more_open? && "hidden"]}
+              role="menu"
+            >
+              <.td_menu_item
+                :if={@status.lifecycle != :completed}
+                id="batch-declare-damaged"
+                label="Declare damaged"
+                icon="warning-circle"
+                navigate={~p"/manufacturer/batches/#{@batch.id}/declare/damaged"}
+              />
+              <.td_menu_item
+                :if={@status.lifecycle != :completed}
+                id="batch-declare-unused"
+                label="Declare unused"
+                icon="package"
+                navigate={~p"/manufacturer/batches/#{@batch.id}/declare/unused"}
+              />
+              <.td_menu_item
+                :if={@status.stage == :ready_to_confirm_packing}
+                id="batch-mark-packing-done"
+                label="Mark packing done without scanning"
+                icon="check-circle"
+                phx-click="open_packing"
+              />
+              <.td_menu_item
+                id="batch-print-labels"
+                label="Print labels"
+                icon="printer"
+                navigate={batch_label_path(@batch.id, @return_to)}
+              />
+            </div>
+          </div>
+        </:actions>
+      </.td_page_header>
+
+      <nav id="batch-tabs" class="td-tabs" aria-label="Batch sections">
+        <.td_tab
+          id="batch-tab-overview"
+          label="Overview"
+          active={@tab == "overview"}
+          patch={batch_tab_path(@batch.id, "overview", @return_to)}
+        />
+        <.td_tab
+          id="batch-tab-serials"
+          label="Serials"
+          count={@serial_counts["all"]}
+          active={@tab == "serials"}
+          patch={batch_tab_path(@batch.id, "serials", @return_to)}
+        />
+        <.td_tab
+          id="batch-tab-shippers"
+          label="Shippers"
+          count={length(@shippers)}
+          active={@tab == "shippers"}
+          patch={batch_tab_path(@batch.id, "shippers", @return_to)}
+        />
+        <.td_tab
+          id="batch-tab-pallets"
+          label="Pallets"
+          count={length(@pallets)}
+          active={@tab == "pallets"}
+          patch={batch_tab_path(@batch.id, "pallets", @return_to)}
+        />
+        <.td_tab
+          id="batch-tab-reporting"
+          label="TNT reporting"
+          active={@tab == "reporting"}
+          patch={batch_tab_path(@batch.id, "reporting", @return_to)}
+        />
+      </nav>
+
+      <div id="batch-body" class="td-batch-body">
+        <%= case @tab do %>
+          <% "overview" -> %>
+            {render_overview(assigns)}
+          <% "serials" -> %>
+            {render_serials(assigns)}
+          <% "shippers" -> %>
+            {render_shippers(assigns)}
+          <% "pallets" -> %>
+            {render_pallets(assigns)}
+          <% "reporting" -> %>
+            {render_reporting(assigns)}
+        <% end %>
+      </div>
+
+      <.td_modal
+        :if={@packing_open?}
+        id="batch-packing-modal"
+        show
+        title={"Mark packing done for #{@batch.batch_no}?"}
+        subtitle="Check the figures before closing the packing stage."
+        on_cancel={JS.push("cancel_packing")}
+      >
+        <:body>
+          <div class="td-stack">
+            {blocker_rows(%{blockers: @packing_blockers, id_prefix: "batch-packing"})}
+            {if @packing_blockers == [],
+              do: review_list(%{review: @packing_review, batch: @batch})}
+            <p class="td-note">{@packing_review.policy}</p>
+          </div>
+        </:body>
+        <:footer>
+          <.td_button
+            id="batch-packing-cancel"
+            variant="secondary"
+            label="Cancel"
+            phx-click="cancel_packing"
+          />
+          <.td_button
+            :if={@packing_blockers == []}
+            id="batch-packing-confirm"
+            variant="primary"
+            label="Mark packing done"
+            phx-click="confirm_packing"
+            phx-disable-with="Confirming…"
+          />
+        </:footer>
+      </.td_modal>
+
+      <.td_modal
+        :if={@complete_open?}
+        id="batch-complete-modal"
+        show
+        title={"Complete batch #{@batch.batch_no}?"}
+        subtitle="Check the figures below before closing manufacturing."
+        on_cancel={JS.push("cancel_complete")}
+      >
+        <:body>
+          <div class="td-stack">
+            {blocker_rows(%{blockers: @completion_blockers, id_prefix: "batch-complete"})}
+            {if @completion_blockers == [],
+              do: review_list(%{review: @complete_review, batch: @batch})}
+            <p class="td-note">{@complete_review.policy}</p>
+          </div>
+        </:body>
+        <:footer>
+          <.td_button
+            id="batch-complete-cancel"
+            variant="secondary"
+            label="Cancel"
+            phx-click="cancel_complete"
+          />
+          <.td_button
+            :if={@completion_blockers == []}
+            id="batch-complete-confirm"
+            variant="primary"
+            label="Complete batch"
+            phx-click="confirm_complete"
+            phx-disable-with="Completing…"
+          />
+        </:footer>
+      </.td_modal>
+    </Layouts.manufacturer_shell>
+    """
+  end
+
+  defp render_overview(assigns) do
+    assigns =
+      assigns
+      |> assign(:r, assigns.status.reconciliation)
+      |> assign(:left, left_to_pack(assigns.status))
+      |> assign(:checked, checked_shippers(assigns.shippers))
+      |> then(&assign(&1, :percent, overview_percent(&1)))
+      |> assign(:ppb, ppb_summary(assigns.report))
+
+    ~H"""
+    <div class="td-batch-section">
+      <section id="batch-next-step" class="td-batch-next">
+        <div class="td-batch-next-head">
+          <div class="td-batch-next-copy">
+            <span class="td-batch-eyebrow">Next step</span>
+            <h2 id="batch-next-title">{@next.title}</h2>
+            <p :if={@next[:hint]} id="batch-next-hint" class="td-note">{@next.hint}</p>
+          </div>
+          <%= cond do %>
+            <% @next[:event] -> %>
+              <.td_button
+                id="batch-primary-action"
+                variant="primary"
+                label={@next.label}
+                phx-click={@next.event}
+                phx-disable-with="Working…"
+              />
+            <% @next[:navigate] -> %>
+              <.td_button
+                id="batch-primary-action"
+                variant={if(@next[:secondary?], do: "secondary", else: "primary")}
+                label={@next.label}
+                navigate={@next.navigate}
+              />
+            <% true -> %>
+          <% end %>
+        </div>
+
+        <div
+          :if={@r.generated > 0}
+          id="batch-pack-progress"
+          class="td-batch-progress"
+        >
+          <div
+            class="td-batch-progress-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow={@percent}
+            aria-label={
+              if(pre_assigned?(@batch), do: "Shippers checked", else: "Serials accounted for")
+            }
+          >
+            <div class="td-batch-progress-fill" style={"width: #{@percent}%"}></div>
+          </div>
+          <div class="td-batch-progress-meta">
+            <span id="batch-progress-packed">
+              <%= if pre_assigned?(@batch) do %>
+                <b>{elem(@checked, 0)}</b> of {elem(@checked, 1)} shippers checked
+              <% else %>
+                <b>{@r.packed}</b> of {@r.generated} {packed_word(@batch)}
+              <% end %>
+              <span :if={@r.damaged > 0}> · {@r.damaged} damaged</span>
+              <span :if={@r.unused > 0}> · {@r.unused} unused</span>
+            </span>
+            <span :if={@left > 0} id="batch-progress-left">{@left} left to pack</span>
+          </div>
+        </div>
+
+        <ul
+          :if={@r.open_sessions > 0 or @r.awaiting_verification > 0}
+          id="batch-attention-list"
+          class="td-batch-attention"
+        >
+          <li :if={@r.open_sessions > 0} id="batch-unresolved-open-sessions">
+            <.link navigate={batch_aggregation_path(@batch.id, @return_to)} class="td-table-link">
+              {plural(@r.open_sessions, "open shipper session")}
+            </.link>
+            <span class="td-note"> · finish and verify the shipper</span>
+          </li>
+          <li :if={@r.awaiting_verification > 0} id="batch-unresolved-awaiting">
+            <.link patch={batch_tab_path(@batch.id, "shippers", @return_to)} class="td-table-link">
+              {plural(@r.awaiting_verification, "shipper")} waiting for a label scan
+            </.link>
+          </li>
+        </ul>
+      </section>
+
+      <section id="batch-summary" aria-labelledby="batch-summary-title">
+        <h2 id="batch-summary-title" class="td-batch-section-title">Details</h2>
+        <dl class="td-batch-details">
+          <div>
+            <dt>Destination</dt>
+            <dd>
+              {@batch.to_company_name || @batch.to_name || "Not set"}
+              <span :if={@batch.to_gln} class="td-note">
+                · GLN <span class="td-batch-code">{@batch.to_gln}</span>
+              </span>
+              <span
+                :if={ThamaniDawa.Manufacturing.Destination.address?(@batch)}
+                class="td-note"
+              >
+                · {ThamaniDawa.Manufacturing.Destination.address_line(@batch)} (no GLN)
+              </span>
+            </dd>
+          </div>
+          <div>
+            <dt>Order</dt>
+            <dd class="td-batch-code">{@batch.order_number || "—"}</dd>
+          </div>
+          <div>
+            <dt>Quantity</dt>
+            <dd>
+              {if @batch.pack_quantity, do: "#{@batch.pack_quantity} units planned", else: "—"}
+              <span :if={@batch.packs_per_shipper}>
+                · {@batch.packs_per_shipper} per shipper
+              </span>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <.link
+        id="batch-ppb-line"
+        patch={batch_tab_path(@batch.id, "reporting", @return_to)}
+        class="td-batch-ppb-line"
+      >
+        <span class={["td-batch-dot", "is-#{elem(@ppb, 0)}"]} aria-hidden="true"></span>
+        <span>{elem(@ppb, 1)}</span>
+        <.td_icon name="caret-right" class="size-3.5" />
+      </.link>
+    </div>
+    """
+  end
+
+  defp render_serials(assigns) do
+    ~H"""
+    <section id="batch-serials" class="td-batch-section">
+      <div class="td-batch-toolbar">
+        <div id="batch-serial-filters" class="td-batch-pills" role="group" aria-label="Filter serials">
+          <button
+            :for={filter <- ~w(all not_packed packed damaged unused)}
+            :if={filter in ~w(all not_packed packed) or Map.get(@serial_counts, filter, 0) > 0}
+            type="button"
+            id={"batch-serial-filter-#{filter}"}
+            class={["td-batch-pill", @serial_filter == filter && "is-active"]}
+            aria-pressed={to_string(@serial_filter == filter)}
+            phx-click="filter_serials"
+            phx-value-mode={filter}
+          >
+            {serial_filter_label(filter)}
+            <span class="td-batch-pill-count">{Map.get(@serial_counts, filter, 0)}</span>
+          </button>
+        </div>
+        <form id="batch-serial-search" phx-change="search_serials" phx-submit="search_serials">
+          <.td_search
+            id="batch-serial-search-input"
+            placeholder="Find serial"
+            value={@serial_query}
+            phx-debounce="200"
+            autocomplete="off"
+          />
+        </form>
+      </div>
+
+      <div class="td-card">
+        <div class="td-table">
+          <table>
+            <thead>
+              <tr>
+                <th>Serial</th>
+                <th>Status</th>
+                <th>Shipper</th>
+              </tr>
+            </thead>
+            <tbody id="batch-serial-rows" phx-update="stream">
+              <tr id="batch-serials-empty" class="hidden only:table-row">
+                <td colspan="3" class="td-note">No serials match.</td>
+              </tr>
+              <tr :for={{dom_id, row} <- @streams.serials} id={dom_id}>
+                <td class="td-batch-code">{row.serial}</td>
+                <td>
+                  <.td_badge
+                    tone={serial_state_tone(row.state)}
+                    label={serial_state_label(row.state)}
+                  />
+                </td>
+                <td>
+                  <.link
+                    :if={row.shipper_id}
+                    navigate={~p"/manufacturer/aggregations/ssccs/#{row.shipper_id}"}
+                    class="td-table-link td-batch-code"
+                  >
+                    {row.shipper_code || "View shipper"}
+                  </.link>
+                  <span :if={!row.shipper_id} class="td-note">—</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p :if={@status.lifecycle != :completed} class="td-note">
+        To write off serials, use Declare damaged or Declare unused in Actions.
+      </p>
+    </section>
+    """
+  end
+
+  defp render_shippers(assigns) do
+    assigns =
+      assigns
+      |> assign(:left, left_to_pack(assigns.status))
+      |> assign(:needed, shippers_needed(assigns.batch, left_to_pack(assigns.status)))
+
+    ~H"""
+    <section id="batch-shippers" class="td-batch-section">
+      <div class="td-batch-toolbar">
+        <p id="batch-shippers-summary" class="td-note">
+          <b class="td-batch-strong">{plural(length(@shippers), "shipper")}</b>
+          · {sealed_count(@shippers)} sealed · {Enum.count(@shippers, & &1.manufacturer_pallet_id)} on a pallet
+        </p>
+        <.td_button
+          :if={@status.lifecycle != :completed and @left > 0}
+          id="batch-shippers-create"
+          variant="primary"
+          label="Create shippers"
+          navigate={batch_aggregation_path(@batch.id, @return_to)}
+        />
+      </div>
+
+      <.td_empty
+        :if={@shippers == []}
+        id="batch-shippers-empty"
+        icon="package"
+        title="No shippers yet"
+        hint={
+          if(@needed,
+            do:
+              "#{plural(@needed, "shipper")} of #{@batch.packs_per_shipper} units will hold this batch.",
+            else: "Create shippers to pack this batch's serials."
+          )
+        }
+      />
+
+      <div :if={@shippers != []} class="td-card">
+        <div class="td-table">
+          <table>
+            <thead>
+              <tr>
+                <th>SSCC</th>
+                <th>Units</th>
+                <th>Status</th>
+                <th>Pallet</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={shipper <- @shippers} id={"batch-shipper-#{shipper.id}"}>
+                <td class="td-batch-code">
+                  <.link
+                    navigate={~p"/manufacturer/aggregations/ssccs/#{shipper.id}"}
+                    class="td-table-link"
+                  >
+                    {shipper.code}
+                  </.link>
+                </td>
+                <td>
+                  {shipper.count_of_trade_items || 0}<span
+                    :if={@batch.packs_per_shipper}
+                    class="td-note"
+                  >/{@batch.packs_per_shipper}</span>
+                </td>
+                <td>
+                  <.td_badge
+                    tone={shipper_tone(shipper.status)}
+                    label={shipper_label(shipper.status)}
+                  />
+                </td>
+                <td>
+                  <.link
+                    :if={shipper.manufacturer_pallet_id}
+                    id={"batch-shipper-pallet-#{shipper.id}"}
+                    patch={batch_tab_path(@batch.id, "pallets", @return_to)}
+                    class="td-table-link"
+                  >
+                    On pallet
+                  </.link>
+                  <span :if={!shipper.manufacturer_pallet_id} class="td-note">—</span>
+                </td>
+              </tr>
+              <tr
+                :if={@status.lifecycle != :completed and @needed && @needed > 0}
+                id="batch-shippers-needed"
+              >
+                <td colspan="4" class="td-note">
+                  {if @needed == 1, do: "1 more shipper", else: "#{@needed} more shippers"} needed for the {plural(
+                    @left,
+                    "serial"
+                  )} left to pack
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp render_pallets(assigns) do
+    assigns = assign(assigns, :ready, unpalletized_sealed(assigns.shippers))
+
+    ~H"""
+    <section id="batch-pallets" class="td-batch-section">
+      <div class="td-batch-toolbar">
+        <p id="batch-pallets-summary" class="td-note">
+          <%= if @ready > 0 do %>
+            <b class="td-batch-strong">{plural(@ready, "sealed shipper")}</b> ready to palletize
+          <% else %>
+            No sealed shippers waiting for a pallet
+          <% end %>
+        </p>
+        <.td_button
+          :if={@ready > 0}
+          id="batch-pallets-build"
+          variant="secondary"
+          label="Build pallet"
+          navigate={~p"/manufacturer/aggregations/pallets/new"}
+        />
+      </div>
+
+      <.td_empty
+        :if={@pallets == []}
+        id="batch-pallets-empty"
+        icon="stack"
+        title="No pallets yet"
+        hint="Pallets group sealed shippers for dispatch. Each pallet gets its own SSCC and label."
+      />
+
+      <div :if={@pallets != []} class="td-card">
+        <div class="td-table">
+          <table>
+            <thead>
+              <tr>
+                <th>SSCC</th>
+                <th>Shippers</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={pallet <- @pallets} id={"batch-pallet-#{pallet.id}"}>
+                <td class="td-batch-code">
+                  <.link
+                    navigate={~p"/manufacturer/aggregations/pallets/#{pallet.id}"}
+                    class="td-table-link"
+                  >
+                    {pallet.code || "Draft pallet"}
+                  </.link>
+                </td>
+                <td>{length(pallet.shipper_ssccs)}</td>
+                <td>
+                  <.td_badge
+                    tone={pallet_tone(pallet.status)}
+                    label={Phoenix.Naming.humanize(pallet.status)}
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp render_reporting(assigns) do
+    assigns =
+      assigns
+      |> assign(:r, assigns.status.reconciliation)
+      |> assign(
+        :rows,
+        if(assigns.report.state == :before, do: [], else: report_rows(assigns.events))
+      )
+      |> assign(:paused?, Organizations.epcis_tier_paused?(assigns.organization, "manufacturer"))
+
+    ~H"""
+    <section id="batch-reporting" class="td-batch-section">
+      <div id="batch-reporting-status" class={["td-batch-report", "is-#{@report.state}"]}>
+        <span class="td-batch-report-icon" aria-hidden="true">
+          <.td_icon name={
+            case @report.state do
+              :before -> "clock"
+              :sending -> "arrows-clockwise"
+              :accepted -> "check"
+              :paused -> "pause"
+              :failed -> "warning-circle"
+            end
+          } />
+        </span>
+        <div class="td-batch-report-copy">
+          <%= case @report.state do %>
+            <% :before -> %>
+              <h2>Not reported yet</h2>
+              <p>Everything below is sent to TNT when you complete the batch.</p>
+            <% :sending -> %>
+              <h2>Sending to TNT</h2>
+              <p>{@report.accepted} of {plural(@report.total, "report")} accepted</p>
+            <% :accepted -> %>
+              <h2>Reported to TNT</h2>
+              <p>
+                All {plural(@report.total, "report")} accepted<span :if={@report.last_accepted_at}> · {ThamaniDawaWeb.TimeFormat.datetime(
+                  @report.last_accepted_at
+                )}</span>
+              </p>
+            <% :paused -> %>
+              <h2>Reporting paused</h2>
+              <p>Reports stay queued until your TNT API key is updated.</p>
+            <% :failed -> %>
+              <h2>TNT rejected {length(@report.failed)} of {plural(@report.total, "report")}</h2>
+              <p>{@report.accepted} accepted. Fix the cause, then resubmit from TNT reporting.</p>
+          <% end %>
+        </div>
+        <.td_button
+          :if={@report.state == :failed}
+          id="batch-reporting-open"
+          variant="primary"
+          label="Open TNT reporting"
+          navigate={~p"/manufacturer/epcis"}
+        />
+        <div
+          :if={@report.state == :sending and @report.total > 0}
+          id="batch-reporting-progress"
+          class="td-batch-progress td-batch-report-progress"
+        >
+          <div
+            class="td-batch-progress-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax={@report.total}
+            aria-valuenow={@report.accepted}
+            aria-label="Reports accepted by TNT"
+          >
+            <div
+              class="td-batch-progress-fill"
+              style={"width: #{round(@report.accepted * 100 / @report.total)}%"}
+            >
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p :if={@paused?} id="batch-reporting-paused" class="td-bnr is-warning">
+        <.td_icon name="warning-circle" /> Reporting paused: update your TNT API key.
+        <.link
+          :if={@admin?}
+          navigate={~p"/manufacturer/settings?tab=integrations"}
+          class="td-table-link"
+        >
+          Open integrations
+        </.link>
+      </p>
+
+      <ul :if={@report.failed != []} id="batch-reporting-failures" class="td-batch-failures">
+        <li :for={event <- @report.failed} id={"batch-reporting-failure-#{event.id}"}>
+          <b>{event_label(event.event_type)}</b>
+          <span>{EpcisReporting.event_detail(event) || "TNT did not accept this report."}</span>
+        </li>
+      </ul>
+
+      <p :if={old_event_note(@events)} id="batch-reporting-old-event" class="td-bnr is-warning">
+        <.td_icon name="warning-circle" /> {old_event_note(@events)}
+      </p>
+
+      <section aria-labelledby="batch-reporting-list-title">
+        <h2 id="batch-reporting-list-title" class="td-batch-section-title">
+          {if @rows == [], do: "What TNT will receive", else: "What was reported"}
+        </h2>
+        <div class="td-card">
+          <dl :if={@rows == []} id="batch-reporting-preview" class="td-batch-rows">
+            <div>
+              <dt>Serials commissioned</dt>
+              <dd>{@r.generated}</dd>
+            </div>
+            <div>
+              <dt>Shippers packed</dt>
+              <dd>{sealed_count(@shippers)}</dd>
+            </div>
+            <div>
+              <dt>Pallets built</dt>
+              <dd>{length(@pallets)}</dd>
+            </div>
+            <div>
+              <dt>Declared damaged</dt>
+              <dd>{@r.damaged}</dd>
+            </div>
+          </dl>
+          <dl :if={@rows != []} id="batch-reporting-sent" class="td-batch-rows">
+            <div :for={row <- @rows} id={row.id}>
+              <dt>
+                {row.label} <span class="td-note">· {row.quantity}</span>
+              </dt>
+              <dd class="td-batch-row-status">
+                <span :if={row.status == :accepted and row.accepted_at} class="td-note">
+                  {ThamaniDawaWeb.TimeFormat.short_datetime(row.accepted_at)}
+                </span>
+                <.td_badge
+                  tone={elem(row_badge(row.status), 0)}
+                  label={elem(row_badge(row.status), 1)}
+                />
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <p
+        :if={@report.state == :before and @status.lifecycle != :completed and @r.outstanding > 0}
+        id="batch-reporting-unpacked"
+        class="td-bnr is-warning"
+      >
+        <.td_icon name="warning-circle" />
+        {if @r.outstanding == 1, do: "1 serial hasn't", else: "#{@r.outstanding} serials haven't"} been packed or declared damaged or unused. Sort them out before you complete the batch.
+      </p>
+    </section>
+    """
+  end
+end

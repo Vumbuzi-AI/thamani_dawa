@@ -17,15 +17,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerSessionController do
       case MobileAuth.login(params["username"], params["pin"], meta) do
         {:ok, tokens} ->
           user = Repo.preload(tokens.mobile_user, [:organization, :site])
-
-          case ManufacturerApiAuth.manufacturer_packer(user) do
-            :ok ->
-              json(conn, session_body(%{tokens | mobile_user: user}))
-
-            {:error, :account_inactive} ->
-              MobileAuth.logout(tokens.access_token)
-              {:error, :account_inactive}
-          end
+          login_with_tokens(conn, user, tokens)
 
         {:error, :locked} ->
           {:error, {:account_locked, locked_until(params["username"])}}
@@ -47,11 +39,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerSessionController do
       case MobileAuth.refresh(params["refresh_token"]) do
         {:ok, tokens} ->
           user = Repo.preload(tokens.mobile_user, [:organization, :site])
-
-          case ManufacturerApiAuth.manufacturer_packer(user) do
-            :ok -> json(conn, session_body(%{tokens | mobile_user: user}))
-            {:error, :account_inactive} -> {:error, :account_inactive}
-          end
+          refresh_with_tokens(conn, user, tokens)
 
         {:error, :inactive} ->
           {:error, :account_inactive}
@@ -65,6 +53,24 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerSessionController do
   def logout(conn, _params) do
     _ = conn |> ManufacturerApiAuth.bearer() |> MobileAuth.logout()
     send_resp(conn, 204, "")
+  end
+
+  defp login_with_tokens(conn, user, tokens) do
+    case ManufacturerApiAuth.manufacturer_packer(user) do
+      :ok ->
+        json(conn, session_body(%{tokens | mobile_user: user}))
+
+      {:error, :account_inactive} ->
+        MobileAuth.logout(tokens.access_token)
+        {:error, :account_inactive}
+    end
+  end
+
+  defp refresh_with_tokens(conn, user, tokens) do
+    case ManufacturerApiAuth.manufacturer_packer(user) do
+      :ok -> json(conn, session_body(%{tokens | mobile_user: user}))
+      {:error, :account_inactive} -> {:error, :account_inactive}
+    end
   end
 
   defp session_body(tokens) do

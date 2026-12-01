@@ -10,6 +10,11 @@ defmodule ThamaniDawa.Manufacturing.Pallet do
     field :to_gln, :string
     field :to_company_name, :string
     field :to_address, :string
+    field :to_city, :string
+    field :to_country, :string
+    field :to_contact_name, :string
+    field :to_contact_phone, :string
+    field :order_number, :string
     field :status, :string, default: "draft"
     field :allocated_at, :utc_datetime
     field :label_prepared_at, :utc_datetime
@@ -34,6 +39,11 @@ defmodule ThamaniDawa.Manufacturing.Pallet do
     :to_gln,
     :to_company_name,
     :to_address,
+    :to_city,
+    :to_country,
+    :to_contact_name,
+    :to_contact_phone,
+    :order_number,
     :status,
     :allocated_at,
     :label_prepared_at,

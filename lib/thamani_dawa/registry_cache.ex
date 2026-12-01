@@ -38,22 +38,27 @@ defmodule ThamaniDawa.RegistryCache do
   def fetch(key, fun, cacheable? \\ &default_cacheable?/1, opts \\ [])
       when is_function(fun, 0) and is_function(cacheable?, 1) and is_list(opts) do
     if enabled?() do
-      case get(key) do
-        {:ok, value} ->
-          value
-
-        :miss ->
-          value = fun.()
-
-          if cacheable?.(value) do
-            put(key, value, Keyword.get(opts, :ttl_ms, @ttl_ms))
-          end
-
-          value
-      end
+      fetch_cached(key, fun, cacheable?, opts)
     else
       fun.()
     end
+  end
+
+  defp fetch_cached(key, fun, cacheable?, opts) do
+    case get(key) do
+      {:ok, value} -> value
+      :miss -> cache_miss(key, fun, cacheable?, opts)
+    end
+  end
+
+  defp cache_miss(key, fun, cacheable?, opts) do
+    value = fun.()
+
+    if cacheable?.(value) do
+      put(key, value, Keyword.get(opts, :ttl_ms, @ttl_ms))
+    end
+
+    value
   end
 
   @doc "Drops `key` from the cache, so the next `fetch/4` calls `fun` again."

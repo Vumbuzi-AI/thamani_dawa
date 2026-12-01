@@ -11,6 +11,7 @@ defmodule ThamaniDawaWeb.DistributorDisposalLive.Show do
   alias ThamaniDawa.InventoryDisposals
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(%{"id" => id} = params, _session, socket) do
     scope = socket.assigns.current_scope
@@ -64,9 +65,12 @@ defmodule ThamaniDawaWeb.DistributorDisposalLive.Show do
     with {batch_id, ""} <- Integer.parse(batch_id_str),
          batch = Batches.get_batch!(org_id, batch_id),
          {:ok, quantity} <- requested_quantity(disposal, batch, params["quantity"]) do
-      case InventoryDisposals.add_item(disposal, batch, quantity) do
+      case InventoryDisposals.add_item(scope, disposal, batch, quantity) do
         {:ok, _item} ->
           {:noreply, socket |> put_flash(:info, added_message(disposal.kind)) |> reload(org_id)}
+
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
 
         {:error, :not_draft} ->
           {:noreply, put_flash(socket, :error, "This request is no longer a draft.")}
@@ -103,9 +107,12 @@ defmodule ThamaniDawaWeb.DistributorDisposalLive.Show do
       {item_id, ""} ->
         item = Enum.find(disposal.items, &(&1.id == item_id))
 
-        case InventoryDisposals.remove_item(item) do
+        case InventoryDisposals.remove_item(scope, item) do
           {:ok, _item} ->
             {:noreply, socket |> put_flash(:info, "Item removed.") |> reload(org_id)}
+
+          {:error, :forbidden} ->
+            LiveAuthorization.deny(socket)
 
           {:error, :not_draft} ->
             {:noreply, put_flash(socket, :error, "This disposal is no longer a draft.")}
@@ -128,7 +135,12 @@ defmodule ThamaniDawaWeb.DistributorDisposalLive.Show do
     scope = socket.assigns.current_scope
     disposal = socket.assigns.disposal
 
-    case InventoryDisposals.submit_disposal(scope.organization_id, disposal.id, scope.user.id) do
+    case InventoryDisposals.submit_disposal(
+           scope,
+           scope.organization_id,
+           disposal.id,
+           scope.user.id
+         ) do
       {:ok, _submitted} ->
         {:noreply,
          socket
@@ -151,6 +163,9 @@ defmodule ThamaniDawaWeb.DistributorDisposalLive.Show do
          )
          |> assign(:confirm_submit, false)}
 
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
       {:error, _reason} ->
         {:noreply,
          socket
@@ -163,12 +178,20 @@ defmodule ThamaniDawaWeb.DistributorDisposalLive.Show do
     scope = socket.assigns.current_scope
     disposal = socket.assigns.disposal
 
-    case InventoryDisposals.reopen_disposal(scope.organization_id, disposal.id, scope.user.id) do
+    case InventoryDisposals.reopen_disposal(
+           scope,
+           scope.organization_id,
+           disposal.id,
+           scope.user.id
+         ) do
       {:ok, _reopened} ->
         {:noreply,
          socket
          |> put_flash(:info, "Reopened for editing.")
          |> reload(scope.organization_id)}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, "Couldn't reopen this disposal.")}
@@ -447,7 +470,7 @@ defmodule ThamaniDawaWeb.DistributorDisposalLive.Show do
                         else: "serials"}
                     </button>
                     <div :if={
-                      (batch && batch.serials != []) and
+                      batch && batch.serials != [] and
                         MapSet.member?(@expanded_batches, to_string(batch.id))
                     }>
                       <span :for={serial <- batch.serials} class="td-chip is-tag td-mono">{serial}</span>

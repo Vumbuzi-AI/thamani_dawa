@@ -14,6 +14,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.{Billing, SerialUsage}
   alias ThamaniDawa.Distributor.Reports
+  alias ThamaniDawaWeb.LiveAuthorization
 
   on_mount {ThamaniDawaWeb.DistributorAccess, :require_serialisation_plan}
 
@@ -147,7 +148,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
     {:noreply,
      start_async(socket, :approve_shipment, fn ->
-       Distributor.approve_shipment(scope.organization_id, scope.user, shipment.id)
+       Distributor.approve_shipment(scope, scope.organization_id, scope.user, shipment.id)
      end)}
   end
 
@@ -165,7 +166,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def handle_event("reject", %{"reject" => %{"reason" => reason}}, socket) do
     %{current_scope: scope, shipment: shipment} = socket.assigns
 
-    case Distributor.reject_shipment(scope.organization_id, scope.user, shipment.id, reason) do
+    case Distributor.reject_shipment(
+           scope,
+           scope.organization_id,
+           scope.user,
+           shipment.id,
+           reason
+         ) do
       {:ok, _shipment} ->
         {:noreply,
          socket
@@ -179,6 +186,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
         {:noreply, assign(socket, :reject_form, form)}
 
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
       {:error, reason} ->
         {:noreply,
          socket
@@ -191,9 +201,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def handle_event("remove_item", %{"id" => item_id}, socket) do
     %{current_scope: scope, shipment: shipment} = socket.assigns
 
-    case Distributor.remove_item(scope.organization_id, scope.user, shipment.id, item_id) do
+    case Distributor.remove_item(scope, scope.organization_id, scope.user, shipment.id, item_id) do
       {:ok, _shipment} ->
         {:noreply, socket |> put_flash(:info, "Unit removed.") |> load(shipment.id)}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, error_message(reason))}
@@ -283,6 +296,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
          |> assign(:problems, problems)
          |> put_flash(:error, "This shipment can't be approved yet. See the problems below.")
          |> load(shipment_id)}
+
+      {:ok, {:error, :forbidden}} ->
+        LiveAuthorization.deny(socket)
 
       {:ok, {:error, reason}} ->
         {:noreply, socket |> put_flash(:error, error_message(reason)) |> load(shipment_id)}

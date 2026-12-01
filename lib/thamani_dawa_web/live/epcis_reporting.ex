@@ -21,6 +21,22 @@ defmodule ThamaniDawaWeb.EpcisReporting do
     """
   end
 
+  attr :search_query, :string, required: true
+
+  def manufacturer_batch_search(assigns) do
+    ~H"""
+    <form id="epcis-batch-search-form" phx-change="search">
+      <.td_search
+        name="search"
+        value={@search_query}
+        placeholder="Search by batch number"
+        shortcut="⌘K"
+        phx-debounce="300"
+      />
+    </form>
+    """
+  end
+
   attr :empty_copy, :string, required: true
   attr :organization, :map, required: true
   attr :status_counts, :map, required: true
@@ -28,6 +44,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :search_query, :string, required: true
   attr :submission_enabled?, :boolean, required: true
   attr :queue_halted?, :boolean, required: true
+  attr :paused_tiers, :list, default: []
   attr :tnt_keys_missing?, :boolean, required: true
   attr :api_keys_path, :string, required: true
   attr :streams, :map, required: true
@@ -70,9 +87,23 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           </p>
         </div>
 
+        <div
+          :if={@paused_tiers != []}
+          id="epcis-tier-paused"
+          role="alert"
+          class="td-bnr is-warning"
+        >
+          <.td_icon name="warning-circle" />
+          <p>
+            <b>Reporting is paused.</b>
+            Check the PPB API key for {paused_tiers_label(@paused_tiers)}. Events stay pending and no retries are used until sending resumes.
+            <.link navigate={@api_keys_path} class="td-table-link">Open integrations</.link>
+          </p>
+        </div>
+
         <p :if={@tnt_keys_missing?} id="epcis-api-keys-link" class="td-hint">
           <.td_icon name="key" /> Add your TNT API key on
-          <.link navigate={@api_keys_path} class="td-hint-link">API keys</.link>
+          <.link navigate={@api_keys_path} class="td-hint-link">Integrations</.link>
           before you send events.
         </p>
 
@@ -180,13 +211,6 @@ defmodule ThamaniDawaWeb.EpcisReporting do
                   icon="warning"
                 />
                 <.status_filter_option
-                  status="blocked"
-                  label="Blocked"
-                  count={@status_counts["blocked"]}
-                  selected_status={@selected_status}
-                  icon="hand"
-                />
-                <.status_filter_option
                   status="rejected"
                   label="Rejected"
                   count={@status_counts["rejected"]}
@@ -256,9 +280,206 @@ defmodule ThamaniDawaWeb.EpcisReporting do
     """
   end
 
+  attr :empty_copy, :string, required: true
+  attr :status_counts, :map, required: true
+  attr :submission_enabled?, :boolean, required: true
+  attr :paused_tiers, :list, default: []
+  attr :paused?, :boolean, default: false
+  attr :tnt_keys_missing?, :boolean, required: true
+  attr :api_keys_path, :string, required: true
+  attr :batches, :map, required: true
+  attr :site_names, :map, required: true
+  attr :inspecting_event, :any, default: nil
+  attr :inspection_tab, :atom, default: :request
+  attr :confirm_action, :any, default: nil
+
+  def manufacturer_epcis_body(assigns) do
+    assigns = assign(assigns, :pending_count, assigns.status_counts["pending"] || 0)
+
+    ~H"""
+    <section class="td-recipe">
+      <.td_page_header
+        title="TNT reporting"
+        subtitle="Batch-by-batch event logs for the PPB National Track and Trace Hub."
+      />
+      <div class="td-pad is-account">
+        <div
+          :if={!@submission_enabled?}
+          id="epcis-submission-disabled"
+          class="td-bnr is-info"
+        >
+          <.td_icon name="info" />
+          <p>
+            PPB submission is not active yet. Events are safely recorded here, but will not be sent until your system administrator enables the Hub connection.
+          </p>
+        </div>
+
+        <div
+          :if={@paused_tiers != []}
+          id="epcis-tier-paused"
+          role="alert"
+          class="td-bnr is-warning"
+        >
+          <.td_icon name="warning-circle" />
+          <p>
+            <b>Reporting is paused.</b>
+            Check the PPB API key for {paused_tiers_label(@paused_tiers)}. Events stay pending and no retries are used until sending resumes.
+            <.link navigate={@api_keys_path} class="td-table-link">Open integrations</.link>
+          </p>
+        </div>
+
+        <p :if={@tnt_keys_missing?} id="epcis-api-keys-link" class="td-hint">
+          <.td_icon name="key" /> Add your TNT API key on
+          <.link navigate={@api_keys_path} class="td-hint-link">Integrations</.link>
+          before you send events.
+        </p>
+
+        <p id="epcis-auto-send-note" class="td-hint">
+          <.td_icon name="info" /> Events send automatically when their batch completes or when
+          they are recorded. Use <b>Send batch</b> to retry a batch's pending events.
+        </p>
+
+        <section class="td-card">
+          <.td_card_header
+            title="Batches"
+            subtitle="Events for each batch, in the order they were recorded."
+          >
+            <:actions>
+              <.td_button
+                id="refresh-epcis-events"
+                variant="secondary"
+                label="Refresh"
+                glyph="arrows-clockwise"
+                phx-click="refresh"
+              />
+            </:actions>
+          </.td_card_header>
+
+          <div class="td-card-body" id="epcis-batches" phx-update="stream">
+            <div id="epcis-batches-empty" class="hidden only:block">
+              <.td_empty title="No batch events yet" hint={@empty_copy} />
+            </div>
+            <.batch_event_group
+              :for={{id, group} <- @batches}
+              id={id}
+              group={group}
+              site_names={@site_names}
+              paused?={@paused?}
+              keys_missing?={@tnt_keys_missing?}
+            />
+          </div>
+        </section>
+
+        <.details_modal
+          :if={@inspecting_event}
+          event={@inspecting_event}
+          tab={@inspection_tab}
+          site_names={@site_names}
+          readonly?={true}
+        />
+
+        <.confirm_modal :if={@confirm_action} action={@confirm_action} pending_count={@pending_count} />
+      </div>
+    </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :group, :map, required: true
+  attr :site_names, :map, required: true
+  attr :paused?, :boolean, required: true
+  attr :keys_missing?, :boolean, required: true
+
+  defp batch_event_group(%{group: group} = assigns) do
+    assigns =
+      assign(assigns,
+        details_id: "epcis-batch-details-#{group.id}",
+        toggle_id: "toggle-epcis-batch-#{group.id}"
+      )
+
+    ~H"""
+    <div id={@id} class="td-card">
+      <div class="td-key-row td-tnt-batch-row">
+        <div class="td-tnt-batch-heading">
+          <button
+            id={@toggle_id}
+            type="button"
+            class="td-tnt-toggle"
+            aria-expanded="false"
+            aria-controls={@details_id}
+            phx-click={
+              JS.toggle_class("is-open", to: "##{@details_id}")
+              |> JS.toggle_class("is-open", to: "##{@toggle_id}")
+              |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "##{@toggle_id}")
+            }
+          >
+            <.td_icon name="caret-right" class="td-tnt-toggle-icon" />
+            <span class="sr-only">Toggle events for batch {@group.batch_no}</span>
+          </button>
+          <div class="td-key-row-meta">
+            <b id={"epcis-batch-title-#{@group.id}"}>Batch {@group.batch_no}</b>
+            <span>{@group.product_name}</span>
+          </div>
+        </div>
+        <dl class="td-tnt-batch-facts">
+          <div>
+            <dt class="td-k">GTIN</dt>
+            <dd class="td-mono">{@group.gtin}</dd>
+          </div>
+          <div>
+            <dt class="td-k">Events</dt>
+            <dd>{length(@group.events)}</dd>
+          </div>
+          <div>
+            <dt class="td-k">Pending</dt>
+            <dd>{@group.pending_count}</dd>
+          </div>
+        </dl>
+        <div class="td-key-row-actions">
+          <.td_button
+            id={"send-epcis-batch-#{@group.id}"}
+            variant="primary"
+            glyph="paper-plane-tilt"
+            label="Send batch"
+            phx-click="prompt_send_batch"
+            phx-value-id={@group.id}
+            disabled={@keys_missing? or @paused? or @group.pending_count == 0}
+          />
+        </div>
+      </div>
+      <div id={@details_id} class="td-tnt-batch-details">
+        <div class="td-table">
+          <table class="td-rows">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Time (EAT)</th>
+                <th>Event ID</th>
+                <th>Status</th>
+                <th>Location</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <.event_row
+                :for={event <- @group.events}
+                id={"epcis-batch-#{@group.id}-event-#{event.id}"}
+                event={event}
+                site_names={@site_names}
+                readonly?={true}
+              />
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
   attr :id, :string, required: true
   attr :event, :map, required: true
   attr :site_names, :map, required: true
+  attr :readonly?, :boolean, default: false
 
   defp event_row(assigns) do
     {label, tone} = display_status(assigns.event.status)
@@ -286,7 +507,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             phx-value-id={@event.id}
           />
           <.td_button
-            :if={@event.status == "pending"}
+            :if={!@readonly? and @event.status == "pending"}
             id={"send-epcis-event-#{@event.id}"}
             variant="primary"
             label="Send"
@@ -294,7 +515,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             phx-value-id={@event.id}
           />
           <.td_button
-            :if={@event.status == "rejected"}
+            :if={!@readonly? and @event.status == "rejected"}
             id={"discard-epcis-event-#{@event.id}"}
             variant="danger"
             label="Discard"
@@ -303,7 +524,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             phx-value-id={@event.id}
           />
           <.td_button
-            :if={@event.status in ["rejected", "dead", "blocked"]}
+            :if={!@readonly? and @event.status in ["rejected", "dead"]}
             id={"resubmit-epcis-event-#{@event.id}"}
             variant={if(@event.status == "rejected", do: "secondary", else: "primary")}
             label={if(@event.status == "rejected", do: "Resubmit anyway", else: "Resubmit")}
@@ -325,6 +546,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :event, :map, required: true
   attr :tab, :atom, required: true
   attr :site_names, :map, required: true
+  attr :readonly?, :boolean, default: false
 
   defp details_modal(assigns) do
     event = assigns.event
@@ -405,7 +627,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
       <:footer>
         <.td_button type="button" variant="secondary" label="Close" phx-click="close_inspect" />
         <.td_button
-          :if={@event.status == "pending"}
+          :if={!@readonly? and @event.status == "pending"}
           id={"details-send-epcis-event-#{@event.id}"}
           variant="primary"
           label="Send"
@@ -431,6 +653,21 @@ defmodule ThamaniDawaWeb.EpcisReporting do
         confirm_label: "Send #{n} event#{if n == 1, do: "", else: "s"}",
         confirm_event: "send_now",
         confirm_id_value: nil
+      )
+
+    confirm_markup(assigns)
+  end
+
+  defp confirm_modal(%{action: {:send_batch, id, batch_no}} = assigns) do
+    assigns =
+      assign(assigns,
+        title: "Send events for batch #{batch_no}?",
+        body:
+          "Pending events for this batch go to PPB in the order they were recorded. Events waiting on another batch stay pending.",
+        confirm_id: "send-epcis-batch-#{id}-confirm",
+        confirm_label: "Send batch",
+        confirm_event: "send_batch",
+        confirm_id_value: id
       )
 
     confirm_markup(assigns)
@@ -554,9 +791,12 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   def short_id(_), do: "—"
 
   def display_status("pending"), do: {"Pending", "warning"}
-  def display_status(status) when status in ["accepted", "warning"], do: {"Sent", "success"}
+  def display_status("accepted"), do: {"Sent", "success"}
+  def display_status("warning"), do: {"Sent with warnings", "warning"}
 
-  def display_status(status) when status in ["rejected", "dead", "blocked"],
+  def display_status("blocked"), do: {"Not sent", "danger"}
+
+  def display_status(status) when status in ["rejected", "dead"],
     do: {"Failed", "danger"}
 
   def display_status(status), do: {Phoenix.Naming.humanize(status), "neutral"}
@@ -567,7 +807,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
   def event_detail(%OutboxEvent{status: "warning", response: %{"warnings" => warnings}})
       when is_list(warnings),
-      do: Enum.join(warnings, ", ")
+      do: Enum.map_join(warnings, "; ", &warning_text/1)
 
   def event_detail(%OutboxEvent{status: status, response: response})
       when status in ["rejected", "dead"] and is_map(response) do
@@ -575,6 +815,11 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   end
 
   def event_detail(_), do: nil
+
+  defp warning_text(%{"code" => code, "message" => message}), do: "#{code}: #{message}"
+  defp warning_text(%{"message" => message}), do: to_string(message)
+  defp warning_text(warning) when is_binary(warning), do: warning
+  defp warning_text(warning), do: inspect(warning)
 
   def event_site_name(%OutboxEvent{} = event, site_names) do
     case event_gln(event) do
@@ -632,4 +877,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
   defp selected_filter_label("all"), do: "All events"
   defp selected_filter_label(status), do: String.capitalize(status)
+
+  defp paused_tiers_label(tiers),
+    do: Enum.map_join(tiers, ", ", &Phoenix.Naming.humanize/1)
 end

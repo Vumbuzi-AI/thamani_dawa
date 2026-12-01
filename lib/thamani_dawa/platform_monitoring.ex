@@ -105,9 +105,10 @@ defmodule ThamaniDawa.PlatformMonitoring do
 
   @doc "Counts of every audited action, for the audit activity dashboard tiles."
   def audit_activity_stats do
-    counts =
+    rows =
       Repo.all(from log in AuditLog, group_by: log.action, select: {log.action, count(log.id)})
-      |> Map.new()
+
+    counts = Map.new(rows)
 
     %{
       total: Enum.sum(Map.values(counts)),

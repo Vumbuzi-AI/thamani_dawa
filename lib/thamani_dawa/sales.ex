@@ -220,9 +220,6 @@ defmodule ThamaniDawa.Sales do
   defp dispense_sale_item(organization_id, site_id, user_id, item, spec) do
     with {:ok, allocations} <- allocations_for_spec(organization_id, site_id, spec),
          :ok <- record_sale_batch_dispenses(organization_id, item, user_id, allocations) do
-      # The EPCIS outbox records a persisted event struct on success (and a
-      # blocked event when its prerequisites are unavailable). The sale itself
-      # must continue in either case; event delivery is handled asynchronously.
       Epcis.record_dispense(organization_id, site_id, item.id, allocations, "sale_item")
 
       maybe_mark_verified(item, spec.scanned_gtin || spec.scanned_barcode, spec.product)

@@ -17,6 +17,7 @@ defmodule ThamaniDawa.GoodsReceipts.GoodsReceipt do
     field :is_return, :boolean, default: false
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    belongs_to :manufacturer_shipment, ThamaniDawa.Manufacturing.Shipment
     belongs_to :received_by, ThamaniDawa.Accounts.User
     belongs_to :origin_site, ThamaniDawa.Sites.Site
     belongs_to :reference_receipt, __MODULE__
@@ -41,5 +42,8 @@ defmodule ThamaniDawa.GoodsReceipts.GoodsReceipt do
     |> unique_constraint(:number, name: :goods_receipts_organization_id_number_index)
     |> unique_constraint(:posting_key, name: :goods_receipts_organization_id_posting_key_index)
     |> foreign_key_constraint(:received_by_id)
+    |> unique_constraint(:manufacturer_shipment_id,
+      name: :goods_receipts_manufacturer_shipment_id_index
+    )
   end
 end

@@ -33,9 +33,13 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
 
     assert has_element?(
              view,
-             "#inventory-batch-serials-#{batch.id}[href='/manufacturer/products/12345678901234/serials?batch=BATCH-1']",
+             "#inventory-batch-serials-#{batch.id}[href='/manufacturer/batches/#{batch.id}']",
              "BATCH-1"
            )
+
+    assert has_element?(view, "#inventory-batch-lifecycle-#{batch.id}")
+    refute has_element?(view, "#inventory-batch-action-#{batch.id}")
+    refute html =~ "Outstanding serials"
 
     refute html =~ "TrackIQ"
     refute html =~ "standalone"
@@ -52,6 +56,13 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     _b2 = manufacturer_batch_fixture(organization.id, p2.id, %{batch_no: "IBU-1"})
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/inventory")
+
+    for status <- ~w(generating ready_to_pack packing ready_to_complete completed needs_attention) do
+      assert has_element?(view, "#inventory-status-status-#{status}")
+    end
+
+    refute has_element?(view, "#inventory-status-status-packing_in_progress")
+    refute has_element?(view, "#inventory-status-status-packed")
 
     view
     |> form("#inventory-search-form", search: "Para")

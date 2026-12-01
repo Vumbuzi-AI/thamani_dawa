@@ -25,4 +25,12 @@ defmodule ThamaniDawa.GS1.Sscc do
 
     rem(10 - rem(sum, 10), 10)
   end
+
+  @spec valid?(term()) :: boolean()
+  def valid?(sscc) when is_binary(sscc) do
+    String.match?(sscc, ~r/^\d{18}$/) and
+      mod10_check_digit(String.slice(sscc, 0, 17)) == String.to_integer(String.at(sscc, 17))
+  end
+
+  def valid?(_), do: false
 end

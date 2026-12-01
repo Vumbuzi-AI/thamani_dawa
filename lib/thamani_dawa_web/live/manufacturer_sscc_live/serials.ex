@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.PalletSite
   alias ThamaniDawa.Manufacturing.Product
   alias ThamaniDawa.Repo
 
@@ -37,6 +38,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
      socket
      |> assign(:page_title, "Shipper SSCC")
      |> assign(:sscc, sscc)
+     |> assign(:at_pallet_site?, at_pallet_site?(socket.assigns.current_scope, sscc))
      |> assign(:product, product)
      |> assign(:previous_shipper, shipper_navigation.previous)
      |> assign(:next_shipper, shipper_navigation.next)
@@ -47,6 +49,13 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
      |> assign(:page, 1)
      |> assign(:per_page, @per_page)
      |> load_serials()}
+  end
+
+  defp at_pallet_site?(scope, sscc) do
+    case PalletSite.current(scope) do
+      nil -> false
+      site -> String.trim(sscc.from_gln || "") == site.gln
+    end
   end
 
   def handle_params(params, _url, socket) do
@@ -106,7 +115,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
   end
 
   defp load_serials_result(_organization_id, sscc, _local)
-       when sscc.status in ["available", "assigned", "awaiting_verification"],
+       when sscc.status in ["available", "awaiting_verification"],
        do: {:ok, %{remote_serials: []}}
 
   defp load_serials_result(organization_id, sscc, _local) do
@@ -175,9 +184,9 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
   end
 
   defp shipper_status("available"), do: {"info", "Label ready"}
-  defp shipper_status("assigned"), do: {"info", "Packing on mobile"}
   defp shipper_status("awaiting_verification"), do: {"warning", "Awaiting label scan"}
   defp shipper_status("completed"), do: {"success", "Packed"}
+  defp shipper_status("in_transit"), do: {"success", "In transit"}
   defp shipper_status(status), do: {"neutral", Phoenix.Naming.humanize(status || "unknown")}
 
   def render(assigns) do
@@ -259,7 +268,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             :if={@sscc.pallet}
             id="sscc-export"
             glyph="download-simple"
-            label="Export CSV"
+            label="Export XLSX"
             href={~p"/manufacturer/sscc/#{@sscc.id}/export"}
           />
           <.td_button
@@ -419,7 +428,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             />
           </div>
           <div
-            :if={!@sscc.pallet and @sscc.status == "completed"}
+            :if={!@sscc.pallet and @sscc.status == "completed" and @at_pallet_site?}
             class="td-card td-pad"
             id="sscc-next-pallet"
           >

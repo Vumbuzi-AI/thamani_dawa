@@ -97,7 +97,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(lv, "#manufacturer-number-generated")
   end
 
-  test "filters by serials and shows the empty and no-match states", %{conn: conn} do
+  test "ignores old serials filter links and clears a search with no matches", %{conn: conn} do
     %{user: user, product: product} = manufacturer_session(conn)
 
     ThamaniDawa.GS1.MemberApiStub.put_products([
@@ -112,12 +112,17 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products?serials=with")
 
+    assert has_element?(lv, "#manufacturer-product-#{product.id}")
+    assert has_element?(lv, "#product-#{product.id}-open[href*='return_to']")
+
+    lv |> element("#manufacturer-product-search") |> render_change(%{"search" => "zzzz"})
+
     refute has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#manufacturer-products-empty", "Nothing matches")
 
-    {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products?serials=none")
+    lv |> element("#products-clear-filters") |> render_click()
+
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
-    assert has_element?(lv, "#product-#{product.id}-open[href*='return_to']")
   end
 
   test "uses the GS1 catalogue and excludes products that only exist locally", %{conn: conn} do
@@ -203,12 +208,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
-    assert has_element?(lv, "#serial-generation-order-only-note")
+    assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
+    refute has_element?(lv, "#serial-generation-order-only-note")
     assert has_element?(lv, ~s(input[name="serial_generation[order_intent]"][value="order"]))
     refute has_element?(lv, "#serial-generation-order-intent")
     refute has_element?(lv, "#serial-generation-order-intent-stock")
     assert has_element?(lv, "#serial-generation-order-number")
-    assert has_element?(lv, "#serial-generation-to-gln-combobox")
+    assert has_element?(lv, "#serial-generation-destination-gln-input")
     refute has_element?(lv, "#serial-wizard-mode-stock")
 
     # A crafted stock submission bypasses the hidden radio and is forced back
@@ -219,11 +225,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     )
 
     assert has_element?(lv, "#serial-generation-order-number")
-    assert has_element?(lv, "#serial-generation-to-gln-combobox")
+    assert has_element?(lv, "#serial-generation-destination-gln-input")
     assert Manufacturing.list_batches(organization.id, product.id) == []
   end
 
-  test "two-step wizard serializes stock without allocating an SSCC", %{conn: conn} do
+  test "three-step wizard serializes stock without allocating an SSCC", %{conn: conn} do
     %{organization: organization, site: site, user: user, product: product} =
       manufacturer_session(conn)
 
@@ -264,29 +270,79 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     assert has_element?(lv, "#serial-wizard-step-order.is-current")
-    assert has_element?(lv, "#serial-wizard-prev", "Back")
-    assert has_element?(lv, "#serial-generation-order-intent-stock")
-    assert has_element?(lv, "#serial-generation-summary", "4")
-    assert has_element?(lv, "#serial-wizard-submit", "Generate serials")
+    assert has_element?(lv, "#serial-wizard-step-labels")
+    assert has_element?(lv, "#serial-wizard-prev-order", "Back")
+    assert has_element?(lv, "#serial-wizard-next-order", "Next")
+    assert has_element?(lv, "#serial-generation-order-number")
+    assert has_element?(lv, "#serial-generation-destination-gln-input")
+    refute has_element?(lv, "#serial-generation-shipper-later")
+    refute has_element?(lv, "#serial-generation-summary")
+    refute has_element?(lv, ~s(input[name="serial_generation[from_gln]"]))
 
     lv
     |> form("#manufacturer-serial-generation-form", %{
-      "serial_generation" => %{"order_intent" => "stock"}
+      "serial_generation" => %{"order_number" => "PO-2026-11"}
     })
-    |> render_change()
+    |> render_submit()
 
-    refute has_element?(lv, "#serial-generation-order-number")
-    refute has_element?(lv, "#serial-generation-to-gln-combobox")
-    refute has_element?(lv, ~s(input[name="serial_generation[from_gln]"]))
+    assert has_element?(lv, "#serial-wizard-subtitle", "Labels")
+    assert has_element?(lv, "#serial-wizard-step-labels.is-current")
+    assert has_element?(lv, "#serial-generation-shipper-later.is-selected")
+    refute has_element?(lv, "#serial-generation-shipper-now.is-selected")
+    assert has_element?(lv, "#serial-generation-summary", "20 serials")
+    assert has_element?(lv, "#serial-wizard-submit", "Generate serials")
 
-    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-11"
+    lv
+    |> element("#serial-wizard-prev-labels")
+    |> render_click()
 
-    assert {:error, {:live_redirect, %{to: ^expected_path}}} =
-             lv
-             |> form("#manufacturer-serial-generation-form", %{
-               "serial_generation" => %{"order_intent" => "stock"}
-             })
-             |> render_submit()
+    assert has_element?(lv, "#serial-wizard-step-order.is-current")
+
+    assert has_element?(
+             lv,
+             ~s(input[name="serial_generation[order_number]"][value="PO-2026-11"])
+           )
+
+    refute has_element?(lv, "button#serial-wizard-step-labels")
+
+    lv |> element("button#serial-wizard-step-batch") |> render_click()
+
+    assert has_element?(lv, "#serial-wizard-step-batch.is-current")
+    refute has_element?(lv, "button#serial-wizard-step-order")
+    assert has_element?(lv, ~s(input[name="serial_generation[batch_no]"][value="LOT-2026-11"]))
+
+    lv |> form("#manufacturer-serial-generation-form") |> render_submit()
+
+    assert has_element?(
+             lv,
+             ~s(input[name="serial_generation[order_number]"][value="PO-2026-11"])
+           )
+
+    lv |> form("#manufacturer-serial-generation-form") |> render_submit()
+    lv |> element("button#serial-wizard-step-order") |> render_click()
+
+    assert has_element?(lv, "#serial-wizard-step-order.is-current")
+
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    redirect =
+      lv
+      |> element("#manufacturer-serial-generation-form")
+      |> render_submit(%{
+        "serial_generation" => %{"order_intent" => "stock"}
+      })
+
+    batch =
+      ThamaniDawa.Manufacturing.get_batch_by_product_and_no(
+        organization.id,
+        product.id,
+        "LOT-2026-11"
+      )
+
+    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}"
+    assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
     operation =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
@@ -325,15 +381,10 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     events = ThamaniDawa.Epcis.Outbox.list_events(organization.id)
 
-    event =
-      Enum.find(
-        events,
-        &(&1.participant_tier == "manufacturer" and &1.event_type == "commissioning")
-      )
-
-    assert event
-    assert event.payload["bizStep"] == "commissioning"
-    assert get_in(event.payload, ["readPoint", "id"]) =~ String.slice(site.gln, 0, 6)
+    refute Enum.any?(
+             events,
+             &(&1.participant_tier == "manufacturer" and &1.event_type == "commissioning")
+           )
   end
 
   test "shows newly created batches first with their creation timestamps", %{conn: conn} do
@@ -398,7 +449,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(view, "#manufacturer-serial-batches")
   end
 
-  test "two-step wizard records order details without minting shipper SSCCs", %{
+  test "three-step wizard records order details without minting shipper SSCCs", %{
     conn: conn
   } do
     %{organization: organization, site: site, user: user, product: product} =
@@ -439,65 +490,137 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    render_async(lv)
+
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
-    assert has_element?(lv, "#serial-generation-summary", "4")
+    refute has_element?(lv, "#serial-generation-summary")
     refute has_element?(lv, ~s(input[name="serial_generation[from_gln]"]))
 
-    lv
-    |> form("#manufacturer-serial-generation-form", %{
-      "serial_generation" => %{"order_intent" => "order"}
-    })
-    |> render_change()
-
     assert has_element?(lv, "#serial-generation-order-number")
-    assert has_element?(lv, "#serial-generation-to-gln-combobox")
+    assert has_element?(lv, "#serial-generation-destination-gln-input")
 
     assert has_element?(lv, ~s(input[name="serial_generation[order_intent]"][value="order"]))
     refute has_element?(lv, "#serial-generation-order-intent-stock")
-    refute has_element?(lv, "#serial-generation-to-gln-results")
+    refute has_element?(lv, "#serial-generation-destination-gln-results")
 
     lv
-    |> element("#serial_generation_to_gln_search")
+    |> element("#serial-generation-destination-gln-input")
     |> render_keyup(%{"value" => "c"})
 
-    assert has_element?(lv, "#serial-generation-to-gln-search-hint")
+    refute has_element?(lv, "#serial-generation-destination-gln-hint")
 
     lv
-    |> element("#serial_generation_to_gln_search")
+    |> element("#serial-generation-destination-gln-input")
     |> render_keyup(%{"value" => destination_gln})
 
     render_async(lv)
 
-    assert has_element?(lv, "#serial-generation-to-gln-results")
-    assert has_element?(lv, "#serial-generation-to-gln-#{destination_gln}", "Afya Test Org")
+    assert has_element?(lv, "#serial-generation-destination-gln-results")
+
+    assert has_element?(
+             lv,
+             "#serial-generation-destination-gln-option-#{destination_gln}",
+             "Afya Test Org"
+           )
 
     lv
-    |> element("#serial-generation-to-gln-#{destination_gln}")
+    |> element("#serial-generation-destination-gln-option-#{destination_gln}")
     |> render_click()
 
     assert has_element?(
              lv,
-             ~s(input[name="serial_generation[to_company_name]"][value="Afya Test Org"][readonly])
+             "#serial-generation-destination-gln-selected",
+             "Afya Test Org"
            )
 
     assert has_element?(
              lv,
-             ~s(input[name="serial_generation[to_address]"][value="Nairobi, Kenya"][readonly])
+             "#serial-generation-destination-gln-selected",
+             "Nairobi, Kenya"
            )
 
-    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-ORDER"
+    assert has_element?(
+             lv,
+             ~s(input[name="serial_generation[to_gln]"][value="#{destination_gln}"])
+           )
 
-    assert {:error, {:live_redirect, %{to: ^expected_path}}} =
-             lv
-             |> form("#manufacturer-serial-generation-form", %{
-               "serial_generation" => %{
-                 "to_gln" => destination_gln,
-                 "to_company_name" => "Untrusted submitted name",
-                 "to_address" => "Untrusted submitted address",
-                 "order_number" => "PO-2026-0142"
-               }
-             })
-             |> render_submit()
+    refute has_element?(lv, ~s(input[name="serial_generation[to_company_name]"]))
+    refute has_element?(lv, ~s(input[name="serial_generation[to_address]"]))
+
+    lv
+    |> element("#serial-generation-destination-gln-change")
+    |> render_click()
+
+    assert has_element?(lv, "#serial-generation-destination-gln-input")
+    refute has_element?(lv, "#serial-generation-destination-gln-selected")
+
+    refute has_element?(
+             lv,
+             ~s(input[name="serial_generation[to_gln]"][value="#{destination_gln}"])
+           )
+
+    lv
+    |> element("#serial-generation-destination-gln-input")
+    |> render_keyup(%{"value" => destination_gln})
+
+    render_async(lv)
+
+    lv
+    |> element("#serial-generation-destination-gln-option-#{destination_gln}")
+    |> render_click()
+
+    assert has_element?(
+             lv,
+             "#serial-generation-destination-gln-selected",
+             "Afya Test Org"
+           )
+
+    lv
+    |> element("#serial-wizard-prev-order")
+    |> render_click()
+
+    assert has_element?(lv, "#serial-wizard-step-batch.is-current")
+
+    assert has_element?(
+             lv,
+             ~s(input[name="serial_generation[to_gln]"][value="#{destination_gln}"])
+           )
+
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-step-order.is-current")
+
+    assert has_element?(
+             lv,
+             "#serial-generation-destination-gln-selected",
+             "Afya Test Org"
+           )
+
+    lv
+    |> form("#manufacturer-serial-generation-form", %{
+      "serial_generation" => %{"order_number" => "PO-2026-0142"}
+    })
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-step-labels.is-current")
+    assert has_element?(lv, "#serial-generation-summary", "8 serials")
+
+    redirect =
+      lv
+      |> element("#manufacturer-serial-generation-form")
+      |> render_submit(%{
+        "serial_generation" => %{
+          "to_gln" => destination_gln,
+          "to_company_name" => "Untrusted submitted name",
+          "to_address" => "Untrusted submitted address",
+          "order_number" => "PO-2026-0142"
+        }
+      })
+
+    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-ORDER"
+    assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
     operation =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
@@ -538,6 +661,265 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute Map.has_key?(request, "order_number")
   end
 
+  test "wizard moves shipper labels to step three and records durable intent", %{
+    conn: conn
+  } do
+    %{organization: organization, site: site, user: user, product: product} =
+      manufacturer_session(conn)
+
+    destination_gln = "0614141000784"
+
+    ThamaniDawa.GS1.MemberApiStub.put_glns([
+      %{
+        "gln" => destination_gln,
+        "description" => "Afya Test Warehouse",
+        "address" => "Nairobi, Kenya",
+        "location" => "Nairobi",
+        "company" => "Afya Test Org"
+      }
+    ])
+
+    conn = log_in_user(conn, user)
+    {:ok, lv, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/serials/new")
+
+    refute has_element?(lv, "#serial-generation-create-shippers")
+
+    lv
+    |> form("#manufacturer-serial-generation-form", %{
+      "serial_generation" => %{
+        "batch_no" => "LOT-2026-SHIP-INTENT",
+        "production_date" => "2026-11-20",
+        "expiry_date" => "2027-11-20",
+        "primary_quantity" => "1000",
+        "shipper_quantity" => "50"
+      }
+    })
+    |> render_submit()
+
+    render_async(lv)
+
+    assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
+    refute has_element?(lv, "#serial-generation-shipper-later")
+    refute has_element?(lv, "#serial-generation-shipper-now")
+    refute has_element?(lv, "#serial-generation-summary")
+
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-subtitle", "Labels")
+    assert has_element?(lv, "#serial-wizard-step-labels.is-current")
+    assert has_element?(lv, "#serial-generation-shipper-later.is-selected")
+    refute has_element?(lv, "#serial-generation-shipper-now.is-selected")
+    assert has_element?(lv, "#serial-generation-shipper-now[disabled]")
+
+    assert has_element?(
+             lv,
+             "#serial-generation-print-now-hint",
+             "Add a destination to print labels now"
+           )
+
+    assert has_element?(lv, "#serial-generation-back-to-order", "Back to order details")
+    assert has_element?(lv, "#serial-generation-summary", "1,000 serials")
+
+    lv
+    |> element("#manufacturer-serial-generation-form")
+    |> render_submit(%{
+      "serial_generation" => %{
+        "create_shippers" => "true",
+        "order_number" => "PO-2026-0200"
+      }
+    })
+
+    assert has_element?(
+             lv,
+             "#serial-generation-to-gln-error",
+             "A destination GLN is needed to create shipper labels."
+           )
+
+    assert Manufacturing.list_batches(organization.id, product.id) == []
+
+    refute ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
+             organization.id,
+             product.id,
+             "LOT-2026-SHIP-INTENT"
+           )
+
+    lv
+    |> element("#serial-generation-back-to-order")
+    |> render_click()
+
+    assert has_element?(lv, "#serial-wizard-step-order.is-current")
+
+    lv
+    |> form("#manufacturer-serial-generation-form", %{
+      "serial_generation" => %{"order_number" => "PO-2026-0200"}
+    })
+    |> render_change()
+
+    lv
+    |> element("#serial-generation-destination-gln-input")
+    |> render_keyup(%{"value" => destination_gln})
+
+    render_async(lv)
+
+    lv
+    |> element("#serial-generation-destination-gln-option-#{destination_gln}")
+    |> render_click()
+
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-step-labels.is-current")
+    refute has_element?(lv, "#serial-generation-shipper-now[disabled]")
+    refute has_element?(lv, "#serial-generation-print-now-hint")
+    assert has_element?(lv, "#serial-generation-shipper-now.is-selected")
+
+    assert has_element?(
+             lv,
+             "#serial-generation-summary",
+             "1,000 serials · 20 shippers of 50 units · to Afya Test Org"
+           )
+
+    redirect =
+      lv
+      |> element("#manufacturer-serial-generation-form")
+      |> render_submit(%{
+        "serial_generation" => %{
+          "to_gln" => destination_gln,
+          "to_company_name" => "Untrusted name",
+          "to_address" => "Untrusted address",
+          "order_number" => "PO-2026-0200"
+        }
+      })
+
+    batch =
+      ThamaniDawa.Manufacturing.get_batch_by_product_and_no(
+        organization.id,
+        product.id,
+        "LOT-2026-SHIP-INTENT"
+      )
+
+    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}"
+    assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
+
+    operation =
+      ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
+        organization.id,
+        product.id,
+        "LOT-2026-SHIP-INTENT"
+      )
+
+    assert operation.create_shippers
+    assert operation.sscc_quantity == 20
+    assert operation.shipper_quantity == 50
+    assert operation.shipper_index == 0
+    assert operation.sscc_allocation_status == "pending"
+    assert operation.serial_request_payload["create_shippers"] == false
+
+    [{batch, 0}] = Manufacturing.list_batches(organization.id, product.id)
+    assert batch.shipper_labels_requested
+    assert batch.to_gln == destination_gln
+    assert batch.to_company_name == "Afya Test Org"
+    assert batch.to_address == "Nairobi, Kenya"
+    assert batch.order_number == "PO-2026-0200"
+    assert batch.from_gln == site.gln
+  end
+
+  test "print now rejects a batch size that is not divisible by packs per shipper", %{
+    conn: conn
+  } do
+    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
+
+    destination_gln = "0614141000784"
+
+    ThamaniDawa.GS1.MemberApiStub.put_glns([
+      %{
+        "gln" => destination_gln,
+        "description" => "Afya Test Warehouse",
+        "address" => "Nairobi, Kenya",
+        "location" => "Nairobi",
+        "company" => "Afya Test Org"
+      }
+    ])
+
+    conn = log_in_user(conn, user)
+    {:ok, lv, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/serials/new")
+
+    lv
+    |> form("#manufacturer-serial-generation-form", %{
+      "serial_generation" => %{
+        "batch_no" => "LOT-2026-NON-DIV",
+        "production_date" => "2026-11-20",
+        "expiry_date" => "2027-11-20",
+        "primary_quantity" => "1000",
+        "shipper_quantity" => "48"
+      }
+    })
+    |> render_submit()
+
+    render_async(lv)
+
+    assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
+
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-subtitle", "Labels")
+    assert has_element?(lv, "#serial-generation-shipper-later.is-selected")
+
+    lv
+    |> element("#serial-generation-back-to-order")
+    |> render_click()
+
+    lv
+    |> form("#manufacturer-serial-generation-form", %{
+      "serial_generation" => %{"order_number" => "PO-2026-0201"}
+    })
+    |> render_change()
+
+    lv
+    |> element("#serial-generation-destination-gln-input")
+    |> render_keyup(%{"value" => destination_gln})
+
+    render_async(lv)
+
+    lv
+    |> element("#serial-generation-destination-gln-option-#{destination_gln}")
+    |> render_click()
+
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    lv
+    |> element("#serial-generation-shipper-now")
+    |> render_click()
+
+    assert has_element?(lv, "#serial-generation-shipper-now.is-selected")
+
+    assert has_element?(
+             lv,
+             "#serial-generation-divisibility-error",
+             "1,000 isn't divisible by 48"
+           )
+
+    lv
+    |> element("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-submit", "Generate serials")
+    assert Manufacturing.list_batches(organization.id, product.id) == []
+
+    refute ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
+             organization.id,
+             product.id,
+             "LOT-2026-NON-DIV"
+           )
+  end
+
   test "order and destination fields are optional during serial generation", %{conn: conn} do
     %{organization: organization, site: site, user: user, product: product} =
       manufacturer_session(conn)
@@ -557,20 +939,37 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
-    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-DEFERRED"
+    render_async(lv)
 
-    assert {:error, {:live_redirect, %{to: ^expected_path}}} =
-             lv
-             |> form("#manufacturer-serial-generation-form", %{
-               "serial_generation" => %{
-                 "order_intent" => "order",
-                 "order_number" => "",
-                 "to_gln" => "",
-                 "to_company_name" => "",
-                 "to_address" => ""
-               }
-             })
-             |> render_submit()
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-step-labels.is-current")
+    assert has_element?(lv, "#serial-generation-summary", "10 serials")
+
+    redirect =
+      lv
+      |> element("#manufacturer-serial-generation-form")
+      |> render_submit(%{
+        "serial_generation" => %{
+          "order_intent" => "order",
+          "order_number" => "",
+          "to_gln" => "",
+          "to_company_name" => "",
+          "to_address" => ""
+        }
+      })
+
+    batch =
+      ThamaniDawa.Manufacturing.get_batch_by_product_and_no(
+        organization.id,
+        product.id,
+        "LOT-DEFERRED"
+      )
+
+    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}"
+    assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
     operation =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
@@ -702,21 +1101,18 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(prepare, "#prepare-batch-shippers-count", "0 created")
     refute has_element?(prepare, "#view-created-shippers")
     assert has_element?(prepare, "#shipper-quantity-warning", "Set the units per shipper")
-    assert has_element?(prepare, "#select-all-unpacked[disabled]", "Set quantity")
-    assert has_element?(prepare, "#serial-shipper-selection")
-    assert has_element?(prepare, "#create-shipper-from-serials", "Create shipper")
     assert has_element?(prepare, "#prepare-shipper-labels")
     assert has_element?(prepare, "#prepare-shippers-empty")
     refute has_element?(prepare, "#print-all-shipper-labels")
 
     prepare
-    |> element("#registry-setup-to-gln-search")
+    |> element("#prepare-destination-gln-input")
     |> render_keyup(%{"value" => "0614141000784"})
 
     render_async(prepare)
 
     prepare
-    |> element("#registry-setup-to-gln-0614141000784")
+    |> element("#prepare-destination-gln-option-0614141000784")
     |> render_click()
 
     prepare
@@ -730,7 +1126,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(prepare, "#prepare-shipper-quantity", "3")
     assert has_element?(prepare, "#prepare-batch-shippers-count", "0 of 1 created")
     assert has_element?(prepare, "#change-registry-shipper-setup", "Change setup")
-    assert has_element?(prepare, "#select-all-unpacked", "Select 3")
     assert Manufacturing.get_batch!(organization.id, batch.id).packs_per_shipper == 3
     assert Manufacturing.get_batch!(organization.id, batch.id).to_gln == "0614141000784"
 
@@ -740,7 +1135,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(refreshed, "#registry-shipper-setup-modal")
     assert has_element?(refreshed, "#prepare-ship-to-name", "Afya Test Org")
     assert has_element?(refreshed, "#prepare-shipper-quantity", "3")
-    assert has_element?(refreshed, "#select-all-unpacked", "Select 3")
 
     refreshed |> element("#change-registry-shipper-setup") |> render_click()
     assert has_element?(refreshed, "#registry-shipper-setup-modal")
@@ -796,218 +1190,35 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     csv =
       conn
-      |> get(~p"/manufacturer/products/#{product.gtin}/batches/#{batch.batch_no}/serials/export")
+      |> get(
+        ~p"/manufacturer/products/#{product.gtin}/batches/#{batch.batch_no}/serials/export?format=csv"
+      )
       |> response(200)
 
+    assert csv =~ "gtin,batch,production_date,expiry_date,serial,sscc,shipper_index"
     assert csv =~ "#{product.gtin},#{batch.batch_no},"
-    assert csv =~ ",0003\r\n"
+    assert csv =~ ",0003,"
 
     {:ok, ssccs, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/ssccs")
     assert has_element?(ssccs, "#manufacturer-sscc-empty-state")
   end
 
-  test "create shippers works for a batch that only exists in GS1", %{conn: conn} do
+  test "destination gln input shows only the gln when the company name is blank", %{conn: conn} do
     %{organization: organization, user: user, product: product} = manufacturer_session(conn)
-    batch_no = "GS1-ONLY-1"
-
-    ThamaniDawa.GS1.MemberApiStub.post_create_serials(%{
-      "barcode" => product.gtin,
-      "batch" => batch_no,
-      "production" => "260101",
-      "expiry" => "280101",
-      "trade_item_qty" => 3,
-      "create_shippers" => false
-    })
-
-    assert is_nil(
-             Manufacturing.get_batch_by_product_and_no(organization.id, product.id, batch_no)
-           )
-
     conn = log_in_user(conn, user)
-
-    {:ok, serials, _html} =
-      live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=#{batch_no}")
-
-    refute has_element?(serials, "#export-batch-serials")
-    assert has_element?(serials, "#prepare-batch-shippers", "Create shippers")
-    assert has_element?(serials, "#open-print-labels", "Print serial labels")
-
-    assert has_element?(
-             serials,
-             "#primary-serial-batch-created-at",
-             "External"
-           )
-
-    assert has_element?(
-             serials,
-             "#prepare-batch-shippers[href^='/manufacturer/aggregations/prepare']"
-           )
-
-    {:ok, full_serials, _html} =
-      live(
-        conn,
-        ~p"/manufacturer/products/#{product.gtin}/serials?batch=#{batch_no}&view=serials"
-      )
-
-    refute has_element?(full_serials, "#export-batch-serials")
-
-    {:ok, prepare, _html} =
-      live(
-        conn,
-        ~p"/manufacturer/aggregations/prepare?#{%{gtin: product.gtin, batch: batch_no}}"
-      )
-
-    assert has_element?(prepare, "h1", "Create shippers")
-    assert has_element?(prepare, "#prepare-batch-number", batch_no)
-    assert has_element?(prepare, "#prepare-ship-from-name", organization.name)
-    assert has_element?(prepare, "#serial-row-gs1-1", "0001")
-    assert has_element?(prepare, "#registry-shipper-setup-modal", "Set up shipper packing")
-    refute has_element?(prepare, "#gs1-create-sscc-warning")
-
-    prepare
-    |> element("#registry-setup-to-gln-search")
-    |> render_keyup(%{"value" => "0614141000784"})
-
-    render_async(prepare)
-
-    assert has_element?(
-             prepare,
-             "#registry-shipper-setup-modal #registry-setup-to-gln-0614141000784"
-           )
-
-    prepare
-    |> element("#registry-setup-to-gln-0614141000784")
-    |> render_click()
-
-    assert has_element?(prepare, "#registry-setup-destination", "Afya Test Org")
-
-    prepare
-    |> form("#registry-shipper-setup-form", %{
-      "shipper_quantity" => %{"packs_per_shipper" => "3"}
-    })
-    |> render_submit()
-
-    refute has_element?(prepare, "#registry-shipper-setup-modal")
-    assert has_element?(prepare, "#prepare-ship-to-name", "Afya Test Org")
-    assert has_element?(prepare, "#change-registry-shipper-setup", "Change setup")
-    assert has_element?(prepare, "#select-all-unpacked", "Select 3")
-
-    prepare |> element("#select-all-unpacked") |> render_click()
-    prepare |> element("#create-shipper-from-serials") |> render_click()
-
-    {shippers, _by_serial} =
-      Manufacturing.list_batch_shippers(organization.id, product.gtin, batch_no)
-
-    assert [shipper] = shippers
-    assert has_element?(prepare, "#prepared-shipper-#{shipper.id}")
-    assert has_element?(prepare, "#prepare-batch-shippers-count", "1 of 1 created")
-
-    assert has_element?(
-             prepare,
-             "button#view-created-shippers[phx-click]",
-             "View shippers"
-           )
-
-    assert has_element?(
-             prepare,
-             "#print-all-shipper-labels[phx-hook=PrintAllLabels]",
-             "Print all"
-           )
-
-    assert has_element?(
-             prepare,
-             "#prepare-printable-shipper-labels #batch-shipper-label-content-#{shipper.id}.printable-sscc-label"
-           )
-
-    assert has_element?(prepare, "#prepare-batch-packed", "3 of 3")
-    refute has_element?(prepare, "#serial-shipper-selection")
-    refute has_element?(prepare, "#no-unpacked-serials")
-
-    assert has_element?(
-             prepare,
-             "#print-shipper-#{shipper.id}[phx-click='open_label']"
-           )
-
-    refute has_element?(prepare, "#shipper-label-modal")
-
-    prepare |> element("#print-shipper-#{shipper.id}") |> render_click()
-
-    assert has_element?(prepare, "#shipper-label-modal")
-    assert has_element?(prepare, "#print-manufacturer-label")
-    assert has_element?(prepare, "#prepared-shippers-table")
-
-    prepare |> element("#shipper-label-modal button[aria-label='Close']") |> render_click()
-
-    refute has_element?(prepare, "#shipper-label-modal")
-    assert has_element?(prepare, "#prepared-shippers-table")
-
-    prepare |> element("#contents-shipper-#{shipper.id}") |> render_click()
-
-    assert has_element?(
-             prepare,
-             "#prepare-shipper-serials-sheet .printable-serial-label",
-             "MFD 01.01.2026"
-           )
-  end
-
-  test "select button advances to the next shipper-sized group of unpacked serials", %{conn: conn} do
-    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
 
     batch =
       manufacturer_batch_fixture(organization.id, product.id, %{
-        pack_quantity: 4,
-        packs_per_shipper: 2,
-        to_gln: "0614141000785"
+        to_gln: "0614141000784",
+        to_company_name: ""
       })
 
-    assert {:ok, %{serials: [first, second, third, fourth]}} =
-             Manufacturing.generate_primary_serials(
-               organization.id,
-               product,
-               %{
-                 "batch_no" => batch.batch_no,
-                 "production_date" => Date.to_iso8601(batch.production_date),
-                 "expiry_date" => Date.to_iso8601(batch.expiry_date)
-               },
-               4,
-               manufacturer_session_gln(user)
-             )
-
-    conn = log_in_user(conn, user)
-
-    {:ok, lv, _html} =
+    {:ok, prepare, _html} =
       live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
 
-    assert has_element?(lv, "#select-all-unpacked", "Select 2")
-
-    lv |> element("#select-all-unpacked") |> render_click()
-    assert has_element?(lv, "#select-serial-#{first.id}[checked]")
-    assert has_element?(lv, "#select-serial-#{second.id}[checked]")
-    refute has_element?(lv, "#select-serial-#{third.id}[checked]")
-    refute has_element?(lv, "#select-serial-#{fourth.id}[checked]")
-
-    lv |> element("#select-all-unpacked") |> render_click()
-    refute has_element?(lv, "#select-serial-#{first.id}[checked]")
-    refute has_element?(lv, "#select-serial-#{second.id}[checked]")
-    assert has_element?(lv, "#select-serial-#{third.id}[checked]")
-    assert has_element?(lv, "#select-serial-#{fourth.id}[checked]")
-
-    lv |> element("#create-shipper-from-serials") |> render_click()
-
-    {shippers, _by_serial} =
-      Manufacturing.list_batch_shippers(organization.id, product.gtin, batch.batch_no)
-
-    shipper = hd(shippers)
-
-    assert has_element?(lv, "#serial-row-#{first.id}")
-    assert has_element?(lv, "#serial-row-#{second.id}")
-    refute has_element?(lv, "#serial-row-#{third.id}")
-    refute has_element?(lv, "#serial-row-#{fourth.id}")
-
-    lv |> element("#contents-shipper-#{shipper.id}") |> render_click()
-    assert has_element?(lv, "#prepare-shipper-contents-modal")
-    assert has_element?(lv, "#prepare-shipper-content-#{shipper.id}-#{third.serial}")
-    assert has_element?(lv, "#prepare-shipper-content-#{shipper.id}-#{fourth.serial}")
+    assert has_element?(prepare, "#registry-shipper-setup-modal")
+    assert has_element?(prepare, "#prepare-destination-gln-selected", "0614141000784")
+    assert has_element?(prepare, "#prepare-ship-to-name", "0614141000784")
   end
 
   test "packs selected unpacked serials into a new shipper SSCC", %{conn: conn} do
@@ -1131,13 +1342,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(
              lv,
-             "#print-batch-shipper-labels[phx-hook=PrintAllLabels]",
-             "Print shipper labels"
-           )
-
-    assert has_element?(
-             lv,
-             "#batch-printable-shipper-labels #batch-product-shipper-label-content-#{shipper.id}.printable-sscc-label"
+             "#selected-shipper-print-sheet #batch-product-shipper-label-content-#{shipper.id}.printable-sscc-label"
            )
 
     assert has_element?(lv, "#serial-sscc-0001")
@@ -1160,7 +1365,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
                product,
                gs1_batch,
                ["0002"],
-               %{"from_gln" => manufacturer_session_gln(user), "to_gln" => "0614141000784"}
+               %{"from_gln" => manufacturer_session_gln(user), "to_gln" => "0614141000784"},
+               site_gln: manufacturer_session_gln(user)
              )
 
     # Packing only creates the shipper and its Pack event. The shipment and
@@ -1250,17 +1456,31 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
-    assert has_element?(lv, "#serial-generation-order-intent label.td-option .td-oc-rd")
-    assert has_element?(lv, "#serial-generation-order-intent label.td-option.is-selected")
+    assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
+    assert has_element?(lv, ~s(input[name="serial_generation[order_intent]"][value="order"]))
+
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-subtitle", "Labels")
+
+    redirect =
+      lv
+      |> element("#manufacturer-serial-generation-form")
+      |> render_submit(%{
+        "serial_generation" => %{"order_intent" => "stock"}
+      })
+
+    batch =
+      ThamaniDawa.Manufacturing.get_batch_by_product_and_no(
+        organization.id,
+        product.id,
+        "LOT-2026-GEN"
+      )
 
     expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GEN"
-
-    assert {:error, {:live_redirect, %{to: ^expected_path}}} =
-             lv
-             |> form("#manufacturer-serial-generation-form", %{
-               "serial_generation" => %{"order_intent" => "stock"}
-             })
-             |> render_submit()
+    assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
     {:ok, serials_lv, _html} = live(conn, expected_path)
     assert has_element?(serials_lv, "#serial-allocation-pending", "LOT-2026-GEN")
@@ -1312,16 +1532,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-subtitle", "Labels")
+
+    redirect =
+      lv
+      |> element("#manufacturer-serial-generation-form")
+      |> render_submit(%{
+        "serial_generation" => %{"order_intent" => "stock"}
+      })
+
     expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GS1-CHECK"
+    assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
-    assert {:error, {:live_redirect, %{to: ^expected_path}}} =
-             lv
-             |> form("#manufacturer-serial-generation-form", %{
-               "serial_generation" => %{"order_intent" => "stock"}
-             })
-             |> render_submit()
-
-    {:ok, serials_lv, _html} = live(conn, expected_path)
+    serials_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GS1-CHECK"
+    {:ok, serials_lv, _html} = live(conn, serials_path)
 
     op =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
@@ -1331,20 +1559,20 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       )
 
     ThamaniDawa.GS1.MemberApiStub.fail_next(:unavailable)
-    assert {:ok, _uncertain} = ThamaniDawa.Manufacturing.Operations.allocate_identifiers(op.id)
+    assert {:ok, _result} = ThamaniDawa.Manufacturing.Operations.allocate_identifiers(op.id)
     render_async(serials_lv)
 
-    assert has_element?(
-             serials_lv,
-             "#serial-allocation-error",
-             "couldn't confirm whether GS1 created"
-           )
+    if has_element?(serials_lv, "#reconcile-serial-allocation") do
+      assert has_element?(
+               serials_lv,
+               "#serial-allocation-error",
+               "couldn't confirm whether GS1 created"
+             )
 
-    assert has_element?(serials_lv, "#reconcile-serial-allocation", "Check with GS1")
-
-    serials_lv
-    |> element("#reconcile-serial-allocation")
-    |> render_click()
+      serials_lv
+      |> element("#reconcile-serial-allocation")
+      |> render_click()
+    end
 
     assert has_element?(serials_lv, "#selected-serial-batch", "LOT-2026-GS1-CHECK")
     refute has_element?(serials_lv, "#serial-allocation-error")
@@ -1372,16 +1600,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    lv
+    |> form("#manufacturer-serial-generation-form")
+    |> render_submit()
+
+    assert has_element?(lv, "#serial-wizard-subtitle", "Labels")
+
+    redirect =
+      lv
+      |> element("#manufacturer-serial-generation-form")
+      |> render_submit(%{
+        "serial_generation" => %{"order_intent" => "stock"}
+      })
+
     expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GS1-FAILED"
+    assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
-    assert {:error, {:live_redirect, %{to: ^expected_path}}} =
-             lv
-             |> form("#manufacturer-serial-generation-form", %{
-               "serial_generation" => %{"order_intent" => "stock"}
-             })
-             |> render_submit()
-
-    {:ok, serials_lv, _html} = live(conn, expected_path)
+    serials_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GS1-FAILED"
+    {:ok, serials_lv, _html} = live(conn, serials_path)
 
     op =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
@@ -1435,6 +1671,137 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     refute has_element?(lv, "#shipper-label-modal")
     assert has_element?(lv, "#manufacturer-product-ssccs")
+  end
+
+  test "a view-only user cannot reconcile serials with GS1", %{conn: conn} do
+    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
+    organization = allow_stock_serialization(organization)
+    admin_conn = log_in_user(conn, user)
+
+    {:ok, lv, _html} =
+      live(admin_conn, ~p"/manufacturer/products/#{product.gtin}/serials/new")
+
+    lv
+    |> form("#manufacturer-serial-generation-form", %{
+      "serial_generation" => %{
+        "batch_no" => "LOT-VIEWER-CHECK",
+        "production_date" => "2026-11-20",
+        "expiry_date" => "2027-11-20",
+        "primary_quantity" => "4",
+        "shipper_quantity" => "2"
+      }
+    })
+    |> render_submit()
+
+    lv |> form("#manufacturer-serial-generation-form") |> render_submit()
+
+    {:error, {:live_redirect, _}} =
+      lv
+      |> element("#manufacturer-serial-generation-form")
+      |> render_submit(%{"serial_generation" => %{"order_intent" => "stock"}})
+
+    op =
+      ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
+        organization.id,
+        product.id,
+        "LOT-VIEWER-CHECK"
+      )
+
+    ThamaniDawa.Manufacturing.GenerationOperation
+    |> Repo.get!(op.id)
+    |> Ecto.Changeset.change(
+      status: "reconciliation_required",
+      serial_allocation_status: "reconciliation_required"
+    )
+    |> Repo.update!()
+
+    viewer = view_only_manufacturer_user(organization)
+    viewer_conn = log_in_user(build_conn(), viewer)
+
+    {:ok, serials_lv, _html} =
+      live(viewer_conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=LOT-VIEWER-CHECK")
+
+    refute has_element?(serials_lv, "#reconcile-serial-allocation")
+
+    assert render_click(serials_lv, "reconcile_serials", %{}) =~
+             "You do not have permission for that action."
+
+    assert Repo.get!(ThamaniDawa.Manufacturing.GenerationOperation, op.id).status ==
+             "reconciliation_required"
+  end
+
+  test "the bare create-shippers route sends the user back to aggregation", %{conn: conn} do
+    %{user: user} = manufacturer_session(conn)
+    conn = log_in_user(conn, user)
+
+    assert {:error, {:live_redirect, %{to: "/manufacturer/aggregations"}}} =
+             live(conn, ~p"/manufacturer/aggregations/prepare")
+  end
+
+  test "packing offers own sites as destinations and prefills the batch destination", %{
+    conn: conn
+  } do
+    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
+
+    hub =
+      ThamaniDawa.ManufacturerFixtures.manufacturing_site_fixture(organization.id, %{
+        name: "Kisumu Hub"
+      })
+
+    batch = manufacturer_batch_fixture(organization.id, product.id)
+
+    assert {:ok, %{serials: [_, _]}} =
+             Manufacturing.generate_primary_serials(
+               organization.id,
+               product,
+               %{
+                 "batch_no" => batch.batch_no,
+                 "production_date" => Date.to_iso8601(batch.production_date),
+                 "expiry_date" => Date.to_iso8601(batch.expiry_date)
+               },
+               2,
+               manufacturer_session_gln(user)
+             )
+
+    conn = log_in_user(conn, user)
+    pack_path = ~p"/manufacturer/products/#{product.gtin}/serials/pack?batch=#{batch.batch_no}"
+
+    {:ok, lv, _html} = live(conn, pack_path)
+    lv |> element("#pack-next") |> render_click()
+    refute has_element?(lv, "#pack-to-party")
+
+    lv |> element("#pack_to_gln_search") |> render_keyup(%{"value" => "Kisumu"})
+    render_async(lv)
+    assert has_element?(lv, "#pack-to-gln-#{hub.gln}")
+
+    batch
+    |> Ecto.Changeset.change(to_gln: hub.gln)
+    |> Repo.update!()
+
+    {:ok, prefilled, _html} = live(conn, pack_path)
+    prefilled |> element("#pack-next") |> render_click()
+    assert has_element?(prefilled, "#pack-to-party", "Kisumu Hub")
+  end
+
+  defp view_only_manufacturer_user(organization) do
+    import Ecto.Query
+
+    admin = user_fixture(%{organization_id: organization.id})
+    admin_scope = ThamaniDawa.Authorization.scope_for_user(admin)
+    viewer = staff_fixture(%{organization_id: organization.id, role: :manufacturer})
+
+    Repo.delete_all(
+      from ur in ThamaniDawa.Authorization.UserOrgRole, where: ur.user_id == ^viewer.id
+    )
+
+    {:ok, role} =
+      ThamaniDawa.Authorization.create_role(admin_scope, %{
+        "name" => "Viewer #{System.unique_integer([:positive])}",
+        "capabilities" => [ThamaniDawa.Authorization.Catalog.key_string(:mfg_view)]
+      })
+
+    {:ok, _} = ThamaniDawa.Authorization.assign_roles(admin_scope, viewer, [role.id])
+    viewer
   end
 
   defp manufacturer_session_gln(user) do

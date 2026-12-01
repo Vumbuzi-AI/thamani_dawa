@@ -76,7 +76,7 @@ defmodule ThamaniDawaWeb.PlatformDashboardLive do
         </div>
 
         <div
-          id="platform-dashboard"
+          id="platform-dashboard-panels"
           class="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(22rem,0.75fr)]"
         >
           <.form_block title="Needs attention">

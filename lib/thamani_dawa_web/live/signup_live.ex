@@ -3,9 +3,9 @@ defmodule ThamaniDawaWeb.SignupLive do
 
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Accounts.User
-  alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Grp.Licence
+  alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Sites
@@ -124,25 +124,23 @@ defmodule ThamaniDawaWeb.SignupLive do
       |> Organization.changeset(org_params)
       |> Map.put(:action, :validate)
 
-    cond do
-      Enum.empty?(Map.get(org_params, "operating_models", [])) ->
-        {:noreply, assign(socket, :org_form, to_form(org_changeset, as: :organization))}
+    if Enum.empty?(Map.get(org_params, "operating_models", [])) do
+      {:noreply, assign(socket, :org_form, to_form(org_changeset, as: :organization))}
+    else
+      site_changeset =
+        socket
+        |> site_base()
+        |> Site.signup_changeset(%{
+          "activities" => preserved_or_suggested_site_activities(socket, org_params)
+        })
+        |> Map.put(:action, :validate)
 
-      true ->
-        site_changeset =
-          socket
-          |> site_base()
-          |> Site.signup_changeset(%{
-            "activities" => preserved_or_suggested_site_activities(socket, org_params)
-          })
-          |> Map.put(:action, :validate)
-
-        {:noreply,
-         socket
-         |> assign(:step, :gs1_key)
-         |> assign(:organization_params, org_params)
-         |> assign(:org_form, to_form(org_changeset, as: :organization))
-         |> assign(:site_form, to_form(site_changeset, as: :site))}
+      {:noreply,
+       socket
+       |> assign(:step, :gs1_key)
+       |> assign(:organization_params, org_params)
+       |> assign(:org_form, to_form(org_changeset, as: :organization))
+       |> assign(:site_form, to_form(site_changeset, as: :site))}
     end
   end
 
@@ -1081,10 +1079,12 @@ defmodule ThamaniDawaWeb.SignupLive do
                     <legend class="sr-only">Organization services</legend>
                     <div class="td-oc-hrow">
                       <span>Select all that apply</span>
-                      <span id="operating-model-selection-count">
-                        <span class="td-oc-cnt">{selected_operating_model_count(@org_form)}</span>
-                        selected
-                      </span>
+                      <%= if selected_operating_model_count(@org_form) > 0 do %>
+                        <span id="operating-model-selection-count">
+                          <span class="td-oc-cnt">{selected_operating_model_count(@org_form)}</span>
+                          selected
+                        </span>
+                      <% end %>
                     </div>
                     <input type="hidden" name="organization[operating_models][]" value="" />
                     <div class="td-mode-grid">

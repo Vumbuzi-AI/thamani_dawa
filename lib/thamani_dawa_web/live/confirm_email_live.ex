@@ -63,7 +63,7 @@ defmodule ThamaniDawaWeb.ConfirmEmailLive do
   defp seconds_remaining(nil), do: 0
 
   defp seconds_remaining(ready_at) do
-    DateTime.diff(ready_at, DateTime.utc_now(), :second) |> max(0)
+    max(DateTime.diff(ready_at, DateTime.utc_now(), :second), 0)
   end
 
   def render(assigns) do

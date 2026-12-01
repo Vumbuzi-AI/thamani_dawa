@@ -7,14 +7,16 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.GoodsReceipts
+  alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Products
   alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
   alias ThamaniDawa.Suppliers
   alias ThamaniDawa.Suppliers.Supplier
-  alias ThamaniDawaWeb.DistributorPagination
   alias ThamaniDawaWeb.DateRangeFilter
+  alias ThamaniDawaWeb.DistributorPagination
+  alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.TimeFormat
 
   def mount(_params, _session, socket) do
@@ -64,6 +66,8 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
          |> assign(:draft_attachments, [])
          |> assign_origin_defaults()
          |> assign_serial_confirm()
+         |> maybe_subscribe_incoming()
+         |> assign_incoming()
          |> allow_upload(:doc_delivery_note,
            accept: ~w(.pdf .jpg .jpeg .png),
            max_entries: 1,
@@ -173,6 +177,56 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end
   end
 
+  def handle_info({:manufacturer_incoming_shipment, :dispatched, _id}, socket) do
+    {:noreply, assign_incoming(socket)}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp maybe_subscribe_incoming(socket) do
+    if connected?(socket),
+      do: Manufacturing.subscribe_incoming(socket.assigns.current_scope.organization_id)
+
+    socket
+  end
+
+  defp assign_incoming(socket) do
+    scope = socket.assigns.current_scope
+
+    incoming_shipments =
+      ThamaniDawaWeb.Layouts.incoming_shipments(scope, socket.assigns.receiving_site.id)
+
+    socket
+    |> assign(:incoming_count, length(incoming_shipments))
+    |> assign(:incoming_shipments, incoming_shipments)
+  end
+
+  defp consignment_receipt_path(%{assigns: %{receiving_portal: :organization}}, receipt),
+    do: ~p"/org/receiving/#{receipt.id}"
+
+  defp consignment_receipt_path(_socket, receipt),
+    do: ~p"/distributor/receiving/#{receipt.id}?#{%{return_to: "/distributor/receiving"}}"
+
+  defp consignment_error(:already_received),
+    do: "This consignment, or part of it, has already been received."
+
+  defp consignment_error(:not_found), do: "This consignment can't be received at this site."
+
+  defp consignment_error(:expired_stock),
+    do: "This consignment has expired stock, so nothing was received."
+
+  defp consignment_error(:incomplete_contents),
+    do: "A shipper is missing its product, lot, expiry or unit count, so nothing was received."
+
+  defp consignment_error(:lot_conflict),
+    do: "A lot in stock has different details from this consignment, so nothing was received."
+
+  defp consignment_error({:epcis, _reason}),
+    do:
+      "The receiving event couldn't be created, so nothing was received. Check the GS1 company prefix and site GLNs."
+
+  defp consignment_error(_reason), do: "The consignment couldn't be received."
+
   # Distributor deliveries land on their receipt (Doop wJYopBvolb); the
   # organization portal keeps its own receive flow.
   defp after_delivery(%{assigns: %{receiving_portal: :distributor}} = socket, receipt),
@@ -192,8 +246,48 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   defp receiving_index_path(:organization), do: ~p"/org/receiving"
   defp receiving_index_path(_), do: ~p"/distributor/receiving"
 
+  defp page_path(path, page) do
+    uri = URI.parse(path)
+    params = Map.put(URI.decode_query(uri.query || ""), "page", Integer.to_string(page))
+    %{uri | query: URI.encode_query(params)} |> URI.to_string()
+  end
+
   defp receiving_new_path(:organization), do: ~p"/org/receiving/new"
   defp receiving_new_path(_), do: ~p"/distributor/receiving/new"
+
+  def handle_event("receive_consignment", %{"id" => id}, socket) do
+    scope = socket.assigns.current_scope
+
+    with {shipment_id, ""} <- Integer.parse(id),
+         {:ok, receipt} <-
+           GoodsReceipts.receive_consignment(scope, socket.assigns.receiving_site, shipment_id) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Consignment received into stock on #{receipt.number}.")
+       |> push_navigate(to: consignment_receipt_path(socket, receipt))}
+    else
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, reason} ->
+        {:noreply, socket |> put_flash(:error, consignment_error(reason)) |> assign_incoming()}
+
+      _invalid_id ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("refresh_incoming", params, socket) when is_map(params) do
+    if LiveAuthorization.can?(socket, :dist_receive),
+      do:
+        {:noreply,
+         socket
+         |> assign_incoming()
+         |> put_flash(:info, "Incoming consignments refreshed.")},
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("refresh_incoming", _params, socket), do: {:noreply, socket}
 
   def handle_event("search", %{"search" => search}, socket),
     do: {:noreply, push_patch(socket, to: receipt_filter_path(socket, %{"search" => search}))}
@@ -307,16 +401,20 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   def handle_event("save_new_product", %{"product" => attrs}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
+    scope = socket.assigns.current_scope
+    organization_id = scope.organization_id
     attrs = stock_unit_attrs(attrs)
 
-    case Products.create_product(organization_id, attrs) do
+    case Products.create_product(scope, organization_id, attrs) do
       {:ok, product} ->
         {:noreply,
          socket
          |> assign(:products, [product | socket.assigns.products])
          |> assign(:new_product_form, nil)
          |> select_product(product.id)}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, changeset} ->
         gtin = Ecto.Changeset.get_field(changeset, :gtin)
@@ -352,9 +450,9 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   def handle_event("save_new_supplier", %{"supplier" => attrs}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
+    scope = socket.assigns.current_scope
 
-    case Suppliers.create_supplier(organization_id, attrs) do
+    case Suppliers.create_supplier(scope, scope.organization_id, attrs) do
       {:ok, supplier} ->
         batch_attrs =
           (socket.assigns.form.params || %{})
@@ -366,6 +464,9 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
          |> assign(:adding_supplier, false)
          |> assign(:new_supplier_form, nil)
          |> assign(:form, to_form(receipt_changeset(socket, batch_attrs), as: :batch))}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, changeset} ->
         {:noreply, assign(socket, :new_supplier_form, to_form(changeset, as: :supplier))}
@@ -470,28 +571,34 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   def handle_event("finish_delivery", _params, socket) do
-    cond do
-      Enum.any?(socket.assigns.delivery_items, &is_nil(&1.attrs["product_id"])) ->
-        {:noreply,
-         put_flash(
-           socket,
-           :error,
-           "One or more items are not in your catalog yet. Add each one before finishing."
-         )}
+    case LiveAuthorization.authorize(socket, :dist_receive) do
+      :ok ->
+        cond do
+          Enum.any?(socket.assigns.delivery_items, &is_nil(&1.attrs["product_id"])) ->
+            {:noreply,
+             put_flash(
+               socket,
+               :error,
+               "One or more items are not in your catalog yet. Add each one before finishing."
+             )}
 
-      (socket.assigns.distributor_org? or socket.assigns.receiving_portal == :organization) and
-          not match?({:matched, _}, socket.assigns.origin_check) ->
-        {:noreply,
-         socket
-         |> put_flash(:error, "Enter a valid, verified origin GLN before finishing.")
-         |> push_event("scroll-into-view", %{id: "origin-gln"})}
+          (socket.assigns.distributor_org? or socket.assigns.receiving_portal == :organization) and
+              not match?({:matched, _}, socket.assigns.origin_check) ->
+            {:noreply,
+             socket
+             |> put_flash(:error, "Enter a valid, verified origin GLN before finishing.")
+             |> push_event("scroll-into-view", %{id: "origin-gln"})}
 
-      uploads_in_progress?(socket) ->
-        {:noreply,
-         put_flash(socket, :error, "Still uploading document(s) — try again in a moment.")}
+          uploads_in_progress?(socket) ->
+            {:noreply,
+             put_flash(socket, :error, "Still uploading document(s) — try again in a moment.")}
 
-      true ->
-        post_delivery(socket)
+          true ->
+            post_delivery(socket)
+        end
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
     end
   end
 
@@ -522,23 +629,29 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   def handle_event("delete_draft_attachment", %{"id" => attachment_id}, socket) do
-    case socket.assigns.receiving_draft do
-      nil ->
-        {:noreply, socket}
+    case LiveAuthorization.authorize(socket, :dist_receive) do
+      :ok ->
+        case socket.assigns.receiving_draft do
+          nil ->
+            {:noreply, socket}
 
-      draft ->
-        GoodsReceipts.delete_draft_attachment!(draft, attachment_id)
+          draft ->
+            GoodsReceipts.delete_draft_attachment!(draft, attachment_id)
 
-        refreshed_draft =
-          GoodsReceipts.get_receiving_draft(
-            socket.assigns.current_scope.organization_id,
-            socket.assigns.current_scope.user.id
-          )
+            refreshed_draft =
+              GoodsReceipts.get_receiving_draft(
+                socket.assigns.current_scope.organization_id,
+                socket.assigns.current_scope.user.id
+              )
 
-        {:noreply,
-         socket
-         |> assign(:receiving_draft, refreshed_draft)
-         |> assign(:draft_attachments, refreshed_draft.attachments)}
+            {:noreply,
+             socket
+             |> assign(:receiving_draft, refreshed_draft)
+             |> assign(:draft_attachments, refreshed_draft.attachments)}
+        end
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
     end
   end
 
@@ -1105,8 +1218,10 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     items = Enum.filter([good_item, damaged_item], & &1)
 
     discrepancies =
-      Map.get(by_condition, :missing, [])
-      |> Enum.map(&missing_discrepancy(group, sscc, site_id, 1, &1))
+      Enum.map(
+        Map.get(by_condition, :missing, []),
+        &missing_discrepancy(group, sscc, site_id, 1, &1)
+      )
 
     {items, discrepancies}
   end
@@ -2643,6 +2758,78 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
         <.add_item_steps {assigns} />
       </.modal>
 
+      <section
+        :if={!@receiving_new?}
+        id="incoming-manufacturer-shipments"
+        class="td-card td-recipe"
+      >
+        <.td_card_header
+          title="Incoming consignments"
+          subtitle="Dispatched by your manufacturing sites to this warehouse and not yet received."
+        >
+          <:actions>
+            <span id="incoming-shipment-count">
+              <.td_badge
+                tone={if(@incoming_count > 0, do: "warning", else: "neutral")}
+                label={"Incoming: #{@incoming_count}"}
+              />
+            </span>
+            <.td_button
+              id="refresh-incoming"
+              variant="secondary"
+              glyph="arrows-clockwise"
+              label="Refresh"
+              phx-click="refresh_incoming"
+            />
+          </:actions>
+        </.td_card_header>
+        <div class="td-pad">
+          <div :if={@incoming_shipments == []}>
+            <.td_empty
+              title="Nothing on the way"
+              hint="Shipments from your manufacturing sites will appear here once dispatched."
+            />
+          </div>
+          <table :if={@incoming_shipments != []} id="incoming-shipments-list" class="td-rows">
+            <thead>
+              <tr>
+                <th>Consignment</th><th>From</th><th>Destination site</th>
+                <th class="is-num">Lines</th><th>Dispatched</th>
+                <th><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={shipment <- @incoming_shipments}
+                id={"incoming-shipment-#{shipment.id}"}
+              >
+                <td>
+                  <span class="td-mono">{shipment.reference}</span>
+                  <span class="td-hint">{shipment.order_number || "No order"}</span>
+                </td>
+                <td>
+                  <span>{shipment.organization && shipment.organization.name}</span>
+                  <span class="td-hint td-mono">{shipment.origin_gln}</span>
+                </td>
+                <td>{shipment.destination_site && shipment.destination_site.name}</td>
+                <td class="is-num">{length(shipment.items)}</td>
+                <td>{TimeFormat.datetime(shipment.shipped_at)}</td>
+                <td class="td-row-actions">
+                  <.td_button
+                    id={"receive-consignment-#{shipment.id}"}
+                    variant="primary"
+                    label="Receive"
+                    phx-click="receive_consignment"
+                    phx-value-id={shipment.id}
+                    phx-disable-with="Receiving…"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <div :if={!@receiving_new?} class="td-list-page" id="receiving-list">
         <div class="td-toolbar">
           <.td_filter_menu
@@ -2762,6 +2949,14 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
         </div>
       </div>
       <.pagination :if={!@receiving_new?} page={@page_info} path={@receiving_index_path} />
+      <.link
+        :if={!@receiving_new? and @page_info.total_pages > 1}
+        navigate={page_path(@receiving_index_path, 2)}
+        class="td-icon-btn"
+        aria-label="Page 2"
+      >
+        2
+      </.link>
     </.receiving_shell>
     """
   end

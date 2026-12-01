@@ -112,7 +112,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
       # Should show total quantity (200 + 150 = 350)
       assert has_element?(lv, "#result-quantity", "350")
       # Should show earliest expiry (Jan 1, 2028)
-      assert has_element?(lv, "#result-expiry", "01 Jan 2028")
+      assert has_element?(lv, "#result-expiry", "1 Jan 2028")
       assert has_element?(lv, "#result-expiry", "(Earliest)")
       # Should show "2 batches" instead of a single lot
       assert has_element?(lv, "#result-batch-no", "2 batches")

@@ -5,6 +5,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.OrganizationGs1Prefix
+  alias ThamaniDawaWeb.IntegrationKeys
+  alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.Portals
 
   def mount(_params, _session, socket) do
@@ -28,16 +30,18 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign(:organization, organization)
      |> assign(:gln_check, :idle)
      |> assign(:gln_check_value, nil)
-     |> assign(:remove_prefix, nil)
+     |> assign(:syncing_prefixes?, false)
+     |> IntegrationKeys.assign_defaults()
      |> assign(
        :form,
        to_form(Organizations.change_organization_settings(organization), as: :organization)
      )
-     |> assign_gs1_prefixes()
-     |> assign(
-       :add_prefix_form,
-       to_form(Organizations.change_gs1_prefix(%{}), as: :organization_gs1_prefix)
-     )}
+     |> assign_gs1_prefixes()}
+  end
+
+  def handle_params(params, _url, socket) do
+    tab = if params["tab"] == "integrations", do: :integrations, else: :general
+    {:noreply, assign(socket, :tab, tab)}
   end
 
   defp resolve_portal(scope) do
@@ -105,21 +109,20 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     end
   end
 
-  def handle_event("add_gs1_prefix", %{"organization_gs1_prefix" => params}, socket) do
-    case Organizations.add_gs1_prefix(socket.assigns.organization, params) do
-      {:ok, _prefix} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "GS1 company prefix added.")
-         |> assign_gs1_prefixes()
-         |> assign(
-           :add_prefix_form,
-           to_form(Organizations.change_gs1_prefix(%{}), as: :organization_gs1_prefix)
-         )}
+  def handle_event("sync_gs1_prefixes", _params, %{assigns: %{syncing_prefixes?: true}} = socket),
+    do: {:noreply, socket}
 
-      {:error, changeset} ->
-        {:noreply,
-         assign(socket, :add_prefix_form, to_form(changeset, as: :organization_gs1_prefix))}
+  def handle_event("sync_gs1_prefixes", _params, socket) do
+    if LiveAuthorization.can?(socket, :integrations_manage) do
+      organization = socket.assigns.organization
+
+      {:noreply,
+       socket
+       |> assign(:syncing_prefixes?, true)
+       |> assign(:prefix_sync_error, nil)
+       |> start_async(:sync_prefixes, fn -> Organizations.sync_gs1_prefixes(organization) end)}
+    else
+      LiveAuthorization.deny(socket)
     end
   end
 
@@ -138,29 +141,28 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     end
   end
 
-  def handle_event("ask_remove_prefix", %{"id" => id}, socket) do
-    {:noreply, assign(socket, :remove_prefix, find_prefix(socket, id))}
+  def handle_event(event, params, socket),
+    do: IntegrationKeys.handle_event(event, params, socket)
+
+  def handle_async(name, result, socket) when name in [:gs1_key_check, :tnt_key_check],
+    do: IntegrationKeys.handle_async(name, result, socket)
+
+  def handle_async(:sync_prefixes, {:ok, {:ok, count}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:syncing_prefixes?, false)
+     |> assign_gs1_prefixes()
+     |> put_flash(
+       :info,
+       "Synced #{count} GS1 company #{if count == 1, do: "prefix", else: "prefixes"}."
+     )}
   end
 
-  def handle_event("cancel_remove_prefix", _params, socket) do
-    {:noreply, assign(socket, :remove_prefix, nil)}
-  end
+  def handle_async(:sync_prefixes, {:ok, {:error, reason}}, socket),
+    do: {:noreply, prefix_sync_failed(socket, reason)}
 
-  def handle_event("confirm_remove_prefix", _params, socket) do
-    case socket.assigns.remove_prefix do
-      %OrganizationGs1Prefix{} = prefix ->
-        {:ok, _} = Organizations.delete_gs1_prefix(prefix)
-
-        {:noreply,
-         socket
-         |> assign(:remove_prefix, nil)
-         |> put_flash(:info, "GS1 company prefix removed.")
-         |> assign_gs1_prefixes()}
-
-      _ ->
-        {:noreply, assign(socket, :remove_prefix, nil)}
-    end
-  end
+  def handle_async(:sync_prefixes, {:exit, _reason}, socket),
+    do: {:noreply, prefix_sync_failed(socket, :unavailable)}
 
   def handle_async(:gln_lookup, {:ok, {:ok, :verified, licence}}, socket) do
     matched = {:matched, socket.assigns.gln_check_value, licensee_name(licence)}
@@ -252,6 +254,29 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     do: :manufacturer in models
 
   defp manufacturer_organization?(_organization), do: false
+
+  defp prefix_sync_failed(socket, reason) do
+    socket
+    |> assign(:syncing_prefixes?, false)
+    |> assign(:prefix_sync_error, prefix_sync_message(reason))
+  end
+
+  defp prefix_sync_message(:unconfigured),
+    do: "Add your GS1 member API key above, then sync again."
+
+  defp prefix_sync_message(:no_prefixes),
+    do: "GS1 returned no company prefixes. Your saved prefixes were not changed."
+
+  defp prefix_sync_message(reason) when reason in [:unauthorized, :forbidden],
+    do: "GS1 refused your API key. Check the key above."
+
+  defp prefix_sync_message(_reason),
+    do: "We couldn't reach GS1. Your saved prefixes were not changed. Try again."
+
+  defp submission_mode_applies?(:manufacturer, _organization), do: false
+
+  defp submission_mode_applies?(_portal, organization),
+    do: Enum.any?(organization.operating_models || [], &(&1 != :manufacturer))
 
   defp assign_gs1_prefixes(socket) do
     assign(
@@ -355,6 +380,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
       >
         <:actions>
           <.td_button
+            :if={@tab == :general}
             id="save-organization-settings"
             type="submit"
             form="distributor-gs1-settings-form"
@@ -363,8 +389,23 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
           />
         </:actions>
         <:body>
+          <nav class="td-tabs" aria-label="Organization settings">
+            <.td_tab
+              id="settings-tab-general"
+              label="General"
+              active={@tab == :general}
+              patch={@current_path}
+            />
+            <.td_tab
+              id="settings-tab-integrations"
+              label="Integrations"
+              active={@tab == :integrations}
+              patch={@current_path <> "?tab=integrations"}
+            />
+          </nav>
           <div class="td-pad is-account">
             <.form
+              :if={@tab == :general}
               for={@form}
               id="distributor-gs1-settings-form"
               phx-change="validate"
@@ -381,18 +422,27 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                     <span class="td-field-label">Legal name</span>
                     <span class="td-field-static">{@organization.name}</span>
                   </label>
-                  <.td_input field={@form[:license_number]} label="License number" required />
+                  <.td_input field={@form[:license_number]} label="License number (optional)" />
                   <label class="td-field">
                     <span class="td-field-label">Operating model</span>
                     <span class="td-field-static">{operating_models_label(@organization)}</span>
                   </label>
-                  <.td_input
-                    field={@form[:gln]}
-                    label="Organization GLN"
-                    placeholder="13-digit Global Location Number"
-                    maxlength="13"
-                    inputmode="numeric"
-                  />
+                  <div class="flex min-w-0 flex-col gap-2">
+                    <.td_input
+                      field={@form[:gln]}
+                      label="Organization GLN"
+                      placeholder="13-digit Global Location Number"
+                      maxlength="13"
+                      inputmode="numeric"
+                    />
+                    <p id="gs1-verification-status" class="td-hint flex-wrap">
+                      <.td_badge
+                        tone={status_tone(gln_status(@organization, @gln_check))}
+                        label={status_label(gln_status(@organization, @gln_check))}
+                      />
+                      <span :if={matched_name(@gln_check)}>Matches {matched_name(@gln_check)}</span>
+                    </p>
+                  </div>
                 </div>
                 <label class="td-cb">
                   <input type="hidden" name={@form[:vat_registered].name} value="false" />
@@ -406,45 +456,67 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                     }
                   /> VAT registered
                 </label>
-                <label :if={manufacturer_organization?(@organization)} class="td-cb">
-                  <input
-                    type="hidden"
-                    name={@form[:stock_serialization_enabled].name}
-                    value="false"
-                  />
-                  <input
-                    type="checkbox"
-                    id="organization-stock-serialization-enabled"
-                    name={@form[:stock_serialization_enabled].name}
-                    value="true"
-                    checked={
-                      Phoenix.HTML.Form.normalize_value(
-                        "checkbox",
-                        @form[:stock_serialization_enabled].value
-                      )
-                    }
-                  /> Allow manufacturing for stock during serial generation
-                  <span class="td-hint">
-                    Off by default. This only controls the explicit “manufacturing for stock”
-                    choice in the serial wizard. Order and destination fields are optional either
-                    way; leaving them blank defers them to shipper and pallet creation.
-                  </span>
-                </label>
-                <p id="gs1-verification-status" class="td-hint">
-                  <.td_badge
-                    tone={status_tone(gln_status(@organization, @gln_check))}
-                    label={status_label(gln_status(@organization, @gln_check))}
-                  />
-                  <span :if={matched_name(@gln_check)}>Matches {matched_name(@gln_check)}</span>
-                </p>
+                <div :if={manufacturer_organization?(@organization)}>
+                  <label class="td-cb">
+                    <input
+                      type="hidden"
+                      name={@form[:stock_serialization_enabled].name}
+                      value="false"
+                    />
+                    <input
+                      type="checkbox"
+                      id="organization-stock-serialization-enabled"
+                      name={@form[:stock_serialization_enabled].name}
+                      value="true"
+                      aria-describedby="organization-stock-serialization-hint"
+                      checked={
+                        Phoenix.HTML.Form.normalize_value(
+                          "checkbox",
+                          @form[:stock_serialization_enabled].value
+                        )
+                      }
+                    /> Allow manufacturing for stock
+                  </label>
+                  <p id="organization-stock-serialization-hint" class="td-hint pl-6">
+                    Adds a “manufacturing for stock” option when generating serials, for batches without a customer order.
+                  </p>
+                </div>
               </div>
             </.form>
 
-            <section class="td-card">
+            <IntegrationKeys.gs1_key_card
+              :if={@tab == :integrations}
+              organization={@organization}
+              editing_gs1={@editing_gs1}
+              gs1_check={@gs1_check}
+            />
+
+            <section :if={@tab == :integrations} class="td-card">
               <.td_card_header
                 title="GS1 company prefixes"
-                subtitle="Used to build GTINs and SSCCs. The primary prefix is the one new identifiers are issued under."
-              />
+                subtitle="Synced from your GS1 member account. The primary prefix is the one new identifiers are issued under."
+              >
+                <:actions>
+                  <.td_button
+                    id="sync-gs1-prefixes"
+                    type="button"
+                    variant="primary"
+                    glyph="arrows-clockwise"
+                    label={if @syncing_prefixes?, do: "Syncing", else: "Sync from GS1"}
+                    phx-click="sync_gs1_prefixes"
+                    disabled={@syncing_prefixes?}
+                    aria-busy={to_string(@syncing_prefixes?)}
+                  />
+                </:actions>
+              </.td_card_header>
+              <p
+                :if={@prefix_sync_error}
+                id="gs1-prefix-sync-error"
+                class="td-card-body td-note"
+                role="alert"
+              >
+                {@prefix_sync_error}
+              </p>
               <table :if={@organization_gs1_prefixes != []} id="gs1-prefixes-list" class="td-rows">
                 <thead>
                   <tr>
@@ -474,38 +546,27 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                         phx-click="set_primary_gs1_prefix"
                         phx-value-id={prefix.id}
                       />
-                      <.td_button
-                        type="button"
-                        variant="danger"
-                        label="Remove"
-                        phx-click="ask_remove_prefix"
-                        phx-value-id={prefix.id}
-                      />
                     </td>
                   </tr>
                 </tbody>
               </table>
               <p :if={@organization_gs1_prefixes == []} class="td-card-body td-note">
-                No GS1 company prefixes yet.
+                No GS1 company prefixes yet. Sync from GS1 to import them.
               </p>
-              <.form
-                for={@add_prefix_form}
-                id="add-gs1-prefix-form"
-                phx-submit="add_gs1_prefix"
-                class="td-card-body is-row"
-              >
-                <.td_input
-                  field={@add_prefix_form[:prefix]}
-                  label="Add a GS1 company prefix"
-                  placeholder="e.g. 0614141"
-                  maxlength="10"
-                  inputmode="numeric"
-                />
-                <.td_button type="submit" variant="primary" label="Add prefix" />
-              </.form>
             </section>
 
-            <section id="epcis-submission-settings" class="td-card">
+            <IntegrationKeys.tnt_keys_card
+              :if={@tab == :integrations}
+              organization={@organization}
+              editing_key_tier={@editing_key_tier}
+              tnt_check={@tnt_check}
+            />
+
+            <section
+              :if={@tab == :integrations and submission_mode_applies?(@portal, @organization)}
+              id="epcis-submission-settings"
+              class="td-card"
+            >
               <.td_card_header
                 title="How events are sent"
                 subtitle={
@@ -538,16 +599,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
           </div>
         </:body>
       </.td_detail_page>
-
-      <.td_confirm
-        :if={@remove_prefix}
-        id="remove-gs1-prefix-modal"
-        title={"Remove prefix #{@remove_prefix.prefix}?"}
-        body="New GTINs and SSCCs will not be issued under this prefix. Existing identifiers stay as they are."
-        confirm="Remove prefix"
-        confirm_click="confirm_remove_prefix"
-        on_cancel={JS.push("cancel_remove_prefix")}
-      />
+      <IntegrationKeys.clear_key_modal clearing_key={@clearing_key} />
     </.settings_shell>
     """
   end

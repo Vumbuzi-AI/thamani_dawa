@@ -251,10 +251,10 @@ defmodule ThamaniDawaWeb.TDComponents do
   end
 
   defp normalize_td_pagination(%{page: page} = assigns) when is_map(page) do
-    current = Map.get(page, :page_number) || Map.get(page, :page) || assigns.current || 1
+    current = pagination_current(page, assigns)
     size = Map.get(page, :page_size) || 10
-    total = Map.get(page, :total_entries) || Map.get(page, :total) || assigns.total || 0
-    pages = Map.get(page, :total_pages) || Map.get(page, :pages) || assigns.pages || 1
+    total = pagination_total(page, assigns)
+    pages = pagination_pages(page, assigns)
 
     from =
       assigns.from || Map.get(page, :from) ||
@@ -281,6 +281,15 @@ defmodule ThamaniDawaWeb.TDComponents do
     |> assign(:current, current)
     |> assign(:pages, max(assigns.pages || 1, 1))
   end
+
+  defp pagination_current(page, assigns),
+    do: Map.get(page, :page_number) || Map.get(page, :page) || assigns.current || 1
+
+  defp pagination_total(page, assigns),
+    do: Map.get(page, :total_entries) || Map.get(page, :total) || assigns.total || 0
+
+  defp pagination_pages(page, assigns),
+    do: Map.get(page, :total_pages) || Map.get(page, :pages) || assigns.pages || 1
 
   defp td_page_url(nil, _page, _param), do: nil
 
@@ -1104,7 +1113,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   defp nice_max(n) do
     n = to_number(n)
-    mag = :math.pow(10, :math.log10(n) |> Float.floor())
+    mag = :math.pow(10, Float.floor(:math.log10(n)))
     Enum.find([1.0, 2.0, 2.5, 5.0, 10.0], fn u -> u * mag >= n end) * mag
   end
 
@@ -1168,7 +1177,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   defp pct_label(delta, prev) do
     pct = Float.round(abs(delta) / prev * 100, 1)
-    label = :erlang.float_to_binary(pct, decimals: 1) |> String.replace_suffix(".0", "")
+    label = String.replace_suffix(:erlang.float_to_binary(pct, decimals: 1), ".0", "")
     "#{label}%"
   end
 
@@ -1209,8 +1218,12 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   @doc false
   def ticks_filled(count, max)
+      when is_integer(count) and is_integer(max) and count > 0 and max > 0 and count < max,
+      do: count |> Kernel./(max) |> Kernel.*(12) |> Float.ceil() |> trunc() |> min(11)
+
+  def ticks_filled(count, max)
       when is_integer(count) and is_integer(max) and count > 0 and max > 0,
-      do: count |> Kernel./(max) |> Kernel.*(12) |> Float.ceil() |> trunc() |> min(12)
+      do: 12
 
   def ticks_filled(_count, _max), do: 0
 
@@ -1329,7 +1342,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   attr :rest, :global,
     include:
-      ~w(type phx-click id phx-target phx-value-mode phx-value-index phx-value-type phx-value-payment_type)
+      ~w(type phx-click id phx-target phx-value-mode phx-value-index phx-value-type phx-value-payment_type disabled)
 
   def td_option_card(assigns) do
     ~H"""
@@ -1385,6 +1398,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :value, :string, default: nil
   attr :disabled, :boolean, default: false
   attr :id, :string, default: nil
+  attr :target, :any, default: nil
 
   def td_step(%{event: event} = assigns) when is_binary(event) and assigns.state != "current" do
     ~H"""
@@ -1394,6 +1408,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       class={["td-step", "is-#{@state}", "is-link"]}
       phx-click={@event}
       phx-value-step={@value}
+      phx-target={@target}
       disabled={@disabled}
     >
       <span class="td-step-n">{@number}</span>
@@ -1892,11 +1907,11 @@ defmodule ThamaniDawaWeb.TDComponents do
           <.link class="td-cmd-row" data-td-cmd-row navigate="/manufacturer/aggregations"><span class="td-cmd-ti"><.td_icon name="package" /></span><span class="td-cmd-t"><b>Aggregation</b></span></.link>
           <p class="td-cmd-gh">Account</p>
           <.link
-            :if={ThamaniDawaWeb.Portals.path_accessible?(@current_scope, "/manufacturer/api-keys")}
+            :if={ThamaniDawaWeb.Portals.path_accessible?(@current_scope, "/manufacturer/settings")}
             class="td-cmd-row"
             data-td-cmd-row
-            navigate="/manufacturer/api-keys"
-          ><span class="td-cmd-ti"><.td_icon name="key" /></span><span class="td-cmd-t"><b>API keys</b></span></.link>
+            navigate="/manufacturer/settings?tab=integrations"
+          ><span class="td-cmd-ti"><.td_icon name="key" /></span><span class="td-cmd-t"><b>Integrations</b></span></.link>
           <button
             type="button"
             class="td-cmd-row td-cmd-danger"
@@ -2405,14 +2420,18 @@ defmodule ThamaniDawaWeb.TDComponents do
   # Doop TD Orb: a seeded radial gradient. The hue comes from a hash of the
   # seed, so the same person always gets the same orb.
   defp show_modal(id) when is_binary(id) do
-    JS.show(to: "##{id}")
+    js = JS.show(to: "##{id}")
+
+    js
     |> JS.show(to: "##{id}-bg")
     |> JS.show(to: "##{id}-container", display: "flex")
     |> JS.focus_first(to: "##{id}-container")
   end
 
   defp hide_modal(id) do
-    JS.hide(to: "##{id}-bg")
+    js = JS.hide(to: "##{id}-bg")
+
+    js
     |> JS.hide(to: "##{id}-container")
     |> JS.hide(to: "##{id}")
   end

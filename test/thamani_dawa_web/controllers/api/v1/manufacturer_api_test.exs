@@ -8,7 +8,9 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
   alias ThamaniDawa.GS1.MemberApiStub
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Batch
+  alias ThamaniDawa.Manufacturing.Serial
   alias ThamaniDawa.Manufacturing.Shipment
+  alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Repo
 
   @device "test-device-1"
@@ -170,6 +172,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     packer: packer,
     pin: pin,
     batch: batch,
+    product: product,
     organization: organization
   } do
     Repo.delete_all(
@@ -178,6 +181,17 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
 
     from(b in Batch, where: b.id == ^batch.id)
     |> Repo.update_all(set: [issued_count: 0, packed_count: 0])
+
+    # Another async test may have reset the shared stub since setup generated
+    # these serials, so re-seed the GS1 response this assertion reads back.
+    MemberApiStub.post_create_serials(%{
+      "barcode" => product.gtin,
+      "batch" => batch.batch_no,
+      "production" => Date.to_iso8601(batch.production_date),
+      "expiry" => Date.to_iso8601(batch.expiry_date),
+      "trade_item_qty" => 3,
+      "create_shippers" => false
+    })
 
     listed =
       conn
@@ -470,6 +484,9 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
 
     assert json_response(conn, 400)["error"]["code"] == "bad_request"
 
+    from(b in Batch, where: b.id == ^batch.id)
+    |> Repo.update_all(set: [order_number: "PO-BATCH"])
+
     key = Ecto.UUID.generate()
 
     conn =
@@ -485,6 +502,11 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     assert saved["gtin"] == product.gtin
     assert saved["from_gln"] == site.gln
     assert saved["to_gln"] == destination.gln
+
+    shipper = Repo.get_by!(ShipperSscc, organization_id: organization.id, code: saved["sscc"])
+    assert shipper.status == "completed"
+    assert shipper.completed_at != nil
+    assert shipper.order_number == "PO-BATCH"
 
     before = length(MemberApiStub.shipper_sscc_requests())
 
@@ -532,6 +554,69 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
       |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/save")
 
     assert json_response(conn, 422)["error"]["code"] == "empty_box"
+  end
+
+  test "a completed batch refuses new boxes, scans and saves over the API", %{
+    site: site,
+    packer: packer,
+    pin: pin,
+    batch: batch,
+    destination: destination
+  } do
+    token = access_token(packer.username, pin)
+    box_id = open_ready_box(token, batch, site, destination)
+
+    batch
+    |> Ecto.Changeset.change(manufacturing_completed_at: DateTime.utc_now(:second))
+    |> Repo.update!()
+
+    conn =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/batches/#{batch.id}/box")
+
+    assert json_response(conn, 409)["error"]["code"] == "batch_completed"
+
+    conn =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{raw: "SER-COMPLETED"})
+
+    assert json_response(conn, 409)["error"]["code"] == "batch_completed"
+
+    conn =
+      build_conn()
+      |> authed(token)
+      |> put_req_header("idempotency-key", Ecto.UUID.generate())
+      |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/save")
+
+    assert json_response(conn, 409)["error"]["code"] == "batch_completed"
+  end
+
+  test "a declared serial cannot be claimed into a mobile box", %{
+    organization: organization,
+    site: site,
+    packer: packer,
+    pin: pin,
+    batch: batch,
+    destination: destination
+  } do
+    token = access_token(packer.username, pin)
+    box_id = open_ready_box(token, batch, site, destination)
+    [serial | _] = serials_for(organization.id, batch.id)
+    product = Manufacturing.get_product!(organization.id, batch.manufacturer_product_id)
+
+    from(s in Serial, where: s.serial == ^serial and s.manufacturer_batch_id == ^batch.id)
+    |> Repo.update_all(set: [status: "unused"])
+
+    conn =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{
+        raw: "(01)#{product.gtin}(10)#{batch.batch_no}(21)#{serial}"
+      })
+
+    assert json_response(conn, 422)["error"]["code"] == "serial_not_available"
   end
 
   defp login(conn, username, pin) do

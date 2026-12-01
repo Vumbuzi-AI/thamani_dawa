@@ -12,12 +12,13 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.Manufacturing
-  alias ThamaniDawa.Organizations
   alias ThamaniDawa.Manufacturing.Batch
+  alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Manufacturing.PackBox
   alias ThamaniDawa.Manufacturing.PackBoxScan
   alias ThamaniDawa.Manufacturing.Product
   alias ThamaniDawa.Manufacturing.Serial
+  alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
 
   def list_batches(organization_id, %MobileUser{} = mobile_user) do
@@ -82,6 +83,33 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     |> Enum.uniq_by(& &1.gln)
   end
 
+  def save_parties(organization_id, id, from_gln, %{} = to, %MobileUser{} = mobile_user) do
+    from_gln = trim(from_gln)
+
+    cond do
+      not gln?(from_gln) ->
+        {:error, :invalid_gln}
+
+      not Destination.address?(address_attrs(to)) ->
+        {:error, :invalid_destination}
+
+      true ->
+        with {:ok, batch} <- fetch_batch(organization_id, id) do
+          attrs =
+            to
+            |> address_attrs()
+            |> Map.merge(%{
+              from_gln: from_gln,
+              from_name: party_name(organization_id, from_gln, :from),
+              to_gln: nil,
+              to_name: Map.get(address_attrs(to), :to_company_name)
+            })
+
+          apply_parties(organization_id, batch, attrs, mobile_user)
+        end
+    end
+  end
+
   def save_parties(organization_id, id, from_gln, to_gln, %MobileUser{} = mobile_user) do
     from_gln = trim(from_gln)
     to_gln = trim(to_gln)
@@ -95,27 +123,95 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
       true ->
         with {:ok, batch} <- fetch_batch(organization_id, id) do
-          attrs = %{
-            from_gln: from_gln,
-            from_name: party_name(organization_id, from_gln, :from),
-            to_gln: to_gln,
-            to_name: party_name(organization_id, to_gln, :to)
-          }
-
-          case batch |> Batch.parties_changeset(attrs) |> Repo.update() do
-            {:ok, batch} ->
-              get_batch(organization_id, batch.id, mobile_user)
-
-            {:error, %Ecto.Changeset{} = changeset} ->
-              parties_changeset_error(changeset)
-          end
+          update_parties(organization_id, batch, from_gln, to_gln, mobile_user)
         end
     end
+  end
+
+  defp update_parties(organization_id, batch, from_gln, to_gln, mobile_user) do
+    attrs = %{
+      from_gln: from_gln,
+      from_name: party_name(organization_id, from_gln, :from),
+      to_gln: to_gln,
+      to_name: party_name(organization_id, to_gln, :to)
+    }
+
+    apply_parties(organization_id, batch, attrs, mobile_user)
+  end
+
+  defp address_attrs(to) do
+    %{
+      to_company_name: to_value(to, "company_name"),
+      to_address: to_value(to, "address"),
+      to_city: to_value(to, "city"),
+      to_country: to_value(to, "country"),
+      to_contact_name: to_value(to, "contact_name"),
+      to_contact_phone: to_value(to, "contact_phone")
+    }
+  end
+
+  defp to_value(to, key) do
+    case Map.get(to, key) do
+      value when is_binary(value) -> String.trim(value)
+      _ -> nil
+    end
+  end
+
+  defp apply_parties(organization_id, batch, attrs, mobile_user) do
+    case batch |> Batch.parties_changeset(attrs) |> Repo.update() do
+      {:ok, batch} ->
+        refresh_draft_parties(organization_id, batch)
+        get_batch(organization_id, batch.id, mobile_user)
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        parties_changeset_error(changeset)
+    end
+  end
+
+  defp refresh_draft_parties(organization_id, %Batch{} = batch) do
+    Repo.update_all(
+      from(b in PackBox,
+        where:
+          b.organization_id == ^organization_id and b.manufacturer_batch_id == ^batch.id and
+            b.status == "draft"
+      ),
+      set: [
+        from_gln: batch.from_gln,
+        from_name: batch.from_name,
+        to_gln: batch.to_gln,
+        to_name: batch.to_name || batch.to_company_name,
+        updated_at: DateTime.utc_now() |> DateTime.truncate(:second)
+      ]
+    )
+  end
+
+  defp batch_completed?(organization_id, %Batch{} = batch) do
+    not is_nil(batch.manufacturing_completed_at) or
+      Repo.exists?(
+        from b in Batch,
+          where:
+            b.id == ^batch.id and b.organization_id == ^organization_id and
+              not is_nil(b.manufacturing_completed_at)
+      )
+  end
+
+  defp ensure_batch_open!(organization_id, batch) do
+    if batch_completed?(organization_id, batch), do: {:error, :batch_completed}, else: :ok
+  end
+
+  defp unavailable_serials?(organization_id, serials) do
+    Repo.exists?(
+      from s in Serial,
+        where:
+          s.organization_id == ^organization_id and s.serial in ^serials and
+            s.status != "available"
+    )
   end
 
   def open_box(organization_id, id, %MobileUser{} = mobile_user) do
     result =
       with {:ok, batch} <- fetch_batch(organization_id, id),
+           :ok <- ensure_batch_open!(organization_id, batch),
            :ok <- parties_present(batch, mobile_user),
            batch <- repair_issued(organization_id, batch),
            :ok <- ensure_loose_serials(batch, mobile_user) do
@@ -144,6 +240,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   def claim_scan(organization_id, box_id, raw, %MobileUser{} = mobile_user) do
     result =
       with {:ok, box} <- fetch_owned_draft(organization_id, mobile_user.id, box_id),
+           :ok <- ensure_batch_open!(organization_id, box.batch),
            {:ok, serial, parsed} <- resolve_serial(box, raw),
            :ok <- match_batch(box, parsed) do
         Logger.info(
@@ -155,10 +252,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
             {:ok, :repeat, scan_payload(box, serial)}
 
           nil ->
-            with :ok <- ensure_unpacked(organization_id, box, serial),
-                 :ok <- ensure_shipper_room(box) do
-              insert_claim(box, serial)
-            end
+            insert_new_claim(organization_id, box, serial)
         end
       end
 
@@ -172,41 +266,58 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   def release_scan(organization_id, box_id, serial, %MobileUser{} = mobile_user) do
     serial = trim(serial)
 
-    with {:ok, box} <- fetch_owned_box(organization_id, mobile_user.id, box_id) do
-      cond do
-        box.status != "draft" ->
-          {:error, :not_editable}
-
-        true ->
-          {count, _} =
-            Repo.delete_all(
-              from s in PackBoxScan,
-                where: s.box_id == ^box.id and s.serial == ^serial
-            )
-
-          if count == 1, do: :ok, else: {:error, :not_found}
-      end
+    with {:ok, box} <- fetch_owned_box(organization_id, mobile_user.id, box_id),
+         :ok <- ensure_batch_open!(organization_id, box.batch) do
+      delete_scan_if_editable(box, serial)
     end
+  end
+
+  defp delete_scan_if_editable(box, serial) do
+    if box.status != "draft" do
+      {:error, :not_editable}
+    else
+      delete_scan(box, serial)
+    end
+  end
+
+  defp delete_scan(box, serial) do
+    {count, _} =
+      Repo.delete_all(
+        from s in PackBoxScan,
+          where: s.box_id == ^box.id and s.serial == ^serial
+      )
+
+    if count == 1, do: :ok, else: {:error, :not_found}
   end
 
   def save_box(organization_id, box_id, idempotency_key, %MobileUser{} = mobile_user) do
     idempotency_key = trim(idempotency_key)
 
-    cond do
-      idempotency_key == "" ->
-        {:error, :bad_request}
+    if idempotency_key == "" do
+      {:error, :bad_request}
+    else
+      Repo.transaction(fn ->
+        save_box_in_transaction(
+          organization_id,
+          mobile_user.id,
+          box_id,
+          idempotency_key,
+          mobile_user
+        )
+      end)
+    end
+  end
 
-      true ->
-        Repo.transaction(fn ->
-          with {:ok, box} <- lock_owned_box(organization_id, mobile_user.id, box_id) do
-            case do_save_box(organization_id, box, idempotency_key, mobile_user) do
-              {:ok, payload} -> payload
-              {:error, reason} -> Repo.rollback(reason)
-            end
-          else
-            {:error, reason} -> Repo.rollback(reason)
-          end
-        end)
+  defp save_box_in_transaction(organization_id, mobile_user_id, box_id, key, mobile_user) do
+    case lock_owned_box(organization_id, mobile_user_id, box_id) do
+      {:ok, box} ->
+        case do_save_box(organization_id, box, key, mobile_user) do
+          {:ok, payload} -> payload
+          {:error, reason} -> Repo.rollback(reason)
+        end
+
+      {:error, reason} ->
+        Repo.rollback(reason)
     end
   end
 
@@ -234,6 +345,12 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     serials = Enum.map(box.scans, & &1.serial)
 
     cond do
+      batch_completed?(organization_id, box.batch) ->
+        {:error, :batch_completed}
+
+      unavailable_serials?(organization_id, serials) ->
+        {:error, :serial_not_available}
+
       serials == [] ->
         {:error, :empty_box}
 
@@ -249,35 +366,61 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   end
 
   defp mint_shipper(organization_id, box, serials, key, mobile_user) do
-    box =
-      if box.idempotency_key == key do
-        box
-      else
-        box
-        |> PackBox.changeset(%{idempotency_key: key})
-        |> Repo.update!()
-      end
-
-    product = box.batch.product
+    box = ensure_idempotency_key(box, key)
     batch = box.batch
-    site_gln = mobile_user.site && mobile_user.site.gln
 
-    attrs = %{
-      "from_gln" => box.from_gln,
-      "from_company_name" => box.from_name,
-      "to_gln" => box.to_gln,
-      "to_company_name" => box.to_name
-    }
+    attrs = shipper_attrs(box, batch)
 
-    case Manufacturing.pack_serials_into_shipper(
-           organization_id,
-           product,
-           batch,
-           serials,
-           attrs,
-           site_gln: site_gln,
-           dispatch: false
-         ) do
+    result =
+      Manufacturing.pack_serials_into_shipper(
+        organization_id,
+        batch.product,
+        batch,
+        serials,
+        attrs,
+        site_gln: site_gln(mobile_user),
+        dispatch: false
+      )
+
+    handle_shipper_result(box, result)
+  end
+
+  defp ensure_idempotency_key(box, key) do
+    if box.idempotency_key == key do
+      box
+    else
+      box
+      |> PackBox.changeset(%{idempotency_key: key})
+      |> Repo.update!()
+    end
+  end
+
+  defp shipper_attrs(box, batch) do
+    fallback_gln = if Destination.address?(batch), do: "", else: box.to_gln
+
+    Map.merge(shipper_address_attrs(batch), %{
+      "from_gln" => present_or(batch.from_gln, box.from_gln),
+      "from_company_name" => present_or(batch.from_name, box.from_name),
+      "to_gln" => present_or(batch.to_gln, fallback_gln),
+      "to_company_name" => batch.to_company_name || present_or(batch.to_name, box.to_name) || "",
+      "order_number" => batch.order_number || ""
+    })
+  end
+
+  defp shipper_address_attrs(batch) do
+    Map.new(
+      [:to_address, :to_city, :to_country, :to_contact_name, :to_contact_phone],
+      &{Atom.to_string(&1), Map.get(batch, &1) || ""}
+    )
+  end
+
+  defp present_or(value, _fallback) when is_binary(value) and value != "", do: value
+  defp present_or(_value, fallback), do: fallback
+
+  defp site_gln(mobile_user), do: mobile_user.site && mobile_user.site.gln
+
+  defp handle_shipper_result(box, result) do
+    case result do
       {:ok, shipper} ->
         box
         |> PackBox.changeset(%{
@@ -289,8 +432,9 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         |> box_payload()
         |> then(&{:ok, &1})
 
-      {:error, {:invalid, _message}} ->
-        {:error, :not_unpacked}
+      {:error, {:invalid, message}} ->
+        Logger.warning("pack-line save_box rejected box=#{box.id} reason=#{inspect(message)}")
+        {:error, {:gs1_rejected, message}}
 
       {:error, reason} ->
         {:error, reason}
@@ -320,42 +464,49 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     serial = String.trim(to_string(serial))
     needle = if present?(gtin), do: gtin_key(gtin)
 
-    rows =
+    serial_rows =
       Repo.all(
         from s in Serial,
           where: s.organization_id == ^organization_id and s.serial == ^serial,
           preload: [:product, :batch]
       )
-      |> Enum.filter(fn row ->
+
+    rows =
+      Enum.filter(serial_rows, fn row ->
         is_nil(needle) or gtin_key(row.product.gtin) == needle
       end)
 
-    case rows do
-      [%Serial{manufacturer_shipper_sscc_id: packed_id} | _] when not is_nil(packed_id) ->
-        {:error, :not_unpacked}
+    if Enum.any?(rows, &(&1.status != "available")),
+      do: {:error, :serial_not_available},
+      else: resolve_unit_rows(rows, organization_id, mobile_user)
+  end
 
-      [%Serial{} = row] ->
-        with {:ok, batch} <- get_batch(organization_id, row.manufacturer_batch_id, mobile_user) do
-          {:ok, %{batch: batch, serial: row.serial}}
-        end
+  defp resolve_unit_rows([%Serial{manufacturer_shipper_sscc_id: packed_id} | _], _org, _user)
+       when not is_nil(packed_id),
+       do: {:error, :not_unpacked}
 
-      [] ->
-        {:error, :unknown_lot}
+  defp resolve_unit_rows([%Serial{} = row], organization_id, mobile_user),
+    do: resolve_unit_row(row, organization_id, mobile_user)
 
-      many ->
-        case Enum.filter(many, &is_nil(&1.manufacturer_shipper_sscc_id)) do
-          [%Serial{} = row] ->
-            with {:ok, batch} <-
-                   get_batch(organization_id, row.manufacturer_batch_id, mobile_user) do
-              {:ok, %{batch: batch, serial: row.serial}}
-            end
+  defp resolve_unit_rows([], _organization_id, _mobile_user), do: {:error, :unknown_lot}
 
-          [] ->
-            {:error, :not_unpacked}
+  defp resolve_unit_rows(rows, organization_id, mobile_user) do
+    rows
+    |> Enum.filter(&is_nil(&1.manufacturer_shipper_sscc_id))
+    |> resolve_unpacked_unit_rows(organization_id, mobile_user)
+  end
 
-          _rest ->
-            {:error, :unknown_lot}
-        end
+  defp resolve_unpacked_unit_rows([%Serial{} = row], organization_id, mobile_user),
+    do: resolve_unit_row(row, organization_id, mobile_user)
+
+  defp resolve_unpacked_unit_rows([], _organization_id, _mobile_user), do: {:error, :not_unpacked}
+
+  defp resolve_unpacked_unit_rows(_rows, _organization_id, _mobile_user),
+    do: {:error, :unknown_lot}
+
+  defp resolve_unit_row(row, organization_id, mobile_user) do
+    with {:ok, batch} <- get_batch(organization_id, row.manufacturer_batch_id, mobile_user) do
+      {:ok, %{batch: batch, serial: row.serial}}
     end
   end
 
@@ -430,7 +581,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         from_gln: from_gln,
         from_name: from_name,
         to_gln: batch.to_gln,
-        to_name: batch.to_name
+        to_name: batch.to_name || batch.to_company_name,
+        to: destination_payload(batch)
       })
     else
       summary
@@ -450,24 +602,26 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   defp from_party(_batch, _mobile_user), do: {nil, nil}
 
   defp drafts_by_batch_id(organization_id, mobile_user_id) do
-    Repo.all(
-      from b in PackBox,
-        where:
-          b.organization_id == ^organization_id and b.mobile_user_id == ^mobile_user_id and
-            b.status == "draft"
-    )
-    |> Map.new(&{&1.manufacturer_batch_id, &1})
+    rows =
+      Repo.all(
+        from b in PackBox,
+          where:
+            b.organization_id == ^organization_id and b.mobile_user_id == ^mobile_user_id and
+              b.status == "draft"
+      )
+
+    Map.new(rows, &{&1.manufacturer_batch_id, &1})
   end
 
   defp repair_issued(organization_id, batch) do
     Manufacturing.reconcile_untracked_serials(organization_id)
-    batch = Repo.get!(Batch, batch.id) |> Repo.preload(:product)
+    batch = Repo.preload(Repo.get!(Batch, batch.id), :product)
 
     if batch.issued_count > 0 do
       batch
     else
       _ = Manufacturing.sync_issued_serials(organization_id, batch.product, batch)
-      Repo.get!(Batch, batch.id) |> Repo.preload(:product)
+      Repo.preload(Repo.get!(Batch, batch.id), :product)
     end
   end
 
@@ -484,13 +638,27 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     :ok
   end
 
-  defp parties_present(%Batch{to_gln: to} = batch, %MobileUser{} = mobile_user)
+  defp parties_present(%Batch{from_gln: from} = batch, mobile_user) do
+    cond do
+      not Destination.address?(batch) ->
+        parties_present_without_address(batch, mobile_user)
+
+      is_binary(from) and from != "" ->
+        :ok
+
+      true ->
+        {from_gln, _} = from_party(batch, mobile_user)
+        if gln?(from_gln), do: :ok, else: {:error, :parties_required}
+    end
+  end
+
+  defp parties_present_without_address(%Batch{to_gln: to} = batch, %MobileUser{} = mobile_user)
        when is_binary(to) and to != "" do
     {from_gln, _} = from_party(batch, mobile_user)
     if gln?(from_gln), do: :ok, else: {:error, :parties_required}
   end
 
-  defp parties_present(_batch, _mobile_user), do: {:error, :parties_required}
+  defp parties_present_without_address(_batch, _mobile_user), do: {:error, :parties_required}
 
   defp existing_draft(organization_id, mobile_user_id, batch_id) do
     Repo.one(
@@ -654,7 +822,14 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   defp ensure_unpacked(_organization_id, box, serial) do
     product = box.batch.product
 
-    case Repo.get_by(Serial, manufacturer_product_id: product.id, serial: serial) do
+    case Repo.get_by(Serial,
+           organization_id: box.organization_id,
+           manufacturer_product_id: product.id,
+           serial: serial
+         ) do
+      %Serial{status: status} when status != "available" ->
+        {:error, :serial_not_available}
+
       %Serial{manufacturer_batch_id: batch_id, manufacturer_shipper_sscc_id: nil} ->
         if batch_id == box.batch.id, do: :ok, else: {:error, :wrong_batch}
 
@@ -676,10 +851,10 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
            exclude_draft_claims: false
          ) do
       {:ok, serials} ->
-        if serial in serials, do: :ok, else: {:error, :not_unpacked}
+        if serial in serials, do: :ok, else: {:error, :unknown_serial}
 
       {:error, _} ->
-        {:error, :not_unpacked}
+        {:error, :unavailable}
     end
   end
 
@@ -689,6 +864,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         from s in Serial,
           where:
             s.manufacturer_batch_id == ^box.batch.id and s.serial == ^raw and
+              s.status == "available" and
               is_nil(s.manufacturer_shipper_sscc_id)
       )
 
@@ -716,6 +892,13 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     case box.batch.packs_per_shipper do
       n when is_integer(n) and n > 0 -> count > n
       _ -> false
+    end
+  end
+
+  defp insert_new_claim(organization_id, box, serial) do
+    with :ok <- ensure_unpacked(organization_id, box, serial),
+         :ok <- ensure_shipper_room(box) do
+      insert_claim(box, serial)
     end
   end
 
@@ -801,13 +984,25 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     end
   end
 
-  defp parties_changeset_error(changeset) do
-    cond do
-      Keyword.has_key?(changeset.errors, :from_gln) or Keyword.has_key?(changeset.errors, :to_gln) ->
-        if same_party_error?(changeset), do: {:error, :same_party}, else: {:error, :invalid_gln}
+  defp destination_payload(batch) do
+    if Destination.address?(batch) do
+      %{
+        company_name: batch.to_company_name,
+        address: batch.to_address,
+        city: batch.to_city,
+        country: batch.to_country,
+        contact_name: batch.to_contact_name,
+        contact_phone: batch.to_contact_phone
+      }
+    end
+  end
 
-      true ->
-        {:error, changeset}
+  defp parties_changeset_error(changeset) do
+    if Keyword.has_key?(changeset.errors, :from_gln) or
+         Keyword.has_key?(changeset.errors, :to_gln) do
+      if same_party_error?(changeset), do: {:error, :same_party}, else: {:error, :invalid_gln}
+    else
+      {:error, changeset}
     end
   end
 

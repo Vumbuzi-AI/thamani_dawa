@@ -6,10 +6,9 @@ defmodule ThamaniDawa.Epcis do
   supply-chain actions — goods receipt posting (Receiving), shipment
   approval (Packing + Shipping), and breaking a received case into
   mini-SSCCs (Unpacking + Packing). Each call builds EPCIS 2.0 JSON-LD payloads
-  and enqueues them on the transactional outbox; events that cannot be built
-  (missing partner GLN, missing GS1 prefix, malformed identifier) are
-  enqueued as `blocked` with a human-readable reason instead of being
-  silently dropped.
+  and enqueues them on the transactional outbox. Manufacturer and distributor
+  events that cannot be built return a structured error so the caller's
+  transaction rolls back; facility-tier events keep their `blocked` audit row.
   """
 
   import Ecto.Query, warn: false
@@ -22,6 +21,7 @@ defmodule ThamaniDawa.Epcis do
   alias ThamaniDawa.GoodsReceipts.GoodsReceipt
   alias ThamaniDawa.Manufacturing.Batch, as: ManufacturerBatch
   alias ThamaniDawa.Manufacturing.Serial, as: ManufacturerSerial
+  alias ThamaniDawa.Manufacturing.SerialDeclaration, as: ManufacturerSerialDeclaration
   alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Organizations.OrganizationGs1Prefix
@@ -41,38 +41,28 @@ defmodule ThamaniDawa.Epcis do
   def record_customer_return(%ThamaniDawa.CustomerReturns.CustomerReturn{} = return) do
     return = Repo.preload(return, [:customer, :site, items: []])
 
-    case org_prefix(return.organization_id) do
-      {:ok, prefix} ->
-        args = %{
-          event_id: Ecto.UUID.generate(),
-          event_time: now(),
-          org_prefix: prefix,
-          biz_location_gln: location_gln(return.site, return.organization_id),
-          source_party_gln: return.customer.gln,
-          destination_party_gln: location_gln(return.site, return.organization_id),
-          disposition: "returned",
-          grn_number: "CRET-#{return.id}",
-          ssccs: []
-        }
+    with {:ok, prefix} <- org_prefix(return.organization_id),
+         {:ok, gln} <- required_gln(location_gln(return.site, return.organization_id)) do
+      args = %{
+        event_id: Ecto.UUID.generate(),
+        event_time: now(),
+        org_prefix: prefix,
+        biz_location_gln: gln,
+        source_party_gln: return.customer && return.customer.gln,
+        destination_party_gln: gln,
+        disposition: "returned",
+        grn_number: "CRET-#{return.id}",
+        ssccs: []
+      }
 
-        case Event.receiving(args) do
-          {:ok, payload} ->
-            Outbox.enqueue(%{
-              organization_id: return.organization_id,
-              event_type: "receiving",
-              participant_tier: @distributor,
-              payload: payload,
-              occurred_at: args.event_time,
-              source_type: "customer_return",
-              source_id: return.id
-            })
-
-          {:error, reason} ->
-            block_event(return.organization_id, "receiving", return, reason)
-        end
-
-      {:error, reason} ->
-        block_event(return.organization_id, "receiving", return, reason)
+      build_and_enqueue(Event.receiving(args), %{
+        organization_id: return.organization_id,
+        event_type: "receiving",
+        participant_tier: @distributor,
+        occurred_at: args.event_time,
+        source_type: "customer_return",
+        source_id: return.id
+      })
     end
   end
 
@@ -88,14 +78,14 @@ defmodule ThamaniDawa.Epcis do
   (`organizations.gln`) as `bizLocation`/`destinationList`, since there is
   no site to resolve one from yet. A supplier missing a GLN, or no inbound
   SSCC scanned (the Hub spec has no class-level fallback for Receiving),
-  still produce `blocked` events.
+  returns an error that rolls the receipt back.
   """
   def record_goods_receipt(%GoodsReceipt{} = receipt) do
     receipt = Repo.preload(receipt, items: [:site, :supplier])
 
     case org_prefix(receipt.organization_id) do
       {:ok, prefix} -> group_receipt_items(receipt, prefix)
-      {:error, reason} -> [block_event(receipt.organization_id, "receiving", receipt, reason)]
+      {:error, reason} -> failure(reason)
     end
   end
 
@@ -103,16 +93,42 @@ defmodule ThamaniDawa.Epcis do
     receipt.items
     |> Enum.group_by(fn item -> {item.site_id, item.supplier_id} end)
     |> Enum.sort_by(fn {key, _items} -> key end)
-    |> Enum.map(fn {_key, items} -> enqueue_receiving(receipt, prefix, items) end)
+    |> Enum.reduce_while({:ok, []}, fn {_key, items}, {:ok, events} ->
+      case enqueue_receiving(receipt, prefix, items) do
+        {:ok, event} -> {:cont, {:ok, [event | events]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+    |> reverse_events()
   end
 
   defp group_receipt_items(%GoodsReceipt{} = receipt, prefix) do
     receipt.items
     |> Enum.group_by(& &1.site_id)
     |> Enum.sort_by(fn {site_id, _items} -> site_id end)
-    |> Enum.map(fn {_site_id, items} ->
-      enqueue_receiving(receipt, prefix, items, receipt.origin_gln)
+    |> Enum.reduce_while({:ok, []}, fn {_site_id, items}, {:ok, events} ->
+      case enqueue_receiving(receipt, prefix, items, receipt.origin_gln) do
+        {:ok, event} -> {:cont, {:ok, [event | events]}}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
     end)
+    |> reverse_events()
+  end
+
+  @doc """
+  Records the D1 Receiving event (distributor tier) for an own-site
+  manufacturer consignment, listing the pallet and shipper SSCCs as shipped.
+  """
+  def record_consignment_receipt(%GoodsReceipt{} = receipt, %Site{} = site, ssccs) do
+    with {:ok, prefix} <- org_prefix(receipt.organization_id) do
+      build_and_enqueue_receiving(
+        receipt,
+        prefix,
+        site,
+        Enum.map(ssccs, &%{sscc: &1}),
+        receipt.origin_gln
+      )
+    end
   end
 
   @doc """
@@ -123,13 +139,11 @@ defmodule ThamaniDawa.Epcis do
   def record_shipment_approval(%Shipment{} = shipment) do
     shipment = Repo.preload(shipment, [shippers: [:items]], force: true)
 
-    case org_prefix(shipment.organization_id) do
-      {:ok, prefix} ->
-        packing = Enum.map(shipment.shippers, &enqueue_packing(shipment, prefix, &1))
-        [enqueue_shipping(shipment, prefix) | packing]
+    with {:ok, prefix} <- org_prefix(shipment.organization_id) do
+      packing = Enum.map(shipment.shippers, &enqueue_packing(shipment, prefix, &1))
 
-      {:error, reason} ->
-        [block_event(shipment.organization_id, "shipping", shipment, reason)]
+      [enqueue_shipping(shipment, prefix) | packing]
+      |> collect_events()
     end
   end
 
@@ -150,24 +164,14 @@ defmodule ThamaniDawa.Epcis do
       when is_list(children) do
     source_batch = Repo.preload(source_batch, :site)
 
-    case org_prefix(source_batch.organization_id) do
-      {:ok, prefix} ->
+    with {:ok, prefix} <- org_prefix(source_batch.organization_id) do
+      [
         maybe_enqueue_unpack(source_batch, children, prefix)
-        Enum.each(children, &enqueue_mini_pack(source_batch, &1, prefix))
-        maybe_enqueue_decommission(source_batch, prefix)
-
-      {:error, reason} ->
-        if source_batch.sscc not in [nil, ""] do
-          block_event(source_batch.organization_id, "unpacking", source_batch, reason)
-          block_event(source_batch.organization_id, "decommissioning", source_batch, reason)
-        end
-
-        Enum.each(children, fn child ->
-          block_event(child.organization_id, "packing", child, reason)
-        end)
+        | Enum.map(children, &enqueue_mini_pack(source_batch, &1, prefix)) ++
+            [maybe_enqueue_decommission(source_batch, prefix)]
+      ]
+      |> collect_events()
     end
-
-    :ok
   end
 
   @doc """
@@ -182,47 +186,18 @@ defmodule ThamaniDawa.Epcis do
       when is_list(results) and is_boolean(emptied?) do
     unit = Repo.preload(unit, :site)
 
-    case org_prefix(unit.organization_id) do
-      {:ok, prefix} ->
+    with {:ok, prefix} <- org_prefix(unit.organization_id) do
+      packs =
+        Enum.flat_map(results, fn %{line: line, children: children} ->
+          Enum.map(children, &enqueue_unit_pack(unit, line, &1, prefix))
+        end)
+
+      [
         enqueue_unit_unpack(unit, results, prefix)
-
-        Enum.each(results, fn %{line: line, children: children} ->
-          Enum.each(children, &enqueue_unit_pack(unit, line, &1, prefix))
-        end)
-
-        # The SSCC is only retired once the case is fully emptied; a partial
-        # break leaves the parent active with its remaining lines.
-        if emptied?, do: enqueue_unit_decommission(unit, prefix)
-
-      {:error, reason} ->
-        block_event(
-          unit.organization_id,
-          "unpacking",
-          "logistic_unit",
-          unit.id,
-          reason,
-          @distributor
-        )
-
-        if emptied? do
-          block_event(
-            unit.organization_id,
-            "decommissioning",
-            "logistic_unit",
-            unit.id,
-            reason,
-            @distributor
-          )
-        end
-
-        Enum.each(results, fn %{children: children} ->
-          Enum.each(children, fn child ->
-            block_event(child.organization_id, "packing", child, reason)
-          end)
-        end)
+        | packs ++ [unit_decommission_result(unit, prefix, emptied?)]
+      ]
+      |> collect_events()
     end
-
-    :ok
   end
 
   defp enqueue_unit_unpack(unit, results, prefix) do
@@ -230,28 +205,14 @@ defmodule ThamaniDawa.Epcis do
     content = unit_removed_content(results)
     args = mini_sscc_event_args(nil, prefix, gln, unit.sscc, content, now())
 
-    case Event.unpack(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: unit.organization_id,
-          event_type: "unpacking",
-          participant_tier: @distributor,
-          payload: payload,
-          occurred_at: args.event_time,
-          source_type: "logistic_unit",
-          source_id: unit.id
-        })
-
-      {:error, reason} ->
-        block_event(
-          unit.organization_id,
-          "unpacking",
-          "logistic_unit",
-          unit.id,
-          reason,
-          @distributor
-        )
-    end
+    build_and_enqueue(Event.unpack(args), %{
+      organization_id: unit.organization_id,
+      event_type: "unpacking",
+      participant_tier: @distributor,
+      occurred_at: args.event_time,
+      source_type: "logistic_unit",
+      source_id: unit.id
+    })
   end
 
   defp enqueue_unit_pack(unit, line, child, prefix) do
@@ -260,22 +221,19 @@ defmodule ThamaniDawa.Epcis do
     content = unit_packed_content(line, child)
     args = mini_sscc_event_args(nil, prefix, gln, child.sscc, content, occurred_at)
 
-    case Event.packing(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: child.organization_id,
-          event_type: "packing",
-          participant_tier: @distributor,
-          payload: payload,
-          occurred_at: occurred_at,
-          source_type: "batch",
-          source_id: child.id
-        })
-
-      {:error, reason} ->
-        block_event(child.organization_id, "packing", child, reason)
-    end
+    build_and_enqueue(Event.packing(args), %{
+      organization_id: child.organization_id,
+      event_type: "packing",
+      participant_tier: @distributor,
+      occurred_at: occurred_at,
+      source_type: "batch",
+      source_id: child.id
+    })
   end
+
+  defp unit_decommission_result(_unit, _prefix, false), do: {:ok, nil}
+
+  defp unit_decommission_result(unit, prefix, true), do: enqueue_unit_decommission(unit, prefix)
 
   defp enqueue_unit_decommission(unit, prefix) do
     gln = location_gln(unit.site, unit.organization_id)
@@ -289,33 +247,16 @@ defmodule ThamaniDawa.Epcis do
       sscc: unit.sscc
     }
 
-    case Event.decommission(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: unit.organization_id,
-          event_type: "decommissioning",
-          participant_tier: @distributor,
-          payload: payload,
-          occurred_at: occurred_at,
-          source_type: "logistic_unit",
-          source_id: unit.id
-        })
-
-      {:error, reason} ->
-        block_event(
-          unit.organization_id,
-          "decommissioning",
-          "logistic_unit",
-          unit.id,
-          reason,
-          @distributor
-        )
-    end
+    build_and_enqueue(Event.decommission(args), %{
+      organization_id: unit.organization_id,
+      event_type: "decommissioning",
+      participant_tier: @distributor,
+      occurred_at: occurred_at,
+      source_type: "logistic_unit",
+      source_id: unit.id
+    })
   end
 
-  # Whole-unit unpack content, keyed by each child's own product/lot so a mixed
-  # case lists several GTINs. Serialized children go in childEPCs; quantity-only
-  # children aggregate into a per-(gtin, lot) quantityList.
   defp unit_removed_content(results) do
     pairs =
       Enum.flat_map(results, fn %{line: line, children: children} ->
@@ -360,63 +301,45 @@ defmodule ThamaniDawa.Epcis do
 
   defp maybe_enqueue_unpack(%ThamaniDawa.Batches.Batch{sscc: sscc}, _children, _prefix)
        when sscc in [nil, ""],
-       do: :ok
+       do: {:ok, nil}
 
   defp maybe_enqueue_unpack(source_batch, children, prefix) do
     gln = location_gln(source_batch.site, source_batch.organization_id)
     content = removed_content(source_batch, children)
     args = mini_sscc_event_args(source_batch, prefix, gln, source_batch.sscc, content, now())
 
-    case Event.unpack(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: source_batch.organization_id,
-          event_type: "unpacking",
-          participant_tier: @distributor,
-          payload: payload,
-          occurred_at: args.event_time,
-          source_type: "batch",
-          source_id: source_batch.id
-        })
-
-      {:error, reason} ->
-        block_event(source_batch.organization_id, "unpacking", source_batch, reason)
-    end
+    build_and_enqueue(Event.unpack(args), %{
+      organization_id: source_batch.organization_id,
+      event_type: "unpacking",
+      participant_tier: @distributor,
+      occurred_at: args.event_time,
+      source_type: "batch",
+      source_id: source_batch.id
+    })
   end
 
   defp enqueue_mini_pack(source_batch, child, prefix) do
     gln = location_gln(source_batch.site, source_batch.organization_id)
-    # One second after the unpack so a hub that sorts by eventTime sees the
-    # case broken before the mini-SSCCs are packed.
     occurred_at = DateTime.add(now(), 1, :second)
     content = packed_content(source_batch, child)
     args = mini_sscc_event_args(source_batch, prefix, gln, child.sscc, content, occurred_at)
 
-    case Event.packing(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: child.organization_id,
-          event_type: "packing",
-          participant_tier: @distributor,
-          payload: payload,
-          occurred_at: occurred_at,
-          source_type: "batch",
-          source_id: child.id
-        })
-
-      {:error, reason} ->
-        block_event(child.organization_id, "packing", child, reason)
-    end
+    build_and_enqueue(Event.packing(args), %{
+      organization_id: child.organization_id,
+      event_type: "packing",
+      participant_tier: @distributor,
+      occurred_at: occurred_at,
+      source_type: "batch",
+      source_id: child.id
+    })
   end
 
   defp maybe_enqueue_decommission(%ThamaniDawa.Batches.Batch{sscc: sscc}, _prefix)
        when sscc in [nil, ""],
-       do: :ok
+       do: {:ok, nil}
 
   defp maybe_enqueue_decommission(source_batch, prefix) do
     gln = location_gln(source_batch.site, source_batch.organization_id)
-    # Two seconds after the unpack so a hub that sorts by eventTime sees the
-    # case unpacked and the mini-SSCCs packed before the parent is retired.
     occurred_at = DateTime.add(now(), 2, :second)
 
     args = %{
@@ -427,21 +350,14 @@ defmodule ThamaniDawa.Epcis do
       sscc: source_batch.sscc
     }
 
-    case Event.decommission(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: source_batch.organization_id,
-          event_type: "decommissioning",
-          participant_tier: @distributor,
-          payload: payload,
-          occurred_at: occurred_at,
-          source_type: "batch",
-          source_id: source_batch.id
-        })
-
-      {:error, reason} ->
-        block_event(source_batch.organization_id, "decommissioning", source_batch, reason)
-    end
+    build_and_enqueue(Event.decommission(args), %{
+      organization_id: source_batch.organization_id,
+      event_type: "decommissioning",
+      participant_tier: @distributor,
+      occurred_at: occurred_at,
+      source_type: "batch",
+      source_id: source_batch.id
+    })
   end
 
   defp removed_content(source_batch, children) do
@@ -468,8 +384,6 @@ defmodule ThamaniDawa.Epcis do
     end
   end
 
-  # Quantity-only packs keep the parent's manufacturer lot. The child's
-  # batch number is only a storage suffix (`LOT123-S1`), not a new lot.
   defp packed_content(source_batch, %ThamaniDawa.Batches.Batch{serials: []} = child) do
     %{
       children: [],
@@ -593,7 +507,7 @@ defmodule ThamaniDawa.Epcis do
   def record_facility_receipt(%ThamaniDawa.Batches.Batch{} = batch) do
     site = batch.site_id && Repo.get(Site, batch.site_id)
 
-    if (is_nil(batch.goods_receipt_id) and site) && Site.pharmacy?(site) do
+    if is_nil(batch.goods_receipt_id) and site && Site.pharmacy?(site) do
       received = Repo.preload(batch, :supplier)
 
       record_facility_event(
@@ -655,42 +569,25 @@ defmodule ThamaniDawa.Epcis do
     site = batch.site_id && Repo.get(Site, batch.site_id)
     biz_location_gln = location_gln(site, batch.organization_id)
 
-    case org_prefix(batch.organization_id) do
-      {:ok, prefix} ->
-        build_and_enqueue_status(
-          batch,
-          prefix,
-          biz_location_gln,
-          event_type,
-          biz_step,
-          disposition,
-          reference,
-          reference_type
-        )
-
-      {:error, reason} ->
-        block_event(batch.organization_id, event_type, batch, reason)
+    with {:ok, prefix} <- org_prefix(batch.organization_id),
+         {:ok, gln} <- required_gln(biz_location_gln) do
+      build_and_enqueue_status(
+        batch,
+        prefix,
+        gln,
+        event_type,
+        biz_step,
+        disposition,
+        reference,
+        reference_type
+      )
     end
   end
 
   defp build_and_enqueue_status(
          batch,
-         _prefix,
-         biz_location_gln,
-         event_type,
-         _biz_step,
-         _disposition,
-         _reference,
-         _reference_type
-       )
-       when biz_location_gln in [nil, ""] do
-    block_event(batch.organization_id, event_type, batch, {:biz_location_gln, :missing})
-  end
-
-  defp build_and_enqueue_status(
-         batch,
          prefix,
-         biz_location_gln,
+         gln,
          event_type,
          biz_step,
          disposition,
@@ -701,7 +598,7 @@ defmodule ThamaniDawa.Epcis do
       event_id: Ecto.UUID.generate(),
       event_time: now(),
       org_prefix: prefix,
-      biz_location_gln: biz_location_gln,
+      biz_location_gln: gln,
       biz_step: biz_step,
       disposition: disposition,
       reference: reference,
@@ -711,21 +608,14 @@ defmodule ThamaniDawa.Epcis do
       ]
     }
 
-    case Event.status_change(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: batch.organization_id,
-          event_type: event_type,
-          participant_tier: @distributor,
-          payload: payload,
-          occurred_at: args.event_time,
-          source_type: "batch",
-          source_id: batch.id
-        })
-
-      {:error, reason} ->
-        block_event(batch.organization_id, event_type, batch, reason)
-    end
+    build_and_enqueue(Event.status_change(args), %{
+      organization_id: batch.organization_id,
+      event_type: event_type,
+      participant_tier: @distributor,
+      occurred_at: args.event_time,
+      source_type: "batch",
+      source_id: batch.id
+    })
   end
 
   @doc """
@@ -738,101 +628,94 @@ defmodule ThamaniDawa.Epcis do
         product,
         %ManufacturerBatch{} = batch,
         serials,
-        biz_location_gln \\ nil
+        biz_location_gln \\ nil,
+        opts \\ []
       ) do
-    case org_prefix(organization_id) do
-      {:ok, prefix} ->
-        args = %{
-          event_id: Ecto.UUID.generate(),
-          event_time: now(),
-          org_prefix: prefix,
-          biz_location_gln: biz_location_gln || org_gln(organization_id),
-          lot_number: batch.batch_no,
-          item_expiration_date: batch.expiry_date,
-          epcs: Enum.map(serials, &%{gtin: product.gtin, serial: &1.serial})
-        }
+    event_time = Keyword.get(opts, :occurred_at) || now()
 
-        case Event.commission(args) do
-          {:ok, payload} ->
-            Outbox.enqueue(%{
-              organization_id: organization_id,
-              event_type: "commissioning",
-              participant_tier: @manufacturer,
-              payload: payload,
-              occurred_at: args.event_time,
-              source_type: "manufacturer_batch",
-              source_id: batch.id
-            })
+    with {:ok, prefix} <- org_prefix(organization_id),
+         {:ok, gln} <- required_gln(biz_location_gln || org_gln(organization_id)) do
+      args = %{
+        event_id: Ecto.UUID.generate(),
+        event_time: event_time,
+        org_prefix: prefix,
+        biz_location_gln: gln,
+        lot_number: batch.batch_no,
+        item_expiration_date: batch.expiry_date,
+        epcs: Enum.map(serials, &%{gtin: product.gtin, serial: serial_value(&1)})
+      }
 
-          {:error, reason} ->
-            block_event(
-              organization_id,
-              "commissioning",
-              "manufacturer_batch",
-              batch.id,
-              reason,
-              @manufacturer
-            )
-        end
+      build_and_enqueue(Event.commission(args), %{
+        organization_id: organization_id,
+        event_type: "commissioning",
+        participant_tier: @manufacturer,
+        occurred_at: event_time,
+        source_type: "manufacturer_batch",
+        source_id: batch.id,
+        manufacturer_batch_id: batch.id
+      })
+    end
+  end
 
-      {:error, reason} ->
-        block_event(
-          organization_id,
-          "commissioning",
-          "manufacturer_batch",
-          batch.id,
-          reason,
-          @manufacturer
-        )
+  @doc """
+  Records the damage declaration for serials that were labelled but will not
+  be packed. The event waits on the batch's commissioning event, so it cannot
+  reach the Hub before the serials it names are known there.
+  """
+  def record_manufacturer_damage(
+        organization_id,
+        product,
+        %ManufacturerBatch{} = batch,
+        %ManufacturerSerialDeclaration{} = declaration,
+        serials,
+        biz_location_gln \\ nil
+      )
+      when is_list(serials) do
+    with {:ok, prefix} <- org_prefix(organization_id),
+         {:ok, gln} <- required_gln(biz_location_gln || org_gln(organization_id)) do
+      args = %{
+        event_id: Ecto.UUID.generate(),
+        event_time: declaration.declared_at,
+        org_prefix: prefix,
+        biz_location_gln: gln,
+        epcs: Enum.map(serials, &%{gtin: product.gtin, serial: serial_value(&1)})
+      }
+
+      build_and_enqueue(Event.damaged(args), %{
+        organization_id: organization_id,
+        event_type: "damaged",
+        participant_tier: @manufacturer,
+        occurred_at: declaration.declared_at,
+        source_type: "manufacturer_serial_declaration",
+        source_id: declaration.id,
+        manufacturer_batch_id: batch.id
+      })
     end
   end
 
   @doc "Records the verified SSCC-to-SSCC manufacturer packing event for a pallet."
   def record_manufacturer_pallet_pack(organization_id, pallet, shippers, biz_location_gln \\ nil)
       when is_list(shippers) do
-    case org_prefix(organization_id) do
-      {:ok, prefix} ->
-        args = %{
-          event_id: Ecto.UUID.generate(),
-          event_time: now(),
-          org_prefix: prefix,
-          biz_location_gln: biz_location_gln || org_gln(organization_id),
-          parent_sscc: pallet.code,
-          sscc_children: Enum.map(shippers, & &1.code)
-        }
+    with {:ok, prefix} <- org_prefix(organization_id),
+         {:ok, gln} <- required_gln(biz_location_gln || org_gln(organization_id)) do
+      args = %{
+        event_id: Ecto.UUID.generate(),
+        event_time: now(),
+        org_prefix: prefix,
+        biz_location_gln: gln,
+        parent_sscc: pallet.code,
+        sscc_children: Enum.map(shippers, & &1.code)
+      }
 
-        case Event.sscc_packing(args) do
-          {:ok, payload} ->
-            Outbox.enqueue(%{
-              organization_id: organization_id,
-              event_type: "pallet_packing",
-              participant_tier: @manufacturer,
-              payload: payload,
-              occurred_at: args.event_time,
-              source_type: "manufacturer_pallet",
-              source_id: pallet.id
-            })
-
-          {:error, reason} ->
-            block_event(
-              organization_id,
-              "pallet_packing",
-              "manufacturer_pallet",
-              pallet.id,
-              reason,
-              @manufacturer
-            )
-        end
-
-      {:error, reason} ->
-        block_event(
-          organization_id,
-          "pallet_packing",
-          "manufacturer_pallet",
-          pallet.id,
-          reason,
-          @manufacturer
-        )
+      build_and_enqueue(Event.sscc_packing(args), %{
+        organization_id: organization_id,
+        event_type: "pallet_packing",
+        participant_tier: @manufacturer,
+        occurred_at: args.event_time,
+        source_type: "manufacturer_pallet",
+        source_id: pallet.id,
+        manufacturer_batch_id: manufacturer_batch_id_for_shippers(Enum.map(shippers, & &1.id))
+      })
     end
   end
 
@@ -844,53 +727,31 @@ defmodule ThamaniDawa.Epcis do
   """
   def record_manufacturer_pack(organization_id, product, %ShipperSscc{} = shipper_sscc, batches)
       when is_list(batches) do
-    case org_prefix(organization_id) do
-      {:ok, prefix} ->
-        args = %{
-          event_id: Ecto.UUID.generate(),
-          event_time: now(),
-          org_prefix: prefix,
-          biz_location_gln: org_gln(organization_id),
-          parent_sscc: shipper_sscc.code,
-          children: [],
-          quantities:
-            Enum.map(batches, fn batch ->
-              %{gtin: product.gtin, lot: batch.batch_no, quantity: serial_count(batch), uom: "EA"}
-            end)
-        }
+    with {:ok, prefix} <- org_prefix(organization_id),
+         {:ok, gln} <- required_gln(org_gln(organization_id)) do
+      args = %{
+        event_id: Ecto.UUID.generate(),
+        event_time: now(),
+        org_prefix: prefix,
+        biz_location_gln: gln,
+        parent_sscc: shipper_sscc.code,
+        children: [],
+        quantities:
+          Enum.map(batches, fn batch ->
+            %{gtin: product.gtin, lot: batch.batch_no, quantity: serial_count(batch), uom: "EA"}
+          end)
+      }
 
-        case Event.packing(args) do
-          {:ok, payload} ->
-            Outbox.enqueue(%{
-              organization_id: organization_id,
-              event_type: "packing",
-              participant_tier: @manufacturer,
-              payload: payload,
-              occurred_at: args.event_time,
-              source_type: "manufacturer_shipper_sscc",
-              source_id: shipper_sscc.id
-            })
-
-          {:error, reason} ->
-            block_event(
-              organization_id,
-              "packing",
-              "manufacturer_shipper_sscc",
-              shipper_sscc.id,
-              reason,
-              @manufacturer
-            )
-        end
-
-      {:error, reason} ->
-        block_event(
-          organization_id,
-          "packing",
-          "manufacturer_shipper_sscc",
-          shipper_sscc.id,
-          reason,
-          @manufacturer
-        )
+      build_and_enqueue(Event.packing(args), %{
+        organization_id: organization_id,
+        event_type: "packing",
+        participant_tier: @manufacturer,
+        occurred_at: args.event_time,
+        source_type: "manufacturer_shipper_sscc",
+        source_id: shipper_sscc.id,
+        manufacturer_batch_id:
+          manufacturer_batch_id_for_shipper(shipper_sscc.id, Enum.map(batches, &batch_id/1))
+      })
     end
   end
 
@@ -908,50 +769,27 @@ defmodule ThamaniDawa.Epcis do
         biz_location_gln
       )
       when is_list(serials) do
-    case org_prefix(organization_id) do
-      {:ok, prefix} ->
-        args = %{
-          event_id: Ecto.UUID.generate(),
-          event_time: now(),
-          org_prefix: prefix,
-          biz_location_gln: biz_location_gln || org_gln(organization_id),
-          parent_sscc: shipper_sscc.code,
-          children: Enum.map(serials, &%{gtin: product.gtin, serial: &1.serial}),
-          quantities: []
-        }
+    with {:ok, prefix} <- org_prefix(organization_id),
+         {:ok, gln} <- required_gln(biz_location_gln || org_gln(organization_id)) do
+      args = %{
+        event_id: Ecto.UUID.generate(),
+        event_time: now(),
+        org_prefix: prefix,
+        biz_location_gln: gln,
+        parent_sscc: shipper_sscc.code,
+        children: Enum.map(serials, &%{gtin: product.gtin, serial: serial_value(&1)}),
+        quantities: []
+      }
 
-        case Event.packing(args) do
-          {:ok, payload} ->
-            Outbox.enqueue(%{
-              organization_id: organization_id,
-              event_type: "packing",
-              participant_tier: @manufacturer,
-              payload: payload,
-              occurred_at: args.event_time,
-              source_type: "manufacturer_shipper_sscc",
-              source_id: shipper_sscc.id
-            })
-
-          {:error, reason} ->
-            block_event(
-              organization_id,
-              "packing",
-              "manufacturer_shipper_sscc",
-              shipper_sscc.id,
-              reason,
-              @manufacturer
-            )
-        end
-
-      {:error, reason} ->
-        block_event(
-          organization_id,
-          "packing",
-          "manufacturer_shipper_sscc",
-          shipper_sscc.id,
-          reason,
-          @manufacturer
-        )
+      build_and_enqueue(Event.packing(args), %{
+        organization_id: organization_id,
+        event_type: "packing",
+        participant_tier: @manufacturer,
+        occurred_at: args.event_time,
+        source_type: "manufacturer_shipper_sscc",
+        source_id: shipper_sscc.id,
+        manufacturer_batch_id: manufacturer_batch_id_for_shipper(shipper_sscc.id)
+      })
     end
   end
 
@@ -968,54 +806,45 @@ defmodule ThamaniDawa.Epcis do
         origin_gln,
         destination_gln,
         order_number,
-        occurred_at \\ now()
+        occurred_at \\ now(),
+        destination_party_gln \\ nil
       )
       when is_list(sscc_codes) do
-    case org_prefix(organization_id) do
-      {:ok, prefix} ->
-        args = %{
-          event_id: Ecto.UUID.generate(),
-          event_time: occurred_at,
-          org_prefix: prefix,
-          biz_location_gln: origin_gln,
-          destination_gln: destination_gln,
-          order_number: order_number,
-          disposition: "in_transit",
-          ssccs: sscc_codes
-        }
+    with {:ok, prefix} <- org_prefix(organization_id),
+         {:ok, biz_location} <- required_gln(origin_gln),
+         {:ok, destination} <- required_gln(destination_gln, :destination_gln) do
+      args = %{
+        event_id: Ecto.UUID.generate(),
+        event_time: occurred_at,
+        org_prefix: prefix,
+        biz_location_gln: biz_location,
+        destination_gln: destination,
+        destination_party_gln: destination_party_gln || destination,
+        order_number: order_number,
+        disposition: "in_transit",
+        ssccs: sscc_codes
+      }
 
-        case Event.shipping(args) do
-          {:ok, payload} ->
-            Outbox.enqueue(%{
-              organization_id: organization_id,
-              event_type: "shipping",
-              participant_tier: @manufacturer,
-              payload: payload,
-              occurred_at: args.event_time,
-              source_type: "manufacturer_shipment",
-              source_id: shipment_id
-            })
-
-          {:error, reason} ->
-            block_event(
-              organization_id,
-              "shipping",
-              "manufacturer_shipment",
-              shipment_id,
-              reason,
-              @manufacturer
-            )
-        end
-
-      {:error, reason} ->
-        block_event(
-          organization_id,
-          "shipping",
-          "manufacturer_shipment",
-          shipment_id,
-          reason,
-          @manufacturer
+      shipper_ids =
+        Repo.all(
+          from i in ThamaniDawa.Manufacturing.ShipmentItem,
+            join: s in ShipperSscc,
+            on: s.id == i.manufacturer_shipper_sscc_id,
+            where: s.organization_id == ^organization_id,
+            where: i.manufacturer_shipment_id == ^shipment_id,
+            select: s.id,
+            distinct: true
         )
+
+      build_and_enqueue(Event.shipping(args), %{
+        organization_id: organization_id,
+        event_type: "shipping",
+        participant_tier: @manufacturer,
+        occurred_at: occurred_at,
+        source_type: "manufacturer_shipment",
+        source_id: shipment_id,
+        manufacturer_batch_id: manufacturer_batch_id_for_shippers(shipper_ids)
+      })
     end
   end
 
@@ -1055,7 +884,8 @@ defmodule ThamaniDawa.Epcis do
          payload: amended,
          occurred_at: declaration_time,
          source_type: event.source_type,
-         source_id: event.source_id
+         source_id: event.source_id,
+         manufacturer_batch_id: event.manufacturer_batch_id
        })}
     end
   end
@@ -1088,8 +918,6 @@ defmodule ThamaniDawa.Epcis do
 
   defp stored_event_time(_event), do: {:error, :missing}
 
-  # Pharmacy-site facility events: the site's GLN is the bizLocation/readPoint,
-  # so both a pharmacy site and the org's GS1 company prefix are prerequisites.
   defp record_facility_event(organization_id, %Site{} = site, event_type, build) do
     if site.gln in [nil, ""] do
       block_event(
@@ -1116,36 +944,31 @@ defmodule ThamaniDawa.Epcis do
   end
 
   defp enqueue_receiving(receipt, prefix, [first | _rest] = items) do
-    case supplier_check(first) do
-      :ok ->
-        build_and_enqueue_receiving(
-          receipt,
-          prefix,
-          first.site,
-          items,
-          first.supplier && first.supplier.gln
-        )
-
-      {:error, reason} ->
-        block_event(receipt.organization_id, "receiving", receipt, reason)
+    with :ok <- supplier_check(first) do
+      build_and_enqueue_receiving(
+        receipt,
+        prefix,
+        first.site,
+        items,
+        first.supplier && first.supplier.gln
+      )
     end
   end
 
-  # Distributor-portal path: the source party's GLN was already resolved
-  # and verified at receive time (`Distributor.GlnLookup.resolve_party/1`),
-  # so there's no per-line supplier to check here.
   defp enqueue_receiving(receipt, prefix, [first | _rest] = items, origin_gln) do
     build_and_enqueue_receiving(receipt, prefix, first.site, items, origin_gln)
   end
 
   defp build_and_enqueue_receiving(receipt, prefix, site, items, source_party_gln) do
+    gln = location_gln(site, receipt.organization_id)
+
     args = %{
       event_id: Ecto.UUID.generate(),
       event_time: receipt.received_at,
       org_prefix: prefix,
-      biz_location_gln: location_gln(site, receipt.organization_id),
+      biz_location_gln: gln,
       source_party_gln: source_party_gln,
-      destination_party_gln: location_gln(site, receipt.organization_id),
+      destination_party_gln: gln,
       disposition: if(receipt.is_return, do: "returned", else: "active"),
       grn_number: receipt.number,
       ssccs:
@@ -1155,24 +978,17 @@ defmodule ThamaniDawa.Epcis do
         |> Enum.uniq()
     }
 
-    case Event.receiving(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: receipt.organization_id,
-          event_type: "receiving",
-          participant_tier: @distributor,
-          payload: payload,
-          occurred_at: receipt.received_at,
-          source_type: "goods_receipt",
-          source_id: receipt.id
-        })
-
-      {:error, reason} ->
-        block_event(receipt.organization_id, "receiving", receipt, reason)
-    end
+    build_and_enqueue(Event.receiving(args), %{
+      organization_id: receipt.organization_id,
+      event_type: "receiving",
+      participant_tier: @distributor,
+      occurred_at: receipt.received_at,
+      source_type: "goods_receipt",
+      source_id: receipt.id
+    })
   end
 
-  defp supplier_check(%{supplier_id: nil}), do: {:error, :no_supplier}
+  defp supplier_check(%{supplier_id: nil}), do: {:error, {:source_party_gln, :missing}}
   defp supplier_check(_item), do: :ok
 
   defp enqueue_packing(shipment, prefix, %Shipper{} = shipper) do
@@ -1187,21 +1003,14 @@ defmodule ThamaniDawa.Epcis do
       children: Enum.map(shipper.items, fn item -> %{gtin: item.gtin, serial: item.serial} end)
     }
 
-    case Event.packing(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: shipment.organization_id,
-          event_type: "packing",
-          participant_tier: shipment_tier(shipment),
-          payload: payload,
-          occurred_at: occurred_at,
-          source_type: "shipper",
-          source_id: shipper.id
-        })
-
-      {:error, reason} ->
-        block_event(shipment.organization_id, "packing", shipment, reason)
-    end
+    build_and_enqueue(Event.packing(args), %{
+      organization_id: shipment.organization_id,
+      event_type: "packing",
+      participant_tier: shipment_tier(shipment),
+      occurred_at: occurred_at,
+      source_type: "shipper",
+      source_id: shipper.id
+    })
   end
 
   defp enqueue_shipping(shipment, prefix) do
@@ -1223,37 +1032,72 @@ defmodule ThamaniDawa.Epcis do
       ssccs: shipment.shippers |> Enum.map(& &1.sscc) |> Enum.reject(&is_nil/1)
     }
 
-    case Event.shipping(args) do
-      {:ok, payload} ->
-        Outbox.enqueue(%{
-          organization_id: shipment.organization_id,
-          event_type: "shipping",
-          participant_tier: shipment_tier(shipment),
-          payload: payload,
-          occurred_at: occurred_at,
-          source_type: "shipment",
-          source_id: shipment.id
-        })
-
-      {:error, reason} ->
-        block_event(shipment.organization_id, "shipping", shipment, reason)
-    end
+    build_and_enqueue(Event.shipping(args), %{
+      organization_id: shipment.organization_id,
+      event_type: "shipping",
+      participant_tier: shipment_tier(shipment),
+      occurred_at: occurred_at,
+      source_type: "shipment",
+      source_id: shipment.id
+    })
   end
 
-  defp block_event(organization_id, event_type, source, reason, tier \\ @distributor) do
-    {source_type, source_id} = source_ref(source)
+  defp build_and_enqueue({:ok, payload}, attrs) do
+    {:ok, Outbox.enqueue(Map.put(attrs, :payload, payload))}
+  end
+
+  defp build_and_enqueue({:error, reason}, _attrs), do: {:error, build_error(reason)}
+
+  defp build_error({field, _reason} = reason)
+       when field in [:biz_location_gln, :destination_gln, :source_party_gln],
+       do: reason
+
+  defp build_error(reason), do: {:epcis_unbuildable, reason}
+
+  defp collect_events(results) do
+    results
+    |> Enum.reduce_while({:ok, []}, fn
+      {:ok, nil}, {:ok, acc} -> {:cont, {:ok, acc}}
+      {:ok, event}, {:ok, acc} -> {:cont, {:ok, [event | acc]}}
+      {:error, _reason} = error, _acc -> {:halt, error}
+    end)
+    |> reverse_events()
+  end
+
+  defp reverse_events({:ok, events}), do: {:ok, Enum.reverse(events)}
+  defp reverse_events(error), do: error
+
+  defp failure(reason), do: {:error, reason}
+
+  @doc """
+  Records the shipping event of a shipment whose destination has no GLN as
+  blocked. PPB requires a destination SGLN on shipping events and hard-rejects
+  events without one, so nothing is sent.
+  """
+  def block_manufacturer_ship_without_gln(organization_id, shipment_id) do
+    shipper_ids =
+      Repo.all(
+        from i in ThamaniDawa.Manufacturing.ShipmentItem,
+          join: s in ShipperSscc,
+          on: s.id == i.manufacturer_shipper_sscc_id,
+          where: s.organization_id == ^organization_id,
+          where: i.manufacturer_shipment_id == ^shipment_id,
+          select: s.id,
+          distinct: true
+      )
 
     Outbox.block(
       %{
         organization_id: organization_id,
-        event_type: event_type,
-        participant_tier: tier,
+        event_type: "shipping",
+        participant_tier: @manufacturer,
         payload: %{},
         occurred_at: now(),
-        source_type: source_type,
-        source_id: source_id
+        source_type: "manufacturer_shipment",
+        source_id: shipment_id,
+        manufacturer_batch_id: manufacturer_batch_id_for_shippers(shipper_ids)
       },
-      blocked_reason(reason)
+      blocked_reason(:address_destination)
     )
   end
 
@@ -1272,11 +1116,6 @@ defmodule ThamaniDawa.Epcis do
     )
   end
 
-  defp source_ref(%GoodsReceipt{id: id}), do: {"goods_receipt", id}
-  defp source_ref(%Shipment{id: id}), do: {"shipment", id}
-  defp source_ref(%ThamaniDawa.Batches.Batch{id: id}), do: {"batch", id}
-  defp source_ref(_other), do: {nil, nil}
-
   defp org_prefix(organization_id) do
     query =
       from p in OrganizationGs1Prefix,
@@ -1294,6 +1133,56 @@ defmodule ThamaniDawa.Epcis do
   defp location_gln(nil, organization_id), do: org_gln(organization_id)
   defp location_gln(site, _organization_id), do: site.gln
 
+  defp required_gln(gln), do: required_gln(gln, :biz_location_gln)
+
+  defp required_gln(nil, :destination_gln), do: {:error, {:destination_gln, :missing}}
+  defp required_gln("", :destination_gln), do: {:error, {:destination_gln, :missing}}
+
+  defp required_gln(gln, _field) when gln in [nil, ""],
+    do: {:error, {:biz_location_gln, :missing}}
+
+  defp required_gln(gln, _field), do: {:ok, gln}
+
+  defp serial_value(%{serial: serial}), do: serial
+  defp serial_value(%{"serial" => serial}), do: serial
+  defp serial_value(serial) when is_binary(serial), do: serial
+
+  defp batch_id(%ManufacturerBatch{id: id}), do: id
+  defp batch_id(%{id: id}), do: id
+  defp batch_id(_batch), do: nil
+
+  defp manufacturer_batch_id_for_shipper(shipper_id, fallback_ids \\ []) do
+    ids =
+      Repo.all(
+        from s in ManufacturerSerial,
+          where: s.manufacturer_shipper_sscc_id == ^shipper_id,
+          where: not is_nil(s.manufacturer_batch_id),
+          select: s.manufacturer_batch_id,
+          distinct: true,
+          order_by: [asc: s.manufacturer_batch_id],
+          limit: 1
+      )
+
+    case ids do
+      [id | _] -> id
+      [] -> fallback_ids |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end)
+    end
+  end
+
+  defp manufacturer_batch_id_for_shippers(shipper_ids) when shipper_ids == [], do: nil
+
+  defp manufacturer_batch_id_for_shippers(shipper_ids) do
+    Repo.one(
+      from s in ManufacturerSerial,
+        where: s.manufacturer_shipper_sscc_id in ^shipper_ids,
+        where: not is_nil(s.manufacturer_batch_id),
+        select: s.manufacturer_batch_id,
+        distinct: true,
+        order_by: [asc: s.manufacturer_batch_id],
+        limit: 1
+    )
+  end
+
   defp blocked_reason(:missing_gs1_company_prefix),
     do: "Organization has no GS1 company prefix configured."
 
@@ -1308,6 +1197,10 @@ defmodule ThamaniDawa.Epcis do
 
   defp blocked_reason(:empty_event),
     do: "No inbound SSCC captured. Receiving requires at least one scanned case/pallet SSCC."
+
+  defp blocked_reason(:address_destination),
+    do:
+      "Destination has no GLN. PPB needs a destination GLN on shipping events, so this shipment is not reported."
 
   defp blocked_reason({:destination_gln, :missing}),
     do: "Destination customer has no GLN on record."

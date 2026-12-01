@@ -5,29 +5,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
 
   def mount(%{"id" => id}, _session, socket), do: {:ok, load(socket, id)}
 
-  def handle_event("approve", _params, socket) do
-    scope = socket.assigns.current_scope
-
-    case Distributor.approve_shipment(
-           scope.organization_id,
-           scope.user,
-           socket.assigns.shipment.id
-         ) do
-      {:ok, shipment} ->
-        shipment = Distributor.get_shipment!(scope.organization_id, shipment.id, "manufacturer")
-
-        {:noreply,
-         socket
-         |> assign_shipment(shipment)
-         |> put_flash(:info, "Shipment dispatched.")}
-
-      {:error, {:invalid_state, "approved"}} ->
-        {:noreply, put_flash(socket, :info, "This shipment has already been dispatched.")}
-
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Shipment could not be dispatched.")}
-    end
-  end
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp load(socket, id) do
     shipment =
@@ -172,14 +150,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
       crumb={@shipment.reference}
     >
       <:tools>
-        <.td_button
-          :if={@shipment.status == "submitted"}
-          id="approve-manufacturer-shipment"
-          variant="primary"
-          glyph="truck"
-          label="Dispatch shipment"
-          phx-click="approve"
-        />
+        <.td_badge tone="neutral" label="Legacy" />
       </:tools>
 
       <div class="no-print td-recipe td-list-page td-detail-page" id="manufacturer-shipment-detail">
@@ -197,17 +168,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
             </h1>
             <p class="td-idh-sub">{header_sub(@shipment, @unit_count)}</p>
           </div>
-          <div class="td-idh-actions">
-            <.td_button
-              id="manufacturer-packing-list"
-              glyph="list-checks"
-              label="Packing list"
-              navigate={~p"/manufacturer/shipments/#{@shipment.id}/packing-list"}
-            />
-          </div>
         </header>
 
         <div class="td-pad td-stack">
+          <div id="legacy-shipment-note" class="td-ban is-info">
+            <.td_icon name="info" />
+            <span>
+              This is a legacy shipment kept for reference. Open a new consignment from packed stock to dispatch.
+            </span>
+          </div>
           <div :if={@shipment.status == "draft"} id="manufacturer-draft-note" class="td-ban is-info">
             <.td_icon name="info" />
             <span>

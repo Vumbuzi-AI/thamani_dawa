@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.PalletSite
 
   def mount(%{"gtin" => gtin}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -16,6 +17,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
     {:ok,
      socket
      |> assign(:page_title, "Shipper SSCCs")
+     |> assign(:pallet_site, PalletSite.current(socket.assigns.current_scope))
      |> assign(:product, product)
      |> assign(:rows, rows)
      |> assign(:batch, "")
@@ -79,8 +81,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
           (sscc.pallet && sscc.pallet.code) || "",
           if(sscc.pallet, do: "on_pallet", else: "packed")
         ]
-        |> Enum.map(&csv_cell/1)
-        |> Enum.join(",")
+        |> Enum.map_join(",", &csv_cell/1)
       end)
 
     {:noreply,
@@ -94,15 +95,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
   defp csv_cell(value), do: value |> to_string() |> String.replace(",", " ")
 
   defp visible(%{rows: rows, batch: batch, pallet: pallet}) do
-    rows
-    |> Enum.filter(fn %{sscc: sscc} -> batch in ["", nil] or sscc.batch == batch end)
-    |> Enum.filter(fn %{sscc: sscc} ->
-      case pallet do
-        "" -> true
-        "none" -> is_nil(sscc.pallet)
-        "any" -> true
-        code -> sscc.pallet && sscc.pallet.code == code
-      end
+    Enum.filter(rows, fn %{sscc: sscc} ->
+      (batch in ["", nil] or sscc.batch == batch) and
+        case pallet do
+          "" -> true
+          "none" -> is_nil(sscc.pallet)
+          "any" -> true
+          code -> sscc.pallet && sscc.pallet.code == code
+        end
+    end)
+  end
+
+  defp site_loose(_rows, nil), do: 0
+
+  defp site_loose(rows, site) do
+    Enum.count(rows, fn %{sscc: sscc} ->
+      is_nil(sscc.pallet) and String.trim(sscc.from_gln || "") == site.gln
     end)
   end
 
@@ -124,6 +132,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
       |> assign(:visible, rows)
       |> assign(:on_pallet, on_pallet)
       |> assign(:loose, length(rows) - on_pallet)
+      |> assign(:site_loose, site_loose(rows, assigns.pallet_site))
       |> assign(:batches, batches)
       |> assign(:pallets, pallets)
       |> assign(:units, units)
@@ -152,7 +161,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
         </div>
         <div class="td-idh-actions">
           <.td_button
-            :if={@loose > 0}
+            :if={@pallet_site && @site_loose > 0}
             id="build-pallet"
             variant="primary"
             glyph="stack"
@@ -160,7 +169,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
             navigate={~p"/manufacturer/aggregations/pallets/new"}
           />
           <.td_button
-            :if={@loose == 0}
+            :if={@pallet_site && @site_loose == 0}
             id="build-pallet"
             variant="primary"
             glyph="stack"

@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
+  alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
 
   on_mount {ThamaniDawaWeb.DistributorAccess, :require_serialisation_plan}
@@ -36,10 +37,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
       :edit ->
         case Distributor.fetch_editable_shipment(organization_id, params["id"]) do
           {:ok, shipment} ->
-            destination_check =
-              if shipment.destination_gln,
-                do: {:matched, shipment.destination_company, shipment.destination_address},
-                else: :idle
+            destination_check = destination_check(shipment)
 
             {:ok,
              socket
@@ -60,6 +58,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
              |> push_navigate(to: ~p"/distributor/shipments")}
         end
     end
+  end
+
+  defp destination_check(shipment) do
+    if shipment.destination_gln,
+      do: {:matched, shipment.destination_company, shipment.destination_address},
+      else: :idle
   end
 
   defp assign_form(socket, shipment, title) do
@@ -96,7 +100,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
            do: save_shipment(socket, attrs),
            else: {:noreply, put_flash(socket, :error, "Choose a destination site before saving.")}
 
-      not match?({:matched, _, _}, socket.assigns.destination_check) ->
+      not match?({:matched, _, _}, socket.assigns.destination_check) and
+          blank_destination?(attrs["destination_gln"]) ->
         {:noreply,
          put_flash(
            socket,
@@ -114,8 +119,17 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
     result =
       case socket.assigns.live_action do
-        :new -> Distributor.create_shipment(scope.organization_id, scope.user, attrs)
-        :edit -> Distributor.update_shipment(scope.organization_id, scope.user, shipment, attrs)
+        :new ->
+          Distributor.create_shipment(
+            scope,
+            scope.organization_id,
+            scope.user,
+            attrs,
+            "distributor"
+          )
+
+        :edit ->
+          Distributor.update_shipment(scope, scope.organization_id, scope.user, shipment, attrs)
       end
 
     case result do
@@ -128,6 +142,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset, as: :shipment))}
 
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
       {:error, :not_editable} ->
         {:noreply,
          socket
@@ -135,6 +152,10 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
          |> push_navigate(to: ~p"/distributor/shipments/#{shipment.id}")}
     end
   end
+
+  defp blank_destination?(gln) when is_binary(gln), do: String.trim(gln) == ""
+  defp blank_destination?(nil), do: true
+  defp blank_destination?(_value), do: false
 
   defp selected(records, gln), do: Enum.find(records, &(&1.gln == gln))
 

@@ -60,6 +60,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
     if batches == [], do: if(sscc.batch, do: 1, else: 0), else: length(batches)
   end
 
+  defp back_label("/manufacturer/products/" <> _ = path),
+    do: ReturnTo.label(path, "Back to Aggregation")
+
+  defp back_label(_path), do: "Back to Aggregation"
+
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
@@ -67,7 +72,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
       current_scope={@current_scope}
       current_path={~p"/manufacturer/aggregations"}
     >
-      <.td_back_link id="pallet-back" to={@back_path} label="Back to Aggregation" />
+      <.td_back_link id="pallet-back" to={@back_path} label={back_label(@back_path)} />
       <.td_page_header
         title={@pallet.code}
         subtitle={"Pallet SSCC · #{length(@pallet.shipper_ssccs)} shippers · #{@total_serials} serials"}
@@ -100,8 +105,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
         <section class="td-card td-party-card">
           <span class="td-k"><.td_icon name="warehouse" /> To</span>
           <span class="td-v">{@pallet.to_company_name}</span>
-          <span class="td-mono">{@pallet.to_gln}</span>
-          <span class="td-a">{@pallet.to_address}</span>
+          <span :if={@pallet.to_gln} class="td-mono">{@pallet.to_gln}</span>
+          <span :if={is_nil(@pallet.to_gln)} class="td-note">No GLN</span>
+          <span class="td-a">{ThamaniDawa.Manufacturing.Destination.address_line(@pallet)}</span>
+          <span :if={ThamaniDawa.Manufacturing.Destination.contact_line(@pallet)} class="td-note">
+            Contact {ThamaniDawa.Manufacturing.Destination.contact_line(@pallet)}
+          </span>
+          <span :if={@pallet.order_number} class="td-mono">PO {@pallet.order_number}</span>
         </section>
       </div>
 
@@ -178,7 +188,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
                     <.td_button
                       id={"pallet-shipper-#{sscc.id}-export"}
                       variant="secondary"
-                      label="Export CSV"
+                      label="Export XLSX"
                       href={~p"/manufacturer/sscc/#{sscc.id}/export"}
                     />
                   </div>
@@ -203,7 +213,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
             <p>From {@pallet.from_company_name}</p>
             <p class="font-mono">{@pallet.from_gln}</p>
             <p>To {@pallet.to_company_name}</p>
-            <p class="font-mono">{@pallet.to_gln}</p>
+            <p :if={@pallet.to_gln} class="font-mono">{@pallet.to_gln}</p>
+            <p :if={is_nil(@pallet.to_gln)}>
+              {ThamaniDawa.Manufacturing.Destination.address_line(@pallet)}
+            </p>
             <p>{length(@pallet.shipper_ssccs)} shippers · {@total_serials} units</p>
           </div>
         </:body>

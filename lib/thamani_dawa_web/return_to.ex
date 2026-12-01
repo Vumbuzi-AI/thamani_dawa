@@ -24,23 +24,32 @@ defmodule ThamaniDawaWeb.ReturnTo do
   @doc "A back label for a known list path, e.g. \"Back to Orders\"."
   def label(path, default) do
     case path |> URI.parse() |> Map.get(:path) do
-      "/distributor/orders" -> "Back to Orders"
-      "/distributor/shipments" -> "Back to Shipments"
-      "/distributor/receiving" -> "Back to Receiving"
-      "/distributor/returns" -> "Back to Supplier returns"
-      "/distributor/customer-returns" -> "Back to Customer returns"
-      "/distributor/customers" -> "Back to Customers"
-      "/distributor/expiry-write-offs" -> "Back to Expiry write-offs"
-      "/distributor" -> "Back to Dashboard"
-      "/manufacturer/products" -> "Back to Products"
-      "/manufacturer/inventory" -> "Back to Inventory"
-      "/manufacturer/aggregations" -> "Back to Aggregations"
-      "/manufacturer/shipments" -> "Back to Shipments"
-      "/manufacturer" -> "Back to Dashboard"
-      "/manufacturer/products/" <> rest -> manufacturer_product_label(rest, default)
+      "/distributor" <> rest -> distributor_label(rest, default)
+      "/manufacturer" <> rest -> manufacturer_label(rest, default)
       _ -> default
     end
   end
+
+  defp distributor_label("", _default), do: "Back to Dashboard"
+  defp distributor_label("/orders", _default), do: "Back to Orders"
+  defp distributor_label("/shipments", _default), do: "Back to Shipments"
+  defp distributor_label("/receiving", _default), do: "Back to Receiving"
+  defp distributor_label("/returns", _default), do: "Back to Supplier returns"
+  defp distributor_label("/customer-returns", _default), do: "Back to Customer returns"
+  defp distributor_label("/customers", _default), do: "Back to Customers"
+  defp distributor_label("/expiry-write-offs", _default), do: "Back to Expiry write-offs"
+  defp distributor_label(_rest, default), do: default
+
+  defp manufacturer_label("", _default), do: "Back to Dashboard"
+  defp manufacturer_label("/products", _default), do: "Back to Products"
+
+  defp manufacturer_label("/products/" <> rest, default),
+    do: manufacturer_product_label(rest, default)
+
+  defp manufacturer_label("/inventory", _default), do: "Back to Inventory"
+  defp manufacturer_label("/aggregations", _default), do: "Back to Aggregations"
+  defp manufacturer_label("/shipments", _default), do: "Back to Shipments"
+  defp manufacturer_label(_rest, default), do: default
 
   defp manufacturer_product_label(rest, default) do
     case String.split(rest, "/") do

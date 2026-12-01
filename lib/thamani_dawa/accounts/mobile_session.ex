@@ -68,6 +68,19 @@ defmodule ThamaniDawa.Accounts.MobileSession do
 
   def revoke_access(_token), do: :ok
 
+  @doc "Revokes every mobile access and refresh token belonging to a user."
+  def revoke_user_sessions(user_id) when is_integer(user_id) do
+    {count, _} =
+      Repo.delete_all(
+        from t in UserToken,
+          where:
+            t.user_id == ^user_id and
+              t.context in [@access_context, @refresh_context]
+      )
+
+    count
+  end
+
   def expires_in, do: access_hours() * 3600
 
   defp rotate(token) do

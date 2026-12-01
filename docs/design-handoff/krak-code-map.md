@@ -285,7 +285,8 @@ Oban: `ThamaniDawa.Manufacturing.ProductSyncWorker` (queue `:gs1`, unique per or
   - **No back link.**
 - `/manufacturer/inventory` (`ManufacturerInventoryLive`, TD): local batches grouped by product; "View product" → `/manufacturer/products/:id`. No serials or print action.
 - `/manufacturer/epcis` (`ManufacturerEpcisLive`, Mixed; TNT-1 queued):
-  - Events: `filter_status`, `search`, `inspect_payload` / `close_inspect` / `select_inspection_tab`, `refresh`, `resubmit` (`Outbox.resubmit`), `send_event` / `send_now` (`SubmissionWorker.submit_now` / `enqueue_now`), and `set_submission_mode` (Manual/Automatic, `Organizations.update_epcis_submission_mode`).
+  - Events: `search` (filters batches by batch number), `inspect_payload` / `close_inspect` / `select_inspection_tab`, `refresh`, and `prompt_send_batch` / `send_batch` (`SubmissionWorker.enqueue_now_for_batch/2`). The status filter dropdown, including its "All events" option, is gone; the event-ID/action search is replaced by a batch-number search.
+  - The log is grouped by collapsible batch cards (collapsed by default, caret to expand); the card header shows only batch number, product, GTIN, and Send batch. The lifecycle/pending line, reporting badge, per-event Send/Resubmit/Discard, the commissioning-policy toggle, the Manual/Automatic mode control, and the legacy "Other events" section are gone. Manufacturer events always send automatically through batch-scoped jobs, and old manufacturer rows with no batch id are deleted by migration. Distributor/facility TNT pages keep their event lists, per-event actions, and mode control.
   - Master added a migration that makes Automatic the default mode.
   - Links to the API keys path.
 - `/manufacturer/mobile-users[/new|/:id/edit]` (TD), `/manufacturer/api-keys` (`ApiKeysLive`, APIKEYS-1 on hold), `/manufacturer/settings` (`OrganizationSettingsLive`).

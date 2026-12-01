@@ -4,8 +4,8 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
   import Phoenix.LiveViewTest
   import ThamaniDawa.AccountsFixtures
 
-  alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Organizations
+  alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
 

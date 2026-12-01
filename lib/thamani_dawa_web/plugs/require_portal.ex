@@ -3,13 +3,23 @@ defmodule ThamaniDawaWeb.Plugs.RequirePortal do
 
   import Plug.Conn
 
+  alias ThamaniDawa.Authorization
   alias ThamaniDawaWeb.Api.Access
   alias ThamaniDawaWeb.Api.Response
 
-  def init(portal) when portal in [:org, :manufacturer, :pharmacy, :lab], do: portal
+  def init(portal) when portal in [:org, :manufacturer, :distributor, :pharmacy, :lab],
+    do: {portal, nil}
 
-  def call(conn, portal) do
-    if Access.portal?(conn.assigns.current_scope, portal) do
+  def init({portal, capability})
+      when portal in [:org, :manufacturer, :distributor, :pharmacy, :lab] and
+             (is_atom(capability) or is_nil(capability)),
+      do: {portal, capability}
+
+  def call(conn, {portal, capability}) do
+    scope = conn.assigns.current_scope
+
+    if Access.portal?(scope, portal) and
+         (is_nil(capability) or Authorization.can?(scope, capability)) do
       conn
     else
       conn

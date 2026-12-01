@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
 
   alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawa.Products
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(%{"id" => id} = params, _session, socket) do
     receipt = GoodsReceipts.get_receipt!(socket.assigns.current_scope.organization_id, id)
@@ -44,30 +45,9 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
         %{assigns: %{resolving_id: id, resolving_status: status}} = socket
       )
       when not is_nil(id) and status in ["found", "lost", "stolen"] do
-    organization_id = socket.assigns.current_scope.organization_id
-    discrepancy = GoodsReceipts.get_discrepancy!(organization_id, id)
-
-    if discrepancy.goods_receipt_id == socket.assigns.receipt.id and discrepancy.status == :open do
-      case GoodsReceipts.resolve_discrepancy(discrepancy, socket.assigns.current_scope.user.id, %{
-             "status" => status,
-             "resolution_reference" => reference,
-             "outcome" => blank_to_nil(params["outcome"]),
-             "resolution_note" => blank_to_nil(params["resolution_note"])
-           }) do
-        {:ok, _discrepancy} ->
-          {:noreply,
-           socket
-           |> put_flash(:info, "Line closed as #{status}.")
-           |> assign(:resolving_id, nil)
-           |> reload_receipt()}
-
-        {:error, changeset} ->
-          {:noreply,
-           put_flash(socket, :error, "Could not close this line: #{format_errors(changeset)}")}
-      end
-    else
-      {:noreply,
-       put_flash(socket, :error, "That line is not an open discrepancy on this receipt.")}
+    case LiveAuthorization.authorize(socket, :dist_receive) do
+      :ok -> resolve_open_discrepancy(socket, id, status, reference, params)
+      {:error, :forbidden} -> LiveAuthorization.deny(socket)
     end
   end
 
@@ -110,6 +90,43 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
 
   def handle_event("close_download_ready", _params, socket) do
     {:noreply, assign(socket, :download_ready, nil)}
+  end
+
+  defp resolve_open_discrepancy(socket, id, status, reference, params) do
+    organization_id = socket.assigns.current_scope.organization_id
+    discrepancy = GoodsReceipts.get_discrepancy!(organization_id, id)
+
+    if discrepancy.goods_receipt_id == socket.assigns.receipt.id and
+         discrepancy.status == :open do
+      apply_discrepancy_resolution(socket, discrepancy, status, reference, params)
+    else
+      {:noreply,
+       put_flash(socket, :error, "That line is not an open discrepancy on this receipt.")}
+    end
+  end
+
+  defp apply_discrepancy_resolution(socket, discrepancy, status, reference, params) do
+    case GoodsReceipts.resolve_discrepancy(
+           discrepancy,
+           socket.assigns.current_scope.user.id,
+           %{
+             "status" => status,
+             "resolution_reference" => reference,
+             "outcome" => blank_to_nil(params["outcome"]),
+             "resolution_note" => blank_to_nil(params["resolution_note"])
+           }
+         ) do
+      {:ok, _discrepancy} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Line closed as #{status}.")
+         |> assign(:resolving_id, nil)
+         |> reload_receipt()}
+
+      {:error, changeset} ->
+        {:noreply,
+         put_flash(socket, :error, "Could not close this line: #{format_errors(changeset)}")}
+    end
   end
 
   defp print_target(socket, id) do

@@ -63,10 +63,24 @@ config :thamani_dawa, ThamaniDawa.Accounts.MobileSession,
 
 config :thamani_dawa, ThamaniDawa.GtinLookup, base_url: "https://grp.gs1.org"
 
+config :thamani_dawa, ThamaniDawa.Manufacturing.Generation,
+  combined_shipper_creation: true,
+  gs1_idempotency: true,
+  serial_chunk_size: 5_000,
+  max_reconciliation_resends: 3,
+  stuck_request_minutes: 5
+
 config :thamani_dawa, Oban,
   repo: ThamaniDawa.Repo,
-  queues: [epcis: 1, gs1: 1, ppb: 1, kmlttb: 1],
-  plugins: [{Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 30}]
+  queues: [epcis: 1, gs1: 1, gs1_generation: 1, ppb: 1, kmlttb: 1],
+  plugins: [
+    {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 30},
+    {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(15)},
+    {Oban.Plugins.Cron,
+     crontab: [
+       {"*/2 * * * *", ThamaniDawa.Manufacturing.GenerationSweepWorker}
+     ]}
+  ]
 
 config :thamani_dawa, ThamaniDawa.Epcis.Client,
   capture_path: "/api/integration/facility/events",

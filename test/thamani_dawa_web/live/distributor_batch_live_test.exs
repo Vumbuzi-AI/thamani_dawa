@@ -53,8 +53,10 @@ defmodule ThamaniDawaWeb.DistributorBatchLiveTest do
     assert parent.remaining_quantity == 0
     assert parent.status == :disaggregated
 
+    batches = Batches.list_batches(organization.id)
+
     children =
-      Batches.list_batches(organization.id)
+      batches
       |> Enum.filter(&(&1.source_batch_id == batch.id))
       |> Enum.sort_by(& &1.batch_no)
 

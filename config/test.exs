@@ -133,6 +133,15 @@ config :thamani_dawa, :demo_login_accounts, [
 # Print only warnings and errors during test
 config :logger, level: :warning
 
+config :thamani_dawa, ThamaniDawa.Manufacturing.Generation,
+  combined_shipper_creation: false,
+  gs1_idempotency: false,
+  serial_chunk_size: 5_000,
+  max_reconciliation_resends: 3,
+  stuck_request_minutes: 1
+
+config :thamani_dawa, Oban, testing: :manual
+
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime
 
@@ -145,3 +154,5 @@ config :phoenix,
   sort_verified_routes_query_params: true
 
 config :thamani_dawa, Oban, testing: :manual
+
+config :thamani_dawa, ThamaniDawa.Epcis.Client, client: ThamaniDawa.EpcisClientStub

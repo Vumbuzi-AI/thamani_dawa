@@ -5,6 +5,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Products
   alias ThamaniDawa.Repo
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(%{"id" => id}, _session, socket) do
     batch = load_batch(socket, id)
@@ -79,14 +80,15 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   end
 
   def handle_event("break_into_mini_ssccs", params, socket) do
+    scope = socket.assigns.current_scope
     batch = socket.assigns.batch
     form_groups = form_groups(Map.get(params, "groups", %{}))
     groups = context_groups(form_groups, batch)
-    user_id = socket.assigns.current_scope.user.id
+    user_id = scope.user.id
 
     socket = assign(socket, :split_groups, form_groups)
 
-    case break_batch(batch, groups, user_id) do
+    case break_batch(scope, batch, groups, user_id) do
       {:ok, children} ->
         reloaded = load_batch(socket, batch.id)
 
@@ -99,6 +101,9 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
          |> assign(:minted_mini_ssccs, Enum.map(children, &minted_summary/1))
          |> put_flash(:info, minted_flash(length(children)))}
 
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, split_error_message(reason))}
     end
@@ -107,12 +112,13 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   # Cased stock breaks through its logistic unit (one line at a time — the
   # case SSCC is retired only when its last line is broken). Loose stock
   # breaks the batch directly.
-  defp break_batch(%{logistic_unit_id: nil} = batch, groups, user_id) do
-    Batches.break_into_mini_ssccs(batch, groups, user_id)
+  defp break_batch(scope, %{logistic_unit_id: nil} = batch, groups, user_id) do
+    Batches.break_into_mini_ssccs(scope, batch, groups, user_id)
   end
 
-  defp break_batch(batch, groups, user_id) do
+  defp break_batch(scope, batch, groups, user_id) do
     case Batches.break_logistic_unit(
+           scope,
            batch.logistic_unit,
            [%{batch_id: batch.id, groups: groups}],
            user_id
