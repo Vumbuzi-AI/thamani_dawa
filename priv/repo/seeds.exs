@@ -2039,9 +2039,10 @@ unless Repo.exists?(
            where: d.organization_id == ^organization_id and d.notes == "SEED-DISPOSAL-PENDING"
        ) do
   pending_disposal_batch =
-    ensure_disposal_batch.("DISPOSAL-PENDING-001", disposal_demo_product, 50, %{
-      "expiry_date" => Date.add(today, -1)
-    })
+    "DISPOSAL-PENDING-001"
+    |> ensure_disposal_batch.(disposal_demo_product, 50, %{})
+    |> Ecto.Changeset.change(expiry_date: Date.add(today, -1))
+    |> Repo.update!()
 
   {:ok, pending_disposal} =
     InventoryDisposals.create_disposal(organization_id, %{
