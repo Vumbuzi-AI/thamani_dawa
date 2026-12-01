@@ -108,8 +108,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       op.sscc_allocation_status in ["pending", "allocating"]
   end
 
-  defp shipper_generation_pending?(_), do: false
-
   defp generation_reconciliation?(op) do
     is_map(op) and
       (op.status in ["reconciliation_required", "needs_attention"] or
@@ -508,9 +506,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   end
 
   defp apply_reconciliation(socket, {:ok, %{operation: op}}),
-    do: socket |> assign(:generation_op, op) |> reload_after_generation()
-
-  defp apply_reconciliation(socket, {:ok, op}) when is_map(op),
     do: socket |> assign(:generation_op, op) |> reload_after_generation()
 
   defp apply_reconciliation(socket, {:error, :forbidden}),

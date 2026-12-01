@@ -360,6 +360,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
     |> to_form(as: :pack)
   end
 
+  defp next_shipper_units(remaining, size) when is_integer(remaining) and is_integer(size),
+    do: min(remaining, size)
+
   defp first_shipper(serials, size), do: Enum.take(serials, size)
 
   defp shipper_size(_org, _product, nil), do: @default_shipper_size
@@ -562,7 +565,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
               :if={@packed_result.remaining > 0}
               id="pack-next-shipper"
               variant="primary"
-              label={"Pack next shipper (#{min(@packed_result.remaining, @shipper_size)} units)"}
+              label={"Pack next shipper (#{next_shipper_units(@packed_result.remaining, @shipper_size)} units)"}
               phx-click="pack_next"
             />
           </div>

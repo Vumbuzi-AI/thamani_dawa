@@ -87,7 +87,11 @@ defmodule ThamaniDawaWeb.ManufacturerSerialWizardBatchNumberTest do
     change(view, "  test-1 ")
 
     assert has_element?(view, ".td-field-error", "can't differ only by letter case")
-    assert has_element?(view, ~s(#serial-wizard-existing-batch[href$="/#{batch.id}"]))
+
+    assert has_element?(
+             view,
+             ~s(#serial-wizard-existing-batch[href$="/serials?batch=#{batch.batch_no}"])
+           )
 
     next(view, "  test-1 ")
 

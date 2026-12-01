@@ -511,7 +511,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
     Enum.find_value(shipment.shipper_ssccs, fn sscc -> sscc.pallet && sscc.pallet.id end)
   end
 
-  defp pallet_label(nil), do: "Standalone"
   defp pallet_label(%{code: code}) when is_binary(code) and code != "", do: code
   defp pallet_label(_), do: "—"
 
@@ -562,7 +561,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   defp status_label("approved"), do: "Dispatched"
   defp status_label("rejected"), do: "Rejected"
   defp status_label(status) when is_binary(status), do: Phoenix.Naming.humanize(status)
-  defp status_label(_), do: "Unknown"
 
   defp eat(nil), do: "—"
   defp eat(datetime), do: "#{date_time(datetime)} EAT"

@@ -1059,7 +1059,6 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   defp reconcile_generation_requests(operation) do
     case ThamaniDawa.Manufacturing.Generation.reconcile_operation(operation.id) do
       {:ok, %{result: result, operation: op}} -> {:ok, %{result: result, operation: op}}
-      {:ok, op} -> {:ok, %{result: :recovered, operation: op}}
       error -> error
     end
   end
@@ -2175,10 +2174,6 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       end
 
     "#{gs1_label(kind)} was not created: #{suffix}"
-  end
-
-  defp unexpected_response_note(kind, {:invalid, message}) when is_binary(message) do
-    "#{gs1_label(kind)} response could not be used: #{message}"
   end
 
   defp unexpected_response_note(kind, _reason),

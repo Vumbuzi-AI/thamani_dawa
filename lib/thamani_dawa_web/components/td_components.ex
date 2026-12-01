@@ -1333,7 +1333,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   attr :rest, :global,
     include:
-      ~w(type phx-click id phx-target phx-value-mode phx-value-index phx-value-type phx-value-payment_type)
+      ~w(type disabled phx-click id phx-target phx-value-mode phx-value-index phx-value-type phx-value-payment_type)
 
   def td_option_card(assigns) do
     ~H"""
@@ -1387,6 +1387,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :label, :string, required: true
   attr :event, :string, default: nil
   attr :value, :string, default: nil
+  attr :target, :any, default: nil, doc: "LiveComponent that handles `event`"
   attr :disabled, :boolean, default: false
   attr :id, :string, default: nil
 
@@ -1398,6 +1399,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       class={["td-step", "is-#{@state}", "is-link"]}
       phx-click={@event}
       phx-value-step={@value}
+      phx-target={@target}
       disabled={@disabled}
     >
       <span class="td-step-n">{@number}</span>

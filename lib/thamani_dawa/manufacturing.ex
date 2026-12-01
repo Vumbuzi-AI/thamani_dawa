@@ -16,8 +16,12 @@ defmodule ThamaniDawa.Manufacturing do
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Epcis
   alias ThamaniDawa.GS1.MemberApi
+  alias ThamaniDawa.GS1.Sscc
+  alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.Manufacturing.Aggregation
   alias ThamaniDawa.Manufacturing.AggregationItem
+  alias ThamaniDawa.Manufacturing.AggregationSession
+  alias ThamaniDawa.Manufacturing.AggregationSessionItem
   alias ThamaniDawa.Manufacturing.Batch
   alias ThamaniDawa.Manufacturing.PackBox
   alias ThamaniDawa.Manufacturing.PackBoxScan
@@ -406,6 +410,47 @@ defmodule ThamaniDawa.Manufacturing do
         end
     end
   end
+
+  @doc "The product's batch with this number, ignoring letter case and surrounding spaces."
+  def find_batch_by_number(organization_id, product_id, batch_no) when is_binary(batch_no) do
+    number = normalize_batch_number(batch_no)
+
+    Repo.one(
+      from b in Batch,
+        where: b.organization_id == ^organization_id,
+        where: b.manufacturer_product_id == ^product_id,
+        where: fragment("lower(trim(?))", b.batch_no) == ^number,
+        order_by: [asc: b.id],
+        limit: 1
+    )
+  end
+
+  def find_batch_by_number(_organization_id, _product_id, _batch_no), do: nil
+
+  @doc """
+  Whether GS1 already has this batch number for the GTIN: `{:duplicate,
+  existing}`, `:available`, or `:unavailable` when GS1 couldn't be asked.
+  Always asks GS1, since a cached list could miss a batch just created.
+  """
+  def gs1_batch_number_status(organization_id, gtin, batch_no) do
+    number = normalize_batch_number(batch_no)
+
+    case MemberApi.barcode_batches(gtin, api_token: Organizations.gs1_api_key(organization_id)) do
+      {:ok, rows} ->
+        existing =
+          Enum.find_value(rows, fn row ->
+            value = row["batch"]
+            if is_binary(value) and normalize_batch_number(value) == number, do: value
+          end)
+
+        if existing, do: {:duplicate, existing}, else: :available
+
+      {:error, _reason} ->
+        :unavailable
+    end
+  end
+
+  defp normalize_batch_number(batch_no), do: batch_no |> String.trim() |> String.downcase()
 
   def list_batches_for_serials(organization_id, product_id, search \\ "") do
     search = String.trim(search)
@@ -1199,12 +1244,20 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   defp build_pallet_params(first, shippers, batch_info, description, overrides) do
+    if blank_default(override_value(overrides, "order_number", first.order_number), "") == "" do
+      {:error, {:invalid, "GS1 create_sscc requires a PO and destination address"}}
+    else
+      pallet_params(first, shippers, batch_info, description, overrides)
+    end
+  end
+
+  defp pallet_params(first, shippers, batch_info, description, overrides) do
     order_number = override_value(overrides, "order_number", first.order_number)
     to_address = override_value(overrides, "to_address", first.to_address)
     to_gln = override_value(overrides, "to_gln", first.to_gln)
     to_company_name = override_value(overrides, "to_company_name", first.to_company_name)
 
-    if blank_default(order_number, "") == "" or blank_default(to_address, "") == "" do
+    if blank_default(to_address, "") == "" do
       {:error, {:invalid, "GS1 create_sscc requires a PO and destination address"}}
     else
       units = Enum.sum(Enum.map(shippers, &(&1.count_of_trade_items || 0)))
@@ -1227,11 +1280,10 @@ defmodule ThamaniDawa.Manufacturing do
         },
         "count_of_trade_items" => Integer.to_string(units),
         "material_description" => description,
-        "order_number" => order_number,
         "facility_gln" => first.from_gln
       }
 
-      {:ok, parties, params}
+      {:ok, parties, put_order_number(params, order_number)}
     end
   end
 
@@ -2162,6 +2214,144 @@ defmodule ThamaniDawa.Manufacturing do
           shipper ->
             classify_known_shipper(shipper, accepted_ids, destination_gln)
         end
+    end
+  end
+
+  @doc "Reads an SSCC from a scan: the bare 18 digits or a GS1 element string with AI 00."
+  def parse_sscc(raw) when is_binary(raw) do
+    raw = String.trim(raw)
+
+    code =
+      if Regex.match?(~r/\A[0-9]{18}\z/, raw) do
+        raw
+      else
+        case GS1Decoder.parse(raw) do
+          {:ok, %{sscc: sscc}} -> sscc
+          _ -> nil
+        end
+      end
+
+    if Sscc.valid?(code), do: {:ok, code}, else: {:error, :invalid_sscc}
+  end
+
+  def parse_sscc(_raw), do: {:error, :invalid_sscc}
+
+  @doc """
+  Whether a shipper can join a pallet. Call inside a transaction: a shipper
+  that already holds serials but is still marked available is completed.
+
+  Options: `:origin_gln`, `:destination_gln`, `:destination_shipper` (compared
+  by address when there is no destination GLN) and `:session_id`.
+  """
+  def pallet_shipper_eligibility(organization_id, shipper, opts \\ []) do
+    origin_gln = blank_gln(opts[:origin_gln])
+    destination_gln = blank_gln(opts[:destination_gln])
+
+    cond do
+      shipper.status == "in_transit" or on_shipment?(shipper.id) ->
+        {:error, :shipper_in_transit}
+
+      not is_nil(shipper.manufacturer_pallet_id) ->
+        {:error, :already_aggregated}
+
+      other_pallet_session?(organization_id, shipper.id, opts[:session_id]) ->
+        {:error, :already_aggregated}
+
+      origin_gln && String.trim(shipper.from_gln || "") != origin_gln ->
+        {:error, :different_origin}
+
+      not same_destination?(shipper, destination_gln, opts[:destination_shipper]) ->
+        {:error, :different_destination}
+
+      true ->
+        ensure_shipper_completed(organization_id, shipper)
+    end
+  end
+
+  defp on_shipment?(shipper_id) do
+    Repo.exists?(from i in ShipmentItem, where: i.manufacturer_shipper_sscc_id == ^shipper_id)
+  end
+
+  defp other_pallet_session?(organization_id, shipper_id, session_id) do
+    query =
+      from i in AggregationSessionItem,
+        join: s in AggregationSession,
+        on: s.id == i.manufacturer_aggregation_session_id,
+        where: s.organization_id == ^organization_id and s.session_type == "pallet",
+        where: s.status not in ["completed", "cancelled"],
+        where: i.manufacturer_shipper_sscc_id == ^shipper_id
+
+    query = if session_id, do: where(query, [_i, s], s.id != ^session_id), else: query
+    Repo.exists?(query)
+  end
+
+  defp same_destination?(_shipper, nil, nil), do: true
+
+  defp same_destination?(shipper, nil, first) do
+    is_nil(blank_gln(shipper.to_gln)) and
+      destination_address(shipper) == destination_address(first)
+  end
+
+  defp same_destination?(shipper, destination_gln, _first), do: shipper.to_gln == destination_gln
+
+  defp destination_address(shipper) do
+    Enum.map(
+      [shipper.to_company_name, shipper.to_address, shipper.to_city, shipper.to_country],
+      &(&1 |> to_string() |> String.trim() |> String.downcase())
+    )
+  end
+
+  defp ensure_shipper_completed(_organization_id, %{status: "completed"}), do: :ok
+
+  defp ensure_shipper_completed(organization_id, %{status: "available"} = shipper) do
+    packed? =
+      Repo.exists?(
+        from s in Serial,
+          where: s.organization_id == ^organization_id,
+          where: s.manufacturer_shipper_sscc_id == ^shipper.id
+      )
+
+    if packed? do
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      shipper
+      |> Ecto.Changeset.change(status: "completed", completed_at: shipper.completed_at || now)
+      |> Repo.update!()
+
+      :ok
+    else
+      {:error, :shipper_not_completed}
+    end
+  end
+
+  defp ensure_shipper_completed(_organization_id, _shipper),
+    do: {:error, :shipper_not_completed}
+
+  @doc """
+  The local pallet attributes and GS1 parameters for a scanned pallet, taken
+  from its first shipper unless `attrs` overrides them. Unlike
+  `create_pallet_from_shippers/3`, a purchase order is optional here.
+  """
+  def pallet_context(organization_id, shippers, attrs \\ %{})
+
+  def pallet_context(_organization_id, [], _attrs), do: {:error, :no_shippers_captured}
+
+  def pallet_context(organization_id, [first | _] = shippers, attrs) do
+    if Enum.any?(shippers, &(&1.organization_id != organization_id)) do
+      {:error, :unknown_shipper}
+    else
+      first = %{
+        first
+        | to_address:
+            Enum.find(
+              [first.to_address, first.to_company_name, first.to_gln],
+              &(blank_default(&1, "") != "")
+            )
+      }
+
+      with {:ok, batch_info, description} <- pallet_batch_info(shippers) do
+        pallet_params(first, shippers, batch_info, description, attrs)
+      end
     end
   end
 

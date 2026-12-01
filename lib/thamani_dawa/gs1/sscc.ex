@@ -6,6 +6,15 @@ defmodule ThamaniDawa.GS1.Sscc do
   module only checks digits on identifiers the platform stores or scans.
   """
 
+  @doc "Whether `code` is 18 digits ending in the correct check digit."
+  @spec valid?(term()) :: boolean()
+  def valid?(code) when is_binary(code) do
+    Regex.match?(~r/\A[0-9]{18}\z/, code) and
+      mod10_check_digit(binary_part(code, 0, 17)) == String.to_integer(String.last(code))
+  end
+
+  def valid?(_code), do: false
+
   @doc """
   Computes the GS1 Mod-10 check digit for a numeric string.
 

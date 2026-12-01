@@ -137,6 +137,14 @@ defmodule ThamaniDawaWeb.GlnField do
     assign(socket, party: party, state: :error, gs1_error?: true)
   end
 
+  @doc "Confirms a submitted GLN: one of the organization's own sites, or a GS1 directory entry."
+  def resolve_party(organization_id, api_token, gln) do
+    case GlnLookup.resolve_origin(organization_id, gln) do
+      {:ok, party} -> {:ok, party}
+      {:error, _reason} -> GlnLookup.resolve_destination(api_token, gln)
+    end
+  end
+
   @doc false
   def search(_organization_id, api_token, :gs1, _exclude_gln, query) do
     case GlnLookup.search_destination(api_token, query, @limit) do

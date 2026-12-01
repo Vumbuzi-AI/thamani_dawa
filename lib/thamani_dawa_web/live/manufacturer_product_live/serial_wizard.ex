@@ -911,7 +911,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
             id="serial-wizard-existing-batch"
             variant="secondary"
             label="View existing batch"
-            navigate={~p"/manufacturer/batches/#{@batch_check.batch_id}"}
+            navigate={
+              ~p"/manufacturer/products/#{@product.gtin}/serials?#{%{batch: @batch_check.existing}}"
+            }
           />
         </div>
         <.date_picker field={@form[:production_date]} label="Production date" required />

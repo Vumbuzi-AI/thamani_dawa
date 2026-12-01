@@ -535,8 +535,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:to_address, "")
   end
 
-  defp shipper_contents(nil), do: []
-
   defp shipper_contents(shipper) do
     packed = shipper.packed_serials || []
     mirrored = for(serial <- shipper.serials || [], do: serial.serial)
