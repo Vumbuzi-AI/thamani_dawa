@@ -2022,9 +2022,18 @@ ensure_disposal_batch = fn batch_no, product, quantity, opts ->
               "remaining_quantity" => quantity,
               "cost_per_unit" => "20.00"
             },
-            opts
+            Map.delete(opts, "expiry_date")
           )
         )
+
+      batch =
+        case Map.fetch(opts, "expiry_date") do
+          {:ok, expiry_date} ->
+            batch |> Ecto.Changeset.change(expiry_date: expiry_date) |> Repo.update!()
+
+          :error ->
+            batch
+        end
 
       {:ok, batch} = Batches.receive_batch(batch, primary_distributor.id)
       batch
@@ -2039,10 +2048,9 @@ unless Repo.exists?(
            where: d.organization_id == ^organization_id and d.notes == "SEED-DISPOSAL-PENDING"
        ) do
   pending_disposal_batch =
-    "DISPOSAL-PENDING-001"
-    |> ensure_disposal_batch.(disposal_demo_product, 50, %{})
-    |> Ecto.Changeset.change(expiry_date: Date.add(today, -1))
-    |> Repo.update!()
+    ensure_disposal_batch.("DISPOSAL-PENDING-001", disposal_demo_product, 50, %{
+      "expiry_date" => Date.add(today, -1)
+    })
 
   {:ok, pending_disposal} =
     InventoryDisposals.create_disposal(organization_id, %{
