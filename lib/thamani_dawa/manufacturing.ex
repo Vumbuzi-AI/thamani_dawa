@@ -886,7 +886,12 @@ defmodule ThamaniDawa.Manufacturing do
           "count_of_trade_items" => length(serials),
           "packed_serials" => serials
         })
-        |> Ecto.Changeset.change(party_fields)
+        |> Ecto.Changeset.change(
+          Map.merge(party_fields, %{
+            status: "completed",
+            completed_at: DateTime.utc_now() |> DateTime.truncate(:second)
+          })
+        )
         |> Repo.insert!()
 
       # Mirror onto local rows when this app also holds the batch/serials.
@@ -1912,7 +1917,7 @@ defmodule ThamaniDawa.Manufacturing do
   readable label. Shippers inside a pallet print the pallet's parties and
   are returned unchanged, as are GLNs that cannot be resolved.
   """
-  def ensure_shipper_parties(organization_id, %ShipperSscc{pallet: nil} = shipper) do
+  def ensure_shipper_parties(organization_id, %ShipperSscc{manufacturer_pallet_id: nil} = shipper) do
     from_changes =
       with true <- shipper.from_company_name in [nil, ""],
            {:ok, party} <- GlnLookup.resolve_origin(organization_id, shipper.from_gln) do

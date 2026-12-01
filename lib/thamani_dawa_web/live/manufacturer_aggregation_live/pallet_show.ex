@@ -60,6 +60,30 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
     if batches == [], do: if(sscc.batch, do: 1, else: 0), else: length(batches)
   end
 
+  # The pallet is a logistic unit, not a trade item: its label only needs the
+  # SSCC (AI 00). Contents are itemized on each shipper SSCC it carries.
+  defp pallet_barcode_payload(pallet) do
+    gs = <<29>>
+    gs <> "00" <> to_string(pallet.code) <> gs
+  end
+
+  defp pallet_party_lines(pallet, prefix) do
+    [
+      Map.get(pallet, :"#{prefix}_company_name"),
+      Map.get(pallet, :"#{prefix}_address"),
+      pallet_gln(pallet, prefix)
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join("\n")
+  end
+
+  defp pallet_gln(pallet, prefix) do
+    case Map.get(pallet, :"#{prefix}_gln") do
+      gln when is_binary(gln) and gln != "" -> "GLN #{gln}"
+      _ -> nil
+    end
+  end
+
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
@@ -198,13 +222,65 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
         on_cancel={JS.push("close_label")}
       >
         <:body>
-          <div id={"pallet-label-content-#{@pallet.id}"} class="td-label-sheet">
-            <p><strong>{@pallet.code}</strong></p>
-            <p>From {@pallet.from_company_name}</p>
-            <p class="font-mono">{@pallet.from_gln}</p>
-            <p>To {@pallet.to_company_name}</p>
-            <p class="font-mono">{@pallet.to_gln}</p>
-            <p>{length(@pallet.shipper_ssccs)} shippers · {@total_serials} units</p>
+          <div class="flex justify-center">
+            <div
+              id={"pallet-label-content-#{@pallet.id}"}
+              class="td-shipper-label mx-auto my-0 w-[400px] border-2 border-solid border-black bg-white p-0 font-sans text-black printable-sscc-label"
+            >
+              <div class="flex font-sans text-black">
+                <div class="flex-1 border-r-2 border-r-black border-solid p-2">
+                  <div class="mb-1 font-bold">From Address</div>
+                  <div class="whitespace-pre-line">{pallet_party_lines(@pallet, :from)}</div>
+                </div>
+                <div class="flex-1 p-2 text-black">
+                  <div><strong>To Address</strong></div>
+                  <div class="whitespace-pre-line">{pallet_party_lines(@pallet, :to)}</div>
+                </div>
+              </div>
+
+              <div class="px-2.5 py-0">
+                <div class="mb-3 flex items-start gap-x-3 border-t-2 border-t-black border-solid pt-[8px]">
+                  <div class="flex min-w-0 flex-1 flex-col">
+                    <span class="mb-0.5 text-[12px] text-black">SSCC</span>
+                    <span class="whitespace-nowrap text-[16px] font-bold tracking-tight text-black">
+                      {@pallet.code}
+                    </span>
+                  </div>
+                  <div class="grid min-w-0 flex-1 flex-col justify-end">
+                    <span class="mb-0.5 text-[12px] text-black">QUANTITY</span>
+                    <span class="text-[18px] font-bold text-black">{@total_serials}</span>
+                  </div>
+                </div>
+
+                <div class="mb-3 flex items-start gap-x-3 border-b-2 border-b-black border-solid pb-[8px]">
+                  <div class="flex min-w-0 flex-1 flex-col">
+                    <span class="mb-0.5 text-[12px] text-black">SHIPPERS</span>
+                    <span class="text-[18px] font-bold text-black">
+                      {length(@pallet.shipper_ssccs)}
+                    </span>
+                  </div>
+                  <div class="grid min-w-0 flex-1 flex-col justify-end">
+                    <span class="mb-0.5 text-[12px] text-black">UNIT TYPE</span>
+                    <span class="text-[18px] font-bold text-black">PALLET</span>
+                  </div>
+                </div>
+
+                <div class="mt-[10px] flex items-start pb-[10px] pl-[35px]">
+                  <div class="mr-[15px] w-[110px]">
+                    <canvas
+                      id={"pallet-label-barcode-#{@pallet.id}"}
+                      phx-hook="DataMatrix"
+                      phx-update="ignore"
+                      data-barcode={pallet_barcode_payload(@pallet)}
+                      class="h-[120px] w-[120px]"
+                    ></canvas>
+                  </div>
+                  <div class="mt-[10px] flex-1 font-sans text-[12px] leading-[1.3] text-black">
+                    <div>(00) {@pallet.code}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </:body>
         <:footer>
