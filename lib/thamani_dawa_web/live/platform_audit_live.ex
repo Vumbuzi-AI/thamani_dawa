@@ -135,31 +135,22 @@ defmodule ThamaniDawaWeb.PlatformAuditLive do
   def render(assigns) do
     ~H"""
     <Layouts.platform_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path="/platform/audit"
     >
-      <:search>
-        <form
-          id="platform-audit-search"
-          phx-change="search"
-          phx-submit="search"
-          onsubmit="return false"
-        >
-          <.td_search
-            name="search"
-            value={@filters["search"]}
-            placeholder="Search table, organization, or actor"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Audit activity"
         subtitle="Every audited change across all organizations. Patient-identifying values are not shown."
       >
         <:filters>
+          <.td_table_search
+            id="platform-audit-search"
+            value={@filters["search"]}
+            placeholder="Search table, organization, or actor"
+            debounce="200"
+          />
           <.td_filter_menu
             id="audit"
             field="table"

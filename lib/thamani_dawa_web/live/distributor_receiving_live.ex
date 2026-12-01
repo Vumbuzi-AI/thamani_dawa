@@ -246,12 +246,6 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   defp receiving_index_path(:organization), do: ~p"/org/receiving"
   defp receiving_index_path(_), do: ~p"/distributor/receiving"
 
-  defp page_path(path, page) do
-    uri = URI.parse(path)
-    params = Map.put(URI.decode_query(uri.query || ""), "page", Integer.to_string(page))
-    %{uri | query: URI.encode_query(params)} |> URI.to_string()
-  end
-
   defp receiving_new_path(:organization), do: ~p"/org/receiving/new"
   defp receiving_new_path(_), do: ~p"/distributor/receiving/new"
 
@@ -1575,11 +1569,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 phx-debounce="350"
                 phx-mounted={JS.focus()}
                 class="td-mono"
-              />
-              <span class="td-scan-status">{scan_status_label(@entry_sscc_check)}</span>
+              /> <span class="td-scan-status">{scan_status_label(@entry_sscc_check)}</span>
             </span>
           </label>
         </.form>
+
         <div
           :if={match?(:not_found, @entry_sscc_check) or match?(:unavailable, @entry_sscc_check)}
           class="td-ban is-warning mt-3"
@@ -1591,12 +1585,14 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               do: "GS1 has no record of this SSCC. Check the label, or add the item by hand.",
               else: "GS1 could not be reached for this SSCC. Try again, or add the item by hand."}
           </span>
+
           <.td_button
             id="inline-add-by-hand"
             phx-click={JS.push("open_add_item") |> JS.push("skip_to_manual_entry")}
             label="Add item by hand"
           />
         </div>
+
         <div :if={match?({:duplicate, _}, @entry_sscc_check)} class="td-ban is-warning mt-3">
           <.td_icon name="warning" class="size-4" />
           <span>This shipper is already on this delivery.</span>
@@ -1630,15 +1626,23 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
         <thead>
           <tr>
             <th>SSCC</th>
+
             <th>Product</th>
+
             <th>Batch</th>
+
             <th class="is-num">Expected</th>
+
             <th class="is-num">Received</th>
+
             <th class="is-num">Damaged</th>
+
             <th>Check</th>
+
             <th><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
+
         <tbody
           :for={{shipper, index} <- Enum.with_index(delivery_item_groups(@items), 1)}
           id={"delivery-shipper-#{index}"}
@@ -1649,6 +1653,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 {if shipper.sscc == "manual", do: "No case label", else: shipper.sscc}
               </span>
             </td>
+
             <td>
               {line.product_name}
               <span :if={line.gtin} class="td-sub td-mono td-s12">{line.gtin}</span>
@@ -1662,23 +1667,30 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               >
                 Not in your catalog. Add it.
               </button>
+
               <details :if={line.serials != []} class="td-s12 mt-1">
                 <summary class="td-sub">{length(line.serials)} serial(s)</summary>
                 <span :for={serial <- line.serials} class="td-mono td-chip">{serial}</span>
               </details>
             </td>
+
             <td>
               <span class="td-mono">{line.batch_no}</span>
               <span class="td-sub td-s12">Exp {format_group_expiry(line.expiry)}</span>
             </td>
+
             <td class="is-num">{if shipper.sscc == "manual", do: "—", else: line.expected}</td>
+
             <td class="is-num">{Products.format_unit_count(line.received)}</td>
+
             <td class="is-num">{line.damaged}</td>
+
             <td>
               <.td_badge :if={line.missing == 0 and line.damaged == 0} tone="success" label="Matches" />
               <.td_badge :if={line.missing > 0} tone="warning" label={"#{line.missing} short"} />
               <.td_badge :if={line.damaged > 0} tone="warning" label={"#{line.damaged} damaged"} />
             </td>
+
             <td class="td-row-actions">
               <span :for={item <- line.items} class="inline-flex">
                 <button
@@ -1691,6 +1703,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 >
                   <.td_icon name="pencil-simple" class="size-4" />
                 </button>
+
                 <button
                   type="button"
                   class="td-icon-btn"
@@ -1789,12 +1802,14 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           <p class="truncate text-sm font-semibold text-thamani-evergreen" title={@batch.product_name}>
             {@batch.product_name}
           </p>
+
           <p
             :if={@batch.gtin}
             class="mt-0.5 truncate text-xs tabular-nums tracking-tight text-thamani-pewter"
           >
             {@batch.gtin}
           </p>
+
           <button
             :if={@missing_catalog_item}
             type="button"
@@ -1806,20 +1821,26 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             Not in your catalog. Add it.
           </button>
         </div>
+
         <div class="min-w-0">
           <p class="text-xs font-medium text-thamani-pewter">Batch</p>
+
           <p class="mt-0.5 text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen [overflow-wrap:anywhere]">
             {@batch.batch_no}
           </p>
         </div>
+
         <div>
           <p class="text-xs font-medium text-thamani-pewter">Expiry</p>
+
           <p class="mt-0.5 text-sm font-medium tabular-nums text-thamani-evergreen">
             {format_group_expiry(@batch.expiry)}
           </p>
         </div>
+
         <div>
           <p class="text-xs font-medium text-thamani-pewter">Units</p>
+
           <p class="mt-0.5 text-sm font-medium tabular-nums text-thamani-evergreen">
             {Products.format_unit_count(@batch.quantity)}
           </p>
@@ -1837,6 +1858,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           >
             Damaged
           </span>
+
           <div class="flex shrink-0 items-center">
             <button
               type="button"
@@ -1848,6 +1870,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             >
               <.icon name="hero-pencil-square" class="size-4" />
             </button>
+
             <button
               type="button"
               phx-click="remove_delivery_item"
@@ -1871,10 +1894,10 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               <.icon
                 name="hero-chevron-right"
                 class="size-3.5 transition-transform group-open:rotate-90"
-              />
-              {length(item_serials(item))} serial(s)
+              /> {length(item_serials(item))} serial(s)
             </span>
           </summary>
+
           <ul class="mt-2 flex flex-wrap gap-1.5">
             <li
               :for={serial <- item_serials(item)}
@@ -2006,13 +2029,19 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   defp receipt_filter_path(socket, changes) do
+    receiving_list_path(
+      socket.assigns.receiving_index_path,
+      Map.merge(socket.assigns.receipt_filters, changes)
+    )
+  end
+
+  defp receiving_list_path(base, filters) do
     query =
-      socket.assigns.receipt_filters
-      |> Map.merge(changes)
+      filters
       |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
       |> Map.new()
 
-    "#{socket.assigns.receiving_index_path}?#{URI.encode_query(query)}"
+    "#{base}?#{URI.encode_query(query)}"
     |> String.trim_trailing("?")
   end
 
@@ -2178,6 +2207,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     >
       <.icon name="hero-check" class="size-3" /> Scanned
     </span>
+
     <span
       :if={serial_needs_review?(@pending, @serial)}
       id={"serial-unscanned-#{serial_dom_id(@serial)}"}
@@ -2275,14 +2305,17 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-td-accent-tint text-thamani-forest">
             <.icon name="hero-document" class="size-5" />
           </span>
+
           <div class="min-w-0 border-l border-td-hairline pl-3">
             <h4 class="text-xs font-bold uppercase tracking-wide text-thamani-forest">{@label}</h4>
+
             <p class="mt-1 text-[11px] leading-4 text-thamani-pewter">
               PDF, JPG, or PNG · up to 5MB{if @upload.max_entries > 1,
                 do: " each, up to #{@upload.max_entries} files"}
             </p>
           </div>
         </div>
+
         <label class="group inline-flex w-fit shrink-0 cursor-pointer items-center rounded-full border border-thamani-forest bg-td-surface px-4 py-1.5 text-xs font-semibold transition-colors hover:bg-thamani-forest focus-within:ring-2 focus-within:ring-thamani-accent focus-within:ring-offset-2">
           <span class="text-thamani-forest group-hover:text-thamani-on-accent">
             {if @upload.max_entries == 1 and @saved_attachments != [],
@@ -2303,6 +2336,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <span class="truncate text-xs font-medium text-thamani-forest" title={entry.client_name}>
               {entry.client_name}
             </span>
+
             <button
               type="button"
               phx-click="cancel_doc_upload"
@@ -2318,6 +2352,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <div class="flex justify-between text-[11px] text-thamani-pewter">
               <span>Uploading</span><span>{entry.progress}%</span>
             </div>
+
             <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-thamani-stone">
               <div
                 class="h-full rounded-full bg-thamani-forest transition-all"
@@ -2333,6 +2368,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           >
             <.icon name="hero-check-circle" class="size-3.5" /> Upload complete.
           </p>
+
           <p
             :for={err <- upload_errors(@upload, entry)}
             class="mt-1 text-[11px] font-medium text-red-700"
@@ -2341,6 +2377,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           </p>
         </div>
       </div>
+
       <div :if={@saved_attachments != []} class="mt-3 space-y-2 sm:ml-12" aria-live="polite">
         <div
           :for={attachment <- @saved_attachments}
@@ -2359,6 +2396,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           </button>
         </div>
       </div>
+
       <p
         :for={err <- upload_errors(@upload)}
         class="mt-2 text-[11px] font-medium text-red-700 sm:ml-12"
@@ -2372,22 +2410,12 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   def render(assigns) do
     ~H"""
     <.receiving_shell
+      table_search={!@receiving_new?}
       portal={@receiving_portal}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@receiving_index_path}
     >
-      <:search :if={!@receiving_new?}>
-        <form id="receiving-search" phx-change="search" phx-submit="search" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@receipt_filters["search"]}
-            placeholder="Search receipt, supplier, GLN, SSCC or batch"
-            shortcut="⌘K"
-            phx-debounce="250"
-          />
-        </form>
-      </:search>
       <%= if @receiving_new? and @receiving_portal == :organization do %>
         <div class="td-recipe">
           <div class="td-back">
@@ -2395,6 +2423,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               <.td_icon name="arrow-left" class="size-3.5" /> Back to Receiving
             </.link>
           </div>
+
           <.td_page_header
             title="Receive inventory"
             subtitle={"Check in a delivery directly into #{@receiving_site.name}."}
@@ -2493,6 +2522,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 <p class="inline-flex items-center gap-1.5">
                   <.icon name="hero-check-circle" class="size-4" /> Verified · {resolved.company}
                 </p>
+
                 <p :if={resolved.address} class="mt-1 font-normal">{resolved.address}</p>
               </div>
             <% {:invalid, message} -> %>
@@ -2500,8 +2530,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 id="origin-gln-error"
                 class="inline-flex items-center gap-1.5 rounded-lg bg-td-danger-tint px-3 py-2 text-xs font-semibold text-td-danger"
               >
-                <.icon name="hero-exclamation-triangle" class="size-4 shrink-0" />
-                {message}
+                <.icon name="hero-exclamation-triangle" class="size-4 shrink-0" /> {message}
               </p>
             <% :same_receiving_site -> %>
               <p class="inline-flex items-center gap-1.5 rounded-lg bg-td-danger-tint px-3 py-2 text-xs font-semibold text-td-danger">
@@ -2542,9 +2571,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
         class="mb-4 rounded-2xl ff-surface-card p-5 sm:p-6"
       >
         <h3 class="text-lg font-semibold text-thamani-forest">Delivery documents</h3>
+
         <p class="mt-1 text-sm text-thamani-pewter">
           Attach the delivery note, invoice, and purchase order for this delivery, plus any other supporting documents.
         </p>
+
         <form
           id="distributor-document-uploads-form"
           phx-change="validate_uploads"
@@ -2592,6 +2623,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             />
           </:actions>
         </.td_card_header>
+
         <.inline_scanner
           :if={
             @receiving_portal != :organization and not @add_item_open and
@@ -2609,12 +2641,14 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 do: "No items added yet",
                 else: "Scan the first shipper"}
             </p>
+
             <p class="td-note">
               {if @receiving_portal == :organization,
                 do: "Scan or select the first product in this delivery.",
                 else:
                   "Scanning a shipper SSCC loads everything packed inside it. No label? Add the item by hand."}
             </p>
+
             <.td_button
               id="open-add-item-empty"
               glyph={if @receiving_portal == :organization, do: "barcode", else: "plus"}
@@ -2624,6 +2658,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             />
           </div>
         </div>
+
         <div :if={@delivery_items != []} class="td-pad">
           <div
             :if={@pending_discrepancies != []}
@@ -2637,6 +2672,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 else: "lines don't"} match what was sent. They will be recorded as discrepancies on the receipt for you to resolve.
             </span>
           </div>
+
           <.expected_vs_received
             :if={@receiving_portal != :organization}
             items={@delivery_items}
@@ -2653,16 +2689,20 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                   <span class="flex size-8 items-center justify-center rounded-lg bg-thamani-canvas text-sm font-semibold text-thamani-forest">
                     {index}
                   </span>
+
                   <div>
                     <p class="font-medium text-thamani-evergreen">
                       {if shipper.sscc == "manual", do: "No case label", else: "Case"}
                     </p>
+
                     <p class="text-xs tabular-nums text-thamani-pewter">
-                      {shipper_units(shipper.items)}
-                      {if shipper_units(shipper.items) == 1, do: "unit", else: "units"}
+                      {shipper_units(shipper.items)} {if shipper_units(shipper.items) == 1,
+                        do: "unit",
+                        else: "units"}
                     </p>
                   </div>
                 </div>
+
                 <span
                   :if={shipper.sscc != "manual"}
                   class="rounded-lg bg-td-accent-tint px-3 py-1 text-xs font-semibold tabular-nums tracking-tight text-thamani-forest"
@@ -2670,7 +2710,6 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                   SSCC {shipper.sscc}
                 </span>
               </header>
-
               <.delivery_batch :for={batch <- delivery_batch_groups(shipper.items)} batch={batch} />
             </article>
           </div>
@@ -2688,22 +2727,28 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           <div>
             <dt>From</dt><dd>{accept_origin_name(@origin_check)}</dd>
           </div>
+
           <div>
             <dt>Supplier GLN</dt><dd class="td-mono">{blank_dash(@origin_gln)}</dd>
           </div>
+
           <div>
             <dt>Shippers</dt><dd>{delivery_shipper_count(@delivery_items)} scanned</dd>
           </div>
+
           <div>
             <dt>Units received</dt><dd>
               {ThamaniDawaWeb.DistributorComponents.number(shipper_units(@delivery_items))}
             </dd>
           </div>
+
           <div>
             <dt>Damaged</dt><dd>{damaged_caption(@delivery_items)}</dd>
           </div>
+
           <div>
             <dt>Discrepancies</dt>
+
             <dd>
               {if @pending_discrepancies == [],
                 do: "None",
@@ -2711,6 +2756,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             </dd>
           </div>
         </dl>
+
         <:footer>
           <.td_button
             variant="secondary"
@@ -2751,6 +2797,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">
             {add_item_modal_title(@receipt_step, @receiving_portal)}
           </h2>
+
           <p class="mt-1 text-sm text-thamani-pewter">
             {add_item_modal_subtitle(@receipt_step, @receiving_portal)}
           </p>
@@ -2774,6 +2821,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 label={"Incoming: #{@incoming_count}"}
               />
             </span>
+
             <.td_button
               id="refresh-incoming"
               variant="secondary"
@@ -2783,6 +2831,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             />
           </:actions>
         </.td_card_header>
+
         <div class="td-pad">
           <div :if={@incoming_shipments == []}>
             <.td_empty
@@ -2790,14 +2839,18 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               hint="Shipments from your manufacturing sites will appear here once dispatched."
             />
           </div>
+
           <table :if={@incoming_shipments != []} id="incoming-shipments-list" class="td-rows">
             <thead>
               <tr>
                 <th>Consignment</th><th>From</th><th>Destination site</th>
+
                 <th class="is-num">Lines</th><th>Dispatched</th>
+
                 <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
+
             <tbody>
               <tr
                 :for={shipment <- @incoming_shipments}
@@ -2807,13 +2860,18 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                   <span class="td-mono">{shipment.reference}</span>
                   <span class="td-hint">{shipment.order_number || "No order"}</span>
                 </td>
+
                 <td>
                   <span>{shipment.organization && shipment.organization.name}</span>
                   <span class="td-hint td-mono">{shipment.origin_gln}</span>
                 </td>
+
                 <td>{shipment.destination_site && shipment.destination_site.name}</td>
+
                 <td class="is-num">{length(shipment.items)}</td>
+
                 <td>{TimeFormat.datetime(shipment.shipped_at)}</td>
+
                 <td class="td-row-actions">
                   <.td_button
                     id={"receive-consignment-#{shipment.id}"}
@@ -2832,6 +2890,12 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
 
       <div :if={!@receiving_new?} class="td-list-page" id="receiving-list">
         <div class="td-toolbar">
+          <.td_table_search
+            id="receiving-search"
+            value={@receipt_filters["search"]}
+            placeholder="Search receipt, supplier, GLN, SSCC or batch"
+            debounce="250"
+          />
           <.td_filter_menu
             id="receiving"
             field="supplier"
@@ -2852,15 +2916,16 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             preset={@receipt_filters["date"]}
             date_from={@receipt_filters["date_from"]}
             date_to={@receipt_filters["date_to"]}
-          />
-          <span class="flex-1"></span>
+          /> <span class="flex-1"></span>
         </div>
 
         <div :if={@page_info.total_entries == 0} id="receiving-empty" class="td-pad td-empty-wrap">
           <div class="td-card td-empty-card">
             <%= if receipts_filtered?(@receipt_filters) and @receipt_total > 0 do %>
               <p class="td-empty-title">Nothing matches</p>
+
               <p class="td-note">Try a different search, or clear the filters.</p>
+
               <.td_button
                 id="receiving-clear-filters"
                 phx-click="clear_filters"
@@ -2868,9 +2933,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               />
             <% else %>
               <p class="td-empty-title">No deliveries received yet</p>
+
               <p class="td-note">
                 When stock arrives, scan the shipper SSCCs to check it against what was sent and post it to stock.
               </p>
+
               <.td_button
                 id="receiving-empty-receive"
                 variant="primary"
@@ -2886,14 +2953,21 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <thead>
               <tr>
                 <th>Receipt</th>
+
                 <th>Received from</th>
+
                 <th class="is-num">Shippers</th>
+
                 <th class="is-num">Units</th>
+
                 <th>Discrepancies</th>
+
                 <th>Received (EAT)</th>
+
                 <th>Received by</th>
               </tr>
             </thead>
+
             <tbody id="distributor-receipts" phx-update="stream">
               <tr
                 :for={{dom_id, receipt} <- @streams.receipts}
@@ -2909,14 +2983,18 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                   <b>{receipt.number}</b>
                   <span :if={receipt.is_return} class="td-sub td-s12">Return</span>
                 </td>
+
                 <td>
                   {receipt_supplier(receipt)}
                   <span :if={receipt.origin_gln} class="td-sub td-mono td-s12">{receipt.origin_gln}</span>
                 </td>
+
                 <td class="is-num">{receipt_shippers(receipt)}</td>
+
                 <td class="is-num">
                   {ThamaniDawaWeb.DistributorComponents.number(receipt_units(receipt))}
                 </td>
+
                 <td>
                   <span
                     :if={open_discrepancy_count(receipt) > 0}
@@ -2927,36 +3005,35 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                       label={"#{open_discrepancy_count(receipt)} not confirmed"}
                     />
                   </span>
+
                   <.td_badge
                     :if={open_discrepancy_count(receipt) == 0 and receipt.discrepancies != []}
                     tone="neutral"
                     label="Resolved"
-                  />
-                  <.td_badge :if={receipt.discrepancies == []} tone="success" label="None" />
+                  /> <.td_badge :if={receipt.discrepancies == []} tone="success" label="None" />
                 </td>
+
                 <td>{TimeFormat.datetime(receipt.received_at)}</td>
+
                 <td>
                   <.td_person_cell
                     :if={receipt.received_by}
                     name={receipt.received_by.name || receipt.received_by.email}
                     seed={receipt.received_by.id}
-                  />
-                  <span :if={!receipt.received_by} class="td-sub">—</span>
+                  /> <span :if={!receipt.received_by} class="td-sub">—</span>
                 </td>
               </tr>
             </tbody>
           </table>
         </div>
       </div>
-      <.pagination :if={!@receiving_new?} page={@page_info} path={@receiving_index_path} />
-      <.link
-        :if={!@receiving_new? and @page_info.total_pages > 1}
-        navigate={page_path(@receiving_index_path, 2)}
-        class="td-icon-btn"
-        aria-label="Page 2"
-      >
-        2
-      </.link>
+
+      <.td_pagination
+        :if={!@receiving_new?}
+        page={@page_info}
+        path={receiving_list_path(@receiving_index_path, @receipt_filters)}
+        patch
+      />
     </.receiving_shell>
     """
   end
@@ -3038,6 +3115,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
         <div class="my-5 flex items-center gap-3 text-xs font-semibold tracking-widest text-thamani-subtle">
           <span class="h-px flex-1 bg-thamani-stone"></span>OR<span class="h-px flex-1 bg-thamani-stone"></span>
         </div>
+
         <button
           type="button"
           phx-click="skip_to_manual_entry"
@@ -3056,6 +3134,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 <h3 class="text-sm font-semibold tracking-tight text-thamani-evergreen">
                   {section.product_name}
                 </h3>
+
                 <p :if={section.shared_expiry} class="mt-0.5 text-sm text-thamani-pewter">
                   Expires
                   <span class="font-medium tabular-nums text-thamani-evergreen">
@@ -3105,12 +3184,14 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                   <p class="text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen">
                     {group.batch_no}
                   </p>
+
                   <p
                     :if={is_nil(section.shared_expiry)}
                     class="mt-0.5 text-xs tabular-nums text-thamani-pewter"
                   >
                     Expires {format_group_expiry(group.expiry_date)}
                   </p>
+
                   <div
                     :for={serial <- group.serials}
                     id={"pending-serial-#{serial_dom_id(serial)}"}
@@ -3129,8 +3210,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                       class="relative z-[1] min-w-0 text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen [overflow-wrap:anywhere]"
                       title={serial}
                     >
-                      {serial}
-                      <.serial_status pending={@pending_shipper} serial={serial} />
+                      {serial} <.serial_status pending={@pending_shipper} serial={serial} />
                     </span>
                     <.condition_control group={group} serial={serial} />
                   </div>
@@ -3141,6 +3221,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                     <p class="min-w-0 text-sm font-medium tabular-nums tracking-tight text-thamani-evergreen">
                       {group.batch_no}
                     </p>
+
                     <p class="shrink-0 text-xs text-thamani-pewter">
                       Expected
                       <span class="font-semibold tabular-nums text-thamani-evergreen">
@@ -3148,12 +3229,14 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                       </span>
                     </p>
                   </div>
+
                   <p
                     :if={is_nil(section.shared_expiry)}
                     class="mt-0.5 text-xs tabular-nums text-thamani-pewter"
                   >
                     Expires {format_group_expiry(group.expiry_date)}
                   </p>
+
                   <form
                     id={"pending-group-quantities-#{group.key}"}
                     class="mt-3 grid gap-3 sm:grid-cols-2"
@@ -3171,10 +3254,12 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                         class="thamani-input mt-1 w-full"
                       />
                     </label>
+
                     <label class="block">
                       <span class="text-xs font-medium text-thamani-pewter">
                         Damaged, of those received
                       </span>
+
                       <input
                         type="number"
                         min="0"
@@ -3185,6 +3270,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                         class="thamani-input mt-1 w-full"
                       />
                     </label>
+
                     <p
                       :if={group.received_quantity < group.expected_quantity}
                       class="text-xs font-medium text-amber-900 sm:col-span-2"
@@ -3206,6 +3292,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             >
               Cancel
             </button>
+
             <button
               type="button"
               id="confirm-pending-shipper"
@@ -3240,9 +3327,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             {@scan_error}
           </p>
         </.form>
+
         <div class="my-5 flex items-center gap-3 text-xs font-semibold tracking-widest text-thamani-subtle">
           <span class="h-px flex-1 bg-thamani-stone"></span>OR CHOOSE MANUALLY<span class="h-px flex-1 bg-thamani-stone"></span>
         </div>
+
         <form id="distributor-choose-product-form" phx-change="choose_product">
           <.input
             name="product_id"
@@ -3258,9 +3347,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
               New product
             </p>
+
             <p class="mt-0.5 font-mono text-xs text-thamani-pewter">
               GTIN {@new_product_form[:gtin].value}
             </p>
+
             <p
               :if={@receiving_portal == :organization}
               class="mt-1 text-xs font-medium text-thamani-pewter"
@@ -3268,6 +3359,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               Not in your catalogue
             </p>
           </div>
+
           <button
             type="button"
             phx-click="cancel_new_product"
@@ -3276,6 +3368,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             Cancel
           </button>
         </div>
+
         <.form
           for={@new_product_form}
           id="distributor-new-product-form"
@@ -3309,8 +3402,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               label="Qty (optional)"
               placeholder="e.g. 20"
               min="1"
-            />
-            <.input field={@new_product_form[:category]} label="Category" />
+            /> <.input field={@new_product_form[:category]} label="Category" />
             <.input
               field={@new_product_form[:price]}
               type="number"
@@ -3327,6 +3419,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               min="0"
             />
           </div>
+
           <.button class="mt-3 w-full" variant="primary">
             Add product and continue
           </.button>
@@ -3337,13 +3430,16 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
               Product
             </p>
+
             <p class="text-sm font-medium text-thamani-forest">
               {product_name(@products, @selected_product.id)}
             </p>
+
             <p class="mt-0.5 font-mono text-xs text-thamani-pewter">
               GTIN {@selected_product.gtin}
             </p>
           </div>
+
           <button
             type="button"
             phx-click="change_product"
@@ -3352,6 +3448,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             Change
           </button>
         </div>
+
         <div
           :if={@adding_supplier}
           class="rounded-xl border border-thamani-stone bg-thamani-canvas p-4"
@@ -3360,6 +3457,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <p class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
               New supplier
             </p>
+
             <button
               type="button"
               phx-click="cancel_new_supplier"
@@ -3368,6 +3466,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               Cancel
             </button>
           </div>
+
           <.form
             for={@new_supplier_form}
             id="distributor-new-supplier-form"
@@ -3382,6 +3481,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <.button class="mt-3 w-full" variant="primary">Add supplier</.button>
           </.form>
         </div>
+
         <.form
           :if={!@adding_supplier}
           for={@form}
@@ -3409,10 +3509,12 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               + Add new supplier
             </button>
           </div>
+
           <div class="grid gap-x-4 sm:grid-cols-2">
             <.input field={@form[:batch_no]} label="Batch number" required />
             <.date_picker field={@form[:expiry_date]} label="Expiry date" required />
           </div>
+
           <div class="grid gap-x-4 sm:grid-cols-2">
             <.input field={@form[:manufacturer]} label="Manufacturer (optional)" />
             <.date_picker
@@ -3420,6 +3522,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               label="Manufacture date (optional)"
             />
           </div>
+
           <p
             :if={Products.format_net_content(@selected_product)}
             id="unit-net-content"
@@ -3427,14 +3530,17 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           >
             Each pack contains {Products.format_net_content(@selected_product)}.
           </p>
+
           <div class="grid gap-x-4 sm:grid-cols-2">
             <div :if={@locked_unit_quantity} id="locked-unit-quantity">
               <p class="mb-1 text-sm font-medium text-thamani-forest">Quantity received</p>
+
               <p class="mb-3 text-sm font-medium tabular-nums text-thamani-evergreen">
                 {Products.format_unit_count(@locked_unit_quantity)}
               </p>
               <input type="hidden" name="batch[quantity]" value={@locked_unit_quantity} />
             </div>
+
             <.input
               :if={is_nil(@locked_unit_quantity)}
               field={@form[:quantity]}
@@ -3451,6 +3557,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               min="0"
             />
           </div>
+
           <.input
             field={@form[:sscc]}
             label="Case label SSCC"
@@ -3466,6 +3573,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           >
             <.icon name="hero-exclamation-triangle" class="size-4" /> {@sscc_warning}
           </p>
+
           <.button class="mt-3 w-full" variant="primary" id="add-to-delivery">
             {cond do
               not is_nil(@editing_delivery_item_id) -> "Save item changes"
@@ -3482,17 +3590,17 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   attr :flash, :map, required: true
   attr :current_scope, :map, required: true
   attr :current_path, :string, required: true
-  slot :search
+  attr :table_search, :boolean, default: false
   slot :inner_block, required: true
 
   defp receiving_shell(%{portal: :organization} = assigns) do
     ~H"""
     <Layouts.org_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
     >
-      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.org_shell>
     """
@@ -3501,11 +3609,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   defp receiving_shell(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
     >
-      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.distributor_shell>
     """

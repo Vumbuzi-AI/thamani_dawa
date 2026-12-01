@@ -58,12 +58,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingPaginationTest do
     assert view |> element("#distributor-receipts") |> render() =~ "GRN-000012"
     refute view |> element("#distributor-receipts") |> render() =~ "GRN-000001"
 
-    {:error, {:live_redirect, %{to: to}}} =
-      view
-      |> element("a", "2")
-      |> render_click()
+    view |> form("#receiving-search-form", search: "GRN") |> render_change()
+    assert_patch(view, ~p"/distributor/receiving?search=GRN")
 
-    {:ok, view, _html} = live(conn, to)
+    view |> element(~s(a[aria-label="Next page"])) |> render_click()
+    assert_patch(view, ~p"/distributor/receiving?search=GRN&page=2")
 
     html = view |> element("#distributor-receipts") |> render()
     grn_count = html |> String.split("GRN-0000") |> length() |> Kernel.-(1)

@@ -72,6 +72,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/inventory"}
@@ -106,17 +107,12 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
         </:tabs>
 
         <:filters>
-          <div class="flex-1 min-w-[240px]">
-            <form id="inventory-search-form" phx-change="search" phx-submit="search">
-              <.td_search
-                id="inventory-search"
-                name="search"
-                value={@search}
-                placeholder={search_placeholder(@tab)}
-                phx-debounce="300"
-              />
-            </form>
-          </div>
+          <.td_table_search
+            id="inventory-search"
+            value={@search}
+            placeholder={search_placeholder(@tab)}
+            debounce="300"
+          />
           <.td_filter_menu
             :if={@tab == "batches"}
             id="inventory-status"

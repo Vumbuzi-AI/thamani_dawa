@@ -175,22 +175,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/shipments"}
       crumb="Shipments"
     >
-      <:search>
-        <form id="manufacturer-shipment-search" phx-change="search" phx-submit="search">
-          <.td_search
-            name="search"
-            value={@filters["search"]}
-            placeholder="Search order, reference, GLN, customer, GTIN or SSCC"
-            shortcut="⌘K"
-            phx-debounce="300"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Shipments"
         subtitle="Create a consignment from packed stock, then dispatch it when it leaves the plant."
@@ -212,6 +202,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
           />
         </:actions>
         <:filters>
+          <.td_table_search
+            id="manufacturer-shipment-search"
+            value={@filters["search"]}
+            placeholder="Search order, reference, GLN, customer, GTIN or SSCC"
+            debounce="300"
+          />
           <.td_filter_menu
             id="manufacturer-shipments"
             field="status"

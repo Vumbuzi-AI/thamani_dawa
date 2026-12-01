@@ -15,7 +15,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
      socket
      |> assign(:sites_by_id, sites_by_id)
      |> assign(:tabs, InventoryDisposals.tabs())
-     |> assign(:filters, %{"status" => "pending"})
+     |> assign(:filters, %{"status" => "pending", "search" => ""})
      |> assign(:tab_counts, InventoryDisposals.tab_counts([]))
      |> assign(:reject_disposal, nil)
      |> assign(:reject_form, nil)
@@ -27,7 +27,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
   end
 
   def handle_params(params, _url, socket) do
-    filters = %{"status" => params["status"] || "pending"}
+    filters = %{"status" => params["status"] || "pending", "search" => params["search"] || ""}
 
     {:noreply,
      socket
@@ -41,7 +41,17 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
     filters = socket.assigns.filters
 
     all = InventoryDisposals.list_disposals(organization_id)
-    disposals = InventoryDisposals.filter_by_tab(all, filters["status"])
+    query = filters["search"] |> String.trim() |> String.downcase()
+
+    disposals =
+      all
+      |> InventoryDisposals.filter_by_tab(filters["status"])
+      |> Enum.filter(fn disposal ->
+        query == "" or
+          Enum.any?([disposal.id, disposal.notes, site_name(socket.assigns.sites_by_id, disposal.site_id)], fn value ->
+            value |> to_string() |> String.downcase() |> String.contains?(query)
+          end)
+      end)
 
     socket
     |> assign(:tab_counts, InventoryDisposals.tab_counts(all))
@@ -82,6 +92,10 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
     socket
     |> assign(:reject_disposal, nil)
     |> assign(:reject_form, nil)
+  end
+
+  def handle_event("search", %{"search" => search}, socket) do
+    {:noreply, push_patch(socket, to: filter_path(socket, %{"search" => search}), replace: true)}
   end
 
   def handle_event("clear_filter", %{"filter" => "status"}, socket) do
@@ -180,7 +194,12 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
 
   def render(assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path="/org/disposals">
+    <Layouts.org_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path="/org/disposals"
+    >
       <.td_list_page
         title="Disposals"
         subtitle="Expiry write-offs and supplier returns raised by your sites, awaiting review."
@@ -200,6 +219,13 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
             {label} ({@tab_counts[status]})
           </.link>
         </nav>
+        <div class="td-toolbar">
+          <.td_table_search
+            id="disposal-queue-search"
+            value={@filters["search"]}
+            placeholder="Search by disposal, site, or notes"
+          />
+        </div>
 
         <.modal
           :if={@live_action == :reject and not is_nil(@reject_disposal)}

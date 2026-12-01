@@ -64,19 +64,15 @@ defmodule ThamaniDawaWeb.TDComponents do
       if rest[:href] || rest[:navigate] || rest[:patch] do
         ~H"""
         <.link class={@class} {@rest}>
-          <.td_icon :if={@glyph} name={@glyph} />
-          {render_slot(@icon)}
-          <span :if={@label}>{@label}</span>
-          {render_slot(@inner_block)}
+          <.td_icon :if={@glyph} name={@glyph} /> {render_slot(@icon)}
+          <span :if={@label}>{@label}</span> {render_slot(@inner_block)}
         </.link>
         """
       else
         ~H"""
         <button class={@class} {@rest}>
-          <.td_icon :if={@glyph} name={@glyph} />
-          {render_slot(@icon)}
-          <span :if={@label}>{@label}</span>
-          {render_slot(@inner_block)}
+          <.td_icon :if={@glyph} name={@glyph} /> {render_slot(@icon)}
+          <span :if={@label}>{@label}</span> {render_slot(@inner_block)}
         </button>
         """
       end
@@ -179,6 +175,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <span>
         <b>{@from} to {@to}</b> of {@total} {@noun}
       </span>
+
       <nav class="td-tfoot-pager" aria-label="Pagination">
         <.td_page_btn
           label="Previous page"
@@ -371,8 +368,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         max={@dp_max}
         min={@dp_min}
         placeholder={@dp_placeholder}
-      />
-      <span :if={@hint} class="td-field-hint">{@hint}</span>
+      /> <span :if={@hint} class="td-field-hint">{@hint}</span>
     </div>
     """
   end
@@ -388,8 +384,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         value={@value}
         class={["td-field-control", @state == "error" && "is-error"]}
         {@rest}
-      />
-      <span :if={@hint} class="td-field-hint">{@hint}</span>
+      /> <span :if={@hint} class="td-field-hint">{@hint}</span>
       <span :for={error <- @errors} class="td-field-error">{error}</span>
     </label>
     """
@@ -448,6 +443,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <label :if={@label} class="td-field-label" id={"#{@id}-label"} for={"#{@id}-trigger"}>
         {@label}
       </label>
+
       <div
         id={@id}
         class="td-select"
@@ -464,6 +460,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           {@rest}
         >
           <option :if={@prompt} value="">{@prompt}</option>
+
           <option
             :for={[label, val] <- @opts}
             value={val}
@@ -472,6 +469,7 @@ defmodule ThamaniDawaWeb.TDComponents do
             {label}
           </option>
         </select>
+
         <button
           type="button"
           id={"#{@id}-trigger"}
@@ -487,10 +485,12 @@ defmodule ThamaniDawaWeb.TDComponents do
             <.td_icon name="caret-down" />
           </span>
         </button>
+
         <div data-cs-dropdown role="listbox" class="td-select-pop hidden">
           <div class="td-select-pop-search">
             <input data-cs-search type="text" placeholder="Search…" autocomplete="off" />
           </div>
+
           <div data-cs-list class="td-select-pop-list"></div>
         </div>
       </div>
@@ -530,12 +530,15 @@ defmodule ThamaniDawaWeb.TDComponents do
       <p :if={@status == :searching and @results == []} class="td-combo-note">
         Searching the GS1 directory…
       </p>
+
       <p :if={@status == :complete and @results == []} class="td-combo-note">
         No GS1 GLNs match this search.
       </p>
+
       <p :if={@status == :unavailable} class="td-combo-note is-error">
         The GS1 GLN directory is unavailable. Try again in a moment.
       </p>
+
       <div :if={@results != []} class="td-combo-list">
         <button
           :for={party <- @results}
@@ -577,8 +580,12 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_textarea(assigns) do
     ~H"""
     <label class="td-field" for={@id}>
-      <span :if={@label} class="td-field-label">{@label}</span>
-      <textarea id={@id} name={@name} class="td-field-control td-textarea" {@rest}>{@value}</textarea>
+      <span :if={@label} class="td-field-label">{@label}</span> <textarea
+        id={@id}
+        name={@name}
+        class="td-field-control td-textarea"
+        {@rest}
+      >{@value}</textarea>
     </label>
     """
   end
@@ -602,8 +609,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <label class="td-check" for={@id}>
       <input :if={@name} type="hidden" name={@name} value="false" />
-      <input id={@id} type="checkbox" name={@name} value="true" checked={@on} />
-      <span>{@label}</span>
+      <input id={@id} type="checkbox" name={@name} value="true" checked={@on} /> <span>{@label}</span>
     </label>
     """
   end
@@ -645,8 +651,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <.td_icon
         name={ThamaniDawaWeb.CoreComponents.phosphor_name(@icon)}
         weight={if(@active, do: "fill", else: "regular")}
-      />
-      <span id={@label_id} class="nav-label">{@label}</span>
+      /> <span id={@label_id} class="nav-label">{@label}</span>
       <.td_count :if={(@count || 0) > 0} value={@count} />
     </.link>
     """
@@ -664,15 +669,13 @@ defmodule ThamaniDawaWeb.TDComponents do
     if rest[:href] || rest[:navigate] || rest[:patch] do
       ~H"""
       <.link class={@class} {@rest}>
-        <.td_icon :if={@icon} name={@icon} />
-        <span>{@label}</span>
+        <.td_icon :if={@icon} name={@icon} /> <span>{@label}</span>
       </.link>
       """
     else
       ~H"""
       <button type="button" class={@class} {@rest}>
-        <.td_icon :if={@icon} name={@icon} />
-        <span>{@label}</span>
+        <.td_icon :if={@icon} name={@icon} /> <span>{@label}</span>
       </button>
       """
     end
@@ -717,8 +720,10 @@ defmodule ThamaniDawaWeb.TDComponents do
     <header class="td-card-header">
       <div class="td-card-header-row">
         <h2>{@title}</h2>
+
         <div :if={@actions != []} class="td-header-actions">{render_slot(@actions)}</div>
       </div>
+
       <p :if={@subtitle}>{@subtitle}</p>
     </header>
     """
@@ -737,6 +742,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         <.link :if={is_binary(@back)} navigate={@back} aria-label="Go back" class="td-icon-btn">
           <.td_icon name="arrow-left" />
         </.link>
+
         <button
           :if={@back == true}
           type="button"
@@ -746,14 +752,17 @@ defmodule ThamaniDawaWeb.TDComponents do
         >
           <.td_icon name="arrow-left" />
         </button>
+
         <div class="td-page-title">
           <div class="td-page-title-row">
             <h1>{@title}</h1>
             {render_slot(@status)}
           </div>
+
           <p :if={@subtitle}>{@subtitle}</p>
         </div>
       </div>
+
       <div :if={@actions != []} class="td-header-actions">{render_slot(@actions)}</div>
     </header>
     """
@@ -791,11 +800,12 @@ defmodule ThamaniDawaWeb.TDComponents do
         aria-expanded="false"
       >
         <span class="td-chip-label">{@label}</span>
-        <span class="td-chip-value">{@current_label}</span>
-        <.td_icon name="caret-down" />
+        <span class="td-chip-value">{@current_label}</span> <.td_icon name="caret-down" />
       </button>
+
       <div id={"#{@id}-menu-#{@field}"} class="td-popover td-filter-menu hidden" role="menu">
         <p class="td-popover-label">{@label}</p>
+
         <button
           :for={{value, label} <- @options}
           type="button"
@@ -868,8 +878,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_tab(assigns) do
     ~H"""
     <.link class={["td-tab", @active && "is-active"]} {@rest}>
-      {@label}
-      <.td_count :if={(@count || 0) > 0} value={@count} />
+      {@label} <.td_count :if={(@count || 0) > 0} value={@count} />
     </.link>
     """
   end
@@ -883,8 +892,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_stat(assigns) do
     ~H"""
     <div id={@id} class={["td-stat", "is-#{@tone}"]}>
-      <span class="td-stat-label">{@caption}</span>
-      <span class="td-stat-value">{@value}</span>
+      <span class="td-stat-label">{@caption}</span> <span class="td-stat-value">{@value}</span>
     </div>
     """
   end
@@ -918,6 +926,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         </span>
       </span>
     </.link>
+
     <div
       :if={!(@rest[:href] || @rest[:navigate] || @rest[:patch])}
       id={@rest[:id]}
@@ -968,8 +977,10 @@ defmodule ThamaniDawaWeb.TDComponents do
     <section id={@id} class="td-dashboard">
       <.td_page_header title={@title} subtitle={@subtitle}>
         <:status :if={@status != []}>{render_slot(@status)}</:status>
+
         <:actions :if={@actions != []}>{render_slot(@actions)}</:actions>
       </.td_page_header>
+
       <div class="td-dashboard-pad">
         {render_slot(@notice)}
         <div :for={strip <- @strip} id={strip[:id]} class="td-glance">{render_slot(strip)}</div>
@@ -1025,7 +1036,9 @@ defmodule ThamaniDawaWeb.TDComponents do
       <div :if={@y_labels != []} class="td-y" aria-hidden="true">
         <span :for={y <- @y_labels}>{y}</span>
       </div>
+
       <div class="td-grid" aria-hidden="true"><i></i><i></i><i></i></div>
+
       <div class="td-cols">
         <div
           :for={bar <- @bars}
@@ -1250,19 +1263,16 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <.link :if={@link?} id={@id} class="td-status-row is-link" {@rest}>
       <span class="td-status-copy">
-        <b>{@label}</b>
-        <span :if={@caption}>{@caption}</span>
+        <b>{@label}</b> <span :if={@caption}>{@caption}</span>
       </span>
-      <.td_ticks count={@count} max={@max} tone={@tone} />
-      <span class="td-status-n">{@count}</span>
+      <.td_ticks count={@count} max={@max} tone={@tone} /> <span class="td-status-n">{@count}</span>
     </.link>
+
     <div :if={!@link?} id={@id} class="td-status-row">
       <span class="td-status-copy">
-        <b>{@label}</b>
-        <span :if={@caption}>{@caption}</span>
+        <b>{@label}</b> <span :if={@caption}>{@caption}</span>
       </span>
-      <.td_ticks count={@count} max={@max} tone={@tone} />
-      <span class="td-status-n">{@count}</span>
+      <.td_ticks count={@count} max={@max} tone={@tone} /> <span class="td-status-n">{@count}</span>
     </div>
     """
   end
@@ -1293,11 +1303,11 @@ defmodule ThamaniDawaWeb.TDComponents do
           |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "##{@id}-trigger")
         }
       >
-        <.td_icon name="calendar-blank" class="size-3.5" />
-        <span>View</span>
+        <.td_icon name="calendar-blank" class="size-3.5" /> <span>View</span>
         <span class="td-chip-value">{@current_label}</span>
         <.td_icon name="caret-down" class="size-3.5" />
       </button>
+
       <div
         id={"#{@id}-menu"}
         class="td-popover td-view-menu-pop"
@@ -1306,6 +1316,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         phx-click-away={JS.hide(to: "##{@id}-menu")}
       >
         <p class="td-popover-label">View</p>
+
         <button
           :for={{key, label} <- @views}
           type="button"
@@ -1332,7 +1343,9 @@ defmodule ThamaniDawaWeb.TDComponents do
     <div id={@id} class="td-empty">
       <span class="td-empty-tile" aria-hidden="true"><.td_icon name={@icon} /></span>
       <p class="td-empty-title">{@title}</p>
+
       <p :if={@hint} class="td-note">{@hint}</p>
+
       <div :if={@action != []} class="td-empty-action">{render_slot(@action)}</div>
     </div>
     """
@@ -1351,8 +1364,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_option_card(assigns) do
     ~H"""
     <button type="button" class={["td-option", @selected && "is-selected"]} {@rest}>
-      <span class="td-option-title">{@title}</span>
-      <span :if={@body} class="td-note">{@body}</span>
+      <span class="td-option-title">{@title}</span> <span :if={@body} class="td-note">{@body}</span>
     </button>
     """
   end
@@ -1370,6 +1382,66 @@ defmodule ThamaniDawaWeb.TDComponents do
       <input type="search" name={@name} value={@value} placeholder={@placeholder} {@rest} />
       <kbd :if={@shortcut}>{@shortcut}</kbd>
     </label>
+    """
+  end
+
+  @doc """
+  TD Table Search (Doop guideline `td-table-search`, approved reference
+  Distributor Orders `BtVvvYcI0u`): the table's own search field, first in the
+  toolbar, directly before the dropdown filters and the date range.
+
+  It filters the list in place through `phx-change`, keeps focus in the input
+  while typing, and an empty query restores the list. Pages using it drop the
+  title-bar search, because two visible search fields on one screen is the
+  duplication this pattern exists to remove.
+  """
+  attr :id, :string, required: true
+  attr :value, :string, default: ""
+  attr :placeholder, :string, required: true
+  attr :name, :string, default: "search"
+  attr :event, :string, default: "search"
+  attr :debounce, :string, default: "200"
+  attr :label, :string, default: nil, doc: "Screen-reader label; defaults to the placeholder"
+
+  attr :form_id, :string,
+    default: nil,
+    doc: "id for the wrapping form; defaults to `<id>-form`"
+
+  attr :rest, :global, include: ~w(phx-target)
+
+  def td_table_search(assigns) do
+    assigns =
+      assigns
+      |> assign(:label, assigns.label || assigns.placeholder)
+      |> assign(:form_id, assigns.form_id || "#{assigns.id}-form")
+      |> assign(
+        :input_id,
+        if(assigns.form_id == assigns.id, do: "#{assigns.id}-input", else: assigns.id)
+      )
+
+    ~H"""
+    <.form
+      for={to_form(%{@name => @value})}
+      id={@form_id}
+      class="td-table-search"
+      phx-change={@event}
+      phx-submit={@event}
+      {@rest}
+    >
+      <label class="td-search" for={@input_id}>
+        <.td_icon name="magnifying-glass" />
+        <input
+          id={@input_id}
+          type="search"
+          name={@name}
+          value={@value}
+          placeholder={@placeholder}
+          aria-label={@label}
+          autocomplete="off"
+          phx-debounce={@debounce}
+        />
+      </label>
+    </.form>
     """
   end
 
@@ -1415,8 +1487,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       phx-target={@target}
       disabled={@disabled}
     >
-      <span class="td-step-n">{@number}</span>
-      <span>{@label}</span>
+      <span class="td-step-n">{@number}</span> <span>{@label}</span>
     </button>
     """
   end
@@ -1424,8 +1495,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_step(assigns) do
     ~H"""
     <span id={@id} class={["td-step", "is-#{@state}"]}>
-      <span class="td-step-n">{@number}</span>
-      <span>{@label}</span>
+      <span class="td-step-n">{@number}</span> <span>{@label}</span>
     </span>
     """
   end
@@ -1488,6 +1558,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         <.form for={%{}} as={:export} id={"#{@id}-form"} phx-submit={@submit} class="td-modal-form">
           <div :if={@from && @to}>
             <p class="td-field-label">Date range</p>
+
             <ThamaniDawaWeb.CoreComponents.date_range_picker
               id={"#{@id}-dates"}
               from_name="from"
@@ -1497,6 +1568,7 @@ defmodule ThamaniDawaWeb.TDComponents do
               max="today"
             />
           </div>
+
           <ThamaniDawaWeb.CoreComponents.input
             type="select"
             id={"#{@id}-columns"}
@@ -1510,6 +1582,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           </p>
         </.form>
       </:body>
+
       <:footer>
         <.td_button type="button" variant="secondary" label="Cancel" phx-click={@on_cancel} />
         <.td_button
@@ -1548,11 +1621,11 @@ defmodule ThamaniDawaWeb.TDComponents do
         <div class="td-download-ready">
           <.td_icon name="check-circle" class="td-download-ready-icon" />
           <div class="td-download-ready-copy">
-            <b>{@filename}</b>
-            <span class="td-muted">{format_download_bytes(@bytes)} · ready</span>
+            <b>{@filename}</b> <span class="td-muted">{format_download_bytes(@bytes)} · ready</span>
           </div>
         </div>
       </:body>
+
       <:footer>
         <.td_button type="button" variant="primary" label="Done" phx-click={@on_cancel} />
       </:footer>
@@ -1672,6 +1745,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           </div>
         </.form>
       </:body>
+
       <:footer>
         <.td_button type="button" variant="secondary" label="Cancel" phx-click={@on_cancel} />
         <.td_button
@@ -1707,6 +1781,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       data-cancel={JS.exec(@on_cancel, "phx-remove")}
     >
       <div id={"#{@id}-bg"} class="td-modal-scrim" aria-hidden="true"></div>
+
       <div class="td-modal-stage" role="dialog" aria-modal="true" aria-labelledby={"#{@id}-title"}>
         <.focus_wrap
           id={"#{@id}-container"}
@@ -1719,8 +1794,10 @@ defmodule ThamaniDawaWeb.TDComponents do
           <div class="td-modal-hd">
             <div class="td-modal-tt">
               <h2 :if={@title} id={"#{@id}-title"}>{@title}</h2>
+
               <p :if={@subtitle}>{@subtitle}</p>
             </div>
+
             <button
               type="button"
               class="td-icon-btn"
@@ -1730,7 +1807,9 @@ defmodule ThamaniDawaWeb.TDComponents do
               <.td_icon name="x" />
             </button>
           </div>
+
           <div class="td-modal-bd">{render_slot(@body)}</div>
+
           <div :if={@footer != []} class="td-modal-ft">{render_slot(@footer)}</div>
         </.focus_wrap>
       </div>
@@ -1750,6 +1829,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     default: nil,
     doc: "gates the command palette rows by the user's role, like the sidebar links"
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :side
@@ -1766,9 +1846,9 @@ defmodule ThamaniDawaWeb.TDComponents do
             class="td-br-word"
             src="/images/logo-transparent.png"
             alt="Thamani Dawa"
-          />
-          <img class="td-br-mark" src="/images/logo-mark.png" alt="" aria-hidden="true" />
+          /> <img class="td-br-mark" src="/images/logo-mark.png" alt="" aria-hidden="true" />
         </a>
+
         <button
           type="button"
           id="sidebar-toggle"
@@ -1780,6 +1860,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           <.td_icon name="sidebar-simple" />
         </button>
       </div>
+
       <div class="td-tb">
         <.td_icon_button
           id="mobile-sidebar-toggle"
@@ -1789,20 +1870,21 @@ defmodule ThamaniDawaWeb.TDComponents do
         >
           <:icon><.td_icon name="list" /></:icon>
         </.td_icon_button>
+
         <div class="td-cr">
           <span :if={@crumb_root} class="td-cr-root">{@crumb_root}</span>
           <i :if={@crumb_root && @crumb}>/</i>
           <span :if={@crumb_parent} class="td-cr-root">{@crumb_parent}</span>
-          <i :if={@crumb_parent && @crumb}>/</i>
-          <b :if={@crumb}>{@crumb}</b>
+          <i :if={@crumb_parent && @crumb}>/</i> <b :if={@crumb}>{@crumb}</b>
         </div>
+
         <div class="td-tl">
           <%!-- Title bar (brief 4.6): global search with the K shortcut, help,
                notifications, a divider, then the page's primary action. --%>
           <%= if @search != [] do %>
             {render_slot(@search)}
           <% else %>
-            <label class="td-search td-global-search" for="td-global-search">
+            <label :if={!@table_search} class="td-search td-global-search" for="td-global-search">
               <.td_icon name="magnifying-glass" />
               <input
                 id="td-global-search"
@@ -1810,10 +1892,10 @@ defmodule ThamaniDawaWeb.TDComponents do
                 placeholder="Search products, GTINs, patients"
                 aria-label="Search"
                 autocomplete="off"
-              />
-              <kbd>⌘K</kbd>
+              /> <kbd>⌘K</kbd>
             </label>
           <% end %>
+
           <.link
             :if={@help_path}
             navigate={@help_path}
@@ -1822,6 +1904,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           >
             <.td_icon name="question" />
           </.link>
+
           <div class="td-bell-wrap">
             <button
               type="button"
@@ -1834,6 +1917,7 @@ defmodule ThamaniDawaWeb.TDComponents do
             >
               <.td_icon name="bell" />
             </button>
+
             <div
               id="td-notifications"
               class="td-notifications hidden"
@@ -1842,27 +1926,32 @@ defmodule ThamaniDawaWeb.TDComponents do
             >
               <div class="td-notifications-hd">
                 <p id="td-notifications-title">Notifications</p>
+
                 <button type="button" class="td-text-btn" id="td-notifications-mark-read" disabled>
                   Mark all read
                 </button>
               </div>
+
               <div class="td-notifications-empty">
                 <p class="td-empty-title">No notifications yet</p>
+
                 <p class="td-note">Stock alerts, requisitions and approvals will appear here.</p>
               </div>
             </div>
           </div>
-          <span :if={@tools != []} class="td-vdiv" aria-hidden="true"></span>
-          {render_slot(@tools)}
+          <span :if={@tools != []} class="td-vdiv" aria-hidden="true"></span> {render_slot(@tools)}
         </div>
       </div>
+
       <aside id="sidebar-aside" class="td-sd" aria-label={@nav_label}>
         {render_slot(@side)}
       </aside>
+
       <main class="td-ct">
         <div class="td-page">{render_slot(@content)}</div>
       </main>
     </div>
+
     <div
       id="td-chrome"
       phx-hook=".ShellChrome"
@@ -1870,6 +1959,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       hidden
     >
     </div>
+
     <div
       :if={@base_path == "/manufacturer"}
       id="td-command-palette"
@@ -1879,6 +1969,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       aria-label="Command menu"
     >
       <div class="td-cmd-scrim" data-td-cmd-dismiss></div>
+
       <div class="td-cmd-panel">
         <div class="td-cmd-pin">
           <.td_icon name="magnifying-glass" />
@@ -1888,11 +1979,12 @@ defmodule ThamaniDawaWeb.TDComponents do
             placeholder="Type a command or search"
             aria-label="Type a command or search"
             autocomplete="off"
-          />
-          <kbd>Esc</kbd>
+          /> <kbd>Esc</kbd>
         </div>
+
         <div class="td-cmd-body">
           <p class="td-cmd-gh">Go to</p>
+
           <.link class="td-cmd-row" data-td-cmd-row navigate="/manufacturer"><span class="td-cmd-ti"><.td_icon name="squares-four" /></span><span class="td-cmd-t"><b>Dashboard</b></span></.link>
           <.link class="td-cmd-row" data-td-cmd-row navigate="/manufacturer/products"><span class="td-cmd-ti"><.td_icon name="package" /></span><span class="td-cmd-t"><b>Products</b></span></.link>
           <.link class="td-cmd-row" data-td-cmd-row navigate="/manufacturer/inventory"><span class="td-cmd-ti"><.td_icon name="cube" /></span><span class="td-cmd-t"><b>Inventory</b></span></.link>
@@ -1907,9 +1999,11 @@ defmodule ThamaniDawaWeb.TDComponents do
             navigate="/manufacturer/mobile-users"
           ><span class="td-cmd-ti"><.td_icon name="device-mobile-camera" /></span><span class="td-cmd-t"><b>Mobile users</b></span></.link>
           <p class="td-cmd-gh">Actions</p>
+
           <.link class="td-cmd-row" data-td-cmd-row navigate="/manufacturer/products"><span class="td-cmd-ti"><.td_icon name="plus" /></span><span class="td-cmd-t"><b>Add product</b></span></.link>
           <.link class="td-cmd-row" data-td-cmd-row navigate="/manufacturer/aggregations"><span class="td-cmd-ti"><.td_icon name="package" /></span><span class="td-cmd-t"><b>Aggregation</b></span></.link>
           <p class="td-cmd-gh">Account</p>
+
           <.link
             :if={ThamaniDawaWeb.Portals.path_accessible?(@current_scope, "/manufacturer/settings")}
             class="td-cmd-row"
@@ -1926,12 +2020,13 @@ defmodule ThamaniDawaWeb.TDComponents do
             <span class="td-cmd-t"><b>Log out</b></span>
           </button>
         </div>
+
         <div class="td-cmd-ft">
-          <span class="td-cmd-hint">↑↓ to move</span>
-          <span class="td-cmd-hint">↵ to run</span>
+          <span class="td-cmd-hint">↑↓ to move</span> <span class="td-cmd-hint">↵ to run</span>
         </div>
       </div>
     </div>
+
     <script :type={Phoenix.LiveView.ColocatedHook} name=".ShellChrome">
       export default {
         mounted() {
@@ -1991,7 +2086,7 @@ defmodule ThamaniDawaWeb.TDComponents do
             if (metaK) {
               e.preventDefault();
               if (manufacturer) openPalette();
-              else (global() || document.querySelector(".td-tl input[type='search']"))?.focus();
+              else (global() || this.el.querySelector(".td-tl input[type='search'], .td-table-search input"))?.focus();
               return;
             }
             if (e.key === "Escape") {
@@ -2047,6 +2142,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         }
       }
     </script>
+
     <script :type={Phoenix.LiveView.ColocatedHook} name=".Sidebar">
       export default {
         mounted() {
@@ -2191,6 +2287,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         </span>
         <span class="td-account-more nav-label"><.td_icon name="dots-three" /></span>
       </button>
+
       <div
         id="sidebar-account-dropdown"
         class="td-account-menu"
@@ -2200,6 +2297,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         {render_slot(@menu)}
       </div>
     </div>
+
     <script :type={Phoenix.LiveView.ColocatedHook} name=".AccountMenu">
       // Keyboard for the account menu (SHELL-ACCOUNT): Enter/Space on the
       // chip opens it on the first row, arrows move and wrap, Home/End jump,
@@ -2257,7 +2355,9 @@ defmodule ThamaniDawaWeb.TDComponents do
       <.td_page_header title={@title} subtitle={@subtitle} back={@back}>
         <:actions>{render_slot(@actions)}</:actions>
       </.td_page_header>
+
       <nav :if={@tabs != []} class="td-tabs">{render_slot(@tabs)}</nav>
+
       <div :if={@filters != []} class="td-toolbar">
         {render_slot(@filters)}
       </div>
@@ -2279,6 +2379,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <.td_page_header title={@title} subtitle={@subtitle} back={@back}>
         <:actions>{render_slot(@actions)}</:actions>
       </.td_page_header>
+
       <div :if={@inner_block != []} class="td-kv-grid">{render_slot(@inner_block)}</div>
       {render_slot(@body)}
     </section>
@@ -2297,14 +2398,14 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <.td_modal id={@id} show={@show} title={@title} subtitle={@subtitle} on_cancel={@on_cancel}>
       <:body>{render_slot(@inner_block)}</:body>
+
       <:footer>
         <.td_button
           type="button"
           variant="secondary"
           label="Cancel"
           phx-click={JS.exec("data-cancel", to: "##{@id}")}
-        />
-        <.td_button type="submit" variant="primary" label={@submit} form={"#{@id}-form"} />
+        /> <.td_button type="submit" variant="primary" label={@submit} form={"#{@id}-form"} />
       </:footer>
     </.td_modal>
     """
@@ -2327,6 +2428,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <:body>
         <p class="td-note">{@body}</p>
       </:body>
+
       <:footer>
         <.td_button type="button" variant="secondary" label="Cancel" phx-click={@on_cancel} />
         <.td_button
@@ -2366,15 +2468,19 @@ defmodule ThamaniDawaWeb.TDComponents do
         <thead>
           <tr>
             <th :for={col <- @col}>{col[:label]}</th>
+
             <th :if={@action != []}></th>
           </tr>
         </thead>
+
         <tbody id={@id} phx-update={is_struct(@rows, Phoenix.LiveView.LiveStream) && "stream"}>
           <tr :if={@empty != []} id={"#{@id}-empty"} class="td-data-empty">
             <td colspan={length(@col) + if(@action != [], do: 1, else: 0)}>{render_slot(@empty)}</td>
           </tr>
+
           <tr :for={row <- @rows} id={@row_id && @row_id.(row)}>
             <td :for={col <- @col}>{render_slot(col, row)}</td>
+
             <td :if={@action != []}>{render_slot(@action, row)}</td>
           </tr>
         </tbody>
@@ -2390,6 +2496,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <div class="td-mode">
       <h2 :if={@title}>{@title}</h2>
+
       <div class="td-mode-grid">{render_slot(@inner_block)}</div>
     </div>
     """
@@ -2405,7 +2512,9 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <section class="td-auth-card">
       <div :if={@steps != []} class="td-steps">{render_slot(@steps)}</div>
+
       <h1>{@title}</h1>
+
       <p :if={@subtitle} class="td-note">{@subtitle}</p>
       {render_slot(@inner_block)}
       <div :if={@footer != []} class="td-auth-card-foot">{render_slot(@footer)}</div>
@@ -2475,19 +2584,19 @@ defmodule ThamaniDawaWeb.TDComponents do
       <div class="td-peek-hd">
         <span class="td-peek-tile"><.td_icon name={@icon} /></span>
         <div class="td-peek-tt">
-          <span class="td-peek-k">{@kind}</span>
-          <b>{@title}</b>
+          <span class="td-peek-k">{@kind}</span> <b>{@title}</b>
         </div>
         <span :if={@badge != []} class="td-peek-bd">{render_slot(@badge)}</span>
       </div>
       <span :if={@subtitle} class="td-peek-sub">{@subtitle}</span>
       <div :if={@body != []} class="td-peek-label">{render_slot(@body)}</div>
+
       <div :if={@row != []} class="td-peek-rows">
         <div :for={row <- @row} class="td-peek-row" data-mono={to_string(Map.get(row, :mono, false))}>
-          <span class="td-peek-l">{row.label}</span>
-          <span class="td-peek-v">{render_slot(row)}</span>
+          <span class="td-peek-l">{row.label}</span> <span class="td-peek-v">{render_slot(row)}</span>
         </div>
       </div>
+
       <div class="td-peek-ft">
         <span class="td-peek-hint">{@hint}</span>
         <span :if={@action != []} class="td-peek-act">{render_slot(@action)}</span>
@@ -2522,8 +2631,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         tabindex="0"
         class={["td-pid", @mono && "td-mono"]}
         aria-describedby={"#{@id}-peek"}
-      >{@label}</span>
-      <span id={"#{@id}-peek"} class="td-peek-pop">{render_slot(@peek)}</span>
+      >{@label}</span> <span id={"#{@id}-peek"} class="td-peek-pop">{render_slot(@peek)}</span>
     </span>
     """
   end
@@ -2578,10 +2686,10 @@ defmodule ThamaniDawaWeb.TDComponents do
         phx-click={JS.toggle(to: "##{@id}-pop")}
         aria-haspopup="dialog"
       >
-        <span class="td-chip-label">{@label}</span>
-        <span class="td-chip-value">{@shown}</span>
+        <span class="td-chip-label">{@label}</span> <span class="td-chip-value">{@shown}</span>
         <.td_icon name="caret-down" />
       </button>
+
       <div id={"#{@id}-pop"} class="td-popover td-date-filter hidden" role="dialog">
         <div class="td-date-filter-presets">
           <button
@@ -2598,6 +2706,7 @@ defmodule ThamaniDawaWeb.TDComponents do
             <.td_icon :if={value == @preset} name="check" class="size-3.5" />
           </button>
         </div>
+
         <form id={"#{@id}-form"} class="td-date-filter-custom" phx-submit="apply_date_range">
           <input type="hidden" name="field" value={@field} />
           <.date_range_picker_proxy id={"#{@id}-range"} date_from={@date_from} date_to={@date_to} />
@@ -2614,6 +2723,7 @@ defmodule ThamaniDawaWeb.TDComponents do
               >
                 Clear
               </button>
+
               <button type="submit" class="td-btn is-primary" phx-click={JS.hide(to: "##{@id}-pop")}>
                 Apply
               </button>

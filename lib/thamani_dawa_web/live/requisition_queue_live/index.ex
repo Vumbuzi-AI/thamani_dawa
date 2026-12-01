@@ -494,23 +494,23 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
 
   def render(assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path="/org/requisitions">
-      <:search>
-        <form id="requisition-search" phx-change="search" phx-submit="search" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@filters["search"]}
-            placeholder="Search by reference"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
+    <Layouts.org_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path="/org/requisitions"
+    >
       <.td_list_page
         title="Requisitions"
         subtitle="Stock requests raised by your sites, awaiting review or fulfillment."
       >
         <:filters>
+          <.td_table_search
+            id="requisition-search"
+            value={@filters["search"]}
+            placeholder="Search by reference"
+            debounce="200"
+          />
           <.td_filter_menu
             id="requisitions"
             field="status"

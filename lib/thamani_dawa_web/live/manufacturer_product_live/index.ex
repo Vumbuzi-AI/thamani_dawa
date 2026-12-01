@@ -278,22 +278,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/products"}
       crumb="Products"
     >
-      <:search>
-        <form id="manufacturer-product-search" phx-change="search">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search GTINs or product names"
-            shortcut="⌘K"
-            phx-debounce="300"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Products"
         subtitle="GTINs registered to this organization and their serialisation activity."
@@ -312,7 +302,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             tip_align="end"
           />
         </:actions>
+
         <:filters>
+          <.td_table_search
+            id="manufacturer-product-search"
+            form_id="manufacturer-product-search"
+            value={@search}
+            debounce="300"
+            placeholder="Search GTINs or product names"
+          />
           <.td_toolbar_count
             id="manufacturer-products-count"
             shown={length(@rows)}
@@ -339,10 +337,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           <div class="td-card td-empty-card">
             <%= if @search != "" do %>
               <p class="td-empty-title">Nothing matches</p>
+
               <p class="td-note">Try a different search.</p>
               <.td_button id="products-clear-filters" phx-click="reset" label="Clear search" />
             <% else %>
               <p class="td-empty-title">No products yet</p>
+
               <p class="td-note">
                 <%= if @syncing? do %>
                   Syncing products from GS1.
@@ -350,6 +350,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                   Products are loaded directly from your GS1 member account. Refresh to check for newly registered GTINs.
                 <% end %>
               </p>
+
               <.td_button
                 id="products-empty-sync"
                 variant="primary"
@@ -369,13 +370,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             <thead>
               <tr>
                 <th>Product</th>
+
                 <th>GTIN</th>
+
                 <th class="is-num">Serials</th>
+
                 <th class="is-num">Shipper SSCCs</th>
+
                 <th>Status</th>
+
                 <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
+
             <tbody>
               <tr
                 :for={%{product: product, serial_count: serials, sscc_count: ssccs} <- @rows}
@@ -393,6 +400,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                   </.link>
                   <span :if={product.description} class="td-sub td-s12">{product.description}</span>
                 </td>
+
                 <td>
                   <.td_pid id={"product-#{product.id}-gtin"} label={product.gtin} mono>
                     <:peek>
@@ -400,11 +408,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                         <:row :if={product.brand_owner} label="Brand owner">
                           {product.brand_owner}
                         </:row>
+
                         <:row label="Serials">{serials}</:row>
+
                         <:row label="Shipper SSCCs">{ssccs}</:row>
+
                         <:row label="Added">
                           {ThamaniDawaWeb.TimeFormat.date(product.inserted_at)}
                         </:row>
+
                         <:action>
                           <.td_button
                             :if={serials > 0}
@@ -420,9 +432,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                     </:peek>
                   </.td_pid>
                 </td>
+
                 <td class="is-num">
                   <span id={"product-#{product.id}-serial-count"}>{serials}</span>
                 </td>
+
                 <td class="is-num">
                   <.link
                     id={"product-#{product.id}-ssccs"}
@@ -432,7 +446,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                     <span id={"product-#{product.id}-sscc-count"}>{ssccs}</span>
                   </.link>
                 </td>
+
                 <td><.td_badge tone="success" label="Active" /></td>
+
                 <td class="td-row-actions">
                   <.td_button
                     :if={serials > 0}
@@ -461,7 +477,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
         page={@page_info}
         path={~p"/manufacturer/products?#{product_query(assigns, page: nil)}"}
       />
-
       <.td_modal
         :if={@live_action == :new_serial}
         id="manufacturer-serial-modal"

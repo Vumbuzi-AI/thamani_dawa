@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Suppliers
   alias ThamaniDawa.Suppliers.Supplier
+  alias ThamaniDawaWeb.DistributorPagination
 
   @default_filters %{status: ""}
 
@@ -19,7 +20,12 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
 
   def handle_params(params, _url, socket) do
     page = String.to_integer(Map.get(params, "page", "1"))
-    socket = socket |> assign(:page, page) |> reload_suppliers()
+
+    socket =
+      socket
+      |> assign(page: page, search: Map.get(params, "search", ""))
+      |> reload_suppliers()
+
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
 
@@ -52,7 +58,7 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
   end
 
   def handle_event("search", %{"search" => search}, socket) do
-    {:noreply, socket |> assign(:search, search) |> reload_suppliers()}
+    {:noreply, socket |> assign(search: search, page: 1) |> reload_suppliers()}
   end
 
   def handle_event("set_filter", %{"field" => "status", "value" => value}, socket) do
@@ -151,16 +157,17 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
     organization_id = socket.assigns.current_scope.organization_id
     page = socket.assigns.page
 
-    page_result = Suppliers.list_suppliers_paginated(organization_id, page)
-    suppliers = page_result.entries
-
     filtered =
-      suppliers
+      organization_id
+      |> Suppliers.list_suppliers()
+      |> Enum.sort_by(& &1.id)
       |> filter_by_search(socket.assigns.search)
       |> filter_by_status(socket.assigns.filters.status)
 
+    page_result = DistributorPagination.page(filtered, page, 8)
+
     socket
-    |> stream(:suppliers, filtered, reset: true)
+    |> stream(:suppliers, page_result.entries, reset: true)
     |> assign(:page_info, page_result)
   end
 
@@ -353,18 +360,12 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
 
   defp render_index(assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/suppliers"}>
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search by name, contact, email, or GLN"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
+    <Layouts.org_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={~p"/org/suppliers"}
+    >
       <.td_list_page
         title="Suppliers"
         subtitle="Search, filter, and manage your organization's suppliers."
@@ -379,6 +380,11 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
           />
         </:actions>
         <:filters>
+          <.td_table_search
+            id="supplier-table-search"
+            value={@search}
+            placeholder="Search name, contact, email or GLN"
+          />
           <.td_filter_menu
             id="suppliers"
             field="status"
@@ -458,7 +464,7 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
           </:empty_state>
         </.table>
 
-        <.pagination page={@page_info} path={~p"/org/suppliers"} />
+        <.td_pagination page={@page_info} path={~p"/org/suppliers?#{%{search: @search}}"} patch />
       </.td_list_page>
     </Layouts.org_shell>
     """

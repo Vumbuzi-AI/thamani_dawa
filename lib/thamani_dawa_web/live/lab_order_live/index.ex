@@ -492,6 +492,7 @@ defmodule ThamaniDawaWeb.LabOrderLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.lab_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/lab/orders"}
@@ -502,17 +503,6 @@ defmodule ThamaniDawaWeb.LabOrderLive.Index do
           <:icon><.td_icon name="plus" /></:icon>
         </.td_button>
       </:tools>
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search by patient name"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
 
       <section class="td-recipe td-list-page">
         <.td_page_header
@@ -550,6 +540,11 @@ defmodule ThamaniDawaWeb.LabOrderLive.Index do
         </nav>
 
         <div class="td-toolbar">
+          <.td_table_search
+            id="lab-orders-table-search"
+            value={@search}
+            placeholder="Search patient name"
+          />
           <.td_filter_menu
             id="lab-orders"
             field="urgency"

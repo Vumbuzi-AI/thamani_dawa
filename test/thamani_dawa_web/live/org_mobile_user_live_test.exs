@@ -169,6 +169,49 @@ defmodule ThamaniDawaWeb.OrgMobileUserLiveTest do
     assert html =~ "Mobile users refreshed."
   end
 
+  test "search narrows the table to matching users", %{conn: conn} do
+    admin = user_fixture() |> with_gs1_key()
+
+    for {name, username} <- [{"Searchable Sam", "searchable.sam"}, {"Other Olive", "other.olive"}] do
+      {:ok, _} =
+        MemberApiStub.post_mobile_users("create", %{
+          "name" => name,
+          "username" => username,
+          "email" => "#{username}@example.com",
+          "role" => "manufacturing"
+        })
+    end
+
+    {:ok, view, _html} = live(log_in(conn, admin), ~p"/org/mobile-users")
+
+    assert has_element?(view, "#org-mobile-user-table-search")
+    refute has_element?(view, "#td-global-search")
+
+    html =
+      view
+      |> form("#org-mobile-user-table-search-form", search: "searchable")
+      |> render_change()
+
+    assert html =~ "Searchable Sam"
+    refute html =~ "Other Olive"
+
+    html =
+      view
+      |> form("#org-mobile-user-table-search-form", search: "nothing-matches-this")
+      |> render_change()
+
+    refute html =~ "Searchable Sam"
+    assert html =~ "No mobile users match your search"
+
+    html =
+      view
+      |> form("#org-mobile-user-table-search-form", search: "")
+      |> render_change()
+
+    assert html =~ "Searchable Sam"
+    assert html =~ "Other Olive"
+  end
+
   test "merge_users keeps users added this session when GS1's list has not returned them" do
     listed = [%{"id" => "listed", "name" => "Listed"}]
 

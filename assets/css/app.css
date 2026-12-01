@@ -3557,8 +3557,10 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 }
 .td-search {
   display: inline-flex; align-items: center; gap: 6px; width: 304px; height: 30px; padding: 0 6px 0 10px;
-  border: 1px solid var(--color-td-border); border-radius: 8px; background: var(--color-td-surface); color: var(--color-td-ink-3);
+  border: 1px solid var(--color-td-field-edge); border-radius: 8px; background: var(--color-td-control); color: var(--color-td-ink-3);
 }
+.td-search:hover { border-color: var(--color-td-field-edge-hover); }
+.td-search:focus-within { border-color: var(--color-td-ink-3); }
 .td-search svg { width: 16px; height: 16px; flex: none; }
 .td-search input,
 .td-search input[type="search"] {
@@ -3855,6 +3857,14 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-toolbar form { display: contents; }
 .td-toolbar form.td-search-grow { display: flex; flex: 1; min-width: 280px; }
 .td-toolbar form.td-search-grow .td-search { width: 100%; }
+/* TD Table Search: first in the toolbar, before dropdowns and the date range.
+   Focus stays in the input, so only the ring changes. */
+.td-toolbar form.td-table-search { display: flex; flex: 0 1 320px; min-width: 180px; }
+.td-toolbar form.td-table-search .td-search { width: 100%; }
+.td-table-search .td-search:focus-within {
+  border-color: var(--color-td-accent);
+  box-shadow: 0 0 0 3px var(--color-td-focus);
+}
 .td-chip-wrap { position: relative; align-self: center; height: fit-content; }
 .td-chip { line-height: 1; }
 .td-filter-menu { width: 220px; }

@@ -569,12 +569,6 @@ defmodule ThamaniDawaWeb.SiteStock do
             glyph="trash"
             navigate={@disposals_path}
           />
-          <.td_button
-            id={"#{@id}-export"}
-            label="Export CSV"
-            glyph="download-simple"
-            phx-click="open_export"
-          />
         </:actions>
       </.td_page_header>
 
@@ -650,6 +644,11 @@ defmodule ThamaniDawaWeb.SiteStock do
       </nav>
 
       <div id={"#{@id}-toolbar"} class="td-toolbar">
+        <.td_table_search
+          id={"#{@id}-search"}
+          value={@search}
+          placeholder="Search product, GTIN or batch"
+        />
         <.td_filter_menu
           :if={length(@sites) > 1}
           id={@id}
@@ -679,6 +678,14 @@ defmodule ThamaniDawaWeb.SiteStock do
           value={@filters.expiry}
           options={expiry_options()}
         />
+        <div class="ml-auto">
+          <.td_button
+            id={"#{@id}-export"}
+            label="Export CSV"
+            glyph="download-simple"
+            phx-click="open_export"
+          />
+        </div>
       </div>
 
       <div :if={@entries == []} class="td-pad td-empty-wrap">

@@ -127,6 +127,25 @@ defmodule ThamaniDawa.Recalls do
     Repo.all(from r in Recall, where: r.status == ^status, order_by: [desc: r.inserted_at])
   end
 
+  @doc "Lists a page of platform recalls matching a reference, GTIN, or batch."
+  def paginate_recalls(search, page) do
+    query = from r in Recall, order_by: [desc: r.inserted_at, desc: r.id]
+    search = String.trim(search)
+
+    query =
+      if search == "" do
+        query
+      else
+        escaped = search |> String.replace("\\", "\\\\") |> String.replace("%", "\\%") |> String.replace("_", "\\_")
+        pattern = "%#{escaped}%"
+
+        from r in query,
+          where: ilike(r.reference, ^pattern) or ilike(r.gtin, ^pattern) or ilike(r.batch_no, ^pattern)
+      end
+
+    Repo.paginate(query, page: page)
+  end
+
   @doc "Fetches a recall with its holders (and each holder's batch/organization/site) preloaded."
   def get_recall!(id) do
     Recall
