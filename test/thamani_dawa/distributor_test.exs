@@ -5,7 +5,7 @@ defmodule ThamaniDawa.DistributorTest do
 
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Distributor.{Billing, SerialReservation, ShipmentItem, Shipper}
+  alias ThamaniDawa.Distributor.{SerialReservation, ShipmentItem, Shipper}
   alias ThamaniDawa.Organizations
 
   setup do
@@ -293,7 +293,6 @@ defmodule ThamaniDawa.DistributorTest do
       assert request["count_of_trade_items"] == 1
 
       assert Repo.get_by!(SerialReservation, shipment_id: shipment.id).committed_at
-      assert Billing.active_usage(ctx.organization.id).running_quantity == 1
     end
 
     test "depletes remaining stock from scanned units and moves an empty batch to dispatch",
@@ -373,8 +372,6 @@ defmodule ThamaniDawa.DistributorTest do
 
       assert {:already_approved, _} =
                Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
-
-      assert Billing.active_usage(ctx.organization.id).running_quantity == 1
     end
 
     test "issues an SSCC from GS1 without a local company prefix", ctx do
@@ -413,7 +410,6 @@ defmodule ThamaniDawa.DistributorTest do
 
       [shipper] = Repo.all(from s in Shipper, where: s.shipment_id == ^shipment.id)
       assert is_nil(shipper.sscc)
-      assert Billing.active_usage(ctx.organization.id).running_quantity == 0
     end
   end
 
@@ -445,15 +441,31 @@ defmodule ThamaniDawa.DistributorTest do
     end
   end
 
-  describe "approve_shipment/3 without allowance" do
-    test "fails with a billing error when no plan is active", ctx do
+  describe "approve_shipment/3 and the GS1 balance" do
+    test "issues nothing when GS1 has no active plan or too few serials", ctx do
+      alias ThamaniDawa.GS1.MemberApiStub
+
       shipment =
         submitted_shipment_fixture(ctx.organization.id, ctx.user, [unit(ctx)], %{
           warehouse: ctx.warehouse,
           destination: ctx.destination
         })
 
-      assert {:error, {:billing, :no_active_plan}} =
+      for {balance, reason} <- [
+            {%{status: "no_active_plan", available: 0}, :no_active_plan},
+            {%{plan: "prepay", status: "exhausted", available: 0}, :insufficient_allowance}
+          ] do
+        MemberApiStub.put_balance({:ok, MemberApiStub.balance(balance)})
+
+        assert {:error, {:billing, ^reason}} =
+                 Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
+      end
+
+      assert MemberApiStub.create_requests() == []
+
+      MemberApiStub.put_balance({:error, :unavailable})
+
+      assert {:ok, %{status: "approved"}} =
                Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
     end
   end

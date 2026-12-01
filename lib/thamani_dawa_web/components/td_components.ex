@@ -909,7 +909,11 @@ defmodule ThamaniDawaWeb.TDComponents do
         </span>
       </span>
     </.link>
-    <div :if={!(@rest[:href] || @rest[:navigate] || @rest[:patch])} class="td-glance-cell">
+    <div
+      :if={!(@rest[:href] || @rest[:navigate] || @rest[:patch])}
+      id={@rest[:id]}
+      class="td-glance-cell"
+    >
       <span class={["td-glance-stat", "is-#{@tone}"]}>
         <span class="td-glance-tile">{render_slot(@icon)}</span>
         <span class="td-glance-copy">

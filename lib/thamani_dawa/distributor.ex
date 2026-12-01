@@ -50,7 +50,6 @@ defmodule ThamaniDawa.Distributor do
   alias ThamaniDawa.Batches.Batch
 
   alias ThamaniDawa.Distributor.{
-    Billing,
     GlnLookup,
     MobileAuth,
     MobileUser,
@@ -64,6 +63,7 @@ defmodule ThamaniDawa.Distributor do
 
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.GS1Decoder
+  alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Repo
 
@@ -1234,8 +1234,8 @@ defmodule ThamaniDawa.Distributor do
 
   @doc """
   Approves a submitted shipment: re-validates it, confirms every unit still
-  holds its reservation, charges the serialisation allowance (one serial per
-  shipper), issues one SSCC per shipper with a contents snapshot, makes the
+  holds its reservation, checks the GS1 serialisation balance (GS1 charges one
+  serial per shipper), issues one SSCC per shipper with a contents snapshot, makes the
   reservations permanent, and depletes stock from each scanned unit's batch.
 
   Idempotent: approving an already-approved shipment returns
@@ -1294,7 +1294,7 @@ defmodule ThamaniDawa.Distributor do
   defp issue_ssccs!(shipment) do
     shipper_count = length(shipment.shippers)
 
-    with {:ok, _usage} <- charge_allowance(shipment.organization_id, shipper_count) do
+    with :ok <- check_balance(shipment.organization_id, shipper_count) do
       timestamp = now()
       api_token = ThamaniDawa.Organizations.gs1_api_key(shipment.organization_id)
 
@@ -1446,10 +1446,22 @@ defmodule ThamaniDawa.Distributor do
 
   defp parse_date(_value), do: nil
 
-  defp charge_allowance(organization_id, count) do
-    case Billing.authorize_generation(organization_id, count) do
-      {:ok, usage} -> {:ok, usage}
-      {:error, reason} -> {:error, {:billing, reason}}
+  # GS1 enforces and charges the allowance as each SSCC is created. Checking
+  # first avoids issuing only some of a shipment's SSCCs; if the balance can't
+  # be read, GS1 still has the final say.
+  defp check_balance(organization_id, count) do
+    case Organizations.serialisation_balance(organization_id,
+           receive_timeout: 5_000,
+           retry: false
+         ) do
+      {:ok, %{status: "no_active_plan"}} ->
+        {:error, {:billing, :no_active_plan}}
+
+      {:ok, %{available: available}} when is_integer(available) and available < count ->
+        {:error, {:billing, :insufficient_allowance}}
+
+      _ ->
+        :ok
     end
   end
 

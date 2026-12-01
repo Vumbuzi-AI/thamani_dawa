@@ -104,9 +104,7 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
         {:ok, pallet}
 
       {:error, {:invalid, message}} ->
-        Logger.warning(
-          "pallet-line mint org=#{organization_id} id=#{id} gs1=#{inspect(message)}"
-        )
+        Logger.warning("pallet-line mint org=#{organization_id} id=#{id} gs1=#{inspect(message)}")
 
         reopen_scanning(organization_id, id)
         {:error, {:invalid, message}}

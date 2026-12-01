@@ -1037,7 +1037,7 @@ defmodule ThamaniDawaWeb.Layouts do
       not Scope.admin?(scope) or not is_nil(site) -> []
       Enum.any?(ops_groups, &match?({:distributor, _}, &1)) -> distributor_admin_groups()
       Enum.any?(ops_groups, &match?({:manufacturer, _}, &1)) -> manufacturer_admin_groups()
-      true -> org_management_groups()
+      true -> org_management_groups(scope)
     end
   end
 
@@ -1059,7 +1059,6 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Account",
        [
-         {"Billing", "credit-card", ~p"/distributor/billing"},
          {"API keys", "key", ~p"/distributor/api-keys"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
          {"Org settings", "gear", ~p"/distributor/settings"}
@@ -1067,7 +1066,14 @@ defmodule ThamaniDawaWeb.Layouts do
     ]
   end
 
-  defp org_management_groups do
+  # One GS1 balance per organization, so it sits here and in no site menu.
+  defp balance_items(scope) do
+    if Portals.distributor_organization?(scope) or Portals.manufacturer_organization?(scope),
+      do: [{"Serial balance", "credit-card", ~p"/org/billing"}],
+      else: []
+  end
+
+  defp org_management_groups(scope) do
     [
       {"Organization",
        [
@@ -1078,11 +1084,12 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Mobile users", "hero-device-phone-mobile", ~p"/org/mobile-users"}
        ]},
       {"Account",
-       [
-         {"API keys", "hero-key", ~p"/org/api-keys"},
-         {"TNT reporting", "broadcast", ~p"/org/epcis"},
-         {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
-       ]}
+       balance_items(scope) ++
+         [
+           {"API keys", "hero-key", ~p"/org/api-keys"},
+           {"TNT reporting", "broadcast", ~p"/org/epcis"},
+           {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
+         ]}
     ]
   end
 

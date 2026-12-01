@@ -50,7 +50,8 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       :shipper_sscc_creates,
       :prefixes,
       :glns,
-      :mobile_users
+      :mobile_users,
+      :balance
     ])
   end
 
@@ -194,6 +195,36 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   def requested_contents do
     ensure_started()
     Enum.reverse(owned_get(:lookups, []))
+  end
+
+  @doc "Sets the balance result; the default is an uncapped flex cycle."
+  def put_balance(result) do
+    ensure_started()
+    owned_update(:balance, nil, fn _ -> result end)
+  end
+
+  @doc "A serialisation balance in the live client's normalized shape."
+  def balance(attrs \\ %{}) do
+    Map.merge(
+      %{
+        plan: "flex",
+        status: "active",
+        quantity_limit: nil,
+        generated: 7,
+        remaining: nil,
+        buffer_limit: 100,
+        buffer_used: 0,
+        available: nil,
+        next_billing_date: nil
+      },
+      attrs
+    )
+  end
+
+  @impl true
+  def post_serialisation_balance(_params) do
+    ensure_started()
+    owned_get(:balance, nil) || {:ok, balance()}
   end
 
   @doc "Sets what `list_products/2` returns next, in the live client's normalized shape."

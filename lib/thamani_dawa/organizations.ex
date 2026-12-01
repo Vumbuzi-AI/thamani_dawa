@@ -381,6 +381,14 @@ defmodule ThamaniDawa.Organizations do
   def gs1_api_key(_organization), do: nil
 
   @doc """
+  The organization's live serialisation balance from GS1 Kenya. See
+  `ThamaniDawa.GS1.MemberApi.serialisation_balance/1`.
+  """
+  def serialisation_balance(organization_id, opts \\ []) do
+    MemberApi.serialisation_balance([api_token: gs1_api_key(organization_id)] ++ opts)
+  end
+
+  @doc """
   Sets (or, given `""`/`nil`, clears) this organization's GS1 member API token.
   Clearing falls back to the platform token for SSCC creation and fetching.
   """

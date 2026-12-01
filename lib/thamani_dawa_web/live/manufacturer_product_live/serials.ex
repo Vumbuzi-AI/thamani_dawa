@@ -467,9 +467,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       {:noreply,
        apply_reconciliation(
          socket,
-         Operations.reconcile_serial_allocation(
-           operation.id
-         )
+         Operations.reconcile_serial_allocation(operation.id)
        )}
     else
       {:noreply,

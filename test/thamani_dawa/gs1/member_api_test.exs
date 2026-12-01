@@ -69,6 +69,39 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
     :ok
   end
 
+  describe "serialisation_balance/1" do
+    test "reads the balance" do
+      stub_post("/activate/get_serialisation_balance", %{}, 200, %{
+        "result" => "success",
+        "balance" => %{
+          "plan" => "flex",
+          "status" => "overdue",
+          "generated" => 12,
+          "available" => 5,
+          "next_billing_date" => "2026-11-30"
+        }
+      })
+
+      assert {:ok,
+              %{
+                plan: "flex",
+                status: "overdue",
+                generated: 12,
+                available: 5,
+                next_billing_date: ~D[2026-11-30]
+              }} = MemberApi.serialisation_balance(api_token: @token)
+    end
+
+    test "reports a missing key, a refusal, and an unexpected body" do
+      assert MemberApi.serialisation_balance(api_token: nil) == {:error, :unconfigured}
+
+      assert MemberApi.decode_balance_response({:ok, 401, %{}}) == {:error, :unauthorized}
+      assert MemberApi.decode_balance_response({:ok, 403, %{}}) == {:error, :forbidden}
+      assert MemberApi.decode_balance_response({:ok, 404, %{}}) == {:error, :unavailable}
+      assert MemberApi.decode_balance_response({:ok, 200, %{}}) == {:error, :unavailable}
+    end
+  end
+
   describe "create_sscc/2" do
     test "posts the member body and reads a nested sscc" do
       params = %{

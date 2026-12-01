@@ -13,8 +13,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
 
-  on_mount {ThamaniDawaWeb.DistributorAccess, :require_serialisation_plan}
-
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
 

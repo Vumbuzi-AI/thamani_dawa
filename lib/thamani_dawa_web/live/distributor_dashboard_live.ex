@@ -3,10 +3,11 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
 
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Distributor.{Billing, Reports, SerialUsage}
+  alias ThamaniDawa.Distributor.Reports
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.SerialisationBalance
   alias ThamaniDawaWeb.SiteScoping
 
   @near_expiry_days 90
@@ -30,7 +31,6 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
       |> Enum.filter(&(&1.site_id in warehouse_ids))
 
     analytics = Reports.shipment_analytics(organization_id, site_id)
-    usage = Billing.active_usage(organization_id)
     today = Date.utc_today()
     products_by_id = Map.new(products, &{&1.id, &1})
 
@@ -81,8 +81,8 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
      socket
      |> assign(:auto_start_tour?, params["tour"] == "1")
      |> assign(:analytics, analytics)
-     |> assign(:plan_selected?, Billing.plan_selected?(organization_id))
-     |> assign(:usage, usage)
+     |> assign(:balance, nil)
+     |> SerialisationBalance.load_async()
      |> assign(
        :products_in_stock_count,
        available_batches |> Enum.map(& &1.product_id) |> Enum.uniq() |> length()
@@ -102,6 +102,9 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
     analytics = Reports.shipment_analytics(organization_id, site_id)
     {:noreply, socket |> assign(:analytics, analytics) |> assign_pipeline(analytics)}
   end
+
+  def handle_async(:serialisation_balance, result, socket),
+    do: {:noreply, SerialisationBalance.assign_result(socket, result)}
 
   defp assign_pipeline(socket, %{status_counts: counts}) do
     socket
@@ -184,25 +187,13 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
         selector: ~s([data-tour-target="/distributor/billing"]),
         title: "Keep shipments funded",
         description:
-          "Buy prepay bundles or settle your flex cycle to keep serialisation available."
+          "See your GS1 Kenya serial balance. Change plan or buy serials on the GS1 Kenya portal."
       }
     ]
   end
 
-  defp allowance_label(nil), do: "No active plan"
-
-  defp allowance_label(%SerialUsage{type: "prepay"} = usage),
-    do: "#{SerialUsage.serials_left(usage)} serials left"
-
-  defp allowance_label(%SerialUsage{} = usage),
-    do: "#{SerialUsage.generated(usage)} generated this cycle"
-
   defp product_name(nil), do: "Unknown product"
   defp product_name(product), do: product.generic_name || product.brand_name || "Unnamed product"
-
-  defp plan_caption(nil), do: "Choose a serialisation plan"
-  defp plan_caption(%SerialUsage{type: "prepay"}), do: "Prepay bundle"
-  defp plan_caption(%SerialUsage{}), do: "Flex plan"
 
   defp shipment_tone("submitted"), do: "warning"
   defp shipment_tone("approved"), do: "success"
@@ -253,22 +244,6 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             navigate={~p"/distributor/receiving/new"}
           />
         </:actions>
-        <:notice>
-          <div :if={!@plan_selected?} id="distributor-plan-required" class="td-notice">
-            <div>
-              <p class="td-notice-title">Choose a serialisation plan</p>
-              <p class="td-note">
-                Shipments can't be created or approved until you pick a prepay bundle or flex pay-as-you-go.
-              </p>
-            </div>
-            <.td_button
-              id="distributor-choose-plan"
-              variant="primary"
-              label="Choose a plan"
-              navigate={~p"/distributor/billing/options"}
-            />
-          </div>
-        </:notice>
         <:strip id="distributor-attention">
           <.td_glance_cell
             id="stat-shipments-submitted"
@@ -336,10 +311,10 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
           </.td_glance_cell>
           <.td_glance_cell
             id="stat-ssccs-issued"
-            navigate={~p"/distributor/billing"}
+            navigate={if(SerialisationBalance.link?(@current_scope), do: ~p"/distributor/billing")}
             tone="info"
-            value={allowance_label(@usage)}
-            caption={plan_caption(@usage)}
+            value={SerialisationBalance.summary(@balance)}
+            caption={SerialisationBalance.caption(@balance)}
           >
             <:icon><.td_icon name="barcode" class="size-[18px]" /></:icon>
           </.td_glance_cell>

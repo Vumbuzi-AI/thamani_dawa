@@ -290,6 +290,7 @@ defmodule ThamaniDawaWeb.Router do
       live "/org/disposals/:id/approve", InventoryDisposalQueueLive.Index, :approve
       live "/org/disposals/:id/reject", InventoryDisposalQueueLive.Index, :reject
       live "/org/disposals/:id", InventoryDisposalQueueLive.Show, :show
+      live "/org/billing", SerialisationBalanceLive, :organization
       live "/org/api-keys", ApiKeysLive, :index
       live "/org/epcis", DistributorEpcisLive, :index
       live "/org/settings", OrganizationSettingsLive, :index
@@ -445,12 +446,8 @@ defmodule ThamaniDawaWeb.Router do
     # distributor user is bounced back to `/distributor`, not logged out.
     live_session :distributor_admin,
       on_mount: [{ThamaniDawaWeb.UserAuth, :require_distributor_admin_access}] do
-      # Serialisation billing — a plan must be chosen before the shipment
-      # workflow is reachable (see ThamaniDawaWeb.DistributorAccess).
-      live "/distributor/billing", DistributorBillingLive.Index, :index
-      live "/distributor/billing/options", DistributorBillingLive.Options, :index
-      live "/distributor/billing/payment", DistributorBillingLive.Payment, :prepay
-      live "/distributor/billing/postpay-payment", DistributorBillingLive.Payment, :postpay
+      # Serialisation balance, view only: plans and purchases are on GS1 Kenya.
+      live "/distributor/billing", SerialisationBalanceLive, :distributor
       live "/distributor/billing/invoices/:id", DistributorBillingLive.Invoice, :show
 
       live "/distributor/mobile-users", DistributorMobileUserLive.Index, :index
@@ -525,6 +522,7 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/mobile-users/new", ManufacturerMobileUserLive.Index, :new
       live "/manufacturer/mobile-users/:id/edit", ManufacturerMobileUserLive.Index, :edit
 
+      live "/manufacturer/billing", SerialisationBalanceLive, :manufacturer
       live "/manufacturer/api-keys", ApiKeysLive, :index
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end

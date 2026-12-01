@@ -12,8 +12,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
   alias ThamaniDawaWeb.SiteScoping
 
-  on_mount {ThamaniDawaWeb.DistributorAccess, :require_serialisation_plan}
-
   def mount(params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
 

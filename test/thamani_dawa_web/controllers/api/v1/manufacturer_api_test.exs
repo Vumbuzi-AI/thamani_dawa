@@ -578,6 +578,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     assert scanned["data"]["shippers"] == [
              %{"sscc" => shipper.code, "to_name" => "Warehouse", "to_gln" => shipper.to_gln}
            ]
+
     assert scanned["data"]["to_name"] == "Warehouse"
     assert scanned["data"]["from_name"] == "Factory"
 

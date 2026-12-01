@@ -18,8 +18,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   alias ThamaniDawa.Distributor
   alias ThamaniDawaWeb.{DateRangeFilter, SiteScoping, TimeFormat}
 
-  on_mount {ThamaniDawaWeb.DistributorAccess, :require_serialisation_plan}
-
   @order_statuses ["draft", "submitted", "rejected"]
   @filter_keys ["status", "search", "customer", "mobile_user_id", "date", "date_from", "date_to"]
 

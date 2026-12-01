@@ -2,6 +2,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawaWeb.SerialisationBalance
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -9,9 +10,14 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
     {:ok,
      socket
      |> assign(:page_title, "Manufacturer dashboard")
+     |> assign(:balance, nil)
+     |> SerialisationBalance.load_async()
      |> assign(:counts, Manufacturing.dashboard_counts(organization_id))
      |> assign(:summary, Manufacturing.dashboard_summary(organization_id))}
   end
+
+  def handle_async(:serialisation_balance, result, socket),
+    do: {:noreply, SerialisationBalance.assign_result(socket, result)}
 
   def render(assigns) do
     assigns =
@@ -83,6 +89,17 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             caption="Shipper cases packed and labeled"
           >
             <:icon><.td_icon name="archive" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+        </:strip>
+        <:strip id="manufacturer-balance">
+          <.td_glance_cell
+            id="stat-manufacturer-balance"
+            navigate={if(SerialisationBalance.link?(@current_scope), do: ~p"/manufacturer/billing")}
+            tone="info"
+            value={SerialisationBalance.summary(@balance)}
+            caption={SerialisationBalance.caption(@balance)}
+          >
+            <:icon><.td_icon name="barcode" class="size-[18px]" /></:icon>
           </.td_glance_cell>
         </:strip>
 

@@ -46,6 +46,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
               {:ok, [map()]} | {:error, term()}
   @callback post_mobile_users(String.t(), map()) :: {:ok, map()} | {:error, term()}
 
+  @callback post_serialisation_balance(map()) :: {:ok, map()} | {:error, term()}
+
   @mobile_user_actions ~w(list create update resend_pin set_active)
 
   @doc """
@@ -121,6 +123,15 @@ defmodule ThamaniDawa.GS1.MemberApi do
   """
   def get_company_prefixes(opts \\ []) when is_list(opts) do
     dispatch(:post_get_company_prefixes, [%{}], opts)
+  end
+
+  @doc """
+  The member account's current serialisation balance, via
+  `POST /get_serialisation_balance`. Read-only: plans and purchases are
+  managed on the GS1 Kenya portal. `available` nil means not capped.
+  """
+  def serialisation_balance(opts \\ []) when is_list(opts) do
+    dispatch(:post_serialisation_balance, [%{}], opts)
   end
 
   @doc """
@@ -329,6 +340,12 @@ defmodule ThamaniDawa.GS1.MemberApi do
     |> decode_prefixes_response()
   end
 
+  def post_serialisation_balance(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/get_serialisation_balance", opts)
+    |> decode_balance_response()
+  end
+
   def post_list_glns(params, opts \\ []) when is_map(params) and is_list(opts) do
     params
     |> post("/list_glns", opts)
@@ -524,6 +541,38 @@ defmodule ThamaniDawa.GS1.MemberApi do
   def decode_prefixes_response({:ok, _status, _body}), do: {:error, :unavailable}
   def decode_prefixes_response({:error, :unconfigured}), do: {:error, :unavailable}
   def decode_prefixes_response({:error, _reason}), do: {:error, :unavailable}
+
+  @doc false
+  def decode_balance_response({:ok, status, %{"balance" => %{"status" => state} = balance}})
+      when status in 200..299 and is_binary(state) do
+    {:ok,
+     %{
+       plan: balance["plan"],
+       status: state,
+       quantity_limit: balance["quantity_limit"],
+       generated: balance["generated"] || 0,
+       remaining: balance["remaining"],
+       buffer_limit: balance["buffer_limit"] || 0,
+       buffer_used: balance["buffer_used"] || 0,
+       available: balance["available"],
+       next_billing_date: parse_balance_date(balance["next_billing_date"])
+     }}
+  end
+
+  def decode_balance_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, auth_error(status, nil)}
+
+  def decode_balance_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_balance_response(_response), do: {:error, :unavailable}
+
+  defp parse_balance_date(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> date
+      _ -> nil
+    end
+  end
+
+  defp parse_balance_date(_value), do: nil
 
   @doc false
   def decode_glns_response({:ok, status, body}) when status in 200..299 do
