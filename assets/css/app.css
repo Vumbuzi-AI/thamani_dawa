@@ -1334,14 +1334,21 @@ label {
   [role="alert"],
   #shipper-label-modal .td-modal-scrim,
   #shipper-label-modal .td-modal-hd,
-  #shipper-label-modal .td-modal-ft {
+  #shipper-label-modal .td-modal-ft,
+  #pallet-label-modal .td-modal-scrim,
+  #pallet-label-modal .td-modal-hd,
+  #pallet-label-modal .td-modal-ft {
     display: none !important;
   }
 
   #shipper-label-modal,
   #shipper-label-modal .td-modal-stage,
   #shipper-label-modal .td-modal,
-  #shipper-label-modal .td-modal-bd {
+  #shipper-label-modal .td-modal-bd,
+  #pallet-label-modal,
+  #pallet-label-modal .td-modal-stage,
+  #pallet-label-modal .td-modal,
+  #pallet-label-modal .td-modal-bd {
     position: static !important;
     display: block !important;
     width: auto !important;
@@ -1359,7 +1366,9 @@ label {
   }
 
   #shipper-label-modal .printable-sscc-label,
-  #shipper-label-modal .printable-sscc-label * {
+  #shipper-label-modal .printable-sscc-label *,
+  #pallet-label-modal .printable-sscc-label,
+  #pallet-label-modal .printable-sscc-label * {
     visibility: visible !important;
   }
 
@@ -1498,7 +1507,8 @@ label {
     width: 1.3in !important;
     height: 1.3in !important;
   }
-  #shipper-label-modal .printable-sscc-label {
+  #shipper-label-modal .printable-sscc-label,
+  #pallet-label-modal .printable-sscc-label {
     page: auto !important;
     width: 400px !important;
     min-width: 400px !important;
@@ -1507,7 +1517,8 @@ label {
     min-height: 0 !important;
     max-height: none !important;
   }
-  #shipper-label-modal .printable-sscc-label canvas {
+  #shipper-label-modal .printable-sscc-label canvas,
+  #pallet-label-modal .printable-sscc-label canvas {
     width: 120px !important;
     height: 120px !important;
   }

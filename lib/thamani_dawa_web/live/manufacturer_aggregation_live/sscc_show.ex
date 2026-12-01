@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
 
   alias ThamaniDawa.GtinLookup
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawaWeb.ManufacturerSsccLive.Label
 
   def mount(%{"id" => id}, _session, socket) do
     {:ok,
@@ -10,6 +11,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
      |> assign(:sscc_id, id)
      |> assign(:page_title, "Shipper SSCC")
      |> assign(:mode, nil)
+     |> assign(:label?, false)
      |> assign(:verified_gtin, nil)
      |> assign(:lookup_error, nil)
      |> assign(:bulk_status, :idle)
@@ -36,6 +38,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
   end
 
   def handle_event("cancel", _params, socket), do: {:noreply, assign(socket, :mode, nil)}
+
+  def handle_event("print_label", _params, socket) do
+    {:noreply, assign(socket, :label?, true)}
+  end
+
+  def handle_event("close_label", _params, socket) do
+    {:noreply, assign(socket, :label?, false)}
+  end
 
   def handle_event("verify_gtin", %{"product" => %{"gtin" => code}}, socket) do
     code = String.trim(code)
@@ -275,6 +285,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
   defp serial_count(batch),
     do: Enum.count(batch.serials, &(!is_nil(&1.manufacturer_shipper_sscc_id)))
 
+  defp product_label(sscc) do
+    case sscc.batches do
+      [%{product: %{name: name}} | _] -> name
+      _ -> sscc.gtin || "—"
+    end
+  end
+
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
@@ -298,6 +315,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
         subtitle="The GTINs, batches, and serials packed in this shipper."
       >
         <:actions>
+          <.td_button
+            id="print-sscc-label"
+            variant="secondary"
+            label="Print label"
+            glyph="printer"
+            phx-click="print_label"
+          />
           <.td_button
             id="upload-sscc-gtins"
             variant="secondary"
@@ -558,6 +582,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           </.form>
         </div>
       </.modal>
+
+      <Label.modal
+        :if={@label?}
+        sscc={@sscc}
+        product_name={product_label(@sscc)}
+        on_cancel={JS.push("close_label")}
+      />
     </Layouts.manufacturer_shell>
     """
   end

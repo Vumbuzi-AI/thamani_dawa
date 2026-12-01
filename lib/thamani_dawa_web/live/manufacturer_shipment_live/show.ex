@@ -10,7 +10,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
      socket
      |> load(id)
      |> assign(:confirming?, false)
-     |> assign(:expanded_ssccs, MapSet.new())}
+     |> assign(:expanded_ssccs, MapSet.new())
+     |> assign(:shipper_label, nil)}
   end
 
   def handle_event("open_dispatch", _params, socket) do
@@ -24,6 +25,22 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   def handle_event("toggle_sscc", %{"id" => id}, socket) do
     {:noreply, toggle_assign(socket, :expanded_ssccs, id)}
   end
+
+  def handle_event("open_shipper_label", %{"id" => id}, socket) do
+    case Integer.parse(id) do
+      {shipper_id, ""} ->
+        case Enum.find(socket.assigns.shipment.shipper_ssccs, &(&1.id == shipper_id)) do
+          nil -> {:noreply, socket}
+          shipper -> {:noreply, assign(socket, :shipper_label, shipper)}
+        end
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("close_shipper_label", _params, socket),
+    do: {:noreply, assign(socket, :shipper_label, nil)}
 
   def handle_event("dispatch", _params, socket) do
     scope = socket.assigns.current_scope
@@ -304,7 +321,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                       <%= for sscc <- @shipment.shipper_ssccs do %>
                         <tr class="td-shipper-row" id={"shipment-sscc-#{sscc.id}"}>
                           <td class="td-shipper-identity">
-                            <div class="td-shipper-cell">
+                            <div class="td-shipper-cell gap-2">
                               <.td_pid
                                 id={"shipment-sscc-id-#{sscc.id}"}
                                 label={sscc.code}
@@ -335,6 +352,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                                   </.td_peek>
                                 </:peek>
                               </.td_pid>
+                              <.td_button
+                                id={"shipment-sscc-label-#{sscc.id}"}
+                                variant="secondary"
+                                label="Label"
+                                phx-click="open_shipper_label"
+                                phx-value-id={sscc.id}
+                              />
                             </div>
                             <span class="td-sub td-mono">GTIN {sscc.gtin || "—"}</span>
                           </td>
@@ -472,6 +496,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
           />
         </:footer>
       </.td_modal>
+
+      <Label.modal
+        :if={@shipper_label}
+        sscc={@shipper_label}
+        product_name={shipper_product_name(@shipper_label)}
+        on_cancel={JS.push("close_shipper_label")}
+      />
     </Layouts.manufacturer_shell>
     """
   end
