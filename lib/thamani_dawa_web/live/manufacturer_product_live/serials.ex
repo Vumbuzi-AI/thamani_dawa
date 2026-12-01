@@ -108,6 +108,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       op.sscc_allocation_status in ["pending", "allocating"]
   end
 
+  defp shipper_generation_pending?(_), do: false
+
   defp generation_reconciliation?(op) do
     is_map(op) and
       (op.status in ["reconciliation_required", "needs_attention"] or
@@ -465,7 +467,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       {:noreply,
        apply_reconciliation(
          socket,
-         Operations.reconcile_serial_allocation(operation.id)
+         Operations.reconcile_serial_allocation(
+           socket.assigns.current_scope,
+           socket.assigns.current_scope.organization_id,
+           operation.id
+         )
        )}
     else
       {:noreply,
@@ -506,6 +512,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   end
 
   defp apply_reconciliation(socket, {:ok, %{operation: op}}),
+    do: socket |> assign(:generation_op, op) |> reload_after_generation()
+
+  defp apply_reconciliation(socket, {:ok, op}) when is_map(op),
     do: socket |> assign(:generation_op, op) |> reload_after_generation()
 
   defp apply_reconciliation(socket, {:error, :forbidden}),
@@ -807,7 +816,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               <div
                 :if={
                   generation_reconciliation?(@generation_op) and
-                    ThamaniDawa.Accounts.Scope.manufacturer_access?(@current_scope)
+                    ThamaniDawa.Authorization.can?(@current_scope, :mfg_reconcile)
                 }
                 class="mt-3"
               >

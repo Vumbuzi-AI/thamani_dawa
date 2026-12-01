@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
   alias ThamaniDawa.Epcis.SubmissionWorker
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(_params, _session, socket) do
     epcis_portal =
@@ -37,7 +38,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
   end
 
   def handle_event("filter_status", %{"status" => status}, socket)
-      when status in ["all", "pending", "warning", "blocked", "rejected", "dead", "accepted"] do
+      when status in ["all", "pending", "warning", "rejected", "dead", "accepted"] do
     {:noreply, socket |> assign(:selected_status, status) |> reload()}
   end
 
@@ -71,12 +72,60 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
   end
 
   def handle_event("resubmit", %{"id" => id}, socket) do
+    if LiveAuthorization.can?(socket, :integrations_retry),
+      do: do_resubmit(id, socket),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("discard", %{"id" => id}, socket) do
+    if LiveAuthorization.can?(socket, :integrations_retry),
+      do: do_discard(id, socket),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("send_event", %{"id" => id}, socket) do
+    if LiveAuthorization.can?(socket, :integrations_retry),
+      do: do_send_event(id, socket),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("set_submission_mode", %{"mode" => mode} = params, socket)
+      when mode in ["automatic", "manual"] do
+    if LiveAuthorization.can?(socket, :integrations_manage),
+      do: do_set_submission_mode(params, socket),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("send_now", _params, socket) do
+    if LiveAuthorization.can?(socket, :integrations_retry),
+      do: do_send_now(socket),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("prompt_send_now", _params, socket),
+    do: {:noreply, assign(socket, :confirm_action, :send_now)}
+
+  def handle_event("prompt_send_event", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, :confirm_action, {:send_event, id})}
+
+  def handle_event("prompt_resubmit", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, :confirm_action, {:resubmit, id})}
+
+  def handle_event("prompt_discard", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, :confirm_action, {:discard, id})}
+
+  def handle_event("cancel_confirm", _params, socket),
+    do: {:noreply, assign(socket, :confirm_action, nil)}
+
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp do_resubmit(id, socket) do
     organization_id = socket.assigns.current_scope.organization_id
     event = Outbox.get_event!(organization_id, id)
 
     case Outbox.resubmit(event) do
       %OutboxEvent{status: "pending"} ->
-        socket = reload(socket) |> assign(:confirm_action, nil)
+        socket = assign(reload(socket), :confirm_action, nil)
 
         {:noreply,
          put_flash(
@@ -86,12 +135,11 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
          )}
 
       _ ->
-        {:noreply,
-         put_flash(socket, :error, "Only rejected, dead, or blocked events can be resubmitted.")}
+        {:noreply, put_flash(socket, :error, "Only rejected or dead events can be resubmitted.")}
     end
   end
 
-  def handle_event("discard", %{"id" => id}, socket) do
+  defp do_discard(id, socket) do
     organization_id = socket.assigns.current_scope.organization_id
     event = Outbox.get_event!(organization_id, id)
 
@@ -107,11 +155,11 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
          )}
 
       {:error, _reason} ->
-        {:noreply, put_flash(socket, :error, "Only rejected or blocked events can be discarded.")}
+        {:noreply, put_flash(socket, :error, "Only rejected events can be discarded.")}
     end
   end
 
-  def handle_event("send_event", %{"id" => id}, socket) do
+  defp do_send_event(id, socket) do
     organization_id = socket.assigns.current_scope.organization_id
     event = Outbox.get_event!(organization_id, id)
 
@@ -136,8 +184,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     end
   end
 
-  def handle_event("set_submission_mode", %{"mode" => mode}, socket)
-      when mode in ["automatic", "manual"] do
+  defp do_set_submission_mode(%{"mode" => mode}, socket) do
     organization = socket.assigns.organization
 
     case Organizations.update_epcis_submission_mode(organization, mode) do
@@ -158,7 +205,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     end
   end
 
-  def handle_event("send_now", _params, socket) do
+  defp do_send_now(socket) do
     organization_id = socket.assigns.current_scope.organization_id
     pending = socket.assigns.status_counts["pending"]
 
@@ -183,21 +230,6 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     end
   end
 
-  def handle_event("prompt_send_now", _params, socket),
-    do: {:noreply, assign(socket, :confirm_action, :send_now)}
-
-  def handle_event("prompt_send_event", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, :confirm_action, {:send_event, id})}
-
-  def handle_event("prompt_resubmit", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, :confirm_action, {:resubmit, id})}
-
-  def handle_event("prompt_discard", %{"id" => id}, socket),
-    do: {:noreply, assign(socket, :confirm_action, {:discard, id})}
-
-  def handle_event("cancel_confirm", _params, socket),
-    do: {:noreply, assign(socket, :confirm_action, nil)}
-
   defp missing_key_message,
     do: "Add your PPB TNT API key before sending EPCIS events."
 
@@ -220,7 +252,14 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
        do: {:error, dependency_message(dependencies)}
 
   defp submission_feedback({:blocked, updated}, _event),
-    do: {:error, updated.blocked_reason || missing_key_message()}
+    do: {:error, updated.blocked_reason || "That event could not be sent yet."}
+
+  defp submission_feedback({:paused, reason, _paused_event}, _event),
+    do: {:error, "Reporting is paused. #{pause_message(reason)}"}
+
+  defp pause_message(reason) when is_binary(reason) and reason != "", do: reason
+
+  defp pause_message(_reason), do: "Update the PPB API key to resume sending."
 
   defp dependency_message(dependencies) do
     details =
@@ -248,8 +287,10 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     |> Enum.any?(&(key_last4(organization, &1) in [nil, ""]))
   end
 
-  defp api_keys_path(%{assigns: %{epcis_portal: :organization}}), do: ~p"/org/api-keys"
-  defp api_keys_path(_socket), do: ~p"/distributor/api-keys"
+  defp api_keys_path(%{assigns: %{epcis_portal: :organization}}),
+    do: ~p"/org/settings?tab=integrations"
+
+  defp api_keys_path(_socket), do: ~p"/distributor/settings?tab=integrations"
 
   defp reload(socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -258,6 +299,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     events =
       organization_id
       |> Outbox.list_events(limit: 200)
+      |> Enum.reject(&(&1.status == "blocked"))
       |> filter_events(socket.assigns.selected_status)
       |> filter_by_search(socket.assigns.search_query)
 
@@ -266,11 +308,22 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     |> assign(:tnt_keys_missing?, tnt_keys_missing?(organization))
     |> assign(:api_keys_path, api_keys_path(socket))
     |> assign(:submission_enabled?, Client.enabled?())
-    |> assign(:queue_halted?, Outbox.halted?(organization_id))
+    |> assign(:queue_halted?, queue_halted?(organization_id))
+    |> assign(:paused_tiers, paused_tiers(organization))
     |> assign(:status_counts, status_counts(organization_id))
     |> assign(:site_names, site_names_by_gln(organization_id))
     |> stream(:events, events, reset: true)
   end
+
+  defp queue_halted?(organization_id) do
+    Enum.any?(["distributor", "facility"], &Outbox.halted?(organization_id, &1))
+  end
+
+  defp paused_tiers(organization),
+    do:
+      organization
+      |> relevant_tiers()
+      |> Enum.filter(&Organizations.epcis_tier_paused?(organization, &1))
 
   defp site_names_by_gln(organization_id) do
     organization_id
@@ -295,16 +348,19 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
   defp status_counts(organization_id) do
     counts = Outbox.count_by_status(organization_id)
 
-    Map.merge(
-      %{
-        "pending" => 0,
-        "blocked" => 0,
-        "accepted" => 0,
-        "warning" => 0,
-        "rejected" => 0,
-        "dead" => 0
-      },
-      counts
+    counts
+    |> Map.take(["pending", "accepted", "warning", "rejected", "dead"])
+    |> then(
+      &Map.merge(
+        %{
+          "pending" => 0,
+          "accepted" => 0,
+          "warning" => 0,
+          "rejected" => 0,
+          "dead" => 0
+        },
+        &1
+      )
     )
   end
 
@@ -327,6 +383,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
         search_query={@search_query}
         submission_enabled?={@submission_enabled?}
         queue_halted?={@queue_halted?}
+        paused_tiers={@paused_tiers}
         tnt_keys_missing?={@tnt_keys_missing?}
         api_keys_path={@api_keys_path}
         streams={@streams}
@@ -357,6 +414,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
         search_query={@search_query}
         submission_enabled?={@submission_enabled?}
         queue_halted?={@queue_halted?}
+        paused_tiers={@paused_tiers}
         tnt_keys_missing?={@tnt_keys_missing?}
         api_keys_path={@api_keys_path}
         streams={@streams}

@@ -3,6 +3,21 @@ defmodule ThamaniDawaWeb.Router do
 
   import ThamaniDawaWeb.UserAuth
 
+  def on_mount({:require_admin_or_capability, capability}, _params, _session, socket) do
+    scope = socket.assigns[:current_scope]
+
+    if ThamaniDawa.Accounts.Scope.admin?(scope) or
+         ThamaniDawa.Authorization.can?(scope, capability) do
+      scope = %{scope | capabilities: MapSet.put(scope.capabilities, capability)}
+      {:cont, Phoenix.Component.assign(socket, :current_scope, scope)}
+    else
+      {:halt,
+       socket
+       |> Phoenix.LiveView.put_flash(:error, "You don't have permission for that action.")
+       |> Phoenix.LiveView.redirect(to: "/")}
+    end
+  end
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -89,6 +104,14 @@ defmodule ThamaniDawaWeb.Router do
     post "/manufacturer/aggregation/shipper-sessions/:id/verify-parent",
          ManufacturerAggregationController,
          :verify_shipper
+
+    delete "/manufacturer/aggregation/shipper-sessions/:id/scans/:serial",
+           ManufacturerAggregationController,
+           :remove_product_scan
+
+    post "/manufacturer/aggregation/shipper-sessions/:id/cancel",
+         ManufacturerAggregationController,
+         :cancel_shipper_session
 
     post "/manufacturer/aggregation/pallet-sessions",
          ManufacturerAggregationController,
@@ -244,18 +267,6 @@ defmodule ThamaniDawaWeb.Router do
       live "/org/dashboard", OrgDashboardLive, :index
       live "/org/earnings", EarningsLive, :index
 
-      live "/org/receiving", DistributorReceivingLive, :org_index
-      live "/org/receiving/new", DistributorReceivingLive, :org_new
-      live "/org/receiving/:id", DistributorGoodsReceiptLive, :org_show
-
-      live "/org/team", TeamLive.Index, :index
-      live "/org/team/new", TeamLive.Index, :new
-      live "/org/team/:id/edit", TeamLive.Index, :edit
-
-      live "/org/mobile-users", OrgMobileUserLive.Index, :index
-      live "/org/mobile-users/new", OrgMobileUserLive.Index, :new
-      live "/org/mobile-users/:id/edit", OrgMobileUserLive.Index, :edit
-
       live "/org/sites", SiteLive.Index, :index
       live "/org/sites/new", SiteLive.Index, :new
       live "/org/sites/:id", SiteLive.Show, :show
@@ -280,20 +291,95 @@ defmodule ThamaniDawaWeb.Router do
       live "/org/requisitions/:id/reject", RequisitionQueueLive.Index, :reject
       live "/org/requisitions/:id/fulfill", RequisitionQueueLive.Index, :fulfill
       live "/org/requisitions/:id", RequisitionQueueLive.Show, :show
+    end
 
+    live_session :organization_receiving,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :dist_view}}
+      ] do
+      live "/org/receiving", DistributorReceivingLive, :org_index
+      live "/org/receiving/new", DistributorReceivingLive, :org_new
+      live "/org/receiving/:id", DistributorGoodsReceiptLive, :org_show
+    end
+
+    live_session :organization_team,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :org_team_view}}
+      ] do
+      live "/org/team", TeamLive.Index, :index
+    end
+
+    live_session :organization_team_manage,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :org_roles_manage}}
+      ] do
+      live "/org/team/new", TeamLive.Index, :new
+      live "/org/team/:id/edit", TeamLive.Index, :edit
+      live "/org/mobile-users", OrgMobileUserLive.Index, :index
+      live "/org/mobile-users/new", OrgMobileUserLive.Index, :new
+      live "/org/mobile-users/:id/edit", OrgMobileUserLive.Index, :edit
+    end
+
+    live_session :organization_stock_takes,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :dist_stock_take}}
+      ] do
       live "/org/stock-takes", StockTakeQueueLive.Index, :index
       live "/org/stock-takes/:id/approve", StockTakeQueueLive.Index, :approve
       live "/org/stock-takes/:id/reject", StockTakeQueueLive.Index, :reject
       live "/org/stock-takes/:id", StockTakeQueueLive.Show, :show
+    end
 
+    live_session :organization_disposals,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_view}}
+      ] do
       live "/org/disposals", InventoryDisposalQueueLive.Index, :index
       live "/org/disposals/:id/approve", InventoryDisposalQueueLive.Index, :approve
       live "/org/disposals/:id/reject", InventoryDisposalQueueLive.Index, :reject
       live "/org/disposals/:id", InventoryDisposalQueueLive.Show, :show
       live "/org/billing", SerialisationBalanceLive, :organization
-      live "/org/api-keys", ApiKeysLive, :index
-      live "/org/epcis", DistributorEpcisLive, :index
+    end
+
+    live_session :organization_integrations,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
+      ] do
+      live "/onboarding/api-keys", OnboardingKeysLive, :index
+      live "/org/api-keys", OnboardingKeysLive, :index
       live "/org/settings", OrganizationSettingsLive, :index
+    end
+
+    live_session :organization_epcis,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_view}}
+      ] do
+      live "/org/epcis", DistributorEpcisLive, :index
+    end
+
+    live_session :roles,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_admin},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_roles_manage}}
+      ] do
+      live "/org/roles", RolesLive.Index, :index
+      live "/org/roles/new", RolesLive.Index, :new
+      live "/org/roles/:id/edit", RolesLive.Index, :edit
     end
 
     live_session :platform, on_mount: [{ThamaniDawaWeb.UserAuth, :require_superadmin}] do
@@ -397,7 +483,10 @@ defmodule ThamaniDawaWeb.Router do
     end
 
     live_session :distributor,
-      on_mount: [{ThamaniDawaWeb.UserAuth, :require_distributor_access}] do
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_view}}
+      ] do
       live "/distributor", DistributorDashboardLive, :index
 
       live "/distributor/orders", DistributorShipmentLive.Index, :orders
@@ -441,26 +530,47 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/customer-returns/:id", DistributorCustomerReturnLive.Index, :show
     end
 
-    # Admin-only within the distributor portal — "admin manages, distributor
-    # staff only do specific things" (§ role separation). A non-admin
-    # distributor user is bounced back to `/distributor`, not logged out.
-    live_session :distributor_admin,
-      on_mount: [{ThamaniDawaWeb.UserAuth, :require_distributor_admin_access}] do
-      # Serialisation balance, view only: plans and purchases are on GS1 Kenya.
+    live_session :distributor_billing,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_billing}}
+      ] do
       live "/distributor/billing", SerialisationBalanceLive, :distributor
       live "/distributor/billing/invoices/:id", DistributorBillingLive.Invoice, :show
+    end
 
+    live_session :distributor_team,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_team_manage}}
+      ] do
       live "/distributor/mobile-users", DistributorMobileUserLive.Index, :index
       live "/distributor/mobile-users/new", DistributorMobileUserLive.Index, :new
       live "/distributor/mobile-users/:id/edit", DistributorMobileUserLive.Index, :edit
+    end
 
-      live "/distributor/api-keys", ApiKeysLive, :index
+    live_session :distributor_integrations,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
+      ] do
+      live "/distributor/api-keys", OnboardingKeysLive, :index
       live "/distributor/settings", OrganizationSettingsLive, :index
+    end
+
+    live_session :distributor_epcis,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_admin_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_view}}
+      ] do
       live "/distributor/epcis", DistributorEpcisLive, :index
     end
 
     live_session :manufacturer,
-      on_mount: [{ThamaniDawaWeb.UserAuth, :require_manufacturer_access}] do
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :mfg_view}}
+      ] do
       live "/manufacturer", ManufacturerDashboardLive, :index
 
       live "/manufacturer/products", ManufacturerProductLive.Index, :index
@@ -473,21 +583,29 @@ defmodule ThamaniDawaWeb.Router do
            :new_serial
 
       live "/manufacturer/products/:gtin/ssccs", ManufacturerProductLive.Ssccs, :index
-      live "/manufacturer/products/:id/sscc", ManufacturerProductLive.Show, :create_sscc
       live "/manufacturer/products/:id", ManufacturerProductLive.Show, :show
 
       live "/manufacturer/inventory", ManufacturerInventoryLive, :index
+      live "/manufacturer/batches/:id", ManufacturerBatchLive.Show, :show
+      live "/manufacturer/batches/:id/declare/:kind", ManufacturerBatchLive.Declare, :new
+      live "/manufacturer/batches/:id/pack", ManufacturerBatchLive.Pack, :show
       live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
       live "/manufacturer/shipments/new", ManufacturerShipmentLive.Form, :new
-      live "/manufacturer/shipments/create", ManufacturerShipmentLive.Index, :new
+      live "/manufacturer/shipments/create", ManufacturerShipmentLive.Form, :create
 
-      live "/manufacturer/shipments/packed/:id", ManufacturerShipmentLive.Show, :show
+      live "/manufacturer/shipments/packed/:id", ManufacturerShipmentLive.Show, :packed
+
+      live "/manufacturer/shipments/legacy/:id", ManufacturerShipmentLive.Review, :show
 
       live "/manufacturer/shipments/:id/packing-list",
-           ManufacturerShipmentLive.Review,
+           ManufacturerShipmentLive.Show,
            :packing_list
 
-      live "/manufacturer/shipments/:id", ManufacturerShipmentLive.Review, :show
+      live "/manufacturer/shipments/:id/delivery-note",
+           ManufacturerShipmentLive.Show,
+           :delivery_note
+
+      live "/manufacturer/shipments/:id", ManufacturerShipmentLive.Show, :show
 
       live "/manufacturer/aggregations", ManufacturerAggregationLive.Dashboard, :index
 
@@ -513,17 +631,33 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/manufacturer/sscc/:id/serials", ManufacturerSsccLive.Serials, :show
       live "/manufacturer/sscc/:id/label", ManufacturerSsccLive.Serials, :label
+    end
+
+    live_session :manufacturer_epcis,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_view}}
+      ] do
       live "/manufacturer/epcis", ManufacturerEpcisLive, :index
     end
 
-    live_session :manufacturer_admin,
-      on_mount: [{ThamaniDawaWeb.UserAuth, :require_manufacturer_admin_access}] do
+    live_session :manufacturer_team,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_team_manage}}
+      ] do
       live "/manufacturer/mobile-users", ManufacturerMobileUserLive.Index, :index
       live "/manufacturer/mobile-users/new", ManufacturerMobileUserLive.Index, :new
       live "/manufacturer/mobile-users/:id/edit", ManufacturerMobileUserLive.Index, :edit
+    end
 
+    live_session :manufacturer_integrations,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
+      ] do
       live "/manufacturer/billing", SerialisationBalanceLive, :manufacturer
-      live "/manufacturer/api-keys", ApiKeysLive, :index
+      live "/manufacturer/api-keys", OnboardingKeysLive, :index
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end
   end

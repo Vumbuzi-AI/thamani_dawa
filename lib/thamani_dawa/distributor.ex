@@ -45,7 +45,9 @@ defmodule ThamaniDawa.Distributor do
 
   import Ecto.Query, warn: false
 
+  alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Accounts.UserNotifier
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Batches.Batch
 
@@ -67,9 +69,91 @@ defmodule ThamaniDawa.Distributor do
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Repo
 
-  @page_size 20
+  @doc false
+  def create_mobile_user(%Scope{} = scope, organization_id, attrs)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :org_team_manage) do
+      create_mobile_user(organization_id, attrs)
+    end
+  end
 
-  ## PubSub
+  @doc false
+  def update_mobile_user(%Scope{} = scope, %MobileUser{} = mobile_user, attrs)
+      when scope.organization_id == mobile_user.organization_id do
+    with :ok <- Authorization.authorize(scope, :org_team_manage) do
+      update_mobile_user(mobile_user, attrs)
+    end
+  end
+
+  @doc false
+  def resend_mobile_user_pin(%Scope{} = scope, %MobileUser{} = mobile_user)
+      when scope.organization_id == mobile_user.organization_id do
+    with :ok <- Authorization.authorize(scope, :org_team_manage) do
+      resend_mobile_user_pin(mobile_user)
+    end
+  end
+
+  @doc false
+  def set_mobile_user_active(%Scope{} = scope, %MobileUser{} = mobile_user, active)
+      when scope.organization_id == mobile_user.organization_id and is_boolean(active) do
+    with :ok <- Authorization.authorize(scope, :org_team_manage) do
+      set_mobile_user_active(mobile_user, active)
+    end
+  end
+
+  @doc false
+  def create_shipment(%Scope{} = scope, organization_id, user, attrs, participant_tier)
+      when scope.organization_id == organization_id and
+             participant_tier in ["distributor", "manufacturer"] do
+    capability =
+      if participant_tier == "manufacturer",
+        do: :mfg_shipment_prepare,
+        else: :dist_shipment_prepare
+
+    with :ok <- Authorization.authorize(scope, capability) do
+      create_shipment(organization_id, user, attrs, participant_tier)
+    end
+  end
+
+  @doc false
+  def approve_shipment(%Scope{} = scope, organization_id, user, id)
+      when scope.organization_id == organization_id do
+    capability =
+      if :manufacturer in scope.operating_models,
+        do: :mfg_shipment_dispatch,
+        else: :dist_shipment_dispatch
+
+    with :ok <- Authorization.authorize(scope, capability) do
+      approve_shipment(organization_id, user, id)
+    end
+  end
+
+  @doc false
+  def update_shipment(%Scope{} = scope, organization_id, user, %Shipment{} = shipment, attrs)
+      when scope.organization_id == organization_id and
+             shipment.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      update_shipment(organization_id, user, shipment, attrs)
+    end
+  end
+
+  @doc false
+  def reject_shipment(%Scope{} = scope, organization_id, user, id, reason)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      reject_shipment(organization_id, user, id, reason)
+    end
+  end
+
+  @doc false
+  def remove_item(%Scope{} = scope, organization_id, user, shipment_id, item_id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      remove_item(organization_id, user, shipment_id, item_id)
+    end
+  end
+
+  @page_size 20
 
   @doc "PubSub topic for an organization's shipment updates."
   def topic(organization_id), do: "distributor_shipments:#{organization_id}"
@@ -84,8 +168,6 @@ defmodule ThamaniDawa.Distributor do
       {:distributor_shipment, event, shipment.id}
     )
   end
-
-  ## Mobile users
 
   def list_mobile_users(organization_id) do
     Repo.all(
@@ -121,9 +203,22 @@ defmodule ThamaniDawa.Distributor do
   end
 
   def update_mobile_user(%MobileUser{} = mobile_user, attrs) do
-    mobile_user
-    |> MobileUser.changeset(attrs)
-    |> Repo.audited_update()
+    changeset = MobileUser.changeset(mobile_user, attrs)
+    previous_capabilities = mobile_user.capabilities
+
+    with {:ok, updated} <- Repo.audited_update(changeset) do
+      if Ecto.Changeset.get_change(changeset, :capabilities) != nil do
+        MobileAuth.revoke_sessions(updated)
+
+        Authorization.audit_mobile_capabilities(
+          updated,
+          previous_capabilities,
+          updated.capabilities
+        )
+      end
+
+      {:ok, updated}
+    end
   end
 
   @doc """
@@ -175,8 +270,6 @@ defmodule ThamaniDawa.Distributor do
 
   defp pin_notifier,
     do: Application.get_env(:thamani_dawa, :distributor_pin_notifier, UserNotifier)
-
-  ## Shipments — portal
 
   @doc "Approved shipments this organization can reference, newest first."
   def list_approved_shipments(organization_id) do
@@ -243,7 +336,7 @@ defmodule ThamaniDawa.Distributor do
     if glns == [] do
       %{}
     else
-      counts =
+      count_rows =
         Repo.all(
           from s in Shipment,
             where: s.organization_id == ^organization_id and s.destination_gln in ^glns,
@@ -256,9 +349,10 @@ defmodule ThamaniDawa.Distributor do
                  last_order_at: max(s.inserted_at)
                }}
         )
-        |> Map.new()
 
-      last_shipments =
+      counts = Map.new(count_rows)
+
+      shipment_rows =
         Repo.all(
           from s in Shipment,
             where:
@@ -269,7 +363,8 @@ defmodule ThamaniDawa.Distributor do
             select:
               {s.destination_gln, %{id: s.id, reference: s.reference, approved_at: s.approved_at}}
         )
-        |> Map.new()
+
+      last_shipments = Map.new(shipment_rows)
 
       Map.new(glns, fn gln ->
         base = Map.get(counts, gln, %{open_orders: 0, order_count: 0, last_order_at: nil})
@@ -375,7 +470,6 @@ defmodule ThamaniDawa.Distributor do
 
   defp filter_approved_to(query, _date), do: query
 
-  # Midnight EAT (UTC+3) for a calendar day, as a UTC timestamp.
   defp eat_day_start(date),
     do: date |> DateTime.new!(~T[00:00:00], "Etc/UTC") |> DateTime.add(-3 * 3600)
 
@@ -588,8 +682,6 @@ defmodule ThamaniDawa.Distributor do
 
     "SHP-" <> suffix
   end
-
-  ## Shipments — mobile
 
   @doc "The mobile user's own shipments (any status), newest first, paginated."
   def list_shipments_for_mobile_user(mobile_user, page \\ 1)
@@ -1154,8 +1246,6 @@ defmodule ThamaniDawa.Distributor do
     tap_broadcast(result, "reopened")
   end
 
-  ## Review — portal
-
   @doc """
   Validates a shipment (preloaded with shippers and items) for submission
   or approval. Returns a list of `%{code:, message:}` problems; empty means
@@ -1247,19 +1337,10 @@ defmodule ThamaniDawa.Distributor do
     result =
       Repo.transaction(fn ->
         shipment = lock_shipment!(organization_id, id)
-
-        case shipment.status do
-          "approved" -> Repo.rollback({:already_approved, shipment})
-          "submitted" -> :ok
-          status -> Repo.rollback({:invalid_state, status})
-        end
+        ensure_approvable!(shipment)
 
         shipment = preload_shipment(shipment)
-
-        case validate_shipment(shipment) do
-          [] -> :ok
-          problems -> Repo.rollback({:invalid, problems})
-        end
+        ensure_shipment_valid!(shipment)
 
         ensure_reserved!(shipment)
         issue_ssccs!(shipment)
@@ -1276,13 +1357,36 @@ defmodule ThamaniDawa.Distributor do
           |> Repo.audited_update!()
 
         log_event!(shipment, "approved", user: user)
-        ThamaniDawa.Epcis.record_shipment_approval(shipment)
-        shipment
+
+        finish_shipment_approval(shipment)
       end)
 
     case result do
       {:error, {:already_approved, shipment}} -> {:already_approved, shipment}
       result -> tap_broadcast(result, "approved")
+    end
+  end
+
+  defp ensure_approvable!(shipment) do
+    case shipment.status do
+      "approved" -> Repo.rollback({:already_approved, shipment})
+      "submitted" -> :ok
+      status -> Repo.rollback({:invalid_state, status})
+    end
+  end
+
+  defp ensure_shipment_valid!(shipment) do
+    case validate_shipment(shipment) do
+      [] -> :ok
+      problems -> Repo.rollback({:invalid, problems})
+    end
+  end
+
+  defp finish_shipment_approval(shipment) do
+    case ThamaniDawa.Epcis.record_shipment_approval(shipment) do
+      {:ok, _events} -> shipment
+      {:error, reason} -> Repo.rollback(reason)
+      other -> Repo.rollback(other)
     end
   end
 
@@ -1298,26 +1402,26 @@ defmodule ThamaniDawa.Distributor do
       timestamp = now()
       api_token = ThamaniDawa.Organizations.gs1_api_key(shipment.organization_id)
 
-      Enum.each(shipment.shippers, fn shipper ->
-        case MemberApi.create_sscc(sscc_request(shipment, shipper), api_token: api_token) do
-          {:ok, sscc} ->
-            shipper
-            |> Ecto.Changeset.change(
-              Map.merge(shipper_contents(shipper), %{sscc: sscc, sscc_assigned_at: timestamp})
-            )
-            |> Repo.audited_update!()
-
-          {:error, reason} ->
-            Repo.rollback({:gs1, reason})
-        end
-      end)
+      Enum.each(shipment.shippers, &assign_sscc!(shipment, &1, api_token, timestamp))
     else
       {:error, {:billing, _reason} = error} -> Repo.rollback(error)
     end
   end
 
-  # The member API stores batch_info and later resolves serials from it.
-  # One row per GTIN/batch/dates so a mixed case does not repeat a batch.
+  defp assign_sscc!(shipment, shipper, api_token, timestamp) do
+    case MemberApi.create_sscc(sscc_request(shipment, shipper), api_token: api_token) do
+      {:ok, sscc} ->
+        shipper
+        |> Ecto.Changeset.change(
+          Map.merge(shipper_contents(shipper), %{sscc: sscc, sscc_assigned_at: timestamp})
+        )
+        |> Repo.audited_update!()
+
+      {:error, reason} ->
+        Repo.rollback({:gs1, reason})
+    end
+  end
+
   defp sscc_request(shipment, %Shipper{items: items} = shipper) do
     batch_info =
       items
@@ -1399,29 +1503,35 @@ defmodule ThamaniDawa.Distributor do
     gtin = product["gtin"]
     name = product["name"]
 
-    Enum.flat_map(product["batches"] || [], fn batch ->
-      production_date = parse_date(batch["production_date"])
-      expiry_date = parse_date(batch["expiry_date"])
+    Enum.flat_map(product["batches"] || [], &content_batch_items(&1, gtin, name))
+  end
 
-      Enum.flat_map(batch["serials"] || [], fn serial ->
-        case serial["serial"] do
-          value when is_binary(value) and value != "" ->
-            [
-              %{
-                gtin: gtin,
-                batch: batch["batch"],
-                production_date: production_date,
-                expiry_date: expiry_date,
-                serial: value,
-                product_name: name
-              }
-            ]
+  defp content_batch_items(batch, gtin, name) do
+    production_date = parse_date(batch["production_date"])
+    expiry_date = parse_date(batch["expiry_date"])
 
-          _ ->
-            []
-        end
-      end)
+    Enum.flat_map(batch["serials"] || [], fn serial ->
+      content_serial_item(serial, gtin, batch["batch"], production_date, expiry_date, name)
     end)
+  end
+
+  defp content_serial_item(serial, gtin, batch, production_date, expiry_date, name) do
+    case serial["serial"] do
+      value when is_binary(value) and value != "" ->
+        [
+          %{
+            gtin: gtin,
+            batch: batch,
+            production_date: production_date,
+            expiry_date: expiry_date,
+            serial: value,
+            product_name: name
+          }
+        ]
+
+      _ ->
+        []
+    end
   end
 
   defp address_line(address, company) do
@@ -1601,8 +1711,6 @@ defmodule ThamaniDawa.Distributor do
 
     tap_broadcast(result, "updated")
   end
-
-  ## Helpers
 
   defp edit_draft(%MobileUser{} = mobile_user, shipment_id, fun) do
     Repo.transaction(fn ->

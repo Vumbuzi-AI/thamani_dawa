@@ -4,6 +4,8 @@ defmodule ThamaniDawa.AccountsFixtures do
   """
 
   alias ThamaniDawa.Accounts
+  alias ThamaniDawa.Authorization.{Catalog, OrgRole, UserOrgRole}
+  alias ThamaniDawa.Organizations
   alias ThamaniDawa.OrganizationsFixtures
   alias ThamaniDawa.Repo
 
@@ -86,7 +88,49 @@ defmodule ThamaniDawa.AccountsFixtures do
         accepted_legal_terms: true
       })
 
+    assign_legacy_capabilities(user)
     user
+  end
+
+  def assign_legacy_capabilities(%Accounts.User{id: user_id, organization_id: org_id} = user) do
+    organization = Organizations.get_organization!(org_id)
+
+    preset =
+      if :admin in user.roles or :superadmin in user.roles,
+        do: :organization_admin,
+        else: :operator_legacy
+
+    role = find_or_create_preset_role(org_id, preset, organization.operating_models)
+
+    %UserOrgRole{}
+    |> UserOrgRole.changeset(%{user_id: user_id, org_role_id: role.id})
+    |> Ecto.Changeset.put_change(:organization_id, org_id)
+    |> Repo.insert(on_conflict: :nothing)
+
+    :ok
+  end
+
+  def find_or_create_preset_role(organization_id, preset, models) do
+    name = Catalog.preset_label(preset)
+
+    case Repo.get_by(OrgRole, organization_id: organization_id, name: name) do
+      nil ->
+        %OrgRole{}
+        |> OrgRole.changeset(%{
+          name: name,
+          preset_key: Atom.to_string(preset),
+          capabilities:
+            preset
+            |> Catalog.preset_capabilities(models)
+            |> Enum.map(&Catalog.key_string/1)
+        })
+        |> Ecto.Changeset.put_change(:organization_id, organization_id)
+        |> Ecto.Changeset.put_change(:protected, preset == :organization_admin)
+        |> Repo.insert!()
+
+      role ->
+        role
+    end
   end
 
   defp roles_for(:pharma_lab), do: [:pharmacist, :lab_technician]

@@ -10,6 +10,8 @@ defmodule ThamaniDawa.EpcisTest do
   alias ThamaniDawa.Epcis.OutboxEvent
   alias ThamaniDawa.Epcis.Urn
   alias ThamaniDawa.GoodsReceipts
+  alias ThamaniDawa.ManufacturerFixtures
+  alias ThamaniDawa.Manufacturing.Batch
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.OrganizationsFixtures
   alias ThamaniDawa.PatientVisitsFixtures
@@ -68,8 +70,8 @@ defmodule ThamaniDawa.EpcisTest do
       assert transaction =~ receipt.number
     end
 
-    test "a receipt with no scanned SSCC is blocked, not reported class-level", ctx do
-      assert {:ok, _receipt} =
+    test "a receipt with no scanned SSCC rolls back instead of creating a blocked event", ctx do
+      assert {:error, {:epcis_unbuildable, :empty_event}} =
                GoodsReceipts.receive_delivery(
                  ctx.organization.id,
                  ctx.user.id,
@@ -77,10 +79,8 @@ defmodule ThamaniDawa.EpcisTest do
                  Ecto.UUID.generate()
                )
 
-      assert Outbox.pending_for_organization(ctx.organization.id) == []
-
-      assert [%OutboxEvent{status: "blocked"} = event] = Outbox.list_events(ctx.organization.id)
-      assert event.blocked_reason =~ "inbound SSCC"
+      assert Repo.all(ThamaniDawa.GoodsReceipts.GoodsReceipt) == []
+      assert Outbox.list_events(ctx.organization.id) == []
     end
 
     test "a scanned inbound SSCC lands in the receiving event's epcList", ctx do
@@ -139,7 +139,7 @@ defmodule ThamaniDawa.EpcisTest do
       assert length(Outbox.pending_for_organization(ctx.organization.id)) == 1
     end
 
-    test "an org without a GS1 prefix gets a blocked event, not a pending one" do
+    test "an org without a GS1 prefix rolls back instead of creating a blocked event" do
       organization = OrganizationsFixtures.organization_fixture()
       user = AccountsFixtures.user_fixture(%{organization_id: organization.id})
 
@@ -154,7 +154,7 @@ defmodule ThamaniDawa.EpcisTest do
 
       ctx = %{warehouse: warehouse, supplier: supplier, product: product}
 
-      assert {:ok, _receipt} =
+      assert {:error, :missing_gs1_company_prefix} =
                GoodsReceipts.receive_delivery(
                  organization.id,
                  user.id,
@@ -162,10 +162,8 @@ defmodule ThamaniDawa.EpcisTest do
                  Ecto.UUID.generate()
                )
 
-      assert Outbox.pending_for_organization(organization.id) == []
-
-      assert [%OutboxEvent{status: "blocked"} = event] = Outbox.list_events(organization.id)
-      assert event.blocked_reason =~ "GS1 company prefix"
+      assert Repo.all(ThamaniDawa.GoodsReceipts.GoodsReceipt) == []
+      assert Outbox.list_events(organization.id) == []
     end
   end
 
@@ -215,6 +213,30 @@ defmodule ThamaniDawa.EpcisTest do
                shipping.payload["bizTransactionList"]
 
       assert transaction =~ approved.order_number
+    end
+
+    test "a shipment without a destination GLN returns a build error and enqueues nothing", ctx do
+      shipment =
+        ctx.shipment
+        |> Ecto.Changeset.change(destination_gln: "")
+        |> Repo.update!()
+
+      assert {:error, {:destination_gln, :missing}} =
+               Epcis.record_shipment_approval(shipment)
+
+      assert Outbox.list_events(ctx.organization.id) == []
+    end
+
+    test "an unbuildable approval rolls the shipment back", ctx do
+      ctx.organization.id
+      |> Organizations.list_gs1_prefixes()
+      |> Enum.each(&Organizations.delete_gs1_prefix/1)
+
+      assert {:error, :missing_gs1_company_prefix} =
+               Distributor.approve_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+
+      assert Repo.reload!(ctx.shipment).status == "submitted"
+      assert Outbox.list_events(ctx.organization.id) == []
     end
 
     test "every pending event carries a unique urn:uuid eventID", ctx do
@@ -513,6 +535,115 @@ defmodule ThamaniDawa.EpcisTest do
     end
   end
 
+  describe "manufacturer recorder failures and batch attribution" do
+    setup do
+      organization =
+        ManufacturerFixtures.manufacturer_organization_fixture()
+        |> Ecto.Changeset.change(gln: ThamaniDawa.Gln.generate!())
+        |> Repo.update!()
+
+      product = ManufacturerFixtures.manufacturer_product_fixture(organization.id)
+
+      %{organization: organization, product: product}
+    end
+
+    test "a commission build failure rolls back the caller transaction", ctx do
+      ctx.organization.id
+      |> Organizations.list_gs1_prefixes()
+      |> Enum.each(&Organizations.delete_gs1_prefix/1)
+
+      assert {:error, :missing_gs1_company_prefix} =
+               Repo.transaction(fn ->
+                 batch =
+                   ManufacturerFixtures.manufacturer_batch_fixture(
+                     ctx.organization.id,
+                     ctx.product.id,
+                     %{batch_no: "LOT-ROLLBACK"}
+                   )
+
+                 case Epcis.record_manufacturer_commission(
+                        ctx.organization.id,
+                        ctx.product,
+                        batch,
+                        ["SER-ROLLBACK"]
+                      ) do
+                   {:ok, event} -> event
+                   {:error, reason} -> Repo.rollback(reason)
+                   other -> Repo.rollback(other)
+                 end
+               end)
+
+      assert Repo.get_by(Batch, organization_id: ctx.organization.id, batch_no: "LOT-ROLLBACK") ==
+               nil
+
+      assert Outbox.list_events(ctx.organization.id) == []
+    end
+
+    test "a damage event uses declared_at and carries its batch id", ctx do
+      batch =
+        ManufacturerFixtures.manufacturer_batch_fixture(ctx.organization.id, ctx.product.id, %{
+          batch_no: "LOT-DAMAGE"
+        })
+
+      declared_at = ~U[2026-11-20 09:15:00Z]
+
+      declaration = %ThamaniDawa.Manufacturing.SerialDeclaration{
+        id: 987_654,
+        declared_at: declared_at
+      }
+
+      assert {:ok, event} =
+               Epcis.record_manufacturer_damage(
+                 ctx.organization.id,
+                 ctx.product,
+                 batch,
+                 declaration,
+                 ["SER-1001", "SER-1002"],
+                 ctx.organization.gln
+               )
+
+      assert event.event_type == "damaged"
+      assert event.participant_tier == "manufacturer"
+      assert event.source_type == "manufacturer_serial_declaration"
+      assert event.source_id == declaration.id
+      assert event.manufacturer_batch_id == batch.id
+      assert event.occurred_at == declared_at
+
+      assert event.payload["bizStep"] == "inspecting"
+      assert event.payload["disposition"] == "damaged"
+      assert event.payload["action"] == "OBSERVE"
+      assert length(event.payload["epcList"]) == 2
+
+      assert [^event] = Outbox.list_events_for_batch(ctx.organization.id, batch.id)
+    end
+
+    test "a shipper packing event carries its batch id", ctx do
+      shipper =
+        ManufacturerFixtures.pallet_ready_shipper_fixture(ctx.organization.id,
+          batch: "LOT-PACK-BATCH"
+        )
+
+      batch =
+        Repo.get_by!(Batch,
+          organization_id: ctx.organization.id,
+          batch_no: "LOT-PACK-BATCH"
+        )
+
+      assert {:ok, event} =
+               Epcis.record_manufacturer_pack(
+                 ctx.organization.id,
+                 ctx.product,
+                 shipper,
+                 [batch]
+               )
+
+      assert event.event_type == "packing"
+      assert event.participant_tier == "manufacturer"
+      assert event.manufacturer_batch_id == batch.id
+      assert [^event] = Outbox.list_events_for_batch(ctx.organization.id, batch.id)
+    end
+  end
+
   describe "declare_error/3 on a stored event" do
     setup do
       organization = DistributorFixtures.distributor_organization_fixture()
@@ -673,7 +804,6 @@ defmodule ThamaniDawa.EpcisTest do
                  ctx.user.id
                )
 
-      # Full disaggregation: the two groups plus an auto-remainder carton.
       assert [_a, _b, remainder] = children
       assert remainder.quantity == 20
       assert Enum.all?(children, &(&1.goods_receipt_id == receipt.id))
@@ -691,7 +821,6 @@ defmodule ThamaniDawa.EpcisTest do
       assert unpack.payload["bizStep"] == "unpacking"
       assert unpack.payload["parentID"] == "urn:epc:id:sscc:0614141.0123456789"
       refute Map.has_key?(unpack.payload, "childEPCs")
-      # The unpack now covers the whole parent, not just the peeled-off units.
       assert [%{"quantity" => 60}] = unpack.payload["quantityList"]
 
       packs = [pack_a, pack_b, pack_c]
@@ -742,7 +871,6 @@ defmodule ThamaniDawa.EpcisTest do
           "serials" => ["SN1", "SN2", "SN3"]
         })
 
-      # The remainder carton (SN3) is auto-created, so the whole case is unpacked.
       assert {:ok, [child, _remainder]} =
                Batches.break_into_mini_ssccs(
                  batch,
@@ -790,12 +918,11 @@ defmodule ThamaniDawa.EpcisTest do
                  user.id
                )
 
-      # Two groups plus the auto-remainder carton.
       assert length(children) == 3
 
       events = Outbox.pending_for_organization(organization.id)
-      assert Enum.count(events, &(&1.event_type == "unpacking")) == 0
-      assert Enum.count(events, &(&1.event_type == "decommissioning")) == 0
+      refute Enum.any?(events, &(&1.event_type == "unpacking"))
+      refute Enum.any?(events, &(&1.event_type == "decommissioning"))
       packs = Enum.filter(events, &(&1.event_type == "packing"))
       assert length(packs) == 3
       assert Enum.map(packs, & &1.source_id) == Enum.map(children, & &1.id)
@@ -893,10 +1020,8 @@ defmodule ThamaniDawa.EpcisTest do
 
       assert length(unpacks) == 1
       assert length(decommissions) == 1
-      # carton + remainder per line, two lines → 4 child units packed.
       assert length(packs) == 4
 
-      # The single unpack covers both products in its quantityList.
       assert length(hd(unpacks).payload["quantityList"]) == 2
       assert hd(decommissions).payload["epcList"] == ["urn:epc:id:sscc:0614141.0123456789"]
       assert hd(decommissions).source_type == "logistic_unit"

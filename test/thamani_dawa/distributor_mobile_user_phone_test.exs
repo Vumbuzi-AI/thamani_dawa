@@ -4,6 +4,7 @@ defmodule ThamaniDawa.DistributorMobileUserPhoneTest do
   import ThamaniDawa.DistributorFixtures,
     only: [distributor_organization_fixture: 0, mobile_user_fixture: 1]
 
+  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor
 
   describe "mobile user phone validation" do
@@ -14,7 +15,8 @@ defmodule ThamaniDawa.DistributorMobileUserPhoneTest do
             name: "Packer",
             username: "packer",
             email: "packer@example.com",
-            phone: unquote(phone)
+            phone: unquote(phone),
+            capabilities: packer_capabilities()
           })
 
         assert changeset.valid?
@@ -27,7 +29,8 @@ defmodule ThamaniDawa.DistributorMobileUserPhoneTest do
           name: "Packer",
           username: "packer",
           email: "packer@example.com",
-          phone: "12345678n"
+          phone: "12345678n",
+          capabilities: packer_capabilities()
         })
 
       assert "Enter a phone number using digits, spaces, hyphens, parentheses, and an optional leading +" in errors_on(
@@ -41,7 +44,8 @@ defmodule ThamaniDawa.DistributorMobileUserPhoneTest do
           name: "Packer",
           username: "packer",
           email: "packer@example.com",
-          phone: ""
+          phone: "",
+          capabilities: packer_capabilities()
         })
 
       assert changeset.valid?
@@ -58,5 +62,10 @@ defmodule ThamaniDawa.DistributorMobileUserPhoneTest do
                changeset
              ).phone
     end
+  end
+
+  defp packer_capabilities do
+    presets = Catalog.preset_capabilities(:packer_full)
+    Enum.map(presets, &Catalog.key_string/1)
   end
 end

@@ -24,6 +24,8 @@ defmodule ThamaniDawaWeb.GlnSearchField do
       |> assign_new(:selected, fn -> assigns[:selected] end)
       |> assign_new(:results, fn -> [] end)
       |> assign_new(:status, fn -> :idle end)
+      |> assign_new(:open?, fn -> false end)
+      |> assign_new(:extra_results, fn -> [] end)
 
     {:ok, assign_new(socket, :query, fn -> label_for(socket.assigns.selected) end)}
   end
@@ -32,19 +34,29 @@ defmodule ThamaniDawaWeb.GlnSearchField do
     query = String.trim(query)
     if socket.assigns.selected, do: notify(socket, nil)
 
-    socket = assign(socket, query: query, results: [], selected: nil)
+    socket = assign(socket, query: query, results: [], selected: nil, open?: true)
 
     if String.length(query) < 2 do
       {:noreply, assign(socket, :status, :idle)}
     else
       api_token = socket.assigns.api_token
+      extra_results = socket.assigns.extra_results
 
       {:noreply,
        socket
        |> assign(:status, :searching)
-       |> start_async(:search, fn -> {query, GlnLookup.search_destination(api_token, query)} end)}
+       |> start_async(:search, fn ->
+         {query,
+          merge_results(extra_results, query, GlnLookup.search_destination(api_token, query))}
+       end)}
     end
   end
+
+  def handle_event("dismiss", _params, socket),
+    do: {:noreply, assign(socket, :open?, false)}
+
+  def handle_event("reopen", _params, socket),
+    do: {:noreply, assign(socket, :open?, true)}
 
   def handle_event("select", %{"gln" => gln}, socket) do
     case Enum.find(socket.assigns.results, &(&1.gln == gln)) do
@@ -70,30 +82,61 @@ defmodule ThamaniDawaWeb.GlnSearchField do
 
   defp notify(socket, party), do: send(self(), {:gln_selected, socket.assigns.id, party})
 
+  defp merge_results(extra_results, query, {:ok, directory_results}) do
+    term = String.downcase(query)
+
+    local =
+      Enum.filter(extra_results, fn party ->
+        [party.gln, party.company, party.address]
+        |> Enum.reject(&is_nil/1)
+        |> Enum.any?(fn value -> String.contains?(String.downcase(value), term) end)
+      end)
+
+    (local ++ directory_results)
+    |> Enum.uniq_by(& &1.gln)
+    |> Enum.take(25)
+    |> then(&{:ok, &1})
+  end
+
+  defp merge_results(_extra_results, _query, result), do: result
+
   defp label_for(nil), do: ""
-  defp label_for(party), do: "#{party.gln} · #{party.company}"
+  defp label_for(party), do: "#{party_gln(party)} · #{party.company}"
+
+  defp party_gln(nil), do: nil
+  defp party_gln(party), do: Map.get(party, :gln) || Map.get(party, :owning_party_gln)
 
   def render(assigns) do
+    assigns = assign(assigns, :showing?, assigns.open? and assigns.results != [])
+
     ~H"""
     <div id={@id} class="space-y-2">
       <label for={"#{@id}-input"} class="thamani-label">
         {@label}<span :if={@required} aria-hidden="true" class="ml-0.5 text-red-700">*</span>
       </label>
-      <input type="hidden" name={@name} value={@selected && @selected.gln} />
-      <div class="relative">
+      <input type="text" class="hidden" name={@name} value={party_gln(@selected)} />
+      <div
+        id={"#{@id}-combobox"}
+        class="relative"
+        phx-click-away={@showing? && "dismiss"}
+        phx-window-keydown={@showing? && "dismiss"}
+        phx-key="escape"
+        phx-target={@myself}
+      >
         <input
           id={"#{@id}-input"}
           type="search"
           value={@query}
           phx-keyup="search"
           phx-debounce="300"
+          phx-focus="reopen"
           phx-target={@myself}
           autocomplete="off"
           placeholder="Search the GS1 directory by GLN, company, or address"
           class="thamani-input w-full"
         />
         <div
-          :if={@results != []}
+          :if={@showing?}
           id={"#{@id}-results"}
           role="listbox"
           class="absolute z-[70] mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-thamani-stone bg-td-surface py-1 shadow-lg"

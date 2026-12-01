@@ -13,8 +13,8 @@ defmodule ThamaniDawa.Epcis.OutboxEvent do
   Statuses:
 
     * `"pending"` — queued, not yet accepted by the Hub
-    * `"blocked"` — cannot be built/sent (e.g. missing partner GLN); human
-      action needed, reason in `blocked_reason`
+    * `"blocked"` — a facility-tier event that cannot be built; human action
+      needed, reason in `blocked_reason`
     * `"accepted"` — stored by the Hub (HTTP 201/202, or 409 duplicate)
     * `"warning"` — stored by the Hub with `warnings[]` (kept in `response`)
     * `"rejected"` — hard reject (HTTP 400); never auto-retried
@@ -42,6 +42,7 @@ defmodule ThamaniDawa.Epcis.OutboxEvent do
     field :source_id, :integer
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    belongs_to :batch, ThamaniDawa.Manufacturing.Batch, foreign_key: :manufacturer_batch_id
 
     timestamps(type: :utc_datetime)
   end

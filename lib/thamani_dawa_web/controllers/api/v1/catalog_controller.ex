@@ -86,18 +86,22 @@ defmodule ThamaniDawaWeb.Api.V1.CatalogController do
       if attrs["site_id"] in [nil, ""] do
         {:error, :site_id_required}
       else
-        case Batches.receive_directly_at_site(
-               org_id(conn),
-               String.to_integer(attrs["site_id"]),
-               # API batches are auto-approved since there's no interactive receiving flow
-               conn.assigns.current_user.id,
-               attrs
-             ) do
-          {:ok, batch} -> {:ok, 201, %{data: Serializer.batch(batch, label: true)}}
-          {:error, reason} -> {:error, reason}
-        end
+        receive_at_site(conn, attrs)
       end
     end)
+  end
+
+  defp receive_at_site(conn, attrs) do
+    case Batches.receive_directly_at_site(
+           org_id(conn),
+           String.to_integer(attrs["site_id"]),
+           # API batches are auto-approved since there's no interactive receiving flow
+           conn.assigns.current_user.id,
+           attrs
+         ) do
+      {:ok, batch} -> {:ok, 201, %{data: Serializer.batch(batch, label: true)}}
+      {:error, reason} -> {:error, reason}
+    end
   end
 
   def show_batch(conn, %{"id" => id}) do

@@ -14,6 +14,8 @@ defmodule ThamaniDawa.CustomerReturns do
 
   import Ecto.Query, warn: false
 
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
   alias ThamaniDawa.CustomerReturns.CustomerReturn
   alias ThamaniDawa.CustomerReturns.CustomerReturnAttachment
@@ -22,6 +24,84 @@ defmodule ThamaniDawa.CustomerReturns do
   alias ThamaniDawa.Distributor.Shipment
   alias ThamaniDawa.Epcis
   alias ThamaniDawa.Repo
+
+  @doc false
+  def create_return(%Scope{} = scope, organization_id, attrs)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      create_return(organization_id, attrs)
+    end
+  end
+
+  @doc false
+  def customer_for_shipment(%Scope{} = scope, organization_id, %Shipment{} = shipment)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      customer_for_shipment(organization_id, shipment)
+    end
+  end
+
+  @doc false
+  def store_attachment!(
+        %Scope{} = scope,
+        %CustomerReturn{} = customer_return,
+        tmp_path,
+        entry,
+        uploaded_by_id
+      )
+      when scope.organization_id == customer_return.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      store_attachment!(customer_return, tmp_path, entry, uploaded_by_id)
+    end
+  end
+
+  @doc false
+  def add_item(%Scope{} = scope, %CustomerReturn{} = customer_return, attrs)
+      when scope.organization_id == customer_return.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      add_item(customer_return, attrs)
+    end
+  end
+
+  @doc false
+  def remove_item(%Scope{} = scope, %CustomerReturnItem{} = item)
+      when scope.organization_id == item.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      remove_item(item)
+    end
+  end
+
+  @doc false
+  def mark_received(%Scope{} = scope, %CustomerReturn{} = customer_return, received_by_id)
+      when scope.organization_id == customer_return.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      mark_received(customer_return, received_by_id)
+    end
+  end
+
+  @doc false
+  def set_item_condition(%Scope{} = scope, %CustomerReturnItem{} = item, condition)
+      when scope.organization_id == item.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      set_item_condition(item, condition)
+    end
+  end
+
+  @doc false
+  def mark_inspected(%Scope{} = scope, %CustomerReturn{} = customer_return)
+      when scope.organization_id == customer_return.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      mark_inspected(customer_return)
+    end
+  end
+
+  @doc false
+  def complete_return(%Scope{} = scope, organization_id, return_id, inspector_id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      complete_return(organization_id, return_id, inspector_id)
+    end
+  end
 
   @doc "Lists all customer returns for an organization, newest first."
   def list_returns(organization_id) do
@@ -192,14 +272,18 @@ defmodule ThamaniDawa.CustomerReturns do
       Enum.each(customer_return.items, &create_batch_for_item(&1, customer_return))
 
       case customer_return |> CustomerReturn.complete_changeset() |> Repo.update() do
-        {:ok, completed} ->
-          Epcis.record_customer_return(completed)
-          completed
-
-        {:error, reason} ->
-          Repo.rollback(reason)
+        {:ok, completed} -> finish_return_reporting(completed)
+        {:error, reason} -> Repo.rollback(reason)
       end
     end)
+  end
+
+  defp finish_return_reporting(completed) do
+    case Epcis.record_customer_return(completed) do
+      {:ok, _event} -> completed
+      {:error, reason} -> Repo.rollback(reason)
+      other -> Repo.rollback(other)
+    end
   end
 
   defp create_batch_for_item(%CustomerReturnItem{} = item, %CustomerReturn{} = customer_return) do

@@ -8,7 +8,11 @@ defmodule ThamaniDawa.Accounts.Scope do
 
   alias ThamaniDawa.Accounts.User
 
-  defstruct user: nil, organization_id: nil, current_site_id: nil
+  defstruct user: nil,
+            organization_id: nil,
+            current_site_id: nil,
+            capabilities: MapSet.new(),
+            operating_models: []
 
   @doc "Builds a scope for the given user, nil if there is no user."
   def for_user(%User{roles: [:superadmin]} = user) do

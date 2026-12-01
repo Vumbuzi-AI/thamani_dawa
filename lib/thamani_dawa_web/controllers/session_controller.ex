@@ -110,26 +110,33 @@ defmodule ThamaniDawaWeb.SessionController do
   # setup tasks remain; invited staff continue to their own portal tour.
   # Demo logins skip that screen and land on their portal.
   defp login_redirect_path(user, start_tour?, first_staff_login?) do
-    cond do
-      Accounts.demo_login_account?(user) ->
-        redirect_path_for(user)
+    if Accounts.demo_login_account?(user) do
+      redirect_path_for(user)
+    else
+      portal_redirect_path(user, start_tour?, first_staff_login?) || redirect_path_for(user)
+    end
+  end
 
-      start_tour? and :admin in user.roles and onboarding_incomplete?(user) ->
+  defp portal_redirect_path(user, start_tour?, first_staff_login?) do
+    cond do
+      start_tour? and onboarding_pending?(user) ->
         ~p"/onboarding"
 
       start_tour? ->
         redirect_path_for(user) <> "?tour=1"
 
-      :admin in user.roles and onboarding_incomplete?(user) ->
+      onboarding_pending?(user) ->
         ~p"/onboarding"
 
       first_staff_login? ->
         redirect_path_for(user) <> "?tour=1"
 
       true ->
-        redirect_path_for(user)
+        nil
     end
   end
+
+  defp onboarding_pending?(user), do: :admin in user.roles and onboarding_incomplete?(user)
 
   defp onboarding_incomplete?(user) do
     organization = Organizations.get_organization!(user.organization_id)

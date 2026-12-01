@@ -7,7 +7,7 @@ defmodule ThamaniDawaWeb.Plugs.ApiAuth do
   import Plug.Conn
 
   alias ThamaniDawa.Accounts.MobileSession
-  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Repo
   alias ThamaniDawaWeb.Api.Response
 
@@ -18,7 +18,7 @@ defmodule ThamaniDawaWeb.Plugs.ApiAuth do
          {:ok, user} <- MobileSession.verify_access(token),
          true <- user.organization.is_active do
       Repo.put_audit_actor(user)
-      assign(clear_actor_after_send(conn), :current_scope, Scope.for_user(user))
+      assign(clear_actor_after_send(conn), :current_scope, Authorization.scope_for_user(user))
     else
       false ->
         unauthorized(conn, "account_inactive", "This account is disabled.", 403)

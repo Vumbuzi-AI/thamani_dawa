@@ -1,7 +1,9 @@
 defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
   use ThamaniDawaWeb, :controller
 
+  alias ThamaniDawa.Manufacturing.AggregationSession
   alias ThamaniDawa.Manufacturing.Operations
+  alias ThamaniDawa.Manufacturing.PalletSite
   alias ThamaniDawaWeb.Api.FallbackController
   alias ThamaniDawaWeb.Api.Response
   alias ThamaniDawaWeb.Api.V1.Helpers
@@ -12,7 +14,26 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
 
   action_fallback FallbackController
 
-  plug RequirePortal, :manufacturer
+  plug RequirePortal, {:manufacturer, :mfg_view}
+
+  plug ThamaniDawaWeb.Plugs.RequirePackerCapability,
+       %{
+         batches: :mfg_view,
+         show_session: :mfg_view,
+         prepare_batch: :mfg_aggregate_shipper,
+         start_shipper: :mfg_aggregate_shipper,
+         scan_product: :mfg_aggregate_shipper,
+         assign_shipper_sscc: :mfg_aggregate_shipper,
+         request_shipper_sscc: :mfg_shippers_generate,
+         verify_shipper: :mfg_aggregate_shipper,
+         remove_product_scan: :mfg_aggregate_shipper,
+         cancel_shipper_session: :mfg_aggregate_shipper,
+         start_pallet: :mfg_aggregate_pallet,
+         scan_shipper: :mfg_aggregate_pallet,
+         finish_pallet: :mfg_aggregate_pallet,
+         allocate_pallet_sscc: :mfg_aggregate_pallet,
+         verify_pallet: :mfg_aggregate_pallet
+       }
 
   plug RequireIdempotency
        when action in [
@@ -22,6 +43,8 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
               :request_shipper_sscc,
               :assign_shipper_sscc,
               :verify_shipper,
+              :remove_product_scan,
+              :cancel_shipper_session,
               :start_pallet,
               :scan_shipper,
               :finish_pallet,
@@ -117,32 +140,91 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
     idempotent(conn, fn -> result(Operations.verify_shipper_parent(org_id(conn), id, raw)) end)
   end
 
+  def remove_product_scan(conn, %{"id" => id, "serial" => serial}) do
+    idempotent(conn, fn ->
+      with {:ok, session_id} <- integer(id),
+           true <- owned_shipper_session?(org_id(conn), session_id) do
+        session_result(
+          org_id(conn),
+          Operations.remove_product_scan(org_id(conn), session_id, serial)
+        )
+      else
+        false -> {:error, :not_found}
+        :error -> {:error, :not_found}
+      end
+    end)
+  end
+
+  def cancel_shipper_session(conn, %{"id" => id}) do
+    idempotent(conn, fn ->
+      with {:ok, session_id} <- integer(id),
+           true <- owned_shipper_session?(org_id(conn), session_id) do
+        session_result(org_id(conn), Operations.cancel_shipper_session(org_id(conn), session_id))
+      else
+        false -> {:error, :not_found}
+        :error -> {:error, :not_found}
+      end
+    end)
+  end
+
   def start_pallet(conn, _params) do
     idempotent(conn, fn ->
-      with {:ok, session} <- Operations.start_pallet_session(org_id(conn), actor_id(conn)) do
+      with {:ok, _site} <- pallet_site(conn),
+           {:ok, session} <- Operations.start_pallet_session(org_id(conn), actor_id(conn)) do
         {:ok, 201, %{data: session_payload(Operations.get_session(org_id(conn), session.id))}}
       end
     end)
   end
 
   def scan_shipper(conn, %{"id" => id, "raw" => raw}) do
-    idempotent(conn, fn -> result(Operations.capture_shipper_scan(org_id(conn), id, raw)) end)
+    idempotent(conn, fn ->
+      with {:ok, site} <- pallet_site(conn) do
+        result(Operations.capture_shipper_scan(org_id(conn), id, raw, origin_gln: site.gln))
+      end
+    end)
   end
 
   def finish_pallet(conn, %{"id" => id}) do
-    idempotent(conn, fn -> result(Operations.finish_pallet_loading(org_id(conn), id)) end)
+    idempotent(conn, fn ->
+      with :ok <- authorize_session_origin(conn, id) do
+        pallet_session_result(conn, id, Operations.finish_pallet_loading(org_id(conn), id))
+      end
+    end)
   end
 
   def allocate_pallet_sscc(conn, %{"id" => id} = params) do
     details = Map.take(params, ["order_number", "to_gln", "to_company_name", "to_address"])
 
     idempotent(conn, fn ->
-      result(Operations.allocate_pallet_sscc(org_id(conn), id, details))
+      with :ok <- authorize_session_origin(conn, id) do
+        pallet_session_result(
+          conn,
+          id,
+          Operations.allocate_pallet_sscc(org_id(conn), id, details)
+        )
+      end
     end)
   end
 
   def verify_pallet(conn, %{"id" => id, "raw" => raw}) do
-    idempotent(conn, fn -> result(Operations.verify_pallet_parent(org_id(conn), id, raw)) end)
+    idempotent(conn, fn ->
+      with :ok <- authorize_session_origin(conn, id) do
+        pallet_session_result(conn, id, Operations.verify_pallet_parent(org_id(conn), id, raw))
+      end
+    end)
+  end
+
+  defp pallet_site(conn),
+    do: PalletSite.resolve(org_id(conn), {:user, scope(conn).user})
+
+  defp authorize_session_origin(conn, id) do
+    with {:ok, site} <- pallet_site(conn),
+         {:ok, session_id} <- integer(id) do
+      Operations.ensure_session_origin(org_id(conn), session_id, site.gln)
+    else
+      :error -> {:error, :not_found}
+      error -> error
+    end
   end
 
   defp result({:ok, value}), do: {:ok, 200, %{data: normalize(value)}}
@@ -154,6 +236,20 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
 
   defp session_result(_organization_id, {:error, _reason} = error), do: error
 
+  defp pallet_session_result(conn, id, {:ok, _value}) do
+    with {:ok, session_id} <- integer(id),
+         %{} = session <- Operations.get_session(org_id(conn), session_id) do
+      {:ok, 200, %{data: session_payload(session)}}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp pallet_session_result(_conn, _id, {:error, _reason} = error), do: error
+
+  defp normalize(%AggregationSession{id: id, organization_id: organization_id}),
+    do: session_payload(Operations.get_session(organization_id, id))
+
   defp normalize(value), do: value
 
   defp integer(value) when is_integer(value), do: {:ok, value}
@@ -162,6 +258,13 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
     case Integer.parse(value) do
       {id, ""} -> {:ok, id}
       _ -> :error
+    end
+  end
+
+  defp owned_shipper_session?(organization_id, session_id) do
+    case Operations.get_session(organization_id, session_id) do
+      %{session_type: "shipper"} -> true
+      _other -> false
     end
   end
 
@@ -186,8 +289,22 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
       from_gln: batch.from_gln,
       order_number: batch.order_number,
       to_gln: batch.to_gln,
+      to: destination_address(batch),
       product: %{id: batch.product.id, gtin: batch.product.gtin, name: batch.product.name}
     }
+  end
+
+  defp destination_address(batch) do
+    if ThamaniDawa.Manufacturing.Destination.address?(batch) do
+      %{
+        company_name: batch.to_company_name,
+        address: batch.to_address,
+        city: batch.to_city,
+        country: batch.to_country,
+        contact_name: batch.to_contact_name,
+        contact_phone: batch.to_contact_phone
+      }
+    end
   end
 
   defp session_payload(session) do
@@ -205,6 +322,8 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
       label_ready: context.label_ready,
       expected_parent_sscc: context.expected_parent_sscc,
       parent_verification_pending: context.parent_verification_pending,
+      shipper_status: context.shipper_status,
+      shipper_blocked_reason: context.shipper_blocked_reason,
       parent_sscc: session.shipper_sscc && session.shipper_sscc.code,
       pallet_sscc: session.pallet && session.pallet.code,
       batch: session.batch && batch(session.batch),

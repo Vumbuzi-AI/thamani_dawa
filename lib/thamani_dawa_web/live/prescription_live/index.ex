@@ -485,9 +485,8 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
               <div :if={@patient_mode == :new} class="td-fgrid is-2">
                 <.td_input field={@patient_form[:full_name]} label="Full name" required />
                 <.td_input field={@patient_form[:gsrn]} label="GSRN" required />
-                <.td_input
+                <.date_picker
                   field={@patient_form[:date_of_birth]}
-                  type="date"
                   label="Date of birth"
                   placeholder="Choose date of birth"
                   max="today"

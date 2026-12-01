@@ -148,11 +148,18 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
 
   # Lists batches at distribution (warehouse) sites for requisition fulfillment
   defp list_warehouse_batches_for_product(organization_id, product_id) do
-    Batches.list_batches_for_product(organization_id, product_id)
-    |> Enum.filter(fn batch ->
-      batch.site && ThamaniDawa.Sites.Site.distribution?(batch.site) &&
-        batch.remaining_quantity > 0
-    end)
+    org_batches =
+      Batches.list_undispatched_batches_for_product(organization_id, product_id)
+
+    site_batches =
+      organization_id
+      |> Batches.list_batches_for_product(product_id)
+      |> Enum.filter(fn batch ->
+        batch.site && ThamaniDawa.Sites.Site.distribution?(batch.site) &&
+          batch.remaining_quantity > 0
+      end)
+
+    org_batches ++ site_batches
   end
 
   defp apply_index(socket) do

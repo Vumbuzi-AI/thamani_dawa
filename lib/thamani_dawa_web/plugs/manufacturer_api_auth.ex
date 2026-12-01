@@ -53,19 +53,19 @@ defmodule ThamaniDawaWeb.Plugs.ManufacturerApiAuth do
 
   def manufacturer_packer(mobile_user) do
     organization = mobile_user.organization || %{}
-    site = mobile_user.site
 
     cond do
       not match?(%Organization{}, organization) -> {:error, :account_inactive}
       not organization.is_active -> {:error, :account_inactive}
       not Organization.manufacturer?(organization) -> {:error, :account_inactive}
       not match?(%{active: true}, mobile_user) -> {:error, :account_inactive}
-      not match?(%Site{}, site) -> {:error, :account_inactive}
-      not Site.manufacturer?(site) -> {:error, :account_inactive}
-      not site.is_active -> {:error, :account_inactive}
+      not manufacturer_site?(mobile_user.site) -> {:error, :account_inactive}
       true -> :ok
     end
   end
+
+  defp manufacturer_site?(%Site{} = site), do: Site.manufacturer?(site) and site.is_active
+  defp manufacturer_site?(_site), do: false
 
   def client_ip(conn) do
     conn.remote_ip |> :inet.ntoa() |> to_string()

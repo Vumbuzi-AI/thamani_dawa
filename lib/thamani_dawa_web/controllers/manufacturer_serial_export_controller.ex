@@ -1,33 +1,24 @@
 defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
   use ThamaniDawaWeb, :controller
 
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Manufacturing
 
-  def show(conn, %{"gtin" => gtin, "batch_id" => batch_no}) do
+  plug ThamaniDawaWeb.Plugs.RequireCapability, :mfg_labels_print
+
+  def show(conn, %{"gtin" => gtin, "batch_id" => batch_no} = params) do
     organization_id = conn.assigns.current_scope.organization_id
     product = Manufacturing.get_product_by_gtin!(organization_id, gtin)
 
-    with %{} = batch <-
-           Manufacturing.get_batch_by_product_and_no(organization_id, product.id, batch_no),
-         serials when serials != [] <- Manufacturing.list_serials(organization_id, batch.id) do
-      rows =
-        Enum.map(
-          serials,
-          &[product.gtin, batch.batch_no, batch.production_date, batch.expiry_date, &1.serial]
-        )
+    case Manufacturing.get_batch_by_product_and_no(organization_id, product.id, batch_no) do
+      %{} = batch ->
+        format = params["format"] || "csv"
+        Authorization.audit_export(conn.assigns.current_scope, "export_serials", batch.id)
 
-      body =
-        [["gtin", "batch", "production_date", "expiry_date", "serial"] | rows]
-        |> Enum.map_join("", fn row -> Enum.map_join(row, ",", &csv_cell/1) <> "\r\n" end)
+        if format == "xlsx",
+          do: send_xlsx(conn, organization_id, product, batch),
+          else: send_csv(conn, organization_id, product, batch)
 
-      conn
-      |> put_resp_content_type("text/csv")
-      |> put_resp_header(
-        "content-disposition",
-        ~s(attachment; filename="#{product.gtin}-#{safe_filename(batch_no)}-serials.csv")
-      )
-      |> send_resp(200, body)
-    else
       _ ->
         conn
         |> put_flash(:error, "No locally generated serials are available for this batch.")
@@ -35,7 +26,106 @@ defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
     end
   end
 
-  defp safe_filename(value), do: String.replace(value, ~r/[^A-Za-z0-9_-]/, "_")
+  defp send_csv(conn, organization_id, product, batch) do
+    rows = csv_rows(organization_id, product, batch)
+
+    conn
+    |> put_resp_content_type("text/csv")
+    |> put_resp_header(
+      "content-disposition",
+      ~s(attachment; filename="#{filename(product, batch, "csv")}")
+    )
+    |> send_chunked(200)
+    |> stream_rows(rows)
+  end
+
+  defp send_xlsx(conn, organization_id, product, batch) do
+    body = ThamaniDawaWeb.Export.Xlsx.dump(xlsx_rows(organization_id, product, batch))
+
+    conn
+    |> put_resp_content_type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    |> put_resp_header(
+      "content-disposition",
+      ~s(attachment; filename="#{filename(product, batch, "xlsx")}")
+    )
+    |> send_resp(200, body)
+  end
+
+  defp csv_rows(organization_id, product, batch) do
+    header = "gtin,batch,production_date,expiry_date,serial,sscc,shipper_index\r\n"
+
+    Stream.concat(
+      [header],
+      stream_export_rows(organization_id, batch.id, fn row -> csv_line(product, batch, row) end)
+    )
+  end
+
+  defp xlsx_rows(organization_id, product, batch) do
+    organization_id
+    |> stream_export_rows(batch.id, fn row ->
+      [data_matrix(product, batch, row.serial)]
+    end)
+    |> Enum.to_list()
+  end
+
+  defp stream_export_rows(organization_id, batch_id, mapper) do
+    Stream.resource(
+      fn -> 0 end,
+      fn offset ->
+        rows =
+          Manufacturing.export_serial_rows(organization_id, batch_id, limit: 1000, offset: offset)
+
+        if rows == [], do: {:halt, offset}, else: {Enum.map(rows, mapper), offset + length(rows)}
+      end,
+      fn _ -> :ok end
+    )
+  end
+
+  defp stream_rows(conn, rows) do
+    Enum.reduce_while(rows, conn, fn row, conn ->
+      case chunk(conn, row) do
+        {:ok, conn} -> {:cont, conn}
+        {:error, :closed} -> {:halt, conn}
+      end
+    end)
+  end
+
+  defp csv_line(product, batch, row) do
+    [
+      product.gtin,
+      batch.batch_no,
+      date(batch.production_date),
+      date(batch.expiry_date),
+      row.serial,
+      row.sscc,
+      row.shipper_index
+    ]
+    |> Enum.map_join(",", &csv_cell/1)
+    |> Kernel.<>("\r\n")
+  end
+
+  defp data_matrix(product, batch, serial) do
+    [
+      {"01", String.pad_leading(to_string(product.gtin), 14, "0")},
+      {"10", batch.batch_no},
+      {"11", ai_date(batch.production_date)},
+      {"17", ai_date(batch.expiry_date)},
+      {"21", serial}
+    ]
+    |> Enum.reject(fn {_ai, value} -> value in [nil, ""] end)
+    |> Enum.map_join(fn {ai, value} -> "(#{ai})#{value}" end)
+  end
+
+  defp ai_date(nil), do: nil
+  defp ai_date(date), do: Calendar.strftime(date, "%y%m%d")
+
+  defp date(nil), do: ""
+  defp date(value), do: Date.to_iso8601(value)
+
+  defp filename(product, batch, ext),
+    do: "#{safe_filename(product.gtin)}-#{safe_filename(batch.batch_no)}-serials.#{ext}"
+
+  defp safe_filename(value), do: String.replace(to_string(value), ~r/[^A-Za-z0-9_-]/, "_")
 
   defp csv_cell(value) do
     value = safe_cell(value)
@@ -49,11 +139,6 @@ defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
 
   defp safe_cell(value) do
     value = to_string(value)
-
-    if String.starts_with?(value, ["=", "+", "-", "@"]) do
-      "'" <> value
-    else
-      value
-    end
+    if String.starts_with?(value, ["=", "+", "-", "@"]), do: "'" <> value, else: value
   end
 end

@@ -14,8 +14,8 @@ defmodule ThamaniDawaWeb.EarningsLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.LabOrders
-  alias ThamaniDawa.PatientVisits
   alias ThamaniDawa.Patients
+  alias ThamaniDawa.PatientVisits
   alias ThamaniDawa.PaymentMethods
   alias ThamaniDawa.Payments
   alias ThamaniDawa.Payments.Payment

@@ -3,15 +3,25 @@ defmodule ThamaniDawa.GoodsReceipts do
 
   import Ecto.Query, warn: false
 
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
+  alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Batches.LogisticUnit
+  alias ThamaniDawa.BusinessDate
   alias ThamaniDawa.GoodsReceipts.Attachment
+  alias ThamaniDawa.GoodsReceipts.Consignment
   alias ThamaniDawa.GoodsReceipts.GoodsReceipt
   alias ThamaniDawa.GoodsReceipts.ReceivingDiscrepancy
   alias ThamaniDawa.GoodsReceipts.ReceivingDraft
   alias ThamaniDawa.GoodsReceipts.ReceivingDraftAttachment
+  alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Shipment
   alias ThamaniDawa.Organizations.Organization
+  alias ThamaniDawa.Products
+  alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Repo
+  alias ThamaniDawa.Sites.Site
 
   @uploads_dir "priv/static/uploads/goods_receipts"
   @draft_uploads_dir "priv/static/uploads/receiving_drafts"
@@ -66,7 +76,7 @@ defmodule ThamaniDawa.GoodsReceipts do
         )
       end
 
-    attachment =
+    transaction_result =
       Repo.transaction(fn ->
         if attachments_to_replace != [] do
           attachment_ids = Enum.map(attachments_to_replace, & &1.id)
@@ -86,7 +96,9 @@ defmodule ThamaniDawa.GoodsReceipts do
         })
         |> Repo.audited_insert!()
       end)
-      |> case do
+
+    attachment =
+      case transaction_result do
         {:ok, attachment} ->
           attachment
 
@@ -148,25 +160,267 @@ defmodule ThamaniDawa.GoodsReceipts do
   end
 
   def list_receipts(organization_id) do
-    Repo.all(
-      from receipt in GoodsReceipt,
-        where: receipt.organization_id == ^organization_id,
-        order_by: [desc: receipt.received_at, desc: receipt.id],
-        preload: [items: [:site, :supplier, :product], discrepancies: [], received_by: []]
-    )
+    receipts =
+      Repo.all(
+        from receipt in GoodsReceipt,
+          where: receipt.organization_id == ^organization_id,
+          order_by: [desc: receipt.received_at, desc: receipt.id],
+          preload: [items: [:site, :supplier, :product], discrepancies: [], received_by: []]
+      )
+
+    Enum.map(receipts, &with_consignment_lines/1)
   end
 
   def get_receipt!(organization_id, id) do
-    Repo.one!(
-      from receipt in GoodsReceipt,
-        where: receipt.organization_id == ^organization_id and receipt.id == ^id,
-        preload: [
-          items: [:product, :site, :supplier],
-          discrepancies: [:product],
-          received_by: [],
-          attachments: []
-        ]
+    receipt =
+      Repo.one!(
+        from receipt in GoodsReceipt,
+          where: receipt.organization_id == ^organization_id and receipt.id == ^id,
+          preload: [
+            items: [:product, :site, :supplier],
+            discrepancies: [:product],
+            received_by: [],
+            attachments: []
+          ]
+      )
+
+    with_consignment_lines(receipt)
+  end
+
+  @doc """
+  Receives a dispatched manufacturer shipment into the organization's own
+  distribution `site` without scanning. Posts every line recorded on its
+  shipper SSCCs, adding to a lot already active at the site, and queues the
+  distributor receiving event for the SSCCs as shipped. All or nothing.
+  """
+  def receive_consignment(%Scope{} = scope, %Site{} = site, shipment_id) do
+    with :ok <- Authorization.authorize(scope, :dist_receive) do
+      Repo.transaction(fn -> post_consignment!(scope, site, shipment_id) end)
+    end
+  end
+
+  defp post_consignment!(%Scope{organization_id: organization_id} = scope, site, shipment_id) do
+    shipment = locked_consignment_shipment(organization_id, site, shipment_id)
+    ensure_consignment_receivable(organization_id, site, shipment)
+
+    shipment = Consignment.preload(shipment)
+    lines = consignment_lines!(shipment)
+    ensure_consignment_lines_valid(organization_id, shipment, lines)
+
+    receipt = insert_consignment_receipt!(scope, shipment)
+    Enum.each(lines, &post_consignment_line!(scope, site, receipt, &1))
+    record_consignment_receipt(receipt, site, shipment)
+  end
+
+  defp locked_consignment_shipment(organization_id, site, shipment_id) do
+    Repo.one(
+      from s in Shipment,
+        where:
+          s.id == ^shipment_id and s.organization_id == ^organization_id and
+            s.status == "approved" and s.transfer_kind == "own_site" and
+            s.destination_site_id == ^site.id,
+        lock: "FOR UPDATE"
+    ) || Repo.rollback(:not_found)
+  end
+
+  defp ensure_consignment_receivable(organization_id, site, shipment) do
+    if site.organization_id != organization_id, do: Repo.rollback(:not_found)
+
+    if Repo.exists?(from r in GoodsReceipt, where: r.manufacturer_shipment_id == ^shipment.id),
+      do: Repo.rollback(:already_received)
+
+    :ok
+  end
+
+  defp consignment_lines!(shipment) do
+    case Consignment.lines(shipment) do
+      {:ok, lines} -> lines
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp ensure_consignment_lines_valid(organization_id, shipment, lines) do
+    today = BusinessDate.today()
+
+    if Enum.any?(lines, &(Date.compare(&1.expiry_date, today) != :gt)),
+      do: Repo.rollback(:expired_stock)
+
+    if received_by_scan?(organization_id, shipment), do: Repo.rollback(:already_received)
+
+    :ok
+  end
+
+  defp record_consignment_receipt(receipt, site, shipment) do
+    case ThamaniDawa.Epcis.record_consignment_receipt(
+           receipt,
+           site,
+           Consignment.shipped_ssccs(shipment)
+         ) do
+      {:ok, _event} -> receipt
+      {:error, reason} -> Repo.rollback({:epcis, reason})
+    end
+  end
+
+  defp received_by_scan?(organization_id, shipment) do
+    ssccs =
+      Enum.uniq(
+        Consignment.shipped_ssccs(shipment) ++ Enum.map(shipment.items, & &1.shipper_sscc.code)
+      )
+
+    Repo.exists?(
+      from u in LogisticUnit, where: u.organization_id == ^organization_id and u.sscc in ^ssccs
+    ) or
+      Repo.exists?(
+        from b in Batch, where: b.organization_id == ^organization_id and b.sscc in ^ssccs
+      )
+  end
+
+  defp insert_consignment_receipt!(%Scope{organization_id: organization_id} = scope, shipment) do
+    origin_site = Repo.get_by(Site, organization_id: organization_id, gln: shipment.origin_gln)
+
+    %GoodsReceipt{}
+    |> GoodsReceipt.changeset(%{
+      number: next_number!(organization_id),
+      posting_key: Ecto.UUID.generate(),
+      received_at: DateTime.utc_now(:second),
+      received_by_id: scope.user.id
+    })
+    |> Ecto.Changeset.change(%{
+      organization_id: organization_id,
+      manufacturer_shipment_id: shipment.id,
+      origin_gln: shipment.origin_gln,
+      origin_company: shipment.origin_company,
+      origin_address: shipment.origin_address,
+      origin_site_id: origin_site && origin_site.id
+    })
+    |> Repo.audited_insert!()
+  end
+
+  defp post_consignment_line!(
+         %Scope{organization_id: organization_id} = scope,
+         site,
+         receipt,
+         line
+       ) do
+    product = consignment_product!(organization_id, line.gtin)
+
+    existing =
+      Repo.one(
+        from b in Batch,
+          where:
+            b.organization_id == ^organization_id and b.product_id == ^product.id and
+              b.site_id == ^site.id and b.batch_no == ^line.batch_no and b.status == :active,
+          lock: "FOR UPDATE"
+      )
+
+    case existing do
+      nil -> create_consignment_batch!(scope, site, receipt, product, line)
+      batch -> add_to_batch!(scope, batch, line)
+    end
+  end
+
+  defp create_consignment_batch!(scope, site, receipt, product, line) do
+    attrs = %{
+      "product_id" => product.id,
+      "site_id" => site.id,
+      "gtin" => line.gtin,
+      "batch_no" => line.batch_no,
+      "manufacture_date" => line.production_date,
+      "expiry_date" => line.expiry_date,
+      "quantity" => line.quantity,
+      "serials" => line.serials,
+      "sscc" => line.sscc,
+      "goods_receipt_id" => receipt.id
+    }
+
+    with {:ok, batch} <- Batches.create_batch(scope.organization_id, attrs),
+         {:ok, _batch} <- Batches.receive_batch(batch, scope.user.id) do
+      :ok
+    else
+      {:error, changeset} -> Repo.rollback(changeset)
+    end
+  end
+
+  defp add_to_batch!(scope, %Batch{} = batch, line) do
+    if batch.expiry_date != line.expiry_date or is_nil(batch.received_at),
+      do: Repo.rollback(:lot_conflict)
+
+    batch
+    |> Ecto.Changeset.change(
+      quantity: batch.quantity + line.quantity,
+      remaining_quantity: batch.remaining_quantity + line.quantity,
+      serials: Enum.uniq(batch.serials ++ line.serials),
+      approver_id: batch.approver_id || scope.user.id
     )
+    |> Repo.audited_update!()
+  end
+
+  defp consignment_product!(organization_id, gtin) do
+    Repo.get_by(Product, organization_id: organization_id, gtin: gtin) ||
+      create_consignment_product!(organization_id, gtin)
+  end
+
+  defp create_consignment_product!(organization_id, gtin) do
+    manufactured =
+      organization_id
+      |> Manufacturing.list_products()
+      |> Enum.find(&(ThamaniDawa.Gtin.normalize(&1.gtin) == {:ok, gtin}))
+
+    attrs = %{
+      generic_name: (manufactured && manufactured.name) || "GTIN #{gtin}",
+      gtin: gtin,
+      uom: "EA",
+      price: 0
+    }
+
+    case Products.create_product(organization_id, attrs) do
+      {:ok, product} -> product
+      {:error, changeset} -> Repo.rollback(changeset)
+    end
+  end
+
+  defp with_consignment_lines(%GoodsReceipt{manufacturer_shipment_id: nil} = receipt), do: receipt
+
+  defp with_consignment_lines(%GoodsReceipt{} = receipt) do
+    shipment = Shipment |> Repo.get!(receipt.manufacturer_shipment_id) |> Consignment.preload()
+
+    case Consignment.lines(shipment) do
+      {:ok, lines} ->
+        items = Enum.flat_map(lines, &received_line(receipt, shipment.destination_site_id, &1))
+        %{receipt | items: items}
+
+      {:error, _reason} ->
+        receipt
+    end
+  end
+
+  defp received_line(receipt, site_id, line) do
+    query =
+      from b in Batch,
+        join: p in assoc(b, :product),
+        where:
+          b.organization_id == ^receipt.organization_id and b.site_id == ^site_id and
+            b.batch_no == ^line.batch_no and p.gtin == ^line.gtin,
+        order_by: [asc: b.id],
+        limit: 1
+
+    case Repo.one(query) do
+      nil ->
+        []
+
+      batch ->
+        batch = Repo.preload(batch, [:site, :supplier, :product])
+
+        [
+          %{
+            batch
+            | quantity: line.quantity,
+              serials: line.serials,
+              sscc: line.sscc,
+              goods_receipt_id: receipt.id
+          }
+        ]
+    end
   end
 
   @doc """
@@ -250,8 +504,12 @@ defmodule ThamaniDawa.GoodsReceipts do
       {:ok, receipt} ->
         units = create_logistic_units!(organization_id, receipt.id, items)
         Enum.each(items, &post_item!(organization_id, user_id, receipt.id, &1, units))
-        ThamaniDawa.Epcis.record_goods_receipt(receipt)
-        preload_receipt(receipt)
+
+        case ThamaniDawa.Epcis.record_goods_receipt(receipt) do
+          {:ok, _events} -> preload_receipt(receipt)
+          {:error, reason} -> Repo.rollback(reason)
+          other -> Repo.rollback(other)
+        end
 
       {:error, changeset} ->
         Repo.rollback(changeset)
@@ -301,9 +559,6 @@ defmodule ThamaniDawa.GoodsReceipts do
     Repo.get_by!(GoodsReceipt, organization_id: organization_id, posting_key: posting_key)
   end
 
-  # One logistic unit (case) per distinct SSCC in the delivery. A mixed case
-  # ends up as one unit owning several batch lines; loose stock (no SSCC) gets
-  # no unit. Keyed by the normalized SSCC so `post_item!` can link each batch.
   defp create_logistic_units!(organization_id, receipt_id, items) do
     items
     |> Enum.group_by(&item_sscc/1)
@@ -313,8 +568,6 @@ defmodule ThamaniDawa.GoodsReceipts do
     end)
   end
 
-  # An SSCC uniquely identifies one physical case, so a recurring SSCC resolves
-  # to the same unit rather than colliding on the unique index.
   defp find_or_create_logistic_unit!(organization_id, receipt_id, sscc, group) do
     site_id = group |> List.first() |> item_site_id()
 
@@ -417,16 +670,23 @@ defmodule ThamaniDawa.GoodsReceipts do
   org was never confirmed to be in possession of it until now.
   """
   def resolve_discrepancy(%ReceivingDiscrepancy{} = discrepancy, resolver_id, attrs) do
-    discrepancy
-    |> ReceivingDiscrepancy.resolve_changeset(Map.put(attrs, "resolved_by_id", resolver_id))
-    |> Repo.audited_update()
-    |> case do
-      {:ok, resolved} = result ->
-        escalate_if_needed(resolved, resolver_id)
-        result
+    Repo.transaction(fn ->
+      discrepancy
+      |> ReceivingDiscrepancy.resolve_changeset(Map.put(attrs, "resolved_by_id", resolver_id))
+      |> Repo.audited_update()
+      |> case do
+        {:ok, resolved} -> finish_discrepancy_resolution(resolved, resolver_id)
+        {:error, changeset} -> Repo.rollback(changeset)
+      end
+    end)
+  end
 
-      error ->
-        error
+  defp finish_discrepancy_resolution(resolved, resolver_id) do
+    case escalate_if_needed(resolved, resolver_id) do
+      {:ok, _batch} -> resolved
+      :ok -> resolved
+      {:error, reason} -> Repo.rollback(reason)
+      other -> Repo.rollback(other)
     end
   end
 

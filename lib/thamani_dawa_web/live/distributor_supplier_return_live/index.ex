@@ -12,6 +12,7 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
   alias ThamaniDawa.InventoryDisposals.InventoryDisposal
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
 
   @inventory_type :medicine
@@ -102,7 +103,7 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
       |> validate_site_access(socket.assigns.sites)
 
     if changeset.valid? do
-      case InventoryDisposals.create_disposal(org_id, attrs) do
+      case InventoryDisposals.create_disposal(scope, org_id, attrs) do
         {:ok, disposal} ->
           {:noreply,
            socket
@@ -114,6 +115,9 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
                  ~p"/distributor/returns"
                )
            )}
+
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
 
         {:error, changeset} ->
           {:noreply, assign(socket, form: to_form(changeset, as: :disposal))}
@@ -159,11 +163,10 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
     query = socket.assigns.search |> String.trim() |> String.downcase()
 
     shown =
-      returns
-      |> Enum.filter(
-        &(socket.assigns.status == "" or Atom.to_string(&1.status) == socket.assigns.status)
-      )
-      |> Enum.filter(&(query == "" or return_matches?(&1, query)))
+      Enum.filter(returns, fn ret ->
+        (socket.assigns.status == "" or Atom.to_string(ret.status) == socket.assigns.status) and
+          (query == "" or return_matches?(ret, query))
+      end)
 
     socket
     |> assign(:return_count, length(returns))

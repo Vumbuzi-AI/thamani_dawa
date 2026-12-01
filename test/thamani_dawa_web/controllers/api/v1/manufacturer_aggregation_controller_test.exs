@@ -324,6 +324,97 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationControllerTest do
       assert length(session["items"]) == 1
       assert MemberApiStub.create_requests() == []
     end
+
+    test "generic session routes remove scans and cancel scanning-only sessions", %{conn: conn} do
+      ctx = serialized_batch_context(conn, order?: true)
+
+      assert {:ok, _prepared} =
+               Operations.prepare_shippers(ctx.org_id, ctx.batch.id, "during_packing")
+
+      start =
+        post_keyed(
+          ctx.conn,
+          ~p"/api/v1/manufacturer/aggregation/shipper-sessions",
+          %{batch_id: ctx.batch.id}
+        )
+
+      session_id = json_response(start, 201)["data"]["id"]
+      serial = hd(ctx.serials)
+
+      scanned =
+        post_keyed(
+          ctx.conn,
+          ~p"/api/v1/manufacturer/aggregation/shipper-sessions/#{session_id}/scans",
+          %{raw: product_scan(ctx, serial)}
+        )
+
+      assert json_response(scanned, 200)["data"]["captured_item_count"] == 1
+
+      removed =
+        keyed_delete(
+          ctx.conn,
+          ~p"/api/v1/manufacturer/aggregation/shipper-sessions/#{session_id}/scans/#{serial}"
+        )
+
+      assert json_response(removed, 200)["data"]["captured_item_count"] == 0
+
+      cancelled =
+        keyed_post(
+          ctx.conn,
+          ~p"/api/v1/manufacturer/aggregation/shipper-sessions/#{session_id}/cancel",
+          %{}
+        )
+
+      assert json_response(cancelled, 200)["data"]["stage"] == "cancelled"
+    end
+
+    test "another organization cannot remove scans or cancel a shipper session", %{conn: conn} do
+      ctx = serialized_batch_context(conn, order?: true)
+
+      assert {:ok, _prepared} =
+               Operations.prepare_shippers(ctx.org_id, ctx.batch.id, "during_packing")
+
+      start =
+        post_keyed(
+          ctx.conn,
+          ~p"/api/v1/manufacturer/aggregation/shipper-sessions",
+          %{batch_id: ctx.batch.id}
+        )
+
+      session_id = json_response(start, 201)["data"]["id"]
+      other_conn = authenticated_conn(conn, manufacturer_user_fixture())
+
+      removed =
+        keyed_delete(
+          other_conn,
+          ~p"/api/v1/manufacturer/aggregation/shipper-sessions/#{session_id}/scans/0001"
+        )
+
+      assert json_response(removed, 404)["error"]["code"] == "not_found"
+
+      cancelled =
+        keyed_post(
+          other_conn,
+          ~p"/api/v1/manufacturer/aggregation/shipper-sessions/#{session_id}/cancel",
+          %{}
+        )
+
+      assert json_response(cancelled, 404)["error"]["code"] == "not_found"
+      assert Operations.get_session(ctx.org_id, session_id).status == "scanning"
+    end
+
+    test "the removed confirmation-scan endpoints have no routes", %{conn: conn} do
+      ctx = serialized_batch_context(conn, order?: true)
+
+      for path <- [
+            "/api/v1/manufacturer/aggregation/preassigned-shipper-sessions",
+            "/api/v1/manufacturer/aggregation/preassigned-shipper-sessions/1/scans",
+            "/api/v1/manufacturer/aggregation/preassigned-shipper-sessions/1/verify-parent",
+            "/api/v1/manufacturer/aggregation/preassigned-shipper-sessions/1/cancel"
+          ] do
+        assert post(ctx.conn, path, %{}).status == 404, "route still exists: #{path}"
+      end
+    end
   end
 
   test "a non-manufacturer user is forbidden from the manufacturer aggregation API", %{conn: conn} do
@@ -407,10 +498,27 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationControllerTest do
     put_req_header(conn, "authorization", "Bearer " <> token)
   end
 
-  defp post_keyed(conn, path, params) do
+  defp post_keyed(conn, path, params), do: keyed_post(conn, path, params)
+
+  defp keyed_post(conn, path, params) do
     conn
     |> put_req_header("idempotency-key", Ecto.UUID.generate())
     |> post(path, params)
+  end
+
+  defp keyed_delete(conn, path) do
+    conn
+    |> put_req_header("idempotency-key", Ecto.UUID.generate())
+    |> delete(path)
+  end
+
+  defp shipper_for_batch(ctx) do
+    Repo.one!(
+      from s in ShipperSscc,
+        join: sb in SsccBatch,
+        on: sb.manufacturer_shipper_sscc_id == s.id,
+        where: s.organization_id == ^ctx.org_id and sb.manufacturer_batch_id == ^ctx.batch.id
+    )
   end
 
   defp session_payload(conn, session_id) do
@@ -420,17 +528,5 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationControllerTest do
 
   defp product_scan(ctx, serial) do
     "01#{ctx.product.gtin}10#{ctx.batch.batch_no}#{<<29>>}21#{serial}"
-  end
-
-  defp shipper_for_batch(%{org_id: org_id, batch: batch}) do
-    Repo.one!(
-      from(
-        s in ShipperSscc,
-        join: sb in SsccBatch,
-        on: sb.manufacturer_shipper_sscc_id == s.id,
-        where: s.organization_id == ^org_id and sb.manufacturer_batch_id == ^batch.id,
-        select: s
-      )
-    )
   end
 end

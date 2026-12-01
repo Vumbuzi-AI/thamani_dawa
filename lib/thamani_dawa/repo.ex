@@ -15,6 +15,9 @@ defmodule ThamaniDawa.Repo do
     Process.put(@audit_actor_key, %{user_id: user.id, organization_id: user.organization_id})
   end
 
+  @doc "Returns the audit actor attached to the current process, if any."
+  def get_audit_actor, do: Process.get(@audit_actor_key)
+
   @doc "Clears the current process's audit actor. Useful for background/system work."
   def clear_audit_actor, do: Process.delete(@audit_actor_key)
 

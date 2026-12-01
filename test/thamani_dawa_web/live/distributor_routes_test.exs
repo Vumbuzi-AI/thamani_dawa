@@ -65,7 +65,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
     test "non-admin staff can still reach day-to-day operations", %{conn: conn} do
       for path <- [~p"/distributor", ~p"/distributor/shipments", ~p"/distributor/products"] do
         assert {:ok, view, _html} = live(conn, path)
-        refute has_element?(view, ~s(a[href="/distributor/api-keys"]))
+        refute has_element?(view, ~s(a[href="/distributor/settings"]))
         refute has_element?(view, ~s(#sidebar-shell a[href="/distributor/mobile-users"]))
         refute has_element?(view, ~s(#sidebar-shell a[href="/distributor/settings"]))
       end
@@ -98,8 +98,8 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
           assert has_element?(view, ~s(a[href="/distributor/receiving"][aria-current="page"]))
         end
 
-        # Admins keep API keys in the sidebar (Gap pass 4).
-        assert has_element?(view, ~s(a[href="/distributor/api-keys"]))
+        # Admins keep org settings in the sidebar (Gap pass 4).
+        assert has_element?(view, ~s(a[href="/distributor/settings"]))
       end
     end
 
@@ -107,7 +107,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       conn: conn,
       distributor: distributor
     } do
-      {:ok, view, _html} = live(conn, ~p"/distributor/settings")
+      {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations")
 
       assert has_element?(view, ~s(#settings-epcis-mode-automatic[aria-pressed="true"]))
 

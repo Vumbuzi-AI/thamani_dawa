@@ -35,6 +35,8 @@ defmodule ThamaniDawa.Organizations.Organization do
       values: [:automatic, :manual],
       default: :automatic
 
+    field :epcis_paused, :map, default: %{}
+
     field :epcis_distributor_api_key, ThamaniDawa.Encrypted.Binary
     field :epcis_distributor_api_key_last4, :string
     field :epcis_facility_api_key, ThamaniDawa.Encrypted.Binary
@@ -131,7 +133,6 @@ defmodule ThamaniDawa.Organizations.Organization do
     |> cast(attrs, [:license_number, :vat_registered, :gln, :stock_serialization_enabled])
     |> trim_change(:license_number)
     |> trim_change(:gln)
-    |> validate_required([:license_number], message: "Please enter your license number")
     |> validate_format(:gln, ~r/^\d{13}$/, message: "must be a 13-digit GLN")
     |> validate_gln_check_digit()
   end
