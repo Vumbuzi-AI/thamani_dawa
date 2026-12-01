@@ -276,22 +276,20 @@ defmodule ThamaniDawaWeb.DistributorCustomerLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/distributor/customers"}
     >
-      <:search>
-        <form id="customer-search" phx-change="search" phx-submit="search" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search customer name or GLN"
-            shortcut="⌘K"
-            phx-debounce="250"
-          />
-        </form>
-      </:search>
       <div class="td-recipe td-list-page">
+        <div class="td-toolbar">
+          <.td_table_search
+            id="customer-table-search"
+            value={@search}
+            debounce="250"
+            placeholder="Search customer name or GLN"
+          />
+        </div>
         <.td_page_header
           title="Customers"
           subtitle="Pharmacies, hospitals and labs you ship to. A verified GLN lets you pick them quickly on new orders."

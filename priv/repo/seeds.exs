@@ -241,6 +241,12 @@ unless gs1_live? do
     @impl true
     def post_search_glns(_params), do: {:ok, []}
 
+    # GS1 is not configured in this run, so the allowance cannot be read.
+    # `Distributor.check_balance/2` treats an unreadable balance as "let GS1
+    # decide", which is what seeding an offline SSCC needs.
+    @impl true
+    def post_serialisation_balance(_params), do: {:error, :unconfigured}
+
     defp check_digit(digits) do
       sum =
         digits

@@ -319,25 +319,11 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/distributor/products"}
     >
-      <:search>
-        <form phx-change="search" id="distributor-product-search">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder={
-              if @view == "products",
-                do: "Search by product, GTIN, or category",
-                else: "Search by product, GTIN, or batch number"
-            }
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Inventory"
         subtitle={
@@ -378,7 +364,17 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
             Batches <.td_count value={@batch_count} />
           </button>
         </:tabs>
-        <:filters :if={@view == "batches"}>
+        <:filters>
+          <.td_table_search
+            id="distributor-product-search"
+            value={@search}
+            debounce="200"
+            placeholder={
+              if @view == "products",
+                do: "Search product, GTIN or category",
+                else: "Search product, GTIN or batch"
+            }
+          />
           <.td_filter_menu
             :if={@view == "batches"}
             id="distributor-batches"

@@ -1891,13 +1891,19 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   defp receipt_filter_path(socket, changes) do
+    receiving_list_path(
+      socket.assigns.receiving_index_path,
+      Map.merge(socket.assigns.receipt_filters, changes)
+    )
+  end
+
+  defp receiving_list_path(base, filters) do
     query =
-      socket.assigns.receipt_filters
-      |> Map.merge(changes)
+      filters
       |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
       |> Map.new()
 
-    "#{socket.assigns.receiving_index_path}?#{URI.encode_query(query)}"
+    "#{base}?#{URI.encode_query(query)}"
     |> String.trim_trailing("?")
   end
 
@@ -2257,22 +2263,12 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   def render(assigns) do
     ~H"""
     <.receiving_shell
+      table_search={!@receiving_new?}
       portal={@receiving_portal}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@receiving_index_path}
     >
-      <:search :if={!@receiving_new?}>
-        <form id="receiving-search" phx-change="search" phx-submit="search" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@receipt_filters["search"]}
-            placeholder="Search receipt, supplier, GLN, SSCC or batch"
-            shortcut="⌘K"
-            phx-debounce="250"
-          />
-        </form>
-      </:search>
       <%= if @receiving_new? and @receiving_portal == :organization do %>
         <div class="td-recipe">
           <div class="td-back">
@@ -2645,6 +2641,12 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
 
       <div :if={!@receiving_new?} class="td-list-page" id="receiving-list">
         <div class="td-toolbar">
+          <.td_table_search
+            id="receiving-search"
+            value={@receipt_filters["search"]}
+            placeholder="Search receipt, supplier, GLN, SSCC or batch"
+            debounce="250"
+          />
           <.td_filter_menu
             id="receiving"
             field="supplier"
@@ -2761,7 +2763,12 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           </table>
         </div>
       </div>
-      <.pagination :if={!@receiving_new?} page={@page_info} path={@receiving_index_path} />
+      <.td_pagination
+        :if={!@receiving_new?}
+        page={@page_info}
+        path={receiving_list_path(@receiving_index_path, @receipt_filters)}
+        patch
+      />
     </.receiving_shell>
     """
   end
@@ -3287,17 +3294,17 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   attr :flash, :map, required: true
   attr :current_scope, :map, required: true
   attr :current_path, :string, required: true
-  slot :search
+  attr :table_search, :boolean, default: false
   slot :inner_block, required: true
 
   defp receiving_shell(%{portal: :organization} = assigns) do
     ~H"""
     <Layouts.org_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
     >
-      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.org_shell>
     """
@@ -3306,11 +3313,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   defp receiving_shell(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
     >
-      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.distributor_shell>
     """

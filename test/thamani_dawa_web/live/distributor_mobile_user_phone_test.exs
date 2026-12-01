@@ -54,6 +54,41 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
     assert html =~ "Mobile users refreshed."
   end
 
+  test "search narrows the table to matching users", %{conn: conn, distributor: distributor} do
+    searchable = mobile_user_fixture(distributor.organization_id, %{"name" => "Searchable Sam"})
+    other = mobile_user_fixture(distributor.organization_id, %{"name" => "Other Olive"})
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users")
+
+    assert has_element?(view, "#distributor-mobile-user-table-search")
+    refute has_element?(view, "#td-global-search")
+    assert has_element?(view, "#mobile-user-actions-#{searchable.id}")
+    assert has_element?(view, "#mobile-user-actions-#{other.id}")
+
+    html =
+      view
+      |> form("#distributor-mobile-user-table-search-form", search: "searchable")
+      |> render_change()
+
+    assert html =~ "Searchable Sam"
+    refute has_element?(view, "#mobile-user-actions-#{other.id}")
+
+    html =
+      view
+      |> form("#distributor-mobile-user-table-search-form", search: "zzz-no-match")
+      |> render_change()
+
+    refute html =~ "Searchable Sam"
+    assert html =~ "No mobile users match your search"
+
+    view
+    |> form("#distributor-mobile-user-table-search-form", search: "")
+    |> render_change()
+
+    assert has_element?(view, "#mobile-user-actions-#{searchable.id}")
+    assert has_element?(view, "#mobile-user-actions-#{other.id}")
+  end
+
   test "edit form rejects an invalid phone", %{conn: conn, distributor: distributor} do
     mobile_user = mobile_user_fixture(distributor.organization_id)
     {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users/#{mobile_user.id}/edit")

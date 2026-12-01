@@ -56,6 +56,22 @@ defmodule ThamaniDawa.RecallsTest do
     end
   end
 
+  test "searches recall history before paginating and treats wildcard characters literally" do
+    superadmin = AccountsFixtures.superadmin_fixture()
+    gtin = BatchesFixtures.unique_gtin()
+
+    for reference <- ["INC_1", "INC-1"] do
+      assert {:ok, _recall} =
+               Recalls.initiate_recall(gtin, reference, reference, :class_ii, nil, superadmin)
+    end
+
+    assert %{total_entries: 1, entries: [%{reference: "INC_1"}]} =
+             Recalls.paginate_recalls("inc_", 1)
+
+    assert %{total_entries: 2} = Recalls.paginate_recalls(gtin, 1)
+    assert %{total_entries: 0} = Recalls.paginate_recalls("unmatched", 1)
+  end
+
   describe "acknowledge_holder/2" do
     test "succeeds for an admin of the holder's own organization" do
       gtin = BatchesFixtures.unique_gtin()

@@ -287,22 +287,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/products"}
       crumb="Products"
     >
-      <:search>
-        <form id="manufacturer-product-search" phx-change="search">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search GTINs or product names"
-            shortcut="⌘K"
-            phx-debounce="300"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Products"
         subtitle="GTINs registered to this organization and their serialisation activity."
@@ -322,6 +312,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           />
         </:actions>
         <:filters>
+          <.td_table_search
+            id="manufacturer-product-search"
+            value={@search}
+            debounce="300"
+            placeholder="Search GTINs or product names"
+          />
           <.td_filter_menu
             id="products"
             field="serials"

@@ -1360,6 +1360,54 @@ defmodule ThamaniDawaWeb.TDComponents do
     """
   end
 
+  @doc """
+  TD Table Search (Doop guideline `td-table-search`, approved reference
+  Distributor Orders `BtVvvYcI0u`): the table's own search field, first in the
+  toolbar, directly before the dropdown filters and the date range.
+
+  It filters the list in place through `phx-change`, keeps focus in the input
+  while typing, and an empty query restores the list. Pages using it drop the
+  title-bar search, because two visible search fields on one screen is the
+  duplication this pattern exists to remove.
+  """
+  attr :id, :string, required: true
+  attr :value, :string, default: ""
+  attr :placeholder, :string, required: true
+  attr :name, :string, default: "search"
+  attr :event, :string, default: "search"
+  attr :debounce, :string, default: "200"
+  attr :label, :string, default: nil, doc: "Screen-reader label; defaults to the placeholder"
+  attr :rest, :global, include: ~w(phx-target)
+
+  def td_table_search(assigns) do
+    assigns = assign(assigns, :label, assigns.label || assigns.placeholder)
+
+    ~H"""
+    <.form
+      for={to_form(%{@name => @value})}
+      id={"#{@id}-form"}
+      class="td-table-search"
+      phx-change={@event}
+      phx-submit={@event}
+      {@rest}
+    >
+      <label class="td-search" for={@id}>
+        <.td_icon name="magnifying-glass" />
+        <input
+          id={@id}
+          type="search"
+          name={@name}
+          value={@value}
+          placeholder={@placeholder}
+          aria-label={@label}
+          autocomplete="off"
+          phx-debounce={@debounce}
+        />
+      </label>
+    </.form>
+    """
+  end
+
   attr :tone, :string, values: ~w(success danger info warning), default: "success"
   attr :text, :string, required: true
 
@@ -1737,6 +1785,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     default: nil,
     doc: "gates the command palette rows by the user's role, like the sidebar links"
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :side
@@ -1789,7 +1838,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           <%= if @search != [] do %>
             {render_slot(@search)}
           <% else %>
-            <label class="td-search td-global-search" for="td-global-search">
+            <label :if={!@table_search} class="td-search td-global-search" for="td-global-search">
               <.td_icon name="magnifying-glass" />
               <input
                 id="td-global-search"
@@ -1978,7 +2027,7 @@ defmodule ThamaniDawaWeb.TDComponents do
             if (metaK) {
               e.preventDefault();
               if (manufacturer) openPalette();
-              else (global() || document.querySelector(".td-tl input[type='search']"))?.focus();
+              else (global() || this.el.querySelector(".td-tl input[type='search'], .td-table-search input"))?.focus();
               return;
             }
             if (e.key === "Escape") {

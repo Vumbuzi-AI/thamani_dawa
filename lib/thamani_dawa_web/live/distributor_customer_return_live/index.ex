@@ -58,6 +58,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     {:noreply,
      socket
      |> assign(:cr_status, status)
+     |> assign(:cr_search, params["search"] || "")
      |> apply_action(socket.assigns.live_action, params)}
   end
 
@@ -106,6 +107,10 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     |> assign(:form, nil)
     |> assign(:detail_id, nil)
     |> assign(:customer_return, nil)
+  end
+
+  def handle_event("search_returns", %{"search" => search}, socket) do
+    {:noreply, push_patch(socket, to: list_path(socket.assigns.cr_status, search), replace: true)}
   end
 
   def handle_event("validate", %{"customer_return" => attrs}, socket) do
@@ -446,6 +451,29 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, "Couldn't complete this return.")}
     end
+  end
+
+  defp list_path("", ""), do: ~p"/distributor/customer-returns"
+
+  defp list_path(status, search) do
+    query = Map.reject(%{status: status, search: search}, fn {_key, value} -> value == "" end)
+    ~p"/distributor/customer-returns?#{query}"
+  end
+
+  defp matches_return?(customer_return, query) do
+    shipment = customer_return.shipment
+
+    [
+      customer_return.id,
+      customer_return.customer.name,
+      customer_return.site.name,
+      shipment && shipment.order_number,
+      shipment && shipment.reference,
+      reason_label(customer_return.reason)
+    ]
+    |> Enum.any?(fn value ->
+      value |> to_string() |> String.downcase() |> String.contains?(query)
+    end)
   end
 
   defp allow_return_uploads(socket) do
@@ -1157,6 +1185,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search={@live_action != :show}
       flash={@flash}
       current_scope={@current_scope}
       current_path="/distributor/customer-returns"
@@ -1494,7 +1523,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               label="All"
               count={length(@returns)}
               active={@cr_status == ""}
-              patch={~p"/distributor/customer-returns"}
+              patch={list_path("", @cr_search)}
             />
             <.td_tab
               :for={
@@ -1509,16 +1538,32 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               label={label}
               count={Enum.count(@returns, &(Atom.to_string(&1.status) == status))}
               active={@cr_status == status}
-              patch={~p"/distributor/customer-returns?#{%{status: status}}"}
+              patch={list_path(status, @cr_search)}
             />
           </nav>
-          <% shown =
-            Enum.filter(@returns, &(@cr_status == "" or Atom.to_string(&1.status) == @cr_status)) %>
+
+          <div class="td-toolbar">
+            <.td_table_search
+              id="customer-returns-search"
+              value={@cr_search}
+              event="search_returns"
+              placeholder="Search return, customer, site, or order"
+            />
+          </div>
+           <% query = @cr_search |> String.trim() |> String.downcase()
+
+          shown =
+            Enum.filter(@returns, fn customer_return ->
+              (@cr_status == "" or Atom.to_string(customer_return.status) == @cr_status) and
+                (query == "" or matches_return?(customer_return, query))
+            end) %>
           <div :if={shown == []} id="customer-returns-empty" class="td-pad td-empty-wrap">
             <div class="td-card td-empty-card">
               <%= if @returns == [] do %>
                 <p class="td-empty-title">No customer returns yet</p>
+
                 <p class="td-note">Start a return when a customer sends stock back.</p>
+
                 <.td_button
                   id="customer-returns-empty-new"
                   variant="primary"
@@ -1526,12 +1571,14 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
                   label="New customer return"
                 />
               <% else %>
-                <p class="td-empty-title">Nothing here</p>
-                <p class="td-note">No returns are at this step right now.</p>
-                <.td_button patch={~p"/distributor/customer-returns"} label="Show all" />
+                <p class="td-empty-title">No matching returns</p>
+
+                <p class="td-note">Try a different search or status.</p>
+                 <.td_button patch={~p"/distributor/customer-returns"} label="Show all" />
               <% end %>
             </div>
           </div>
+
           <div class="td-list-table" hidden={shown == []}>
             <table class="td-rows">
               <thead>

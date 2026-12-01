@@ -5,22 +5,6 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   alias ThamaniDawa.Epcis.OutboxEvent
   alias ThamaniDawa.Epcis.Urn
 
-  attr :search_query, :string, required: true
-
-  def epcis_search(assigns) do
-    ~H"""
-    <form id="epcis-event-search-form" phx-change="search">
-      <.td_search
-        name="search"
-        value={@search_query}
-        placeholder="Search by action or event ID"
-        shortcut="⌘K"
-        phx-debounce="300"
-      />
-    </form>
-    """
-  end
-
   attr :empty_copy, :string, required: true
   attr :organization, :map, required: true
   attr :status_counts, :map, required: true
@@ -138,7 +122,13 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             </:actions>
           </.td_card_header>
 
-          <div class="td-tnt-toolbar">
+          <div class="td-tnt-toolbar td-toolbar">
+            <.td_table_search
+              id="epcis-event-search"
+              value={@search_query}
+              placeholder="Search by action or event ID"
+              debounce="300"
+            />
             <div id="epcis-status-filters" class="td-chip-wrap">
               <button
                 id="status-filter-dropdown-button"

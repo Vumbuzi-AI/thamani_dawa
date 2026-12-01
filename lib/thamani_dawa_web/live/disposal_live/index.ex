@@ -21,6 +21,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Index do
 
     {:ok,
      socket
+     |> assign(:search, "")
      |> assign(:sites, sites)
      |> assign(:sites_by_id, scope.organization_id |> Sites.list_sites() |> Map.new(&{&1.id, &1}))
      |> assign(:list_kind, "expiry")
@@ -62,6 +63,10 @@ defmodule ThamaniDawaWeb.DisposalLive.Index do
 
   defp apply_action(socket, :index, _params) do
     assign(socket, form: nil)
+  end
+
+  def handle_event("search", %{"search" => search}, socket) do
+    {:noreply, socket |> assign(:search, search) |> reload_disposals()}
   end
 
   def handle_event("switch_kind", %{"tab" => kind}, socket) when kind in ["expiry", "returned"] do
@@ -156,6 +161,16 @@ defmodule ThamaniDawaWeb.DisposalLive.Index do
           )
       end
 
+    query = socket.assigns.search |> String.trim() |> String.downcase()
+
+    disposals =
+      Enum.filter(disposals, fn disposal ->
+        query == "" or
+          Enum.any?([disposal.id, disposal.notes, site_name(socket.assigns.sites_by_id, disposal.site_id)], fn value ->
+            value |> to_string() |> String.downcase() |> String.contains?(query)
+          end)
+      end)
+
     socket
     |> assign(:disposal_count, length(disposals))
     |> stream(:disposals, disposals, reset: true)
@@ -202,6 +217,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.care_shell
+      table_search
       portal={@portal}
       flash={@flash}
       current_scope={@current_scope}
@@ -275,6 +291,14 @@ defmodule ThamaniDawaWeb.DisposalLive.Index do
             </div>
           </.form>
         </.modal>
+
+        <div class="td-toolbar">
+          <.td_table_search
+            id="disposal-search"
+            value={@search}
+            placeholder="Search by disposal, site, or notes"
+          />
+        </div>
 
         <.table id="disposals" rows={@streams.disposals}>
           <:col :let={{_id, d}} :if={is_nil(locked_site(@sites, @current_scope))} label="Site">

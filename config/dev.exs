@@ -1,11 +1,12 @@
 import Config
 
 # Configure your database
+# Credentials come from the environment so the local password is not committed.
 config :thamani_dawa, ThamaniDawa.Repo,
-  username: "postgres",
-  password: "postgres",
-  hostname: "localhost",
-  database: "thamani_dawa_dev",
+  username: System.get_env("DB_USERNAME") || "postgres",
+  password: System.get_env("DB_PASSWORD") || "postgres",
+  hostname: System.get_env("DB_HOST") || "localhost",
+  database: System.get_env("DB_NAME") || "thamani_dawa_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 10

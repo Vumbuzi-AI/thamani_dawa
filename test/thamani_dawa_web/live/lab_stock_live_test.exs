@@ -123,8 +123,8 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
 
       assert html =~ "Lab stock"
       assert has_element?(view, "#lab-stock-toolbar")
-      assert has_element?(view, ".td-tl #search-form")
-      refute has_element?(view, "#lab-stock-toolbar #search-form")
+      refute has_element?(view, ".td-tl input[type=search]")
+      assert has_element?(view, "#lab-stock-toolbar #lab-stock-search-form:first-child")
       assert has_element?(view, "#lab-stock-chip-category", "Category")
       assert has_element?(view, "#lab-stock-chip-status", "Status")
       assert has_element?(view, "#lab-stock-chip-expiry", "Expiry")
@@ -150,7 +150,7 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
 
       html =
         view
-        |> form("#search-form", %{search: "Alpha"})
+        |> form("#lab-stock-search-form", %{search: "Alpha"})
         |> render_change()
 
       assert html =~ "Reagent Alpha"

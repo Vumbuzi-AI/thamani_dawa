@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.DistributorPagination
 
   @default_filters %{role: "", site_id: "", status: ""}
 
@@ -137,7 +138,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
   end
 
   def handle_event("search", %{"search" => search}, socket) do
-    {:noreply, socket |> assign(:search, search) |> assign_lists()}
+    {:noreply, socket |> assign(search: search, page: 1) |> assign_lists()}
   end
 
   def handle_event("set_filter", %{"field" => field, "value" => value}, socket)
@@ -291,18 +292,19 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     page = socket.assigns.page
     sites = Sites.list_sites(organization_id)
 
-    page_result = Accounts.list_users_paginated(organization_id, page)
-    users = page_result.entries
-
     filtered =
-      users
+      organization_id
+      |> Accounts.list_users()
+      |> Enum.sort_by(& &1.id)
       |> filter_by_search(socket.assigns.search)
       |> filter_by_role(socket.assigns.filters.role)
       |> filter_by_site(socket.assigns.filters.site_id)
       |> filter_by_status(socket.assigns.filters.status)
 
+    page_result = DistributorPagination.page(filtered, page, 8)
+
     socket
-    |> assign(:users, filtered)
+    |> assign(:users, page_result.entries)
     |> assign(:sites, sites)
     |> assign(:page_info, page_result)
     |> assign_new(:organization, fn -> Organizations.get_organization!(organization_id) end)
@@ -724,23 +726,22 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
         </div>
       </Layouts.app>
     <% else %>
-      <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/team"}>
-        <:search>
-          <form phx-change="search" id="search-form" onsubmit="return false">
-            <.td_search
-              name="search"
-              value={@search}
-              placeholder="Search by name or email"
-              shortcut="⌘K"
-              phx-debounce="200"
-            />
-          </form>
-        </:search>
+      <Layouts.org_shell
+        table_search
+        flash={@flash}
+        current_scope={@current_scope}
+        current_path={~p"/org/team"}
+      >
         <.td_list_page title="Team" subtitle="Search, filter, and manage your team.">
           <:actions>
             <.td_button variant="primary" label="Invite staff" glyph="plus" patch={~p"/org/team/new"} />
           </:actions>
           <:filters>
+            <.td_table_search
+              id="team-table-search"
+              value={@search}
+              placeholder="Search name or email"
+            />
             <.td_filter_menu
               id="team"
               field="role"
@@ -965,7 +966,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             </:empty_state>
           </.table>
 
-          <.pagination page={@page_info} path={~p"/org/team"} />
+          <.td_pagination page={@page_info} path={~p"/org/team?#{%{search: @search}}"} patch />
 
           <.td_confirm
             :if={@confirming_user}

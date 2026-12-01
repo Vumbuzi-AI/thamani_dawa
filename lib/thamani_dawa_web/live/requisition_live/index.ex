@@ -321,22 +321,12 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.care_shell
+      table_search
       portal={@portal}
       flash={@flash}
       current_scope={@current_scope}
       current_path={CarePortal.requisitions(@portal)}
     >
-      <:search>
-        <form id="requisition-search" phx-change="search" phx-submit="search" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@filters["search"]}
-            placeholder="Search by reference"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Requisitions"
         subtitle="Ask the organization for stock when your site's levels are running low."
@@ -350,6 +340,11 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
           />
         </:actions>
         <:filters>
+          <.td_table_search
+            id="requisition-table-search"
+            value={@filters["search"]}
+            placeholder="Search reference"
+          />
           <.td_filter_menu
             id="requisitions"
             field="status"

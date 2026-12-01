@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.DistributorPagination
 
   @default_filters %{activities: "", status: ""}
 
@@ -169,7 +170,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   end
 
   def handle_event("search", %{"search" => search}, socket) do
-    {:noreply, socket |> assign(:search, search) |> assign_sites()}
+    {:noreply, socket |> assign(search: search, page: 1) |> assign_sites()}
   end
 
   def handle_event("set_filter", %{"field" => field, "value" => value}, socket)
@@ -354,17 +355,18 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     organization_id = socket.assigns.current_scope.organization_id
     page = socket.assigns.page
 
-    page_result = Sites.list_sites_paginated(organization_id, page)
-    sites = page_result.entries
-
     filtered =
-      sites
+      organization_id
+      |> Sites.list_sites()
+      |> Enum.sort_by(& &1.id)
       |> filter_by_search(socket.assigns.search)
       |> filter_by_activity(socket.assigns.filters.activities)
       |> filter_by_status(socket.assigns.filters.status)
 
+    page_result = DistributorPagination.page(filtered, page, 8)
+
     socket
-    |> assign(:sites, filtered)
+    |> assign(:sites, page_result.entries)
     |> assign(:page_info, page_result)
   end
 
@@ -1063,23 +1065,22 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
   defp render_index(assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/sites"}>
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search by name or address"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
+    <Layouts.org_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={~p"/org/sites"}
+    >
       <.td_list_page title="Sites" subtitle="Search, filter, and manage your sites.">
         <:actions>
           <.td_button variant="primary" label="Add site" glyph="plus" patch={~p"/org/sites/new"} />
         </:actions>
         <:filters>
+          <.td_table_search
+            id="site-table-search"
+            value={@search}
+            placeholder="Search name or address"
+          />
           <.td_filter_menu
             id="sites"
             field="activities"
@@ -1267,7 +1268,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           </.table>
         </div>
 
-        <.pagination page={@page_info} path={~p"/org/sites"} />
+        <.td_pagination page={@page_info} path={~p"/org/sites?#{%{search: @search}}"} patch />
       </.td_list_page>
     </Layouts.org_shell>
     """
