@@ -11,6 +11,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
 
+  import ThamaniDawaWeb.SerialLabelComponents, only: [print_labels_modal: 1]
+
   @refresh_ms 2_000
   @destination_field_id "prepare-destination-gln"
 
@@ -61,6 +63,57 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      socket
      |> put_flash(:error, "Choose a batch to create shippers for.")
      |> push_navigate(to: ~p"/manufacturer/aggregations")}
+  end
+
+  def handle_event("open_print", _params, socket),
+    do: {:noreply, assign(socket, :print_open, true)}
+
+  def handle_event("close_print", _params, socket),
+    do: {:noreply, assign(socket, :print_open, false)}
+
+  def handle_event("toggle_serial", %{"serial" => serial}, socket) do
+    selected = socket.assigns.selected_serials
+
+    selected =
+      cond do
+        serial not in socket.assigns.unpacked_serials -> selected
+        MapSet.member?(selected, serial) -> MapSet.delete(selected, serial)
+        true -> MapSet.put(selected, serial)
+      end
+
+    {:noreply,
+     assign(socket, :selected_serials, cap_selected(selected, socket.assigns.packs_per_shipper))}
+  end
+
+  def handle_event("select_next_unpacked", _params, socket) do
+    next_group = Enum.take(socket.assigns.unpacked_serials, socket.assigns.packs_per_shipper || 0)
+    {:noreply, assign(socket, :selected_serials, MapSet.new(next_group))}
+  end
+
+  def handle_event("clear_selected_serials", _params, socket),
+    do: {:noreply, assign(socket, :selected_serials, MapSet.new())}
+
+  def handle_event("create_shipper", _params, socket) do
+    selected = selected_serials_in_order(socket.assigns)
+
+    cond do
+      socket.assigns.completed? ->
+        {:noreply, put_flash(socket, :error, "This batch is complete.")}
+
+      selected == [] ->
+        {:noreply, put_flash(socket, :error, "Select at least one serial to create a shipper.")}
+
+      not shipper_creation_possible?(socket.assigns) ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Set a ship-from GLN, a destination and units per shipper before creating a shipper."
+         )}
+
+      true ->
+        create_shipper(socket, selected)
+    end
   end
 
   def handle_event("open_registry_setup", _params, socket) do
@@ -213,6 +266,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:label_shipper, nil)
     |> assign(:print_serials_shipper, nil)
     |> assign(:print_serials, [])
+    |> assign(:print_open, false)
+    |> assign(:selected_serials, MapSet.new())
     |> assign(:packs_per_shipper, Map.get(batch, :packs_per_shipper))
     |> assign(:address_mode?, local_batch? and Destination.address?(batch))
     |> assign(
@@ -347,6 +402,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     unpacked_rows = Enum.reject(serials, & &1.manufacturer_shipper_sscc_id)
     unpacked = Enum.map(unpacked_rows, & &1.serial)
 
+    selected =
+      (socket.assigns[:selected_serials] || MapSet.new())
+      |> Enum.filter(&(&1 in unpacked))
+      |> MapSet.new()
+      |> cap_selected(socket.assigns[:packs_per_shipper])
+
     label_shipper =
       case socket.assigns[:label_shipper] do
         %{id: shipper_id} -> Enum.find(shippers, &(&1.id == shipper_id))
@@ -357,6 +418,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:serials, serials)
     |> assign(:serials_error, serials_error)
     |> assign(:unpacked_serials, unpacked)
+    |> assign(:unpacked_serial_rows, unpacked_rows)
+    |> assign(:selected_serials, selected)
     |> assign(:packed_serials_count, length(serials) - length(unpacked))
     |> assign(:shippers, shippers)
     |> assign(:label_shipper, label_shipper)
@@ -600,6 +663,87 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
+  defp create_shipper(socket, selected) do
+    %{current_scope: scope, product: product, batch: batch} = socket.assigns
+
+    case Manufacturing.pack_serials_into_shipper(
+           scope,
+           scope.organization_id,
+           product,
+           batch,
+           selected,
+           shipper_attrs(socket.assigns),
+           site_gln: socket.assigns.from_gln
+         ) do
+      {:ok, _shipper} ->
+        {:noreply,
+         socket
+         |> assign(:selected_serials, MapSet.new())
+         |> put_flash(:info, "Shipper created from #{length(selected)} serial(s).")
+         |> load_page_data()}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, shipper_error(reason))}
+    end
+  end
+
+  defp shipper_attrs(assigns) do
+    batch = assigns.batch
+
+    address =
+      Map.new(
+        [:to_city, :to_country, :to_contact_name, :to_contact_phone],
+        &{Atom.to_string(&1), Map.get(batch, &1) || ""}
+      )
+
+    Map.merge(address, %{
+      "from_gln" => assigns.from_gln || "",
+      "from_company_name" => assigns.from_company_name || "",
+      "from_address" => assigns.from_address || "",
+      "to_gln" => assigns.to_gln || "",
+      "to_company_name" => assigns.to_company_name || "",
+      "to_address" => assigns.to_address || "",
+      "order_number" => Map.get(batch, :order_number) || ""
+    })
+  end
+
+  defp selected_serials_in_order(assigns),
+    do: Enum.filter(assigns.unpacked_serials, &MapSet.member?(assigns.selected_serials, &1))
+
+  defp cap_selected(_selected, nil), do: MapSet.new()
+  defp cap_selected(selected, limit), do: selected |> Enum.take(limit) |> MapSet.new()
+
+  defp shipper_creation_possible?(assigns) do
+    is_nil(gln_issue(assigns)) and is_integer(assigns.packs_per_shipper) and
+      assigns.packs_per_shipper > 0
+  end
+
+  defp shipper_error(:batch_completed), do: "This batch is complete."
+
+  defp shipper_error(:serial_not_available),
+    do: "One or more selected serials are no longer available. Refresh and try again."
+
+  defp shipper_error({:invalid, message}) when is_binary(message), do: message
+
+  defp shipper_error(reason) when reason in [:unauthorized],
+    do: "GS1 rejected your API key. Check it in organization settings, then try again."
+
+  defp shipper_error(:unconfigured),
+    do: "GS1 isn't set up for your organization. Add your GS1 key in organization settings."
+
+  defp shipper_error(reason) when reason in [:sscc_unavailable, :unavailable],
+    do:
+      "GS1 couldn't create the shipper label right now. Your serials are still selected; try again."
+
+  defp shipper_error(:reconciliation_required),
+    do:
+      "We couldn't confirm whether GS1 created the shipper label. Check your GS1 account before trying again."
+
+  defp shipper_error(_reason), do: "We couldn't create the shipper label. Try again in a moment."
+
   defp status_label("completed"), do: "Packed"
   defp status_label(status), do: humanize_status(status)
 
@@ -644,9 +788,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         </p>
         <.td_page_header
           title="Create shippers"
-          subtitle={"#{@product.name} · Batch #{@batch.batch_no} · select serials to create a shipper."}
+          subtitle={"#{@product.name} · Batch #{@batch.batch_no} · select serials or scan to create shippers."}
         >
           <:actions>
+            <.td_button
+              :if={@unpacked_serials != []}
+              id="open-print-labels"
+              glyph="printer"
+              label="Print serial labels"
+              phx-click="open_print"
+              tip="Print a DataMatrix label for each unpacked serial, to scan while packing."
+              tip_align="end"
+            />
             <div id="prepare-shipment-parties" class="td-shipment-brief">
               <div class="td-shipment-brief-party">
                 <span class="td-shipment-brief-label">From</span>
@@ -764,6 +917,95 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 View shippers ↓
               </button>
             </div>
+          </div>
+        </section>
+
+        <section
+          :if={@unpacked_serials != [] and not @completed?}
+          id="serial-shipper-selection"
+          class="td-card"
+        >
+          <.td_card_header
+            title="Unpacked serials"
+            subtitle={
+              if @packs_per_shipper,
+                do:
+                  "Pick up to #{@packs_per_shipper} serials, or select the next #{@packs_per_shipper} in batch order.",
+                else: "Set units per shipper before selecting serials."
+            }
+          >
+            <:actions>
+              <span aria-live="polite">
+                <.td_badge
+                  tone="neutral"
+                  label={"#{MapSet.size(@selected_serials)} of #{@packs_per_shipper || 0} selected"}
+                />
+              </span>
+              <.td_button
+                id="select-next-unpacked"
+                variant="secondary"
+                label={
+                  if @packs_per_shipper, do: "Select next #{@packs_per_shipper}", else: "Set quantity"
+                }
+                phx-click="select_next_unpacked"
+                disabled={is_nil(@packs_per_shipper)}
+              />
+              <.td_button
+                id="clear-selected-serials"
+                variant="secondary"
+                label="Clear"
+                phx-click="clear_selected_serials"
+                disabled={MapSet.size(@selected_serials) == 0}
+              />
+              <.td_button
+                id="create-shipper-from-serials"
+                variant="primary"
+                label="Create shipper"
+                phx-click="create_shipper"
+                phx-disable-with="Creating…"
+                disabled={
+                  MapSet.size(@selected_serials) == 0 or not shipper_creation_possible?(assigns)
+                }
+              />
+            </:actions>
+          </.td_card_header>
+
+          <div class="td-table">
+            <table id="unpacked-serials-table">
+              <thead>
+                <tr>
+                  <th class="w-12">Pack</th>
+                  <th class="w-16">#</th>
+                  <th>Serial</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  :for={{serial, index} <- Enum.with_index(@unpacked_serial_rows, 1)}
+                  id={"serial-row-#{dom_key(serial.serial)}"}
+                >
+                  <td>
+                    <input
+                      id={"select-serial-#{dom_key(serial.serial)}"}
+                      type="radio"
+                      name={"serial-#{dom_key(serial.serial)}"}
+                      class="radio radio-sm cursor-pointer"
+                      aria-label={"Select serial #{serial.serial}"}
+                      phx-click="toggle_serial"
+                      phx-value-serial={serial.serial}
+                      checked={MapSet.member?(@selected_serials, serial.serial)}
+                      disabled={
+                        is_nil(@packs_per_shipper) or
+                          (not MapSet.member?(@selected_serials, serial.serial) and
+                             MapSet.size(@selected_serials) >= @packs_per_shipper)
+                      }
+                    />
+                  </td>
+                  <td class="td-mono text-xs">{index}</td>
+                  <td class="td-mono">{serial.serial}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </section>
 
@@ -1045,6 +1287,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           on_cancel={JS.push("close_label")}
         />
       </div>
+      <.print_labels_modal
+        :if={@print_open}
+        product={@product}
+        batch={@batch}
+        serials={Enum.reject(@serials, & &1.manufacturer_shipper_sscc_id)}
+      />
     </Layouts.manufacturer_shell>
     """
   end
