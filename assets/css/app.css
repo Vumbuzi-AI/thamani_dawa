@@ -5418,3 +5418,9 @@ canvas.is-invalid { background: repeating-linear-gradient(45deg, var(--color-td-
 .td-menu-empty { margin: 0; padding: 12px; text-align: center; }
 .td-menu-empty[hidden], .td-filter-menu button.td-menu-item[hidden] { display: none; }
 #epcis-site-menu-site { overflow-y: auto; }
+
+#manufacturer-serial-wizard { gap: 24px; }
+#manufacturer-serial-wizard .td-steps { padding-bottom: 20px; border-bottom: 1px solid var(--color-td-hairline); }
+#manufacturer-serial-wizard .td-auth-form { gap: 20px; }
+#manufacturer-serial-wizard #serial-generation-order-details { gap: 20px; }
+#manufacturer-serial-wizard .td-header-actions { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--color-td-hairline); }

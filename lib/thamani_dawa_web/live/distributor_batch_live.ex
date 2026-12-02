@@ -349,7 +349,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
           >
             <.icon name="hero-square-2-stack" class="size-4" /> Break bulk
           </.button>
-          <.button variant="ghost" navigate={~p"/distributor/products?view=batches"}>
+          <.button variant="ghost" navigate={~p"/distributor/inventory"}>
             <.icon name="hero-arrow-left" class="size-4" /> All batches
           </.button>
         </:actions>

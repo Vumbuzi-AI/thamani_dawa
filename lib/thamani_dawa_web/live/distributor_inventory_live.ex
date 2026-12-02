@@ -5,6 +5,7 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
   alias ThamaniDawaWeb.TimeFormat
 
   @filters %{"near" => :near, "low" => :low}
+  @page_size 15
 
   def mount(_params, _session, socket) do
     scope = socket.assigns.current_scope
@@ -14,6 +15,7 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
      |> assign(:page_title, "Inventory")
      |> assign(:counts, Inventory.counts(scope.organization_id, scope.current_site_id))
      |> assign(:rows_empty?, true)
+     |> assign(:pagination, %{from: 0, to: 0, total: 0, current: 1, pages: 1})
      |> stream(:rows, [])}
   end
 
@@ -21,13 +23,35 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
     filter = Map.get(@filters, params["filter"], :all)
     scope = socket.assigns.current_scope
     rows = Inventory.list(scope.organization_id, scope.current_site_id, filter)
+    total = length(rows)
+    pages = max(ceil(total / @page_size), 1)
+    page = params |> page_number() |> min(pages)
+    visible = Enum.slice(rows, (page - 1) * @page_size, @page_size)
 
     {:noreply,
      socket
      |> assign(:filter, filter)
      |> assign(:rows_empty?, rows == [])
-     |> stream(:rows, rows, reset: true)}
+     |> assign(:pagination, %{
+       from: if(total == 0, do: 0, else: (page - 1) * @page_size + 1),
+       to: min(page * @page_size, total),
+       total: total,
+       current: page,
+       pages: pages
+     })
+     |> stream(:rows, visible, reset: true)}
   end
+
+  defp page_number(params) do
+    case Integer.parse(params["page"] || "1") do
+      {page, ""} when page > 0 -> page
+      _ -> 1
+    end
+  end
+
+  defp pagination_path(:all), do: ~p"/distributor/inventory"
+  defp pagination_path(:near), do: ~p"/distributor/inventory?filter=near"
+  defp pagination_path(:low), do: ~p"/distributor/inventory?filter=low"
 
   def render(assigns) do
     ~H"""
@@ -96,6 +120,17 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
               <.td_badge tone={tone} label={label} />
             </:col>
           </.table>
+          <.td_pagination
+            id="inventory-pagination"
+            from={@pagination.from}
+            to={@pagination.to}
+            total={@pagination.total}
+            current={@pagination.current}
+            pages={@pagination.pages}
+            path={pagination_path(@filter)}
+            patch
+            noun="batches"
+          />
         </div>
       </section>
     </Layouts.distributor_shell>

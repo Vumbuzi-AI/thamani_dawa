@@ -795,7 +795,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
         <.td_key_value label="GTIN" value={@product.gtin} mono />
       </div>
 
-      <p id="serial-wizard-subtitle" class="td-wizard-sub">{wizard_subtitle(@step)}</p>
+      <p id="serial-wizard-subtitle" class="sr-only">{wizard_subtitle(@step)}</p>
 
       <div class="td-steps" aria-label="Serial generation progress">
         <.td_step
