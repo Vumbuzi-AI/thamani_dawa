@@ -157,6 +157,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
   def import_stock_sscc(conn, %{"id" => id} = params) do
     sscc = params["sscc"]
     mode = params["mode"] || "auto"
+
     with {:ok, shipment_id} <- parse_id(id),
          {:ok, shipment} <- import_stock(mobile_user(conn), shipment_id, sscc, mode) do
       Response.data(conn, shipment)

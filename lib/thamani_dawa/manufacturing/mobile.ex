@@ -590,7 +590,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     Repo.all(
       from b in Batch,
         join: p in assoc(b, :product),
-        where: b.organization_id == ^organization_id,
+        where: b.organization_id == ^organization_id and not coalesce(b.shipper_labels_requested, false),
         order_by: [desc: b.inserted_at, desc: b.id],
         preload: [product: p]
     )
@@ -747,6 +747,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     case parse_int(id) do
       {:ok, parsed} ->
         case Repo.get_by(Batch, id: parsed, organization_id: organization_id) do
+          %Batch{shipper_labels_requested: true} -> {:error, :prepacked_batch}
           %Batch{} = batch -> {:ok, Repo.preload(batch, :product)}
           nil -> {:error, :not_found}
         end

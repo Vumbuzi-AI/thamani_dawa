@@ -11,12 +11,16 @@ const esc = (v) =>
 
 export const SerialLabelsSvg = {
   mounted() {
-    this.el.addEventListener("click", () => this.download())
+    this.el.addEventListener("click", (event) => {
+      event.preventDefault()
+      this.download()
+    })
   },
 
-  download() {
+  async download() {
     const bw = window.bwipjs || bwipjs
-    const labels = JSON.parse(this.el.dataset.labels || "[]")
+    const labels = await this.labels()
+    if (!labels.length) return
     const filename = this.el.dataset.filename || "serial-labels.svg"
     const rows = Math.ceil(labels.length / COLS)
     const totalW = COLS * W + (COLS + 1) * GAP
@@ -51,5 +55,32 @@ export const SerialLabelsSvg = {
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
+  },
+
+  async labels() {
+    const url = this.el.dataset.url
+    if (!url) return JSON.parse(this.el.dataset.labels || "[]")
+
+    try {
+      const response = await fetch(url, {headers: {accept: "application/json"}})
+      if (!response.ok) return []
+      const body = await response.json()
+      const production = body.production || ""
+      const expiry = body.expiry || ""
+
+      return (body.serials || []).map((serial) => ({
+        gs1: `(01)${body.gtin14}(10)${body.batch}(11)${production}(17)${expiry}(21)${serial}`,
+        lines: [
+          body.name,
+          `GTIN ${body.gtin}`,
+          `BATCH ${body.batch}`,
+          `MFD ${body.production_label || ""}`,
+          `EXP ${body.expiry_label || ""}`,
+          `SN ${serial}`,
+        ],
+      }))
+    } catch (_error) {
+      return []
+    }
   },
 }

@@ -986,6 +986,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
           )
 
         ensure_batch_not_completed!(batch)
+        ensure_not_prepacked!(batch)
         ensure_serialization_completed!(organization_id, batch.id)
         ensure_method_not_locked!(batch)
 
@@ -1004,6 +1005,11 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
   def prepare_shippers(_organization_id, _batch_id, _method),
     do: {:error, :unsupported_preparation_method}
+
+  defp ensure_not_prepacked!(%Batch{shipper_labels_requested: true}),
+    do: Repo.rollback({:error, :prepacked_batch})
+
+  defp ensure_not_prepacked!(_batch), do: :ok
 
   defp ensure_method_not_locked!(batch) do
     if batch.aggregation_started_at && batch.shipper_preparation_method != "during_packing",
@@ -2531,6 +2537,9 @@ defmodule ThamaniDawa.Manufacturing.Operations do
        do: :ok,
        else: Repo.rollback({:error, :serialization_not_completed})
   end
+
+  defp ensure_batch_ready!(%Batch{shipper_labels_requested: true}),
+    do: Repo.rollback({:error, :prepacked_batch})
 
   defp ensure_batch_ready!(%Batch{status: status}) when status in ["prepared", "aggregating"],
     do: :ok

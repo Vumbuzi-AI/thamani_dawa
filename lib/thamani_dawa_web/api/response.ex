@@ -286,6 +286,11 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:no_available_sscc),
     do: {422, "no_available_sscc", "There is no shipper label available right now."}
 
+  defp reason_details(:prepacked_batch),
+    do:
+      {422, "prepacked_batch",
+       "This batch's shippers were created with its serials. Check packing instead of aggregating."}
+
   defp reason_details(:batch_not_ready),
     do: {422, "batch_not_ready", "This batch is not ready for that step yet."}
 

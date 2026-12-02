@@ -18,23 +18,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   def mount(%{"id" => id} = params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
     batch = Manufacturing.get_batch!(organization_id, id)
-    product = Manufacturing.get_product!(organization_id, batch.manufacturer_product_id)
 
-    socket =
-      socket
-      |> prepare_socket(params, product, batch, true)
-      |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/batches/#{id}"))
-
-    socket =
-      if connected?(socket) and not socket.assigns.completed? do
-        socket
-        |> auto_prepare_batch()
-        |> schedule_refresh()
-      else
-        socket
-      end
-
-    {:ok, socket}
+    if batch.shipper_labels_requested do
+      {:ok,
+       socket
+       |> put_flash(:info, "This batch's shippers were created with its serials. Check packing instead.")
+       |> push_navigate(to: ~p"/manufacturer/batches/#{batch.id}/pack")}
+    else
+      mount_local_batch(params, batch, socket)
+    end
   end
 
   def mount(%{"gtin" => gtin, "batch" => batch_no} = params, _session, socket) do
@@ -62,6 +54,28 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      socket
      |> put_flash(:error, "Choose a batch to create shippers for.")
      |> push_navigate(to: ~p"/manufacturer/aggregations")}
+  end
+
+  defp mount_local_batch(params, batch, socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+    product = Manufacturing.get_product!(organization_id, batch.manufacturer_product_id)
+    id = batch.id
+
+    socket =
+      socket
+      |> prepare_socket(params, product, batch, true)
+      |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/batches/#{id}"))
+
+    socket =
+      if connected?(socket) and not socket.assigns.completed? do
+        socket
+        |> auto_prepare_batch()
+        |> schedule_refresh()
+      else
+        socket
+      end
+
+    {:ok, socket}
   end
 
   def handle_event("toggle_serial", %{"serial" => serial}, socket) do

@@ -694,10 +694,17 @@ defmodule ThamaniDawa.Manufacturing do
       operation when operation.serial_allocation_status != "completed" ->
         :generating
 
-      _operation ->
-        batch_packing_lifecycle(organization_id, batch)
+      operation ->
+        if prepacked_shippers_pending?(batch, operation),
+          do: :generating,
+          else: batch_packing_lifecycle(organization_id, batch)
     end
   end
+
+  defp prepacked_shippers_pending?(%Batch{shipper_labels_requested: true}, operation),
+    do: operation.create_shippers and operation.sscc_allocation_status != "completed"
+
+  defp prepacked_shippers_pending?(_batch, _operation), do: false
 
   defp batch_packing_lifecycle(organization_id, batch) do
     reconciliation = batch_reconciliation(organization_id, batch)
@@ -2636,7 +2643,8 @@ defmodule ThamaniDawa.Manufacturing do
 
   defp filter_issued_state(query, _), do: query
 
-  defp issued_serial_entry(%{shipper_id: nil, serial: serial}), do: %{serial: serial, shipper: nil}
+  defp issued_serial_entry(%{shipper_id: nil, serial: serial}),
+    do: %{serial: serial, shipper: nil}
 
   defp issued_serial_entry(%{serial: serial, shipper_id: id, shipper_code: code}),
     do: %{serial: serial, shipper: %{id: id, code: code}}
@@ -3457,8 +3465,7 @@ defmodule ThamaniDawa.Manufacturing do
   def list_batch_shipper_cards(organization_id, gtin, batch_no) do
     Repo.all(
       from s in ShipperSscc,
-        where:
-          s.organization_id == ^organization_id and s.gtin == ^gtin and s.batch == ^batch_no,
+        where: s.organization_id == ^organization_id and s.gtin == ^gtin and s.batch == ^batch_no,
         order_by: [desc: s.inserted_at, desc: s.id],
         select: %{
           id: s.id,

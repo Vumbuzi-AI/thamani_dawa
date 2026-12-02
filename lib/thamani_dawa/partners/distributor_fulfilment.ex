@@ -189,7 +189,7 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
            valid_reference?(reference) ||
              invalid("parcels.#{index}.external_parcel_id", "Provide a stable parcel reference."),
          true <-
-           (is_nil(sscc) or Sscc.valid?(sscc)) ||
+           is_nil(sscc) or Sscc.valid?(sscc) ||
              invalid("parcels.#{index}.sscc", "Use a valid SSCC."),
          {:ok, items} <- collect(items, &item(&1, "parcels.#{index}.items.#{&2}")) do
       {:ok,

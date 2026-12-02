@@ -114,7 +114,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   def search_shipments(%MobileUser{} = mobile_user, order_number) do
     with :ok <- Authorization.authorize_packer(mobile_user, :dist_view) do
-      shipments = Distributor.search_shipments_for_mobile_user(mobile_user, %{order_number: order_number})
+      shipments =
+        Distributor.search_shipments_for_mobile_user(mobile_user, %{order_number: order_number})
 
       {:ok, Enum.map(shipments, &ShipmentJson.shipment_summary/1)}
     end
@@ -204,7 +205,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   defp sscc_stock_from_contents(organization_id, site_id, sscc) do
-  api_token = Organizations.gs1_api_key(organization_id)
+    api_token = Organizations.gs1_api_key(organization_id)
 
     case Distributor.lookup_shipper_by_sscc(sscc, api_token: api_token) do
       {:ok, shipper} ->
@@ -298,7 +299,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
        })
        when kind in ["shipper", "standalone_shipper"] do
     with :ok <- ensure_import_items(items),
-         {:ok, shipper} <- Distributor.create_shipper(mobile_user, shipment.id, %{name: "Imported case"}) do
+         {:ok, shipper} <-
+           Distributor.create_shipper(mobile_user, shipment.id, %{name: "Imported case"}) do
       Enum.reduce_while(items, {:ok, shipper}, fn item, {:ok, current} ->
         # Rely on the server's GS1 parse; extra client fields can trigger :parsed_mismatch
         # when the DataMatrix omits dates.
@@ -331,7 +333,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
-  defp import_pallet_children(mobile_user, %Shipment{} = shipment, children) when is_list(children) do
+  defp import_pallet_children(mobile_user, %Shipment{} = shipment, children)
+       when is_list(children) do
     Enum.reduce_while(children, {:ok, shipment}, fn child, {:ok, current} ->
       sscc = Map.get(child, :sscc) || Map.get(child, "sscc")
 
@@ -351,7 +354,10 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   defp import_stock_into_shipment(_mobile_user, _shipment, %{kind: "pallet"}),
-    do: {:error, {:invalid, "Use import pallet for whole-pallet dispatch, or scan a case SSCC from the pallet."}}
+    do:
+      {:error,
+       {:invalid,
+        "Use import pallet for whole-pallet dispatch, or scan a case SSCC from the pallet."}}
 
   defp import_stock_into_shipment(_mobile_user, _shipment, _other),
     do: {:error, :invalid_scan}
@@ -368,7 +374,12 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp receive_scope(%MobileUser{} = mobile_user) do
     with {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
-      user = %User{id: actor_id, organization_id: mobile_user.organization_id, is_active: true, roles: []}
+      user = %User{
+        id: actor_id,
+        organization_id: mobile_user.organization_id,
+        is_active: true,
+        roles: []
+      }
 
       {:ok,
        %Scope{
@@ -451,7 +462,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   defp inbound_shipper_json(shipper, mobile_user) do
     destination_mismatch =
       case {shipper.shipment, mobile_user.site} do
-        {%{destination_gln: gln}, %Site{gln: site_gln}} when is_binary(gln) and is_binary(site_gln) ->
+        {%{destination_gln: gln}, %Site{gln: site_gln}}
+        when is_binary(gln) and is_binary(site_gln) ->
           gln != site_gln
 
         _ ->
@@ -605,7 +617,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
         from b in Batch,
           where:
             b.organization_id == ^organization_id and b.site_id == ^site_id and
-              b.gtin == ^parsed.gtin and (b.serial == ^parsed.serial or ^parsed.serial in b.serials) and
+              b.gtin == ^parsed.gtin and
+              (b.serial == ^parsed.serial or ^parsed.serial in b.serials) and
               b.remaining_quantity > 0,
           preload: [:product],
           limit: 1

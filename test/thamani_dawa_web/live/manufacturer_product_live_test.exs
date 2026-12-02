@@ -486,8 +486,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
              ThamaniDawaWeb.TimeFormat.datetime(newest.created_at)
            )
 
-    # Remaining batches prefetch in the background after the latest one.
-    render_async(view)
     view |> element("#serial-batch-OLDER-BATCH") |> render_click()
     assert has_element?(view, "#selected-serial-batch", "OLDER-BATCH")
     assert has_element?(view, "#manufacturer-serials")
@@ -886,10 +884,10 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert batch.from_gln == site.gln
   end
 
-  test "print now rejects a batch size that is not divisible by packs per shipper", %{
+  test "print now accepts an uneven batch and fills the last shipper partially", %{
     conn: conn
   } do
-    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
+    %{user: user, product: product} = manufacturer_session(conn)
 
     destination_gln = "0614141000784"
 
@@ -959,23 +957,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(lv, "#serial-generation-shipper-now.is-selected")
 
+    refute has_element?(lv, "#serial-generation-divisibility-error")
+
     assert has_element?(
              lv,
-             "#serial-generation-divisibility-error",
-             "1,000 isn't divisible by 48"
-           )
-
-    lv
-    |> element("#manufacturer-serial-generation-form")
-    |> render_submit()
-
-    assert has_element?(lv, "#serial-wizard-submit", "Generate serials")
-    assert Manufacturing.list_batches(organization.id, product.id) == []
-
-    refute ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
-             organization.id,
-             product.id,
-             "LOT-2026-NON-DIV"
+             "#serial-generation-summary",
+             "20 shippers of 48 + 1 of 40 units"
            )
   end
 
@@ -1126,6 +1113,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
            )
 
     assert has_element?(serials, "#export-batch-serials")
+    assert has_element?(serials, "#export-serial-labels-svg[data-url*='/serials/labels']")
+    refute has_element?(serials, "#export-serial-labels-svg[data-labels]")
     refute has_element?(serials, "#batch-shipper-ssccs")
 
     assert has_element?(
@@ -1267,6 +1256,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert csv =~ "gtin,batch,production_date,expiry_date,serial,sscc,shipper_index"
     assert csv =~ "#{product.gtin},#{batch.batch_no},"
     assert csv =~ ",0003,"
+
+    labels =
+      conn
+      |> get(~p"/manufacturer/products/#{product.gtin}/batches/#{batch.batch_no}/serials/labels")
+      |> json_response(200)
+
+    assert labels["serials"] == ["0001", "0002", "0003"]
+    assert labels["gtin"] == product.gtin
+    assert labels["batch"] == batch.batch_no
 
     {:ok, ssccs, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/ssccs")
     assert has_element?(ssccs, "#manufacturer-sscc-empty-state")

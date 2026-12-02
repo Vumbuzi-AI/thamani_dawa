@@ -26,6 +26,34 @@ defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
     end
   end
 
+  def labels(conn, %{"gtin" => gtin, "batch_id" => batch_no}) do
+    organization_id = conn.assigns.current_scope.organization_id
+    product = Manufacturing.get_product_by_gtin!(organization_id, gtin)
+
+    case Manufacturing.get_batch_by_product_and_no(organization_id, product.id, batch_no) do
+      %{} = batch ->
+        json(conn, %{
+          name: product.name,
+          gtin: product.gtin,
+          gtin14: String.pad_leading(product.gtin, 14, "0"),
+          batch: batch.batch_no,
+          production: ai_date(batch.production_date) || "",
+          expiry: ai_date(batch.expiry_date) || "",
+          production_label: label_date(batch.production_date),
+          expiry_label: label_date(batch.expiry_date),
+          serials:
+            organization_id
+            |> Manufacturing.list_issued_serial_codes(batch.id)
+            |> Enum.map(& &1.serial)
+        })
+
+      _ ->
+        conn
+        |> put_status(:not_found)
+        |> json(%{serials: []})
+    end
+  end
+
   defp send_csv(conn, organization_id, product, batch) do
     rows = csv_rows(organization_id, product, batch)
 
@@ -118,6 +146,9 @@ defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
 
   defp ai_date(nil), do: nil
   defp ai_date(date), do: Calendar.strftime(date, "%y%m%d")
+
+  defp label_date(nil), do: ""
+  defp label_date(date), do: Calendar.strftime(date, "%d.%m.%Y")
 
   defp date(nil), do: ""
   defp date(value), do: Date.to_iso8601(value)
