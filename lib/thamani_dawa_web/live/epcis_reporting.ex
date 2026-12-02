@@ -32,6 +32,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :tnt_keys_missing?, :boolean, required: true
   attr :api_keys_path, :string, required: true
   attr :streams, :map, required: true
+  attr :pagination, :map, required: true
   attr :site_names, :map, required: true
   attr :inspecting_event, :any, default: nil
   attr :inspection_tab, :atom, default: :request
@@ -156,9 +157,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             </:actions>
           </.td_card_header>
 
-          <div class="td-tnt-toolbar">
-            <.status_group_tabs status_counts={@status_counts} selected_status={@selected_status} />
-          </div>
+          <.status_group_tabs status_counts={@status_counts} selected_status={@selected_status} />
 
           <div>
             <table class="td-rows">
@@ -198,6 +197,17 @@ defmodule ThamaniDawaWeb.EpcisReporting do
               </tbody>
             </table>
           </div>
+
+          <.td_pagination
+            id="epcis-events-pagination"
+            from={@pagination.from}
+            to={@pagination.to}
+            total={@pagination.total}
+            current={@pagination.current}
+            pages={@pagination.pages}
+            noun="events"
+            event="page"
+          />
         </section>
 
         <.details_modal

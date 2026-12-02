@@ -581,7 +581,7 @@ defmodule ThamaniDawaWeb.Layouts do
                       active={active}
                       count={Map.get(@nav_badges, path, 0)}
                       label_id={"nav-label-#{path}"}
-                      navigate={path}
+                      navigate={nav_target(path, @nav_badges)}
                       data-tour-target={path}
                       data-tooltip={label}
                     />
@@ -1175,6 +1175,12 @@ defmodule ThamaniDawaWeb.Layouts do
       incoming_shipments_count(scope)
     end)
   end
+
+  defp nav_target("/distributor/shipments" = path, badges) do
+    if Map.get(badges, path, 0) > 0, do: path <> "?status=submitted", else: path
+  end
+
+  defp nav_target(path, _badges), do: path
 
   defp nav_paths(nav_groups) do
     nav_groups
