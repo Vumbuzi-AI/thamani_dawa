@@ -175,7 +175,7 @@ defmodule ThamaniDawaWeb.Api.V1.DisposalController do
         true -> :pharmacy
       end
 
-    RequirePortal.call(conn, portal)
+    RequirePortal.call(conn, {portal, nil})
   end
 
   defp inventory_type(conn), do: Map.get(conn.assigns, :inventory_type, :medicine)

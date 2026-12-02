@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
 
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Batches
+  alias ThamaniDawa.GS1.MemberApiStub
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Products
   alias ThamaniDawa.Repo
@@ -18,19 +19,22 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
     # Step 1: sign up the organization admin
     {:ok, signup_view, _html} = live(conn, ~p"/signup")
 
-    # Step 1: operating models and organization name. GS1 company prefixes
-    # are no longer collected at signup — they're added later from the
-    # settings page. PPB/KMLTTB licensing is a property of a specific
-    # premises, not the organization as a whole, so it lives on the site
-    # step below.
     signup_view
     |> form("#organization-setup-form",
-      organization: %{operating_models: ["pharmacy", "laboratory"], name: "Test Licensee"}
+      organization: %{operating_models: ["pharmacy", "laboratory"]}
     )
     |> render_submit()
 
-    # The main-location GLN is mandatory and checked against the registry
-    # too, so it also needs a second Continue once the registry answers.
+    signup_view
+    |> form("#gs1-key-form", gs1: %{api_key: "test-member-key"})
+    |> render_submit()
+
+    render_async(signup_view, 5_000)
+
+    signup_view
+    |> form("#gs1-continue-form", %{})
+    |> render_submit()
+
     signup_view
     |> form("#site-setup-form", site: %{gln: "0614141000784"})
     |> render_submit()
@@ -38,33 +42,9 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
     render_async(signup_view, 5_000)
 
     signup_view
-    |> form("#site-setup-form", site: %{gln: "0614141000784"})
-    |> render_submit()
-
-    # Both operating models were selected, so the default site activity is
-    # already the combined "pharmacy + diagnostic lab" choice — no radio
-    # selection needed, just the KMLTTB license. "Unique Lab"/"L 01000/26"
-    # is recognized by the registry test stub as a unique match.
-    site_attrs = %{
-      gln: "0614141000784",
-      kmlttb_facility_name: "Unique Lab",
-      kmlttb_license_number: "L 01000/26"
-    }
-
-    signup_view
-    |> form("#site-setup-form", site: site_attrs)
-    |> render_submit()
-
-    render_async(signup_view, 5_000)
-
-    signup_view
-    |> form("#site-setup-form", site: site_attrs)
-    |> render_submit()
-
-    render_async(signup_view, 5_000)
-
-    signup_view
-    |> form("#site-setup-form", site: site_attrs)
+    |> form("#site-setup-form",
+      site: %{gln: "0614141000784", activity_choice: "pharmacy_laboratory"}
+    )
     |> render_submit()
 
     signup_view
@@ -93,46 +73,62 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
       |> Repo.update!()
 
     organization = Organizations.get_organization!(admin.organization_id)
-    assert organization.name == "Test Licensee"
+    assert organization.name == "Afya Test Org"
 
     admin_conn = log_in_user(conn, admin)
 
     # Step 2: create a combined-capability (pharmacy + lab) site
+    branch_gln = "6160001000011"
+
+    branch_row = %{
+      "gln" => branch_gln,
+      "description" => "Test Licensee Branch",
+      "address" => "Nairobi, Kenya",
+      "location" => "Nairobi",
+      "status" => "active",
+      "company" => "Afya Test Org"
+    }
+
+    MemberApiStub.add_glns([branch_row])
+    on_exit(fn -> MemberApiStub.remove_glns([branch_row]) end)
+
     {:ok, site_view, _html} = live(admin_conn, ~p"/org/sites/new")
 
-    site_view |> form("#site-form", site: %{gln: "0614141000128"}) |> render_submit()
+    site_view |> element("#gln-option-#{branch_gln} button") |> render_click()
     render_async(site_view, 5_000)
 
     site_view
-    |> form("#site-form", site: %{gln: "0614141000128", activity_choice: "pharmacy_laboratory"})
+    |> form("#site-form", site: %{activity_choice: "pharmacy_laboratory"})
     |> render_submit()
 
     assert_patch(site_view, ~p"/org/sites")
 
-    site = Enum.find(Sites.list_sites(organization.id), &(&1.gln == "0614141000128"))
+    site = Enum.find(Sites.list_sites(organization.id), &(&1.gln == branch_gln))
     assert site
     assert site.activities == [:pharmacy, :laboratory]
     # The GLN is the one GS1 issued to the location, resolved and verified
     # against the registry rather than hand-typed alongside the name.
-    assert site.gln == "0614141000128"
+    assert site.gln == branch_gln
 
     # Step 3: invite staff to that site
     staff_email = "pharmacist-#{System.unique_integer([:positive])}@example.com"
 
     {:ok, team_view, _html} = live(admin_conn, ~p"/org/team/new")
 
-    team_view
-    |> form("#invite-form",
-      user: %{
-        name: "Peter Pharmacist",
-        email: staff_email,
-        roles: ["pharmacist"],
-        site_ids: [to_string(site.id)]
-      }
-    )
-    |> render_submit()
+    html =
+      team_view
+      |> form("#invite-form",
+        user: %{
+          name: "Peter Pharmacist",
+          email: staff_email,
+          roles: ["pharmacist"],
+          site_ids: [to_string(site.id)]
+        }
+      )
+      |> render_submit()
 
-    assert_patch(team_view, ~p"/org/team")
+    assert html =~ "Invite sent to #{staff_email}."
+    assert has_element?(team_view, "#users", "Peter Pharmacist")
 
     staff = Accounts.get_user_by_email(staff_email)
     assert staff

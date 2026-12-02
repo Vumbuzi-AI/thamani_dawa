@@ -11,14 +11,23 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
 
   Packing shipments is done by mobile users; see
   `ThamaniDawaWeb.Api.V1.DistributorMobileController`.
+
+  Capabilities follow the web too: every endpoint needs `dist_view` (the
+  distributor live_session), resolving a discrepancy and receiving a
+  consignment need `dist_receive`, customer-return writes go through the
+  `CustomerReturns` functions that check `dist_returns`, and the serial
+  balance needs `dist_billing` (the web's `/distributor/billing`).
   """
 
   use ThamaniDawaWeb, :controller
 
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.CustomerReturns
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.GoodsReceipts
+  alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Organizations
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
@@ -28,17 +37,22 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
   alias ThamaniDawaWeb.Api.Serializer
   alias ThamaniDawaWeb.Api.V1.Helpers
   alias ThamaniDawaWeb.Plugs.RequireIdempotency
+  alias ThamaniDawaWeb.Plugs.RequireCapability
   alias ThamaniDawaWeb.Plugs.RequirePortal
+  alias ThamaniDawaWeb.SerialisationBalance
 
   import Helpers
 
   action_fallback FallbackController
 
-  plug RequirePortal, :distributor
+  plug RequirePortal, {:distributor, :dist_view}
+  plug RequireCapability, :dist_receive when action in [:consignments, :receive_consignment]
+  plug RequireCapability, :dist_billing when action in [:balance]
 
   plug RequireIdempotency
        when action in [
               :resolve_discrepancy,
+              :receive_consignment,
               :create_customer,
               :update_customer,
               :create_return,
@@ -90,7 +104,8 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
   # and resolution_note record how the gap was settled.
   def resolve_discrepancy(conn, %{"id" => id} = params) do
     idempotent(conn, fn ->
-      with {:ok, discrepancy} <- load_discrepancy(conn, id),
+      with :ok <- Authorization.authorize(scope(conn), :dist_receive),
+           {:ok, discrepancy} <- load_discrepancy(conn, id),
            :ok <- open(discrepancy),
            {:ok, resolved} <-
              GoodsReceipts.resolve_discrepancy(
@@ -101,6 +116,48 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
         {:ok, 200, %{data: Serializer.discrepancy(resolved)}}
       end
     end)
+  end
+
+  # Incoming consignments: dispatched manufacturer shipments addressed to
+  # this organization's current distribution site, received in one step
+  # without scanning (the web receiving page's "Incoming" list). Receiving
+  # posts every shipper line into stock on a new goods receipt.
+
+  def consignments(conn, _params) do
+    with {:ok, site} <- receiving_site(conn) do
+      shipments = Manufacturing.list_incoming_shipments(scope(conn), site_id: site.id)
+      Response.data(conn, Enum.map(shipments, &Serializer.incoming_consignment/1))
+    end
+  end
+
+  def receive_consignment(conn, %{"id" => id}) do
+    idempotent(conn, fn ->
+      with {:ok, site} <- receiving_site(conn),
+           {:ok, shipment_id} <- parse_id(id),
+           {:ok, receipt} <- GoodsReceipts.receive_consignment(scope(conn), site, shipment_id) do
+        receipt = GoodsReceipts.get_receipt!(org_id(conn), receipt.id)
+        {:ok, 201, %{data: Serializer.goods_receipt(receipt)}}
+      end
+    end)
+  end
+
+  # The organization's GS1 Kenya serialisation balance, read live with its
+  # saved member API key, like the web's balance page. When GS1 can't be
+  # read, `balance` is null and `error` says why.
+  def balance(conn, _params) do
+    case Organizations.serialisation_balance(org_id(conn), receive_timeout: 10_000, retry: false) do
+      {:ok, balance} ->
+        Response.data(conn, %{balance: Serializer.serialisation_balance(balance), error: nil})
+
+      {:error, reason} ->
+        Response.data(conn, %{
+          balance: nil,
+          error: %{
+            code: balance_error_code(reason),
+            message: SerialisationBalance.error_message(reason)
+          }
+        })
+    end
   end
 
   # Customers
@@ -196,7 +253,8 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
              "notes" => params["notes"],
              "document_reference" => params["document_reference"]
            },
-           {:ok, customer_return} <- CustomerReturns.create_return(org_id(conn), attrs) do
+           {:ok, customer_return} <-
+             CustomerReturns.create_return(scope(conn), org_id(conn), attrs) do
         {:ok, 201, %{data: return_body(conn, customer_return.id)}}
       end
     end)
@@ -217,7 +275,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
              "serial" => params["serial"],
              "matched" => false
            },
-           {:ok, _item} <- CustomerReturns.add_item(customer_return, attrs) do
+           {:ok, _item} <- CustomerReturns.add_item(scope(conn), customer_return, attrs) do
         {:ok, 201, %{data: return_body(conn, customer_return.id)}}
       end
     end)
@@ -227,7 +285,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
     idempotent(conn, fn ->
       with {:ok, customer_return} <- load_return(conn, id),
            {:ok, item} <- find_item(customer_return, item_id),
-           {:ok, _item} <- CustomerReturns.remove_item(item) do
+           {:ok, _item} <- CustomerReturns.remove_item(scope(conn), item) do
         {:ok, 200, %{data: return_body(conn, customer_return.id)}}
       end
     end)
@@ -236,7 +294,8 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
   def receive_return(conn, %{"id" => id}) do
     idempotent(conn, fn ->
       with {:ok, customer_return} <- load_return(conn, id),
-           {:ok, _received} <- CustomerReturns.mark_received(customer_return, actor_id(conn)) do
+           {:ok, _received} <-
+             CustomerReturns.mark_received(scope(conn), customer_return, actor_id(conn)) do
         {:ok, 200, %{data: return_body(conn, customer_return.id)}}
       end
     end)
@@ -248,7 +307,8 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
       with {:ok, customer_return} <- load_return(conn, id),
            :ok <- status(customer_return, :received),
            {:ok, item} <- find_item(customer_return, item_id),
-           {:ok, _item} <- CustomerReturns.set_item_condition(item, params["condition"]) do
+           {:ok, _item} <-
+             CustomerReturns.set_item_condition(scope(conn), item, params["condition"]) do
         {:ok, 200, %{data: return_body(conn, customer_return.id)}}
       end
     end)
@@ -257,7 +317,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
   def inspect_return(conn, %{"id" => id}) do
     idempotent(conn, fn ->
       with {:ok, customer_return} <- load_return(conn, id),
-           {:ok, _inspected} <- CustomerReturns.mark_inspected(customer_return) do
+           {:ok, _inspected} <- CustomerReturns.mark_inspected(scope(conn), customer_return) do
         {:ok, 200, %{data: return_body(conn, customer_return.id)}}
       end
     end)
@@ -269,7 +329,12 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
       with {:ok, customer_return} <- load_return(conn, id),
            :ok <- status(customer_return, :inspected),
            {:ok, _completed} <-
-             CustomerReturns.complete_return(org_id(conn), customer_return.id, actor_id(conn)) do
+             CustomerReturns.complete_return(
+               scope(conn),
+               org_id(conn),
+               customer_return.id,
+               actor_id(conn)
+             ) do
         {:ok, 200, %{data: return_body(conn, customer_return.id)}}
       end
     end)
@@ -391,6 +456,29 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorController do
        do: Enum.filter(returns, &(Atom.to_string(&1.status) == status))
 
   defp filter_status(returns, _status), do: returns
+
+  # Like the web receiving page: staff work at their current site, which
+  # must be a distribution site.
+  defp receiving_site(conn) do
+    case site_id(conn) do
+      nil ->
+        {:error, :site_required}
+
+      station_id ->
+        case fetch(fn -> Sites.get_site!(org_id(conn), station_id) end) do
+          {:ok, site} ->
+            if Site.distribution?(site), do: {:ok, site}, else: {:error, :site_required}
+
+          error ->
+            error
+        end
+    end
+  end
+
+  defp balance_error_code(reason) when reason in [:unconfigured, :unauthorized, :forbidden],
+    do: Atom.to_string(reason)
+
+  defp balance_error_code(_reason), do: "unavailable"
 
   defp open(%{status: :open}), do: :ok
   defp open(_discrepancy), do: {:error, :already_resolved}

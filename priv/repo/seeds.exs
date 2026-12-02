@@ -2,9 +2,9 @@ alias ThamaniDawa.Accounts
 alias ThamaniDawa.Accounts.User
 alias ThamaniDawa.Batches
 alias ThamaniDawa.Batches.Batch
+alias ThamaniDawa.CustomerReturns
 alias ThamaniDawa.Distributor
 alias ThamaniDawa.Distributor.{Billing, MobileUser, Shipment}
-alias ThamaniDawa.CustomerReturns
 alias ThamaniDawa.GoodsReceipts
 alias ThamaniDawa.Gtin
 alias ThamaniDawa.InventoryDisposals
@@ -208,14 +208,10 @@ unless gs1_live? do
 
     @impl true
     def post_create_sscc(_params) do
-      body =
-        "0" <>
-          "6160001" <>
-          (System.unique_integer([:positive, :monotonic])
-           |> Kernel.+(System.os_time(:millisecond))
-           |> rem(1_000_000_000)
-           |> Integer.to_string()
-           |> String.pad_leading(9, "0"))
+      n = System.unique_integer([:positive, :monotonic]) + System.os_time(:millisecond)
+      n = rem(n, 1_000_000_000)
+      suffix = String.pad_leading(Integer.to_string(n), 9, "0")
+      body = "0" <> "6160001" <> suffix
 
       {:ok, body <> check_digit(body)}
     end
@@ -240,6 +236,12 @@ unless gs1_live? do
 
     @impl true
     def post_search_glns(_params), do: {:ok, []}
+
+    # GS1 is not configured in this run, so the allowance cannot be read.
+    # `Distributor.check_balance/2` treats an unreadable balance as "let GS1
+    # decide", which is what seeding an offline SSCC needs.
+    @impl true
+    def post_serialisation_balance(_params), do: {:error, :unconfigured}
 
     defp check_digit(digits) do
       sum =
@@ -1515,13 +1517,19 @@ mobile_pin = "4321"
 mobile_user =
   case Repo.get_by(MobileUser, username: "packer.demo") do
     nil ->
+      preset_capabilities = ThamaniDawa.Authorization.Catalog.preset_capabilities(:packer_full)
+
+      packer_capabilities =
+        Enum.map(preset_capabilities, &ThamaniDawa.Authorization.Catalog.key_string/1)
+
       {:ok, created} =
         Distributor.create_mobile_user(organization_id, %{
           "name" => "Peter Packer",
           "username" => "packer.demo",
           "email" => "packer@gmail.com",
           "phone" => "0712000111",
-          "site_id" => warehouse_site.id
+          "site_id" => warehouse_site.id,
+          "capabilities" => packer_capabilities
         })
 
       created
@@ -1619,7 +1627,7 @@ unless Repo.exists?(
          from s in Shipment,
            where:
              s.organization_id == ^organization_id and
-               (s.status == "submitted" or s.order_number == "PO-2026-APPROVAL-TEST")
+               s.order_number == "PO-2026-APPROVAL-TEST"
        ) do
   product = Enum.at(drug_products, 0)
 
@@ -2022,9 +2030,18 @@ ensure_disposal_batch = fn batch_no, product, quantity, opts ->
               "remaining_quantity" => quantity,
               "cost_per_unit" => "20.00"
             },
-            opts
+            Map.delete(opts, "expiry_date")
           )
         )
+
+      batch =
+        case Map.fetch(opts, "expiry_date") do
+          {:ok, expiry_date} ->
+            batch |> Ecto.Changeset.change(expiry_date: expiry_date) |> Repo.update!()
+
+          :error ->
+            batch
+        end
 
       {:ok, batch} = Batches.receive_batch(batch, primary_distributor.id)
       batch

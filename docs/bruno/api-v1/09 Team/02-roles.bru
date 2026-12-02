@@ -1,0 +1,19 @@
+meta {
+  name: Roles
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/api/v1/org/roles
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  The organization's roles with their `capabilities`, `preset_key`, `protected` and `member_count`, for the role picker. Needs `org.roles.manage` or admin.
+}

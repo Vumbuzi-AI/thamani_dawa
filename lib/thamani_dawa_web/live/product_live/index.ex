@@ -1038,6 +1038,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
   defp render_index(assigns) do
     ~H"""
     <Layouts.org_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/org/products"}
@@ -1073,22 +1074,16 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
           <:icon><.td_icon name="plus" /></:icon>
         </.td_button>
       </:tools>
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search by name, GTIN, or category"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
 
       <section class="td-recipe td-list-page">
         <.td_page_header title="Products" />
 
         <div class="td-toolbar">
+          <.td_table_search
+            id="product-table-search"
+            value={@search}
+            placeholder="Search name, GTIN or category"
+          />
           <.td_filter_menu
             id="products"
             field="category"
@@ -1261,7 +1256,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
           </tbody>
         </table>
 
-        <.pagination page={@page_info} path={~p"/org/products"} />
+        <.td_pagination page={@page_info} path={~p"/org/products?#{%{search: @search}}"} patch />
       </section>
     </Layouts.org_shell>
     """

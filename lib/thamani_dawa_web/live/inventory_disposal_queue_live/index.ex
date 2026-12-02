@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
 
   alias ThamaniDawa.InventoryDisposals
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -14,7 +15,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
      socket
      |> assign(:sites_by_id, sites_by_id)
      |> assign(:tabs, InventoryDisposals.tabs())
-     |> assign(:filters, %{"status" => "pending"})
+     |> assign(:filters, %{"status" => "pending", "search" => ""})
      |> assign(:tab_counts, InventoryDisposals.tab_counts([]))
      |> assign(:reject_disposal, nil)
      |> assign(:reject_form, nil)
@@ -26,7 +27,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
   end
 
   def handle_params(params, _url, socket) do
-    filters = %{"status" => params["status"] || "pending"}
+    filters = %{"status" => params["status"] || "pending", "search" => params["search"] || ""}
 
     {:noreply,
      socket
@@ -40,7 +41,17 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
     filters = socket.assigns.filters
 
     all = InventoryDisposals.list_disposals(organization_id)
-    disposals = InventoryDisposals.filter_by_tab(all, filters["status"])
+    query = filters["search"] |> String.trim() |> String.downcase()
+
+    disposals =
+      all
+      |> InventoryDisposals.filter_by_tab(filters["status"])
+      |> Enum.filter(fn disposal ->
+        query == "" or
+          Enum.any?([disposal.id, disposal.notes, site_name(socket.assigns.sites_by_id, disposal.site_id)], fn value ->
+            value |> to_string() |> String.downcase() |> String.contains?(query)
+          end)
+      end)
 
     socket
     |> assign(:tab_counts, InventoryDisposals.tab_counts(all))
@@ -83,47 +94,78 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
     |> assign(:reject_form, nil)
   end
 
+  def handle_event("search", %{"search" => search}, socket) do
+    {:noreply, push_patch(socket, to: filter_path(socket, %{"search" => search}), replace: true)}
+  end
+
   def handle_event("clear_filter", %{"filter" => "status"}, socket) do
     {:noreply, push_patch(socket, to: filter_path(socket, %{"status" => "pending"}))}
   end
 
   def handle_event("approve", %{"id" => id}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    admin_id = socket.assigns.current_scope.user.id
+    scope = socket.assigns.current_scope
+    organization_id = scope.organization_id
+    admin_id = scope.user.id
+    disposal_id = String.to_integer(id)
+    disposal = InventoryDisposals.get_disposal!(organization_id, disposal_id)
 
-    case InventoryDisposals.approve_disposal(organization_id, String.to_integer(id), admin_id) do
-      {:ok, disposal} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Disposal approved. Batch quantities updated.")
-         |> stream_insert(:disposals, reloaded(organization_id, disposal.id))
-         |> push_patch(to: ~p"/org/disposals")}
+    if LiveAuthorization.can?(socket, disposal_capability(disposal)) do
+      case InventoryDisposals.approve_disposal(scope, organization_id, disposal_id, admin_id) do
+        {:ok, disposal} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "Disposal approved. Batch quantities updated.")
+           |> stream_insert(:disposals, reloaded(organization_id, disposal.id))
+           |> push_patch(to: ~p"/org/disposals")}
 
-      {:error, :not_approvable} ->
-        {:noreply, put_flash(socket, :error, "That disposal can no longer be approved.")}
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
+
+        {:error, :not_approvable} ->
+          {:noreply, put_flash(socket, :error, "That disposal can no longer be approved.")}
+      end
+    else
+      LiveAuthorization.deny(socket)
     end
   end
 
   def handle_event("reject", %{"reject" => %{"rejection_reason" => reason}}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    admin_id = socket.assigns.current_scope.user.id
+    scope = socket.assigns.current_scope
+    organization_id = scope.organization_id
+    admin_id = scope.user.id
     disposal = socket.assigns.reject_disposal
 
-    case InventoryDisposals.reject_disposal(organization_id, disposal.id, admin_id, reason) do
-      {:ok, rejected} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Disposal rejected.")
-         |> stream_insert(:disposals, reloaded(organization_id, rejected.id))
-         |> push_patch(to: ~p"/org/disposals")}
+    if LiveAuthorization.can?(socket, disposal_capability(disposal)) do
+      case InventoryDisposals.reject_disposal(
+             scope,
+             organization_id,
+             disposal.id,
+             admin_id,
+             reason
+           ) do
+        {:ok, rejected} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "Disposal rejected.")
+           |> stream_insert(:disposals, reloaded(organization_id, rejected.id))
+           |> push_patch(to: ~p"/org/disposals")}
 
-      {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, :reject_form, to_form(changeset, as: :reject))}
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
 
-      {:error, _reason} ->
-        {:noreply, put_flash(socket, :error, "Couldn't reject that disposal.")}
+        {:error, %Ecto.Changeset{} = changeset} ->
+          {:noreply, assign(socket, :reject_form, to_form(changeset, as: :reject))}
+
+        {:error, _reason} ->
+          {:noreply, put_flash(socket, :error, "Couldn't reject that disposal.")}
+      end
+    else
+      LiveAuthorization.deny(socket)
     end
   end
+
+  defp disposal_capability(%{kind: :returned}), do: :dist_returns
+  defp disposal_capability(_disposal), do: :dist_disposals
 
   defp reloaded(organization_id, disposal_id),
     do: InventoryDisposals.get_disposal!(organization_id, disposal_id)
@@ -152,7 +194,12 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
 
   def render(assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path="/org/disposals">
+    <Layouts.org_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path="/org/disposals"
+    >
       <.td_list_page
         title="Disposals"
         subtitle="Expiry write-offs and supplier returns raised by your sites, awaiting review."
@@ -172,6 +219,13 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
             {label} ({@tab_counts[status]})
           </.link>
         </nav>
+        <div class="td-toolbar">
+          <.td_table_search
+            id="disposal-queue-search"
+            value={@filters["search"]}
+            placeholder="Search by disposal, site, or notes"
+          />
+        </div>
 
         <.modal
           :if={@live_action == :reject and not is_nil(@reject_disposal)}

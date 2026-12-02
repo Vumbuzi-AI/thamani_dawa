@@ -88,6 +88,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
            )
 
     assert has_element?(lv, "#sscc-dm-06141411234567-GS1-LOT-SN-1")
+    assert has_element?(lv, "#sscc-dm-06141411234567-GS1-LOT-SN-1[data-gs1-text*='(11)260115']")
     refute has_element?(lv, "#pack-another-shipper")
   end
 
@@ -149,7 +150,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
     refute has_element?(lv, "#sscc-serials")
   end
 
-  test "CSV export uses shipper packed serials", %{
+  test "XLSX export uses shipper packed serials", %{
     conn: conn,
     organization: organization,
     sscc: sscc
@@ -170,11 +171,16 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
 
     body = conn |> get(~p"/manufacturer/sscc/#{sscc.id}/export") |> response(200)
 
-    assert body =~ "Shipper SSCC,#{sscc.code}"
-    assert body =~ "gtin,batch,production_date,expiry_date,serial"
-    assert body =~ ~s(="") <> "#{sscc.gtin}" <> ~s(")
-    assert body =~ "#{batch.batch_no},#{batch.production_date},#{batch.expiry_date},SN-LOCAL"
-    refute body =~ ~r/^sscc,/m
+    {:ok, files} = :zip.unzip(body, [:memory])
+    {_, sheet} = List.keyfind(files, ~c"xl/worksheets/sheet1.xml", 0)
+
+    expected =
+      "(01)#{String.pad_leading(sscc.gtin, 14, "0")}(10)#{batch.batch_no}" <>
+        "(11)#{Calendar.strftime(batch.production_date, "%y%m%d")}" <>
+        "(17)#{Calendar.strftime(batch.expiry_date, "%y%m%d")}(21)SN-LOCAL"
+
+    assert sheet =~ expected
+    assert length(Regex.scan(~r/<c r=/, sheet)) == 1
   end
 
   test "an available preprinted SSCC is ready for mobile packing without a GS1 lookup", %{

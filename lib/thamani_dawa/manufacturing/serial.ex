@@ -4,8 +4,13 @@ defmodule ThamaniDawa.Manufacturing.Serial do
 
   schema "manufacturer_serials" do
     field :serial, :string
+    field :status, :string, default: "available"
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+
+    belongs_to :declaration, ThamaniDawa.Manufacturing.SerialDeclaration,
+      foreign_key: :manufacturer_serial_declaration_id
+
     belongs_to :product, ThamaniDawa.Manufacturing.Product, foreign_key: :manufacturer_product_id
     belongs_to :batch, ThamaniDawa.Manufacturing.Batch, foreign_key: :manufacturer_batch_id
 

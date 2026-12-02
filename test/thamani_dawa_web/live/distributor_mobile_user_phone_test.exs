@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
   import Phoenix.LiveViewTest
   import ThamaniDawa.DistributorFixtures
 
+  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor
   alias ThamaniDawaWeb.UserAuth
 
@@ -29,7 +30,8 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
           name: "Bad Phone Packer",
           username: "bad.phone",
           email: "bad-phone@example.com",
-          phone: "letters123"
+          phone: "letters123",
+          capabilities: distributor_capabilities()
         }
       )
       |> render_submit()
@@ -54,6 +56,41 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
     assert html =~ "Mobile users refreshed."
   end
 
+  test "search narrows the table to matching users", %{conn: conn, distributor: distributor} do
+    searchable = mobile_user_fixture(distributor.organization_id, %{"name" => "Searchable Sam"})
+    other = mobile_user_fixture(distributor.organization_id, %{"name" => "Other Olive"})
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users")
+
+    assert has_element?(view, "#distributor-mobile-user-table-search")
+    refute has_element?(view, "#td-global-search")
+    assert has_element?(view, "#mobile-user-actions-#{searchable.id}")
+    assert has_element?(view, "#mobile-user-actions-#{other.id}")
+
+    html =
+      view
+      |> form("#distributor-mobile-user-table-search-form", search: "searchable")
+      |> render_change()
+
+    assert html =~ "Searchable Sam"
+    refute has_element?(view, "#mobile-user-actions-#{other.id}")
+
+    html =
+      view
+      |> form("#distributor-mobile-user-table-search-form", search: "zzz-no-match")
+      |> render_change()
+
+    refute html =~ "Searchable Sam"
+    assert html =~ "No mobile users match your search"
+
+    view
+    |> form("#distributor-mobile-user-table-search-form", search: "")
+    |> render_change()
+
+    assert has_element?(view, "#mobile-user-actions-#{searchable.id}")
+    assert has_element?(view, "#mobile-user-actions-#{other.id}")
+  end
+
   test "edit form rejects an invalid phone", %{conn: conn, distributor: distributor} do
     mobile_user = mobile_user_fixture(distributor.organization_id)
     {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users/#{mobile_user.id}/edit")
@@ -65,7 +102,8 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
           name: mobile_user.name,
           username: mobile_user.username,
           email: mobile_user.email,
-          phone: "letters123"
+          phone: "letters123",
+          capabilities: distributor_capabilities()
         }
       )
       |> render_submit()
@@ -74,5 +112,10 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
 
     assert Distributor.get_mobile_user!(distributor.organization_id, mobile_user.id).phone ==
              mobile_user.phone
+  end
+
+  defp distributor_capabilities do
+    entries = Catalog.mobile_capability_entries([:distributor])
+    Enum.map(entries, fn entry -> Catalog.key_string(entry.key) end)
   end
 end

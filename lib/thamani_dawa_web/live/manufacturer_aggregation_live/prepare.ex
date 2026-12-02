@@ -1,14 +1,20 @@
 defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   use ThamaniDawaWeb, :live_view
 
-  alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.DestinationAddress
+  alias ThamaniDawaWeb.GlnField
+  alias ThamaniDawaWeb.LiveAuthorization
+
+  import ThamaniDawaWeb.SerialLabelComponents, only: [print_labels_modal: 1]
 
   @refresh_ms 2_000
+  @destination_field_id "prepare-destination-gln"
 
   def mount(%{"id" => id} = params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -18,10 +24,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     socket =
       socket
       |> prepare_socket(params, product, batch, true)
-      |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/aggregations"))
+      |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/batches/#{id}"))
 
     socket =
-      if connected?(socket) do
+      if connected?(socket) and not socket.assigns.completed? do
         socket
         |> auto_prepare_batch()
         |> schedule_refresh()
@@ -52,28 +58,62 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
+  def mount(_params, _session, socket) do
+    {:ok,
+     socket
+     |> put_flash(:error, "Choose a batch to create shippers for.")
+     |> push_navigate(to: ~p"/manufacturer/aggregations")}
+  end
+
+  def handle_event("open_print", _params, socket),
+    do: {:noreply, assign(socket, :print_open, true)}
+
+  def handle_event("close_print", _params, socket),
+    do: {:noreply, assign(socket, :print_open, false)}
+
   def handle_event("toggle_serial", %{"serial" => serial}, socket) do
     selected = socket.assigns.selected_serials
 
     selected =
-      if MapSet.member?(selected, serial),
-        do: MapSet.delete(selected, serial),
-        else: MapSet.put(selected, serial)
+      cond do
+        serial not in socket.assigns.unpacked_serials -> selected
+        MapSet.member?(selected, serial) -> MapSet.delete(selected, serial)
+        true -> MapSet.put(selected, serial)
+      end
 
     {:noreply,
      assign(socket, :selected_serials, cap_selected(selected, socket.assigns.packs_per_shipper))}
   end
 
-  def handle_event("select_all_unpacked", _params, socket) do
-    selected = socket.assigns.selected_serials
-    limit = socket.assigns.packs_per_shipper || 0
-
-    next_group =
-      socket.assigns.unpacked_serials
-      |> Enum.reject(&MapSet.member?(selected, &1))
-      |> Enum.take(limit)
-
+  def handle_event("select_next_unpacked", _params, socket) do
+    next_group = Enum.take(socket.assigns.unpacked_serials, socket.assigns.packs_per_shipper || 0)
     {:noreply, assign(socket, :selected_serials, MapSet.new(next_group))}
+  end
+
+  def handle_event("clear_selected_serials", _params, socket),
+    do: {:noreply, assign(socket, :selected_serials, MapSet.new())}
+
+  def handle_event("create_shipper", _params, socket) do
+    selected = selected_serials_in_order(socket.assigns)
+
+    cond do
+      socket.assigns.completed? ->
+        {:noreply, put_flash(socket, :error, "This batch is complete.")}
+
+      selected == [] ->
+        {:noreply, put_flash(socket, :error, "Select at least one serial to create a shipper.")}
+
+      not shipper_creation_possible?(socket.assigns) ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Set a ship-from GLN, a destination and units per shipper before creating a shipper."
+         )}
+
+      true ->
+        create_shipper(socket, selected)
+    end
   end
 
   def handle_event("open_registry_setup", _params, socket) do
@@ -84,12 +124,29 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     {:noreply, assign(socket, setup_open?: false, setup_error: nil)}
   end
 
+  def handle_event("toggle_address_destination", _params, socket) do
+    address_mode? = not socket.assigns.address_mode?
+
+    {:noreply,
+     socket
+     |> assign(:address_mode?, address_mode?)
+     |> assign(:setup_error, nil)
+     |> assign(
+       :shipper_quantity_form,
+       shipper_quantity_form(
+         socket.assigns.packs_per_shipper,
+         address_params(socket, address_mode?)
+       )
+     )}
+  end
+
   def handle_event(
         "configure_registry_setup",
-        %{"shipper_quantity" => %{"packs_per_shipper" => value}},
+        %{"shipper_quantity" => %{"packs_per_shipper" => value} = setup_params},
         socket
       ) do
-    with true <- valid_gln?(socket.assigns.to_gln),
+    with :ok <- LiveAuthorization.authorize(socket, :mfg_shippers_generate),
+         {:ok, socket} <- resolve_setup_destination(socket, setup_params),
          {quantity, ""} <- Integer.parse(value),
          :ok <-
            validate_shipper_quantity(
@@ -102,13 +159,25 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
        socket
        |> assign(:batch, batch)
        |> assign(:packs_per_shipper, quantity)
-       |> assign(:selected_serials, cap_selected(socket.assigns.selected_serials, quantity))
        |> assign(:shipper_quantity_form, shipper_quantity_form(quantity))
        |> assign(:setup_open?, false)
        |> assign(:setup_error, nil)}
     else
-      false ->
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, :destination_required} ->
         {:noreply, assign(socket, :setup_error, "Choose a destination GLN to continue.")}
+
+      {:error, :destination_unverified} ->
+        {:noreply,
+         assign(socket, :setup_error, "We couldn't verify this GLN. Choose another party.")}
+
+      {:error, {:address, errors}} ->
+        {:noreply,
+         socket
+         |> assign(:shipper_quantity_form, shipper_quantity_form(value, setup_params, errors))
+         |> assign(:setup_error, "Check the destination address.")}
 
       _ ->
         {:noreply,
@@ -118,111 +187,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
            :setup_error,
            "Enter a positive quantity no greater than the serials in this batch."
          )}
-    end
-  end
-
-  def handle_event("clear_selected_serials", _params, socket) do
-    {:noreply, assign(socket, :selected_serials, MapSet.new())}
-  end
-
-  def handle_event("create_shipper", _params, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    batch = socket.assigns.batch
-    product = socket.assigns.product
-    selected = selected_serials_in_order(socket)
-
-    cond do
-      selected == [] ->
-        {:noreply, put_flash(socket, :error, "Select at least one serial to create a shipper.")}
-
-      not shipper_request_possible?(socket) ->
-        {:noreply,
-         put_flash(
-           socket,
-           :error,
-           "This batch needs a valid ship-from and ship-to GLN before a shipper can be created."
-         )}
-
-      true ->
-        attrs = %{
-          "from_gln" => socket.assigns.from_gln,
-          "to_gln" => socket.assigns.to_gln,
-          "order_number" => "",
-          "from_company_name" => socket.assigns.from_company_name,
-          "from_address" => socket.assigns.from_address,
-          "to_company_name" => socket.assigns.to_company_name,
-          "to_address" => socket.assigns.to_address
-        }
-
-        case Manufacturing.pack_serials_into_shipper(
-               organization_id,
-               product,
-               batch,
-               selected,
-               attrs,
-               site_gln: socket.assigns.from_gln
-             ) do
-          {:ok, _shipper} ->
-            {:noreply,
-             socket
-             |> assign(:selected_serials, MapSet.new())
-             |> put_flash(:info, "Shipper created from #{length(selected)} serial(s).")
-             |> load_page_data()}
-
-          {:error, reason} ->
-            {:noreply, put_flash(socket, :error, shipper_error(reason))}
-        end
-    end
-  end
-
-  def handle_event("search_destination_gln", %{"value" => query}, socket) do
-    query = String.trim(query)
-    socket = clear_destination(socket)
-
-    if String.length(query) < 2 do
-      {:noreply,
-       socket
-       |> assign(:to_gln_query, query)
-       |> assign(:to_gln_results, [])
-       |> assign(:to_gln_search_status, :idle)}
-    else
-      api_token = Organizations.gs1_api_key(socket.assigns.current_scope.organization_id)
-
-      {:noreply,
-       socket
-       |> assign(:to_gln_query, query)
-       |> assign(:to_gln_results, [])
-       |> assign(:to_gln_search_status, :searching)
-       |> start_async(:destination_gln_search, fn ->
-         {query, GlnLookup.search_destination(api_token, query)}
-       end)}
-    end
-  end
-
-  def handle_event("close_destination_gln", _params, socket) do
-    {:noreply,
-     socket
-     |> assign(:to_gln_results, [])
-     |> assign(:to_gln_search_status, :idle)}
-  end
-
-  def handle_event("select_destination_gln", %{"gln" => gln}, socket) do
-    case Enum.find(socket.assigns.to_gln_results, &(&1.gln == gln)) do
-      nil ->
-        {:noreply, put_flash(socket, :error, "That destination GLN is no longer available.")}
-
-      party ->
-        socket =
-          socket
-          |> assign(:to_gln, party.gln)
-          |> assign(:to_company_name, party.company || "")
-          |> assign(:to_address, party.address || "")
-          |> assign(:to_gln_query, destination_label(party))
-          |> assign(:to_gln_results, [])
-          |> assign(:to_gln_search_status, :selected)
-          |> persist_destination(party)
-
-        {:noreply, socket}
     end
   end
 
@@ -261,23 +225,24 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   def handle_event("close_label", _params, socket),
     do: {:noreply, assign(socket, :label_shipper, nil)}
 
-  def handle_async(:destination_gln_search, {:ok, {query, {:ok, results}}}, socket) do
-    if socket.assigns.to_gln_query == query do
-      {:noreply,
-       socket
-       |> assign(:to_gln_results, results)
-       |> assign(:to_gln_search_status, :complete)}
-    else
+  def handle_info({:gln_selected, @destination_field_id, party}, socket) do
+    if LiveAuthorization.can?(socket, :mfg_batch_parties_edit) do
+      socket =
+        socket
+        |> assign(:to_party, party)
+        |> set_destination(party)
+        |> persist_destination(party)
+        |> assign(:setup_error, nil)
+
       {:noreply, socket}
+    else
+      LiveAuthorization.deny(socket)
     end
   end
 
-  def handle_async(:destination_gln_search, _result, socket),
-    do:
-      {:noreply,
-       socket
-       |> assign(:to_gln_results, [])
-       |> assign(:to_gln_search_status, :unavailable)}
+  def handle_info(:refresh_shippers, %{assigns: %{completed?: true}} = socket) do
+    {:noreply, socket}
+  end
 
   def handle_info(:refresh_shippers, socket) do
     {:noreply, socket |> load_page_data() |> schedule_refresh()}
@@ -294,19 +259,28 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:product, product)
     |> assign(:batch, batch)
     |> assign(:local_batch?, local_batch?)
+    |> assign(:completed?, batch_completed?(batch))
     |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/aggregations"))
     |> assign(:contents_shipper, nil)
     |> assign(:contents_serials, [])
     |> assign(:label_shipper, nil)
     |> assign(:print_serials_shipper, nil)
     |> assign(:print_serials, [])
+    |> assign(:print_open, false)
     |> assign(:selected_serials, MapSet.new())
-    |> assign(:creating_shipper, false)
     |> assign(:packs_per_shipper, Map.get(batch, :packs_per_shipper))
-    |> assign(:shipper_quantity_form, shipper_quantity_form(Map.get(batch, :packs_per_shipper)))
+    |> assign(:address_mode?, local_batch? and Destination.address?(batch))
+    |> assign(
+      :shipper_quantity_form,
+      shipper_quantity_form(
+        Map.get(batch, :packs_per_shipper),
+        address_params_from(batch, local_batch? and Destination.address?(batch))
+      )
+    )
     |> assign(
       :setup_open?,
-      is_nil(Map.get(batch, :packs_per_shipper)) or not valid_gln?(party.to_gln)
+      is_nil(Map.get(batch, :packs_per_shipper)) or
+        not (valid_gln?(party.to_gln) or (local_batch? and Destination.address?(batch)))
     )
     |> assign(:setup_error, nil)
     |> assign(:from_gln, party.from_gln)
@@ -315,9 +289,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:to_gln, party.to_gln)
     |> assign(:to_company_name, party.to_company_name)
     |> assign(:to_address, party.to_address)
-    |> assign(:to_gln_query, destination_label(party))
-    |> assign(:to_gln_results, [])
-    |> assign(:to_gln_search_status, :idle)
+    |> assign(:to_party, destination_party(party))
+    |> assign(:destination_field_id, @destination_field_id)
     |> load_page_data(organization_id)
   end
 
@@ -356,22 +329,48 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp batch_value(batch, key), do: Map.get(batch, key)
 
+  defp batch_completed?(batch) do
+    value =
+      case batch do
+        %{manufacturing_completed_at: completed_at} -> completed_at
+        %{"manufacturing_completed_at" => completed_at} -> completed_at
+        _ -> nil
+      end
+
+    not is_nil(value)
+  end
+
   defp site_value(nil, _key), do: nil
   defp site_value(site, key), do: Map.get(site, key)
 
-  defp destination_label(%{gln: gln, company: company}) when is_binary(gln),
-    do: "#{company || "GS1 party"} · #{gln}"
+  defp destination_party(%{to_gln: gln, to_company_name: company, to_address: address})
+       when is_binary(gln) and gln != "" do
+    %{
+      gln: gln,
+      company: present_string(company),
+      address: present_string(address),
+      source: :gs1,
+      gs1_verified: true
+    }
+  end
 
-  defp destination_label(%{to_gln: gln, to_company_name: company}) when is_binary(gln),
-    do: "#{company || "GS1 party"} · #{gln}"
+  defp destination_party(_party), do: nil
 
-  defp destination_label(_party), do: ""
+  defp party_name(name, gln, fallback) do
+    case present_string(name) do
+      nil -> present_string(gln) || fallback
+      value -> value
+    end
+  end
 
-  defp party_name(name, _gln, _fallback) when is_binary(name) and byte_size(name) > 0, do: name
+  defp present_string(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
 
-  defp party_name(_name, gln, fallback) when is_binary(gln) and byte_size(gln) > 0, do: fallback
-
-  defp party_name(_name, _gln, fallback), do: fallback
+  defp present_string(_value), do: nil
 
   defp find_gs1_batch(organization_id, product, batch_no) do
     batches =
@@ -394,45 +393,20 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     batch = socket.assigns.batch
 
     {serials, serials_error} =
-      if socket.assigns.local_batch? do
-        {Manufacturing.list_serials(organization_id, batch.id), nil}
-      else
-        case Manufacturing.fetch_batch_serials(organization_id, product.gtin, batch.batch_no) do
-          {:ok, rows} -> {rows, nil}
-          {:error, reason} -> {[], reason}
-        end
-      end
+      load_serial_rows(organization_id, socket.assigns.local_batch?, batch, product)
 
     {shippers, by_serial} =
       Manufacturing.list_batch_shippers(organization_id, product.gtin, batch.batch_no)
 
-    serials =
-      if socket.assigns.local_batch? do
-        serials
-      else
-        serials
-        |> Enum.with_index(1)
-        |> Enum.map(fn {row, index} ->
-          serial = row.serial
-
-          %{
-            id: "gs1-#{index}",
-            serial: serial,
-            manufacturer_shipper_sscc_id: Map.get(by_serial, serial)
-          }
-        end)
-      end
-
+    serials = merge_reserved_serials(serials, by_serial, socket.assigns.local_batch?)
     unpacked_rows = Enum.reject(serials, & &1.manufacturer_shipper_sscc_id)
     unpacked = Enum.map(unpacked_rows, & &1.serial)
 
     selected =
-      socket.assigns.selected_serials
+      (socket.assigns[:selected_serials] || MapSet.new())
       |> Enum.filter(&(&1 in unpacked))
       |> MapSet.new()
-      |> cap_selected(socket.assigns.packs_per_shipper)
-
-    unselected = Enum.reject(unpacked, &MapSet.member?(selected, &1))
+      |> cap_selected(socket.assigns[:packs_per_shipper])
 
     label_shipper =
       case socket.assigns[:label_shipper] do
@@ -443,12 +417,35 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     socket
     |> assign(:serials, serials)
     |> assign(:serials_error, serials_error)
-    |> assign(:unpacked_serial_rows, unpacked_rows)
     |> assign(:unpacked_serials, unpacked)
-    |> assign(:unselected_unpacked_serials, unselected)
+    |> assign(:unpacked_serial_rows, unpacked_rows)
+    |> assign(:selected_serials, selected)
+    |> assign(:packed_serials_count, length(serials) - length(unpacked))
     |> assign(:shippers, shippers)
     |> assign(:label_shipper, label_shipper)
-    |> assign(:selected_serials, selected)
+  end
+
+  defp load_serial_rows(organization_id, true, batch, _product),
+    do: {Manufacturing.list_serials(organization_id, batch.id), nil}
+
+  defp load_serial_rows(organization_id, false, batch, product) do
+    case Manufacturing.fetch_batch_serials(organization_id, product.gtin, batch.batch_no) do
+      {:ok, rows} -> {rows, nil}
+      {:error, reason} -> {[], reason}
+    end
+  end
+
+  defp merge_reserved_serials(serials, by_serial, local_batch?) do
+    serials
+    |> Enum.with_index(1)
+    |> Enum.map(fn {row, index} ->
+      row = if local_batch?, do: row, else: %{id: "gs1-#{index}", serial: row.serial}
+      reserved = Map.get(by_serial, row.serial)
+      linked = Map.get(row, :manufacturer_shipper_sscc_id)
+      reserved_id = reserved && reserved.id
+
+      Map.put(row, :manufacturer_shipper_sscc_id, linked || reserved_id)
+    end)
   end
 
   defp auto_prepare_batch(socket) do
@@ -484,14 +481,66 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
+  defp set_destination(socket, party) do
+    {gln, company, address} =
+      case party do
+        %{gln: gln} -> {gln, party.company || "", party.address || ""}
+        _other -> {"", "", ""}
+      end
+
+    socket
+    |> assign(:to_gln, gln)
+    |> assign(:to_company_name, company)
+    |> assign(:to_address, address)
+  end
+
+  defp resolve_setup_destination(%{assigns: %{address_mode?: true}} = socket, params) do
+    case Destination.errors(params) do
+      [] -> {:ok, persist_address_destination(socket, params)}
+      errors -> {:error, {:address, errors}}
+    end
+  end
+
+  defp resolve_setup_destination(socket, _params) do
+    gln = socket.assigns.to_gln
+
+    if valid_gln?(gln) do
+      api_token = Organizations.gs1_api_key(socket.assigns.current_scope.organization_id)
+
+      case GlnField.resolve_party(socket.assigns.current_scope.organization_id, api_token, gln) do
+        {:ok, party} ->
+          {:ok,
+           socket
+           |> assign(:to_party, party)
+           |> set_destination(party)
+           |> persist_destination(party)}
+
+        {:error, _reason} ->
+          {:error, :destination_unverified}
+      end
+    else
+      {:error, :destination_required}
+    end
+  end
+
   defp persist_destination(socket, party) do
-    if socket.assigns.local_batch? do
+    if socket.assigns.local_batch? and not socket.assigns.completed? do
+      {gln, company, address} =
+        case party do
+          %{gln: gln} -> {gln, party.company || "", party.address || ""}
+          _other -> {"", "", ""}
+        end
+
       batch =
         socket.assigns.batch
         |> Ecto.Changeset.change(
-          to_gln: party.gln,
-          to_company_name: party.company || "",
-          to_address: party.address || ""
+          to_gln: gln,
+          to_company_name: company,
+          to_address: address,
+          to_city: nil,
+          to_country: nil,
+          to_contact_name: nil,
+          to_contact_phone: nil
         )
         |> Repo.update!()
 
@@ -500,6 +549,49 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       socket
     end
   end
+
+  defp persist_address_destination(socket, params) do
+    attrs =
+      Destination.address_fields()
+      |> Map.new(&{&1, blank_to_nil(Map.get(params, Atom.to_string(&1)))})
+      |> Map.put(:to_country, blank_to_nil(params["to_country"]) || "KE")
+      |> Map.merge(%{to_gln: nil, to_name: nil})
+
+    batch =
+      socket.assigns.batch
+      |> Ecto.Changeset.change(attrs)
+      |> Repo.update!()
+
+    socket
+    |> assign(:batch, batch)
+    |> assign(:to_party, nil)
+    |> assign(:to_gln, "")
+    |> assign(:to_company_name, attrs.to_company_name)
+    |> assign(:to_address, attrs.to_address)
+  end
+
+  defp blank_to_nil(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp blank_to_nil(_value), do: nil
+
+  defp address_params(socket, true), do: address_params_from(socket.assigns.batch, true)
+  defp address_params(_socket, false), do: %{}
+
+  defp address_params_from(batch, true) do
+    params =
+      Map.new(Destination.address_fields(), fn field ->
+        {Atom.to_string(field), Map.get(batch, field) || ""}
+      end)
+
+    Map.update(params, "to_country", "KE", &if(&1 == "", do: "KE", else: &1))
+  end
+
+  defp address_params_from(_batch, false), do: %{}
 
   defp persist_shipper_quantity(socket, quantity) do
     if socket.assigns.local_batch? do
@@ -524,18 +616,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp validate_shipper_quantity(_quantity, _batch, _local_batch?), do: :error
 
-  defp shipper_quantity_form(value) do
-    to_form(%{"packs_per_shipper" => value && to_string(value)}, as: :shipper_quantity)
+  defp shipper_quantity_form(value, address \\ %{}, errors \\ []) do
+    address
+    |> Map.take(Enum.map(Destination.address_fields(), &Atom.to_string/1))
+    |> Map.put("packs_per_shipper", value && to_string(value))
+    |> to_form(as: :shipper_quantity, errors: errors, action: if(errors != [], do: :validate))
   end
-
-  defp clear_destination(socket) do
-    socket
-    |> assign(:to_gln, "")
-    |> assign(:to_company_name, "")
-    |> assign(:to_address, "")
-  end
-
-  defp shipper_contents(nil), do: []
 
   defp shipper_contents(shipper) do
     packed = shipper.packed_serials || []
@@ -559,34 +645,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end)
   end
 
-  defp selected_serials_in_order(socket) do
-    selected = socket.assigns.selected_serials
-
-    socket.assigns.serials
-    |> Enum.reject(& &1.manufacturer_shipper_sscc_id)
-    |> Enum.map(& &1.serial)
-    |> Enum.filter(&MapSet.member?(selected, &1))
-  end
-
-  defp cap_selected(_selected, nil), do: MapSet.new()
-
-  defp cap_selected(selected, limit) do
-    selected
-    |> Enum.take(limit)
-    |> MapSet.new()
-  end
-
-  defp shipper_request_possible?(%{assigns: assigns}), do: shipper_request_possible?(assigns)
-
-  defp shipper_request_possible?(assigns) do
-    valid_gln?(Map.get(assigns, :from_gln)) and valid_gln?(Map.get(assigns, :to_gln))
-  end
-
-  defp shipper_creation_possible?(assigns) do
-    shipper_request_possible?(assigns) and is_integer(assigns.packs_per_shipper) and
-      assigns.packs_per_shipper > 0
-  end
-
   defp valid_gln?(gln) when is_binary(gln), do: Regex.match?(~r/^\d{13}$/, gln)
   defp valid_gln?(_), do: false
 
@@ -597,26 +655,84 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       not valid_gln?(Map.get(assigns, :from_gln)) ->
         "This batch has no valid ship-from GLN. Add a GLN to the current manufacturing site."
 
-      not valid_gln?(Map.get(assigns, :to_gln)) ->
-        "This batch has no destination GLN. Search the GS1 directory in the shipment panel, then try again."
+      not valid_gln?(Map.get(assigns, :to_gln)) and not Destination.address?(assigns.batch) ->
+        "This batch has no destination GLN or address. Set it in shipper setup, then try again."
 
       true ->
         nil
     end
   end
 
-  defp shipper_error({:invalid, _message}),
-    do: "GS1 couldn't accept the shipper details. Check them and try again."
+  defp create_shipper(socket, selected) do
+    %{current_scope: scope, product: product, batch: batch} = socket.assigns
 
-  defp shipper_error(:sscc_prerequisites_missing),
-    do: "A valid ship-from and ship-to GLN is required before a shipper can be created."
+    case Manufacturing.pack_serials_into_shipper(
+           scope,
+           scope.organization_id,
+           product,
+           batch,
+           selected,
+           shipper_attrs(socket.assigns),
+           site_gln: socket.assigns.from_gln
+         ) do
+      {:ok, _shipper} ->
+        {:noreply,
+         socket
+         |> assign(:selected_serials, MapSet.new())
+         |> put_flash(:info, "Shipper created from #{length(selected)} serial(s).")
+         |> load_page_data()}
 
-  defp shipper_error(reason) when reason in [:unauthorized, :forbidden],
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, shipper_error(reason))}
+    end
+  end
+
+  defp shipper_attrs(assigns) do
+    batch = assigns.batch
+
+    address =
+      Map.new(
+        [:to_city, :to_country, :to_contact_name, :to_contact_phone],
+        &{Atom.to_string(&1), Map.get(batch, &1) || ""}
+      )
+
+    Map.merge(address, %{
+      "from_gln" => assigns.from_gln || "",
+      "from_company_name" => assigns.from_company_name || "",
+      "from_address" => assigns.from_address || "",
+      "to_gln" => assigns.to_gln || "",
+      "to_company_name" => assigns.to_company_name || "",
+      "to_address" => assigns.to_address || "",
+      "order_number" => Map.get(batch, :order_number) || ""
+    })
+  end
+
+  defp selected_serials_in_order(assigns),
+    do: Enum.filter(assigns.unpacked_serials, &MapSet.member?(assigns.selected_serials, &1))
+
+  defp cap_selected(_selected, nil), do: MapSet.new()
+  defp cap_selected(selected, limit), do: selected |> Enum.take(limit) |> MapSet.new()
+
+  defp shipper_creation_possible?(assigns) do
+    is_nil(gln_issue(assigns)) and is_integer(assigns.packs_per_shipper) and
+      assigns.packs_per_shipper > 0
+  end
+
+  defp shipper_error(:batch_completed), do: "This batch is complete."
+
+  defp shipper_error(:serial_not_available),
+    do: "One or more selected serials are no longer available. Refresh and try again."
+
+  defp shipper_error({:invalid, message}) when is_binary(message), do: message
+
+  defp shipper_error(reason) when reason in [:unauthorized],
     do: "GS1 rejected your API key. Check it in organization settings, then try again."
 
   defp shipper_error(:unconfigured),
-    do:
-      "GS1 isn't set up for your organization. Add your GS1 key in organization settings, then try again."
+    do: "GS1 isn't set up for your organization. Add your GS1 key in organization settings."
 
   defp shipper_error(reason) when reason in [:sscc_unavailable, :unavailable],
     do:
@@ -626,12 +742,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     do:
       "We couldn't confirm whether GS1 created the shipper label. Check your GS1 account before trying again."
 
-  defp shipper_error(_reason),
-    do: "We couldn't create the shipper label. Try again in a moment."
+  defp shipper_error(_reason), do: "We couldn't create the shipper label. Try again in a moment."
+
+  defp status_label("completed"), do: "Packed"
+  defp status_label(status), do: humanize_status(status)
 
   defp label_tone("completed"), do: "success"
   defp label_tone("available"), do: "info"
   defp label_tone("awaiting_verification"), do: "warning"
+  defp label_tone("blocked"), do: "danger"
   defp label_tone(_status), do: "info"
 
   defp humanize_status(status) when is_binary(status),
@@ -663,11 +782,24 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         label={ThamaniDawaWeb.ReturnTo.label(@return_to, "Back")}
       />
       <div class="create-shippers-page">
+        <p :if={@completed?} id="prepare-completed-note" class="td-bnr is-warning">
+          <.td_icon name="warning-circle" />
+          This batch is complete. Existing shippers and labels are view-only.
+        </p>
         <.td_page_header
           title="Create shippers"
-          subtitle={"#{@product.name} · Batch #{@batch.batch_no} · select serials to create a shipper."}
+          subtitle={"#{@product.name} · Batch #{@batch.batch_no} · select serials or scan to create shippers."}
         >
           <:actions>
+            <.td_button
+              :if={@unpacked_serials != []}
+              id="open-print-labels"
+              glyph="printer"
+              label="Print serial labels"
+              phx-click="open_print"
+              tip="Print a DataMatrix label for each unpacked serial, to scan while packing."
+              tip_align="end"
+            />
             <div id="prepare-shipment-parties" class="td-shipment-brief">
               <div class="td-shipment-brief-party">
                 <span class="td-shipment-brief-label">From</span>
@@ -694,46 +826,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 </span>
                 <span class="td-shipment-brief-gln">{@to_gln}</span>
               </div>
-
-              <div
-                :if={@local_batch? and not valid_gln?(@to_gln)}
-                id="create-shippers-destination"
-                class="td-shipment-brief-destination"
-              >
-                <label for="create-shippers-to-gln-search" class="sr-only">Ship-to GLN</label>
-                <input
-                  id="create-shippers-to-gln-search"
-                  type="search"
-                  value={@to_gln_query}
-                  phx-keyup="search_destination_gln"
-                  phx-debounce="300"
-                  autocomplete="off"
-                  placeholder="Search destination GLN"
-                  class="thamani-input w-full"
-                />
-                <.td_gln_results
-                  id="create-shippers-to-gln-results"
-                  results={@to_gln_results}
-                  status={@to_gln_search_status}
-                  query={@to_gln_query}
-                  select_event="select_destination_gln"
-                  close_event="close_destination_gln"
-                  option_prefix="create-shippers-to-gln"
-                />
-                <p
-                  :if={String.length(@to_gln_query) == 1}
-                  id="create-shippers-gln-search-hint"
-                  class="td-shipment-brief-hint"
-                >
-                  Type at least 2 characters to search the GS1 GLN directory.
-                </p>
-              </div>
             </div>
           </:actions>
         </.td_page_header>
 
         <div
-          :if={@local_batch? and gln_issue(assigns)}
+          :if={@local_batch? and not @completed? and gln_issue(assigns)}
           id="gs1-create-sscc-warning"
           class="td-bnr is-danger"
         >
@@ -742,7 +840,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         </div>
 
         <div
-          :if={@local_batch? and is_nil(@packs_per_shipper)}
+          :if={@local_batch? and not @completed? and is_nil(@packs_per_shipper)}
           id="shipper-quantity-warning"
           class="td-bnr is-warning"
         >
@@ -781,6 +879,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <span class="td-kv-label">Units per shipper</span>
               <span class="td-kv-value">{@packs_per_shipper || "Not set"}</span>
               <button
+                :if={not @completed?}
                 id="change-registry-shipper-setup"
                 type="button"
                 class="td-link mt-1 text-left text-xs"
@@ -792,7 +891,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             <div id="prepare-batch-packed" class="td-kv">
               <span class="td-kv-label">Packed</span>
               <span class="td-kv-value">
-                {length(@serials) - length(@unpacked_serials)} of {length(@serials)}
+                {@packed_serials_count} of {length(@serials)}
               </span>
             </div>
             <div id="prepare-batch-shippers-count" class="td-kv">
@@ -821,23 +920,35 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           </div>
         </section>
 
-        <section :if={@unpacked_serials != []} id="serial-shipper-selection" class="td-card">
+        <section
+          :if={@unpacked_serials != [] and not @completed?}
+          id="serial-shipper-selection"
+          class="td-card"
+        >
           <.td_card_header
             title="Unpacked serials"
-            subtitle="Select serials with checkboxes to simulate mobile scanning. Select N picks the next N unpacked serials."
+            subtitle={
+              if @packs_per_shipper,
+                do:
+                  "Pick up to #{@packs_per_shipper} serials, or select the next #{@packs_per_shipper} in batch order.",
+                else: "Set units per shipper before selecting serials."
+            }
           >
             <:actions>
               <span aria-live="polite">
-                <.td_badge tone="neutral" label={"#{MapSet.size(@selected_serials)} selected"} />
+                <.td_badge
+                  tone="neutral"
+                  label={"#{MapSet.size(@selected_serials)} of #{@packs_per_shipper || 0} selected"}
+                />
               </span>
               <.td_button
-                id="select-all-unpacked"
+                id="select-next-unpacked"
                 variant="secondary"
                 label={
-                  if @packs_per_shipper, do: "Select #{@packs_per_shipper}", else: "Set quantity"
+                  if @packs_per_shipper, do: "Select next #{@packs_per_shipper}", else: "Set quantity"
                 }
-                phx-click="select_all_unpacked"
-                disabled={is_nil(@packs_per_shipper) or @unselected_unpacked_serials == []}
+                phx-click="select_next_unpacked"
+                disabled={is_nil(@packs_per_shipper)}
               />
               <.td_button
                 id="clear-selected-serials"
@@ -864,26 +975,34 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <thead>
                 <tr>
                   <th class="w-12">Pack</th>
+                  <th class="w-16">#</th>
                   <th>Serial</th>
-                  <th>Status</th>
                 </tr>
               </thead>
               <tbody>
-                <tr :for={serial <- @unpacked_serial_rows} id={"serial-row-#{serial.id}"}>
+                <tr
+                  :for={{serial, index} <- Enum.with_index(@unpacked_serial_rows, 1)}
+                  id={"serial-row-#{dom_key(serial.serial)}"}
+                >
                   <td>
                     <input
-                      id={"select-serial-#{serial.id}"}
-                      type="checkbox"
-                      class="checkbox checkbox-sm"
+                      id={"select-serial-#{dom_key(serial.serial)}"}
+                      type="radio"
+                      name={"serial-#{dom_key(serial.serial)}"}
+                      class="radio radio-sm cursor-pointer"
+                      aria-label={"Select serial #{serial.serial}"}
                       phx-click="toggle_serial"
                       phx-value-serial={serial.serial}
                       checked={MapSet.member?(@selected_serials, serial.serial)}
+                      disabled={
+                        is_nil(@packs_per_shipper) or
+                          (not MapSet.member?(@selected_serials, serial.serial) and
+                             MapSet.size(@selected_serials) >= @packs_per_shipper)
+                      }
                     />
                   </td>
+                  <td class="td-mono text-xs">{index}</td>
                   <td class="td-mono">{serial.serial}</td>
-                  <td>
-                    <.td_badge tone="success" label="Unpacked" />
-                  </td>
                 </tr>
               </tbody>
             </table>
@@ -901,7 +1020,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 id="print-all-shipper-labels"
                 type="button"
                 glyph="printer"
-                label="Print all"
+                label="Print all shipper labels"
                 phx-hook="PrintAllLabels"
                 data-print-container="#prepare-printable-shipper-labels"
                 data-print-target=".printable-sscc-label"
@@ -916,7 +1035,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           <div :if={@shippers == []} id="prepare-shippers-empty" class="td-empty-card">
             <p class="td-empty-title">No shipper labels yet</p>
             <p class="td-note">
-              Shipper SSCCs appear here as soon as a carton is packed.
+              Shippers created with this batch's serials appear here as soon as they are packed.
             </p>
           </div>
           <div :if={@shippers != []} class="td-table">
@@ -936,8 +1055,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   <td>
                     <.td_badge
                       tone={label_tone(shipper.status)}
-                      label={humanize_status(shipper.status)}
+                      label={status_label(shipper.status)}
                     />
+                    <p
+                      :if={shipper.status == "blocked" and not is_nil(shipper.blocked_reason)}
+                      id={"shipper-blocked-reason-#{shipper.id}"}
+                      class="td-note mt-1 text-danger-700"
+                    >
+                      {shipper.blocked_reason}
+                    </p>
                   </td>
                   <td class="td-row-actions">
                     <.td_button
@@ -954,6 +1080,19 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                       phx-click="open_label"
                       phx-value-id={shipper.id}
                       tip="Print the 100 × 150 mm shipper label with the GS1 DataMatrix for this SSCC."
+                    />
+                    <.td_button
+                      id={"print-shipper-set-#{shipper.id}"}
+                      variant="primary"
+                      glyph="printer"
+                      label="Print set"
+                      phx-hook="PrintShipperSet"
+                      data-shipper-target={"#batch-shipper-label-content-#{shipper.id}"}
+                      data-serial-container={"#print-set-serials-#{shipper.id}"}
+                      data-serial-target=".printable-serial-label"
+                      data-shipper-size="100mm auto"
+                      data-serial-size="50mm 25mm"
+                      tip="Print this shipper label and all of its serial labels in one click."
                     />
                   </td>
                 </tr>
@@ -973,10 +1112,30 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               id_prefix="batch-shipper-label"
             />
           </div>
+          <div
+            :if={@shippers != []}
+            id="prepare-printable-serial-sets"
+            class="td-print-sheet"
+            aria-hidden="true"
+          >
+            <div
+              :for={shipper <- @shippers}
+              id={"print-set-serials-#{shipper.id}"}
+              class="td-print-sheet"
+            >
+              <.shipper_serial_label
+                :for={serial <- shipper_print_serials(shipper)}
+                id={"print-set-serial-#{shipper.id}-#{dom_key(serial.serial)}"}
+                class="printable-serial-label"
+                product={@product}
+                serial={serial}
+              />
+            </div>
+          </div>
         </section>
 
         <.td_modal
-          :if={@setup_open?}
+          :if={@setup_open? and not @completed?}
           id="registry-shipper-setup-modal"
           show
           title="Set up shipper packing"
@@ -998,39 +1157,35 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 </div>
               </div>
 
-              <div>
-                <label for="registry-setup-to-gln-search" class="td-field-label">
-                  Destination GLN
-                </label>
-                <input
-                  id="registry-setup-to-gln-search"
-                  type="search"
-                  value={@to_gln_query}
-                  phx-keyup="search_destination_gln"
-                  phx-debounce="300"
-                  autocomplete="off"
-                  placeholder="Search company or GLN"
-                  class="thamani-input w-full"
+              <div :if={not @address_mode?}>
+                <.live_component
+                  module={GlnField}
+                  id={@destination_field_id}
+                  name="destination[display]"
+                  label="Destination"
+                  organization_id={@current_scope.organization_id}
+                  api_token={Organizations.gs1_api_key(@current_scope.organization_id)}
+                  selected={@to_party}
+                  readonly_selected
+                  required
                 />
-                <.td_gln_results
-                  id="registry-setup-to-gln-results"
-                  results={@to_gln_results}
-                  status={@to_gln_search_status}
-                  query={@to_gln_query}
-                  select_event="select_destination_gln"
-                  close_event="close_destination_gln"
-                  option_prefix="registry-setup-to-gln"
-                />
-                <p :if={valid_gln?(@to_gln)} id="registry-setup-destination" class="td-note mt-2">
-                  Selected: {@to_company_name} · <span class="td-mono">{@to_gln}</span>
-                </p>
               </div>
+              <DestinationAddress.address_toggle
+                :if={@local_batch?}
+                id="prepare-address-toggle"
+                address_mode={@address_mode?}
+              />
 
               <.form
                 for={@shipper_quantity_form}
                 id="registry-shipper-setup-form"
                 phx-submit="configure_registry_setup"
               >
+                <DestinationAddress.address_fields
+                  :if={@address_mode?}
+                  id="prepare-destination-address"
+                  form={@shipper_quantity_form}
+                />
                 <.input
                   field={@shipper_quantity_form[:packs_per_shipper]}
                   id="registry-setup-shipper-quantity"
@@ -1108,11 +1263,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             <.td_button
               id={"export-shipper-serials-#{@contents_shipper.id}"}
               glyph="download-simple"
-              label="Export serials CSV"
+              label="Export serials XLSX"
               href={~p"/manufacturer/sscc/#{@contents_shipper.id}/export"}
             />
             <.td_button
-              id="print-shipper-serials-confirm"
+              id="print-shipper-serials"
               variant="primary"
               glyph="printer"
               label={"Print #{length(@contents_serials)} serial labels"}
@@ -1132,6 +1287,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           on_cancel={JS.push("close_label")}
         />
       </div>
+      <.print_labels_modal
+        :if={@print_open}
+        product={@product}
+        batch={@batch}
+        serials={Enum.reject(@serials, & &1.manufacturer_shipper_sscc_id)}
+      />
     </Layouts.manufacturer_shell>
     """
   end
@@ -1155,6 +1316,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         <b>{@product.name}</b>
         <span>GTIN {@product.gtin}</span>
         <span>BATCH {@serial.batch}</span>
+        <span>MFD {label_date(@serial.production_date)}</span>
         <span>EXP {label_date(@serial.expiry_date)}</span>
         <span>SN {@serial.serial}</span>
       </div>

@@ -17,6 +17,7 @@ defmodule ThamaniDawaWeb.Api.V1.StockTakeController do
   alias ThamaniDawaWeb.Api.Response
   alias ThamaniDawaWeb.Api.Serializer
   alias ThamaniDawaWeb.Api.V1.Helpers
+  alias ThamaniDawaWeb.Plugs.RequireAdminOrCapability
   alias ThamaniDawaWeb.Plugs.RequireIdempotency
   alias ThamaniDawaWeb.Plugs.RequirePortal
   alias ThamaniDawaWeb.Plugs.RequireSite
@@ -158,15 +159,19 @@ defmodule ThamaniDawaWeb.Api.V1.StockTakeController do
     end)
   end
 
+  # The approval queue follows the web's /org/stock-takes: admins, or staff
+  # whose roles grant `dist_stock_take`.
   defp require_portal(conn, _opts) do
-    portal =
-      cond do
-        action_name(conn) in @queue_actions -> :org
-        inventory_type(conn) == :lab_consumable -> :lab
-        true -> :pharmacy
-      end
+    cond do
+      action_name(conn) in @queue_actions ->
+        RequireAdminOrCapability.call(conn, :dist_stock_take)
 
-    RequirePortal.call(conn, portal)
+      inventory_type(conn) == :lab_consumable ->
+        RequirePortal.call(conn, {:lab, nil})
+
+      true ->
+        RequirePortal.call(conn, {:pharmacy, nil})
+    end
   end
 
   defp inventory_type(conn), do: Map.get(conn.assigns, :inventory_type, :medicine)

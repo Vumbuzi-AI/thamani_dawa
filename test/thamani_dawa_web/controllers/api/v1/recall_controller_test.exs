@@ -9,6 +9,8 @@ defmodule ThamaniDawaWeb.Api.V1.RecallControllerTest do
 
   setup do
     admin = user_fixture()
+    # A recall reports each holder's stock to EPCIS, which needs a GS1 prefix.
+    add_gs1_prefix(admin.organization_id)
     pharmacy = site_fixture(%{organization_id: admin.organization_id, activities: [:pharmacy]})
 
     pharmacist =
@@ -20,7 +22,14 @@ defmodule ThamaniDawaWeb.Api.V1.RecallControllerTest do
       })
 
     batch = batch_fixture(%{organization_id: admin.organization_id, site_id: pharmacy.id})
-    other_batch = batch_fixture(%{gtin: batch.gtin, batch_no: batch.batch_no})
+    other_organization = ThamaniDawa.OrganizationsFixtures.organization_with_prefix_fixture()
+
+    other_batch =
+      batch_fixture(%{
+        organization_id: other_organization.id,
+        gtin: batch.gtin,
+        batch_no: batch.batch_no
+      })
 
     {:ok, recall} =
       Recalls.initiate_recall(
@@ -99,5 +108,12 @@ defmodule ThamaniDawaWeb.Api.V1.RecallControllerTest do
     |> put_req_header("authorization", "Bearer " <> token)
     |> put_req_header("content-type", "application/json")
     |> put_req_header("idempotency-key", "test-#{System.unique_integer([:positive])}")
+  end
+
+  defp add_gs1_prefix(organization_id) do
+    {:ok, _prefix} =
+      organization_id
+      |> ThamaniDawa.Organizations.get_organization!()
+      |> ThamaniDawa.Organizations.add_gs1_prefix(%{prefix: "0614141"})
   end
 end

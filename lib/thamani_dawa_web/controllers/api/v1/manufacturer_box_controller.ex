@@ -7,6 +7,14 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerBoxController do
 
   action_fallback FallbackController
 
+  plug ThamaniDawaWeb.Plugs.RequirePackerCapability,
+       %{
+         show: :mfg_view,
+         scan: :mfg_aggregate_shipper,
+         delete_scan: :mfg_aggregate_shipper,
+         save: :mfg_aggregate_shipper
+       }
+
   def show(conn, %{"id" => id}) do
     case Mobile.get_box(org_id(conn), id, mobile_user(conn)) do
       {:ok, box} -> Response.data(conn, box)

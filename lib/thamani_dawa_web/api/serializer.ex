@@ -6,6 +6,9 @@ defmodule ThamaniDawaWeb.Api.Serializer do
 
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Accounts.User
+  alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Authorization.Catalog
+  alias ThamaniDawa.Authorization.OrgRole
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.CustomerReturns.CustomerReturn
   alias ThamaniDawa.CustomerReturns.CustomerReturnItem
@@ -19,6 +22,7 @@ defmodule ThamaniDawaWeb.Api.Serializer do
   alias ThamaniDawa.GS1Encoder
   alias ThamaniDawa.InventoryDisposals.InventoryDisposal
   alias ThamaniDawa.InventoryDisposals.InventoryDisposalItem
+  alias ThamaniDawa.Manufacturing.Shipment, as: ManufacturerShipment
   alias ThamaniDawa.LabOrders
   alias ThamaniDawa.LabOrders.LabOrder
   alias ThamaniDawa.LabTests.LabTest
@@ -58,9 +62,34 @@ defmodule ThamaniDawaWeb.Api.Serializer do
       roles: user.roles,
       organization: organization(user.organization),
       current_site: maybe(user.current_site, &site/1),
-      portals: Enum.map(Access.portals(scope), &Atom.to_string/1)
+      portals: Enum.map(Access.portals(scope), &Atom.to_string/1),
+      capabilities: capabilities(user)
     }
     |> json_safe()
+  end
+
+  # What the user may do, from their organization roles (admins hold every
+  # capability for their operating models), as on the web's scope. Keys use
+  # the stored dotted form ("dist.receive"), the same as org roles and
+  # mobile users. Apps use it to hide actions the server would refuse.
+  defp capabilities(%User{} = user) do
+    user
+    |> Authorization.scope_for_user()
+    |> Map.fetch!(:capabilities)
+    |> Enum.map(&Catalog.key_string/1)
+    |> Enum.sort()
+  end
+
+  # `Authorization.list_roles/1` puts a `member_count` on each role.
+  def org_role(%{__struct__: OrgRole} = role) do
+    json_safe(%{
+      id: role.id,
+      name: role.name,
+      preset_key: role.preset_key,
+      capabilities: role.capabilities || [],
+      protected: role.protected,
+      member_count: Map.get(role, :member_count)
+    })
   end
 
   def organization(org) do
@@ -448,6 +477,7 @@ defmodule ThamaniDawaWeb.Api.Serializer do
       origin_site_id: receipt.origin_site_id,
       is_return: receipt.is_return,
       reference_receipt_id: receipt.reference_receipt_id,
+      manufacturer_shipment_id: receipt.manufacturer_shipment_id,
       items: loaded(receipt.items, &receipt_item/1),
       discrepancies: loaded(receipt.discrepancies, &discrepancy/1)
     })
@@ -568,8 +598,63 @@ defmodule ThamaniDawaWeb.Api.Serializer do
       username: mobile_user.username,
       organization_id: mobile_user.organization_id,
       site_id: mobile_user.site_id,
+      capabilities: mobile_user.capabilities || [],
       last_login_at: mobile_user.last_login_at
     })
+  end
+
+  # A dispatched manufacturer shipment waiting at a distribution site, as
+  # listed under "Incoming" on the web receiving page.
+  def incoming_consignment(%ManufacturerShipment{} = shipment) do
+    items = loaded(shipment.items, & &1) || []
+
+    json_safe(%{
+      id: shipment.id,
+      reference: shipment.reference,
+      order_number: shipment.order_number,
+      status: shipment.status,
+      origin_gln: shipment.origin_gln,
+      origin_company: shipment.origin_company,
+      from_organization: maybe(shipment.organization, &%{id: &1.id, name: &1.name}),
+      destination_site: maybe(shipment.destination_site, &%{id: &1.id, name: &1.name}),
+      lines: length(items),
+      shippers: items |> Enum.map(&consignment_shipper/1) |> Enum.reject(&is_nil/1),
+      shipped_at: shipment.shipped_at
+    })
+  end
+
+  defp consignment_shipper(item) do
+    case item.shipper_sscc do
+      %{} = shipper ->
+        %{
+          sscc: shipper.code,
+          gtin: shipper.gtin,
+          batch: shipper.batch,
+          expiry_date: shipper.expiry_date,
+          count_of_trade_items: shipper.count_of_trade_items
+        }
+
+      _missing ->
+        nil
+    end
+  end
+
+  # GS1 Kenya's serialisation balance as `Organizations.serialisation_balance/2`
+  # returns it. `available` null means not capped.
+  def serialisation_balance(balance) when is_map(balance) do
+    json_safe(
+      Map.take(balance, [
+        :plan,
+        :status,
+        :quantity_limit,
+        :generated,
+        :remaining,
+        :buffer_limit,
+        :buffer_used,
+        :available,
+        :next_billing_date
+      ])
+    )
   end
 
   def shipment(%Shipment{} = shipment) do

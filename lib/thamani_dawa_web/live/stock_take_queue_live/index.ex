@@ -14,7 +14,7 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
      socket
      |> assign(:sites_by_id, sites_by_id)
      |> assign(:tabs, StockTakes.tabs())
-     |> assign(:filters, %{"status" => "pending"})
+     |> assign(:filters, %{"status" => "pending", "search" => ""})
      |> assign(:tab_counts, StockTakes.tab_counts([]))
      |> assign(:reject_stock_take, nil)
      |> assign(:reject_form, nil)
@@ -26,7 +26,7 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
   end
 
   def handle_params(params, _url, socket) do
-    filters = %{"status" => params["status"] || "pending"}
+    filters = %{"status" => params["status"] || "pending", "search" => params["search"] || ""}
 
     {:noreply,
      socket
@@ -40,7 +40,17 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
     filters = socket.assigns.filters
 
     all = StockTakes.list_stock_takes(organization_id)
-    stock_takes = StockTakes.filter_by_tab(all, filters["status"])
+    query = filters["search"] |> String.trim() |> String.downcase()
+
+    stock_takes =
+      all
+      |> StockTakes.filter_by_tab(filters["status"])
+      |> Enum.filter(fn take ->
+        query == "" or
+          Enum.any?([take.id, take.notes, site_name(socket.assigns.sites_by_id, take.site_id)], fn value ->
+            value |> to_string() |> String.downcase() |> String.contains?(query)
+          end)
+      end)
 
     socket
     |> assign(:tab_counts, StockTakes.tab_counts(all))
@@ -81,6 +91,10 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
     socket
     |> assign(:reject_stock_take, nil)
     |> assign(:reject_form, nil)
+  end
+
+  def handle_event("search", %{"search" => search}, socket) do
+    {:noreply, push_patch(socket, to: filter_path(socket, %{"search" => search}), replace: true)}
   end
 
   def handle_event("clear_filter", %{"filter" => "status"}, socket) do
@@ -150,7 +164,12 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
 
   def render(assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path="/org/stock-takes">
+    <Layouts.org_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path="/org/stock-takes"
+    >
       <.td_list_page
         title="Stock takes"
         subtitle="Physical inventory counts raised by your sites, awaiting review."
@@ -170,6 +189,13 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
             {label} ({@tab_counts[status]})
           </.link>
         </nav>
+        <div class="td-toolbar">
+          <.td_table_search
+            id="stock-take-queue-search"
+            value={@filters["search"]}
+            placeholder="Search by stock take, site, or notes"
+          />
+        </div>
 
         <.modal
           :if={@live_action == :reject and not is_nil(@reject_stock_take)}
@@ -202,9 +228,15 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
           </:col>
           <:action :let={{_id, st}}>
             <div :if={st.status in [:draft, :pending]} class="flex gap-2">
-              <.button type="button" variant="primary" phx-click="approve" phx-value-id={st.id}>
+              <button
+                type="button"
+                id={"approve-stock-take-#{st.id}"}
+                phx-click="approve"
+                phx-value-id={st.id}
+                class="td-btn is-primary"
+              >
                 Approve
-              </.button>
+              </button>
               <.button
                 :if={st.status == :pending}
                 variant="ghost"

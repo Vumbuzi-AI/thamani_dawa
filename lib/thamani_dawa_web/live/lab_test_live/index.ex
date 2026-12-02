@@ -499,23 +499,23 @@ defmodule ThamaniDawaWeb.LabTestLive.Index do
 
   def render(assigns) do
     ~H"""
-    <Layouts.lab_shell flash={@flash} current_scope={@current_scope} current_path={~p"/lab/tests"}>
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search by name or category"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
+    <Layouts.lab_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={~p"/lab/tests"}
+    >
       <.td_list_page title="Test catalog" subtitle="Search, filter, and manage your lab test catalog.">
         <:actions>
           <.td_button variant="primary" label="New test" glyph="plus" patch={~p"/lab/tests/new"} />
         </:actions>
         <:filters>
+          <.td_table_search
+            id="lab-test-search"
+            value={@search}
+            placeholder="Search by name or category"
+            debounce="200"
+          />
           <.td_filter_menu
             id="lab-tests"
             field="category"

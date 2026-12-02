@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Show do
   alias ThamaniDawa.InventoryDisposals
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -20,21 +21,32 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Show do
   end
 
   def handle_event("approve", _params, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    admin_id = socket.assigns.current_scope.user.id
+    scope = socket.assigns.current_scope
+    organization_id = scope.organization_id
+    admin_id = scope.user.id
     disposal = socket.assigns.disposal
 
-    case InventoryDisposals.approve_disposal(organization_id, disposal.id, admin_id) do
-      {:ok, _approved} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Disposal approved. Batch quantities updated.")
-         |> push_navigate(to: ~p"/org/disposals")}
+    if LiveAuthorization.can?(socket, disposal_capability(disposal)) do
+      case InventoryDisposals.approve_disposal(scope, organization_id, disposal.id, admin_id) do
+        {:ok, _approved} ->
+          {:noreply,
+           socket
+           |> put_flash(:info, "Disposal approved. Batch quantities updated.")
+           |> push_navigate(to: ~p"/org/disposals")}
 
-      {:error, :not_approvable} ->
-        {:noreply, put_flash(socket, :error, "That disposal can no longer be approved.")}
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
+
+        {:error, :not_approvable} ->
+          {:noreply, put_flash(socket, :error, "That disposal can no longer be approved.")}
+      end
+    else
+      LiveAuthorization.deny(socket)
     end
   end
+
+  defp disposal_capability(%{kind: :returned}), do: :dist_returns
+  defp disposal_capability(_disposal), do: :dist_disposals
 
   defp product_name(products_by_id, product_id) do
     case Map.get(products_by_id, product_id) do

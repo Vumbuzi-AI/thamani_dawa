@@ -5,6 +5,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.RegistryCache
   alias ThamaniDawaWeb.DistributorPagination
+  import ThamaniDawaWeb.SerialLabelComponents, only: [serial_label: 1, print_labels_modal: 1]
 
   @page_size 50
   @preview_size 10
@@ -34,6 +35,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
      |> assign(:serials_error, nil)
      |> assign(:serial_page, nil)
      |> assign(:batch_shippers, [])
+     |> assign(:generated_shipper_sets, [])
+     |> assign(:selected_shipper_set, nil)
+     |> assign(:shipper_progress, 0)
      |> assign(:serial_shippers, %{})
      |> assign(:batch_fully_packed, false)
      |> assign(:batch_serial_total, 0)
@@ -77,13 +81,73 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         socket.assigns.requested_batch
       )
 
-    if (connected?(socket) and op) &&
-         op.serial_allocation_status in ["pending", "allocating"] do
+    if connected?(socket) and generation_pending?(op) do
       Process.send_after(self(), :refresh_pending_generation, 2_000)
     end
 
-    assign(socket, :generation_op, op)
+    socket
+    |> assign(:generation_op, op)
+    |> assign(:shipper_progress, shipper_progress(op))
   end
+
+  defp generation_pending?(op) do
+    is_map(op) and not generation_problem?(op) and
+      (serial_generation_pending?(op) or shipper_generation_pending?(op))
+  end
+
+  defp serial_generation_pending?(%{} = op) do
+    op.serial_allocation_status in ["pending", "allocating"] or
+      (op.status in ["pending", "allocating"] and
+         op.request_status in ["pending", "sent", "in_flight", "reconciling", "partial"] and
+         op.serial_allocation_status != "completed")
+  end
+
+  defp serial_generation_pending?(_), do: false
+
+  defp shipper_generation_pending?(%{} = op) do
+    op.create_shippers and op.serial_allocation_status == "completed" and
+      op.sscc_allocation_status in ["pending", "allocating"]
+  end
+
+  defp shipper_generation_pending?(_), do: false
+
+  defp generation_reconciliation?(op) do
+    is_map(op) and
+      (op.status in ["reconciliation_required", "needs_attention"] or
+         op.serial_allocation_status in ["reconciliation_required", "needs_attention"] or
+         op.sscc_allocation_status in ["reconciliation_required", "needs_attention"] or
+         op.request_status in [
+           "unknown_outcome",
+           "unknown",
+           "reconciling",
+           "needs_attention",
+           "partial"
+         ])
+  end
+
+  defp generation_failed?(op) do
+    is_map(op) and
+      (op.status == "failed" or op.serial_allocation_status == "failed" or
+         op.sscc_allocation_status == "failed" or op.request_status == "failed") and
+      not generation_reconciliation?(op)
+  end
+
+  defp generation_problem?(op), do: generation_reconciliation?(op) or generation_failed?(op)
+
+  defp shipper_progress(op) when is_map(op) do
+    cond do
+      is_integer(op.shippers_confirmed_count) and op.shippers_confirmed_count > 0 ->
+        op.shippers_confirmed_count
+
+      op.create_shippers ->
+        Operations.generated_shipper_count(op.id)
+
+      true ->
+        0
+    end
+  end
+
+  defp shipper_progress(_op), do: 0
 
   defp ensure_batches(%{assigns: %{batches: nil, batches_loading: false}} = socket) do
     if connected?(socket) do
@@ -113,10 +177,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     do: Manufacturing.local_product_batches(org_id(socket), socket.assigns.product.gtin)
 
   defp overlay_packaging(socket, batches) when is_list(batches) do
-    by_no =
-      org_id(socket)
-      |> Manufacturing.local_product_batches(socket.assigns.product.gtin)
-      |> Map.new(&{&1.batch_no, &1})
+    organization_id = org_id(socket)
+
+    local_batches =
+      Manufacturing.local_product_batches(organization_id, socket.assigns.product.gtin)
+
+    by_no = Map.new(local_batches, &{&1.batch_no, &1})
 
     Enum.map(batches, fn batch ->
       case Map.get(by_no, batch.batch_no) do
@@ -160,6 +226,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           serial_page: nil,
           serials_error: nil,
           batch_shippers: [],
+          generated_shipper_sets: [],
+          selected_shipper_set: nil,
           serial_shippers: %{},
           batch_fully_packed: false
         )
@@ -174,9 +242,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             batch.batch_no
           )
 
+        sets = generated_sets_for_batch(socket, batch, shippers)
+
         socket =
           assign(socket,
             batch_shippers: shippers,
+            generated_shipper_sets: sets,
+            selected_shipper_set: List.first(sets),
             serial_shippers: by_serial,
             batch_fully_packed: fully_packed?(result, by_serial)
           )
@@ -190,7 +262,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               |> filter_serials(search, batch)
               |> filter_state(socket.assigns.state_filter, by_serial)
 
-            page_size = if socket.assigns.view == "serials", do: @page_size, else: @preview_size
+            page_size = serial_page_size(socket.assigns.view)
 
             page =
               DistributorPagination.page(
@@ -214,11 +286,49 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     end
   end
 
+  defp serial_page_size("serials"), do: @page_size
+  defp serial_page_size(_view), do: @preview_size
+
   # Every issued serial in the batch already sits in a shipper SSCC.
   defp fully_packed?({:ok, [_ | _] = serials}, by_serial),
     do: Enum.all?(serials, &Map.has_key?(by_serial, &1.serial))
 
   defp fully_packed?(_result, _by_serial), do: false
+
+  defp generated_sets_for_batch(socket, batch, shippers) do
+    generated =
+      case Map.get(batch, :local_id) do
+        id when is_integer(id) -> Operations.generated_shipper_sets(org_id(socket), id)
+        _other -> []
+      end
+
+    generated_ids = MapSet.new(Enum.map(generated, & &1.shipper.id))
+
+    packed =
+      shippers
+      |> Enum.reject(&MapSet.member?(generated_ids, &1.id))
+      |> Enum.sort_by(& &1.id)
+      |> Enum.map(fn shipper ->
+        values =
+          case shipper.packed_serials do
+            serials when is_list(serials) and serials != [] ->
+              serials
+
+            _other ->
+              Enum.map(shipper.serials || [], & &1.serial)
+          end
+
+        %{shipper: shipper, serials: Enum.map(values, &%{serial: &1})}
+      end)
+
+    generated ++ packed
+  end
+
+  defp shipper_label_id(set),
+    do: "batch-product-shipper-label-content-#{set.shipper.id}"
+
+  defp shipper_serial_container_id(set),
+    do: "shipper-set-serials-#{set.shipper.id}"
 
   defp batch_serials(socket, batch_no) do
     case socket.assigns.serials_cache do
@@ -354,42 +464,70 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   def handle_event("reconcile_serials", _params, socket) do
     operation = socket.assigns.generation_op
 
-    if is_nil(operation) or operation.serial_allocation_status != "reconciliation_required" do
+    if reconcilable?(operation) do
       {:noreply,
-       put_flash(socket, :error, "This batch no longer needs checking. Refresh the page.")}
+       apply_reconciliation(
+         socket,
+         Operations.reconcile_serial_allocation(
+           socket.assigns.current_scope,
+           socket.assigns.current_scope.organization_id,
+           operation.id
+         )
+       )}
     else
-      case Operations.reconcile_serial_allocation(operation.id) do
-        {:ok, %{result: :recovered}} ->
-          {:noreply,
-           socket
-           |> put_flash(:info, "GS1 confirmed the serials. They're now saved for this batch.")
-           |> reload_after_generation()}
-
-        {:ok, %{result: :retry_scheduled}} ->
-          {:noreply,
-           socket
-           |> put_flash(:info, "GS1 confirmed no serials were created. We'll try again now.")
-           |> reload_after_generation()}
-
-        {:error, {:partial_allocation, found, expected}} ->
-          {:noreply,
-           socket
-           |> put_flash(
-             :error,
-             "GS1 shows #{found} of #{expected} serials for this batch. Contact support so they can review them before trying again."
-           )
-           |> reload_after_generation()}
-
-        {:error, _reason} ->
-          {:noreply,
-           put_flash(
-             socket,
-             :error,
-             "We couldn't finish checking with GS1 just now. Try again in a moment."
-           )}
-      end
+      {:noreply,
+       socket
+       |> put_flash(:info, "This batch no longer needs checking.")
+       |> reload_after_generation()}
     end
   end
+
+  defp reconcilable?(operation) when is_map(operation) do
+    operation.serial_allocation_status in ["reconciliation_required", "needs_attention"] or
+      operation.sscc_allocation_status in ["reconciliation_required", "needs_attention"] or
+      operation.status in ["reconciliation_required", "needs_attention"] or
+      operation.request_status in ~w(unknown_outcome unknown reconciling sent in_flight partial needs_attention)
+  end
+
+  defp reconcilable?(_operation), do: false
+
+  defp apply_reconciliation(socket, {:ok, %{result: :recovered}}) do
+    socket
+    |> put_flash(:info, "GS1 confirmed the serials. They're now saved for this batch.")
+    |> reload_after_generation()
+  end
+
+  defp apply_reconciliation(socket, {:ok, %{result: :retry_scheduled}}) do
+    socket
+    |> put_flash(:info, "GS1 confirmed no serials were created. We'll try again now.")
+    |> reload_after_generation()
+  end
+
+  defp apply_reconciliation(socket, {:ok, %{result: :manual_review}}) do
+    socket
+    |> put_flash(
+      :error,
+      "GS1 has serials for this batch, but they need manual review before retrying."
+    )
+    |> reload_after_generation()
+  end
+
+  defp apply_reconciliation(socket, {:ok, %{operation: op}}),
+    do: socket |> assign(:generation_op, op) |> reload_after_generation()
+
+  defp apply_reconciliation(socket, {:ok, op}) when is_map(op),
+    do: socket |> assign(:generation_op, op) |> reload_after_generation()
+
+  defp apply_reconciliation(socket, {:error, :forbidden}),
+    do: put_flash(socket, :error, "You do not have permission for that action.")
+
+  defp apply_reconciliation(socket, {:error, _reason}),
+    do:
+      put_flash(
+        socket,
+        :error,
+        "We couldn't finish checking with GS1 just now. Try again in a moment."
+      )
 
   def handle_info({:generation_updated, _operation_id}, socket) do
     {:noreply, reload_after_generation(socket)}
@@ -403,9 +541,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         socket.assigns.requested_batch
       )
 
-    if op && op.serial_allocation_status in ["pending", "allocating"] do
+    if generation_pending?(op) do
       Process.send_after(self(), :refresh_pending_generation, 2_000)
-      {:noreply, assign(socket, :generation_op, op)}
+
+      {:noreply,
+       socket
+       |> assign(:generation_op, op)
+       |> assign(:shipper_progress, shipper_progress(op))}
     else
       {:noreply, reload_after_generation(socket)}
     end
@@ -494,9 +636,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     do:
       ~p"/manufacturer/products/#{assigns.product.gtin}/serials?#{page_query(assigns, search: "")}"
 
-  defp label_date(nil), do: ""
-  defp label_date(date), do: Calendar.strftime(date, "%d.%m.%Y")
-
   defp org_id(socket), do: socket.assigns.current_scope.organization_id
 
   defp gtin14(product), do: String.pad_leading(product.gtin, 14, "0")
@@ -551,21 +690,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
+      table_search={@view == "serials" and not is_nil(@selected_batch)}
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/products"}
     >
-      <:search :if={@view == "serials" and @selected_batch}>
-        <form id="manufacturer-serial-search" phx-change="search">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search serials"
-            shortcut="⌘K"
-            phx-debounce="300"
-          />
-        </form>
-      </:search>
       <%= if @view == "serials" and @selected_batch do %>
         {view_serials(assigns)}
       <% else %>
@@ -589,10 +718,20 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               :if={@selected_batch && @selected_batch.local_id}
               id="export-batch-serials"
               glyph="download-simple"
-              label="Export CSV"
-              tip="Download this batch's serials as a spreadsheet."
+              label="Export XLSX"
+              tip="Download this batch's serials as XLSX."
               href={
-                ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export"
+                ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export?format=xlsx"
+              }
+            />
+            <.td_button
+              :if={@selected_batch && @selected_batch.local_id}
+              id="export-batch-serials-csv"
+              glyph="download-simple"
+              label="Export CSV"
+              tip="Download this batch's serials as CSV."
+              href={
+                ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export?format=csv"
               }
             />
             <.td_button
@@ -613,18 +752,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               tip="Print a 50 × 25 mm DataMatrix label for every serial in this batch."
               tip_align="end"
             />
-            <.td_button
-              :if={@batch_shippers != []}
-              id="print-batch-shipper-labels"
-              glyph="printer"
-              label="Print shipper labels"
-              phx-hook="PrintAllLabels"
-              data-print-container="#batch-printable-shipper-labels"
-              data-print-target=".printable-sscc-label"
-              data-label-size="100mm auto"
-              tip="Print one SSCC label for every shipper in this batch."
-              tip_align="end"
-            />
             <span :if={@batch_fully_packed} id="batch-fully-packed">
               <.td_badge tone="success" label="All serials packed" />
             </span>
@@ -632,26 +759,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         </div>
 
         <div
-          :if={
-            @generation_op &&
-              @generation_op.serial_allocation_status in ["pending", "allocating"]
-          }
+          :if={serial_generation_pending?(@generation_op) and not generation_problem?(@generation_op)}
           id="serial-allocation-pending"
           class="td-pad"
         >
           <div class="td-bnr is-info">
             <.td_icon name="arrows-clockwise" class="size-4 animate-spin" />
-            <p>
-              Generating {@generation_op.serial_quantity} serials for batch <b>{@generation_op.batch.batch_no}</b>… This page will update when the check finishes.
-            </p>
+            <div>
+              <p>
+                Generating {@generation_op.serial_quantity} serials for batch <b>{@generation_op.batch.batch_no}</b>… This page will update when the check finishes.
+              </p>
+            </div>
           </div>
         </div>
 
         <div
-          :if={
-            @generation_op &&
-              @generation_op.serial_allocation_status in ["failed", "reconciliation_required"]
-          }
+          :if={generation_problem?(@generation_op)}
           id="serial-allocation-error"
           class="td-pad"
         >
@@ -660,35 +783,29 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             <div>
               <p>
                 <b>Batch {@generation_op.batch.batch_no}:</b>
-                {@generation_op.reconciliation_note ||
+                {@generation_op.last_error || @generation_op.reconciliation_note ||
                   "We couldn't finish setting up the serials for this batch."}
               </p>
-              <p
-                :if={@generation_op.serial_allocation_status == "failed"}
-                class="td-note"
-              >
-                GS1 rejected this request, so no serials were created. Review the batch details and try again.
+              <p :if={generation_failed?(@generation_op)} class="td-note">
+                The request was rejected. Review the batch details and try again.
               </p>
-              <p
-                :if={@generation_op.serial_allocation_status == "reconciliation_required"}
-                class="td-note"
-              >
-                We can check with GS1 now. We'll only create new serials if GS1 confirms none were made.
-              </p>
-              <div
-                :if={@generation_op.serial_allocation_status == "failed"}
-                class="mt-3"
-              >
+              <div :if={generation_failed?(@generation_op)} class="mt-3">
                 <.link
                   id="retry-failed-generation"
-                  patch={~p"/manufacturer/products/#{@product.gtin}/serials/new"}
-                  class="td-link"
+                  navigate={~p"/manufacturer/products/#{@product.gtin}/serials/new"}
+                  class="td-btn td-btn--secondary"
                 >
                   Set up serials again
                 </.link>
               </div>
+              <p :if={generation_reconciliation?(@generation_op)} class="td-note">
+                We can check now. We'll only create new serials if we confirm none were made.
+              </p>
               <div
-                :if={@generation_op.serial_allocation_status == "reconciliation_required"}
+                :if={
+                  generation_reconciliation?(@generation_op) and
+                    ThamaniDawa.Authorization.can?(@current_scope, :mfg_reconcile)
+                }
                 class="mt-3"
               >
                 <.td_button
@@ -703,11 +820,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         </div>
 
         <div
-          :if={
-            @batches == [] and is_nil(@batches_error) and
-              not (@generation_op != nil and
-                     @generation_op.serial_allocation_status in ["pending", "allocating"])
-          }
+          :if={@batches == [] and is_nil(@batches_error) and not generation_pending?(@generation_op)}
           id="manufacturer-serial-batches-empty"
           class="td-pad"
         >
@@ -931,17 +1044,26 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         serials={Map.get(@serials_cache, @selected_batch.batch_no, [])}
       />
       <div
-        :if={@batch_shippers != []}
-        id="batch-printable-shipper-labels"
+        :if={@selected_shipper_set}
+        id="selected-shipper-print-sheet"
         class="td-print-sheet"
         aria-hidden="true"
       >
         <ThamaniDawaWeb.ManufacturerSsccLive.Label.sheet
-          :for={shipper <- @batch_shippers}
-          sscc={shipper}
+          sscc={@selected_shipper_set.shipper}
           product_name={@product.name}
           id_prefix="batch-product-shipper-label"
         />
+        <div id={shipper_serial_container_id(@selected_shipper_set)}>
+          <.serial_label
+            :for={serial <- @selected_shipper_set.serials}
+            id={"shipper-set-serial-#{dom_key(serial.serial)}"}
+            class="printable-serial-label"
+            product={@product}
+            batch={@selected_batch}
+            serial={serial}
+          />
+        </div>
       </div>
 
       <ThamaniDawaWeb.ManufacturerSsccLive.Label.modal
@@ -1019,89 +1141,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     """
   end
 
-  attr :id, :string, required: true
-  attr :product, :map, required: true
-  attr :batch, :map, required: true
-  attr :serial, :map, required: true
-  attr :class, :string, default: nil
-
-  defp serial_label(assigns) do
-    ~H"""
-    <div id={@id} class={["td-serial-label", @class]}>
-      <canvas
-        id={"#{@id}-datamatrix"}
-        phx-hook="DataMatrix"
-        phx-update="ignore"
-        data-gs1-text={gs1_text(@product, @batch, @serial)}
-        class="td-serial-label-dm"
-      ></canvas>
-      <div class="td-serial-label-tx">
-        <b>{@product.name}</b>
-        <span>GTIN {@product.gtin}</span>
-        <span>BATCH {@batch.batch_no}</span>
-        <span>EXP {label_date(@batch.expiry_date)}</span>
-        <span>SN {@serial.serial}</span>
-      </div>
-    </div>
-    """
-  end
-
-  attr :product, :map, required: true
-  attr :batch, :map, required: true
-  attr :serials, :list, required: true
-
-  defp print_labels_modal(assigns) do
-    ~H"""
-    <.modal
-      id="print-labels-modal"
-      show
-      size="form"
-      title="Print labels"
-      subtitle={"#{length(@serials)} DataMatrix labels for batch #{@batch.batch_no}, one per serial."}
-      on_cancel={JS.push("close_print")}
-    >
-      <div class="td-kv-list">
-        <div class="td-kv">
-          <span class="td-kv-label">Product</span><span class="td-kv-value">{@product.name}</span>
-        </div>
-        <div class="td-kv">
-          <span class="td-kv-label">Batch</span><span class="td-kv-value is-mono">{@batch.batch_no}</span>
-        </div>
-        <div class="td-kv">
-          <span class="td-kv-label">Label size</span><span class="td-kv-value">50 × 25 mm</span>
-        </div>
-        <div class="td-kv">
-          <span class="td-kv-label">Labels</span><span class="td-kv-value">{length(@serials)}</span>
-        </div>
-      </div>
-      <div id="print-labels-sheet" class="td-print-sheet" aria-hidden="true">
-        <.serial_label
-          :for={serial <- @serials}
-          id={"print-label-#{dom_key(serial.serial)}"}
-          class="printable-serial-label"
-          product={@product}
-          batch={@batch}
-          serial={serial}
-        />
-      </div>
-      <:footer>
-        <.td_button id="cancel-print-labels" label="Cancel" phx-click="close_print" />
-        <.td_button
-          id="print-batch-labels"
-          variant="primary"
-          glyph="printer"
-          label={"Print #{length(@serials)} labels"}
-          phx-hook="PrintAllLabels"
-          data-print-target=".printable-serial-label"
-          data-label-size="50mm 25mm"
-          data-print-mode="clone"
-          disabled={@serials == []}
-        />
-      </:footer>
-    </.modal>
-    """
-  end
-
   defp view_serials(assigns) do
     ~H"""
     <.td_back_link
@@ -1121,10 +1160,20 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           :if={@selected_batch.local_id}
           id="export-batch-serials"
           glyph="download-simple"
-          label="Export CSV"
-          tip="Download this batch's serials as a spreadsheet."
+          label="Export XLSX"
+          tip="Download this batch's serials as XLSX."
           href={
-            ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export"
+            ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export?format=xlsx"
+          }
+        />
+        <.td_button
+          :if={@selected_batch.local_id}
+          id="export-batch-serials-csv"
+          glyph="download-simple"
+          label="Export CSV"
+          tip="Download this batch's serials as CSV."
+          href={
+            ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export?format=csv"
           }
         />
         <.td_button
@@ -1145,21 +1194,28 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           tip_align="end"
         />
         <.td_button
-          :if={@batch_shippers != []}
-          id="print-batch-shipper-labels"
+          :if={@selected_shipper_set}
+          id="print-shipper-set-modal"
           glyph="printer"
-          label="Print shipper labels"
-          phx-hook="PrintAllLabels"
-          data-print-container="#batch-printable-shipper-labels"
-          data-print-target=".printable-sscc-label"
-          data-label-size="100mm auto"
-          tip="Print one SSCC label for every shipper in this batch."
+          label="Print shipper set"
+          phx-hook="PrintShipperSet"
+          data-shipper-target={"##{shipper_label_id(@selected_shipper_set)}"}
+          data-serial-container={"##{shipper_serial_container_id(@selected_shipper_set)}"}
+          data-shipper-size="100mm auto"
+          data-serial-size="50mm 25mm"
+          tip="Print this shipper label followed by its unit labels."
           tip_align="end"
         />
       </div>
     </div>
 
     <div class="td-toolbar">
+      <.td_table_search
+        id="manufacturer-serial-search"
+        value={@search}
+        placeholder="Search serials"
+        debounce="300"
+      />
       <.td_filter_menu
         id="serials"
         field="state"

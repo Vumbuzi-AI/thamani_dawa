@@ -12,10 +12,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Customers.Customer
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Distributor.{Billing, SerialUsage}
   alias ThamaniDawa.Distributor.Reports
-
-  on_mount {ThamaniDawaWeb.DistributorAccess, :require_serialisation_plan}
+  alias ThamaniDawaWeb.SerialisationBalance
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -23,6 +22,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
     {:ok,
      socket
+     |> assign(:balance, nil)
      |> assign(:problems, [])
      |> assign(:expanded, MapSet.new())
      |> assign(:approving?, false)
@@ -82,9 +82,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp load(socket, id) do
     organization_id = socket.assigns.current_scope.organization_id
     shipment = Distributor.get_shipment!(organization_id, id)
-    usage = Billing.active_usage(organization_id)
     shipper_count = length(shipment.shippers)
-    remaining_allowance = SerialUsage.serials_left(usage)
 
     order? = shipment.status != "approved"
 
@@ -101,12 +99,18 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     |> assign(:item_groups, Reports.item_groups(shipment))
     |> assign(:labels, Reports.shipper_labels(shipment))
     |> assign(:unit_count, shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum())
-    |> assign(:serial_usage, usage)
     |> assign(:shipper_count, shipper_count)
-    |> assign(:remaining_allowance, remaining_allowance)
+    |> assign_allowance()
+  end
+
+  defp assign_allowance(socket) do
+    available = SerialisationBalance.available(socket.assigns.balance)
+
+    socket
+    |> assign(:remaining_allowance, available)
     |> assign(
       :insufficient_allowance?,
-      is_integer(remaining_allowance) and shipper_count > remaining_allowance
+      is_integer(available) and socket.assigns.shipper_count > available
     )
   end
 
@@ -133,7 +137,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     do: {:noreply, socket}
 
   def handle_event("open_approve", _params, socket),
-    do: {:noreply, assign(socket, :approval_confirming?, true)}
+    do:
+      {:noreply,
+       socket
+       |> assign(approval_confirming?: true, balance: nil)
+       |> assign_allowance()
+       |> SerialisationBalance.load_async()}
 
   def handle_event("close_approve", _params, socket),
     do: {:noreply, assign(socket, approval_confirming?: false, serial_shortage?: false)}
@@ -147,7 +156,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
     {:noreply,
      start_async(socket, :approve_shipment, fn ->
-       Distributor.approve_shipment(scope.organization_id, scope.user, shipment.id)
+       Distributor.approve_shipment(scope, scope.organization_id, scope.user, shipment.id)
      end)}
   end
 
@@ -165,7 +174,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def handle_event("reject", %{"reject" => %{"reason" => reason}}, socket) do
     %{current_scope: scope, shipment: shipment} = socket.assigns
 
-    case Distributor.reject_shipment(scope.organization_id, scope.user, shipment.id, reason) do
+    case Distributor.reject_shipment(
+           scope,
+           scope.organization_id,
+           scope.user,
+           shipment.id,
+           reason
+         ) do
       {:ok, _shipment} ->
         {:noreply,
          socket
@@ -179,6 +194,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
         {:noreply, assign(socket, :reject_form, form)}
 
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
       {:error, reason} ->
         {:noreply,
          socket
@@ -191,9 +209,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def handle_event("remove_item", %{"id" => item_id}, socket) do
     %{current_scope: scope, shipment: shipment} = socket.assigns
 
-    case Distributor.remove_item(scope.organization_id, scope.user, shipment.id, item_id) do
+    case Distributor.remove_item(scope, scope.organization_id, scope.user, shipment.id, item_id) do
       {:ok, _shipment} ->
         {:noreply, socket |> put_flash(:info, "Unit removed.") |> load(shipment.id)}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, error_message(reason))}
@@ -247,6 +268,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     end
   end
 
+  def handle_async(:serialisation_balance, result, socket),
+    do: {:noreply, socket |> SerialisationBalance.assign_result(result) |> assign_allowance()}
+
   def handle_async(:approve_shipment, result, socket) do
     socket = assign(socket, :approving?, false)
     shipment_id = socket.assigns.shipment.id
@@ -271,7 +295,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
          )}
 
       {:ok, {:error, {:billing, :insufficient_allowance}}} ->
-        {:noreply, socket |> assign(:serial_shortage?, true) |> load(shipment_id)}
+        {:noreply,
+         socket
+         |> assign(:serial_shortage?, true)
+         |> load(shipment_id)
+         |> SerialisationBalance.load_async()}
 
       {:ok, {:already_approved, _shipment}} ->
         {:noreply,
@@ -283,6 +311,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
          |> assign(:problems, problems)
          |> put_flash(:error, "This shipment can't be approved yet. See the problems below.")
          |> load(shipment_id)}
+
+      {:ok, {:error, :forbidden}} ->
+        LiveAuthorization.deny(socket)
 
       {:ok, {:error, reason}} ->
         {:noreply, socket |> put_flash(:error, error_message(reason)) |> load(shipment_id)}
@@ -315,16 +346,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     do: "GS1 could not issue an SSCC just now. Try again in a moment."
 
   def error_message({:billing, :no_active_plan}),
-    do:
-      "You have no active serialisation allowance. Buy a bundle on the Billing page to continue."
+    do: "You have no active serialisation plan. Set one up at gs1kenya.org/healthcare."
 
   def error_message({:billing, :insufficient_allowance}),
     do:
-      "Not enough serials left in your bundle to issue SSCCs for every shipper. Top up on the Billing page."
-
-  def error_message({:billing, :overdue}),
-    do:
-      "Your flex billing cycle is overdue. Settle it on the Billing page to keep approving shipments."
+      "Not enough serials left to issue SSCCs for every shipper. Top up at gs1kenya.org/healthcare."
 
   def error_message(:reservation_missing),
     do:
@@ -1163,11 +1189,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             <dd id="approval-credit-count" class="td-kv-value">{@shipper_count}</dd>
           </div>
           <div class="td-kv">
-            <dt class="td-kv-label">Allowance now</dt>
+            <dt class="td-kv-label">Organization balance now</dt>
             <dd id="approval-current-allowance" class="td-kv-value">
-              {if is_integer(@remaining_allowance),
-                do: count_phrase(@remaining_allowance, "serial"),
-                else: "Unlimited"}
+              {SerialisationBalance.available_label(@balance)}
             </dd>
           </div>
           <div class="td-kv">
@@ -1181,7 +1205,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   count_phrase(max(@remaining_allowance - @shipper_count, 0), "serial")
 
                 true ->
-                  "Unlimited"
+                  SerialisationBalance.available_label(@balance)
               end}
             </dd>
           </div>
@@ -1197,7 +1221,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             {if is_integer(@remaining_allowance),
               do:
                 "You have #{count_phrase(@remaining_allowance, "serial")} left and this order needs #{@shipper_count}.",
-              else: "There are not enough serials left for this order."} Buy more serials, then approve again.
+              else: "There are not enough serials left for this order."} Buy more on GS1 Kenya, then approve again.
           </span>
         </div>
         <div
@@ -1209,7 +1233,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <.td_icon name="warning" />
           <span>
             This order needs {@shipper_count} serials, but only {@remaining_allowance} remain in your
-            allowance. Approval may fail if your available buffer cannot cover the difference.
+            GS1 Kenya balance, buffer included.
           </span>
         </div>
         <p :if={not @serial_shortage?} class="td-note">
@@ -1227,8 +1251,10 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             :if={@serial_shortage?}
             id="buy-serials"
             variant="primary"
-            label="Buy serials"
-            navigate={~p"/distributor/billing"}
+            label="Buy on GS1 Kenya"
+            href={SerialisationBalance.manage_url()}
+            target="_blank"
+            rel="noopener noreferrer"
           />
           <.td_button
             :if={not @serial_shortage?}

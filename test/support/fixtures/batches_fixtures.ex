@@ -6,14 +6,14 @@ defmodule ThamaniDawa.BatchesFixtures do
   alias ThamaniDawa.AccountsFixtures
   alias ThamaniDawa.Batches
   alias ThamaniDawa.OrganizationsFixtures
-  alias ThamaniDawa.Repo
   alias ThamaniDawa.ProductsFixtures
+  alias ThamaniDawa.Repo
   alias ThamaniDawa.SitesFixtures
 
   def valid_batch_attributes(attrs \\ %{}) do
     Enum.into(attrs, %{
       gtin: unique_gtin(),
-      batch_no: "BATCH-#{System.unique_integer()}",
+      batch_no: "BATCH-#{rem(System.unique_integer([:positive]), 1_000_000_000)}",
       expiry_date: ~D[2027-01-01],
       quantity: 100
     })

@@ -29,14 +29,18 @@ defmodule ThamaniDawa.Ppb.VerificationWorker do
         :ok
 
       true ->
-        case Ppb.verify_license(site.ppb_facility_name, site.license_number, ftype) do
-          {:ok, :verified, detail} -> mark_verified(site, detail)
-          {:ok, :license_inactive, _detail} -> mark_failed(site)
-          {:ok, :ambiguous, _candidates} -> mark_failed(site)
-          {:error, :name_not_found} -> mark_failed(site)
-          {:error, :license_mismatch} -> mark_failed(site)
-          {:error, _reason} -> {:error, :ppb_unavailable}
-        end
+        verify_site(site, ftype)
+    end
+  end
+
+  defp verify_site(site, ftype) do
+    case Ppb.verify_license(site.ppb_facility_name, site.license_number, ftype) do
+      {:ok, :verified, detail} -> mark_verified(site, detail)
+      {:ok, :license_inactive, _detail} -> mark_failed(site)
+      {:ok, :ambiguous, _candidates} -> mark_failed(site)
+      {:error, :name_not_found} -> mark_failed(site)
+      {:error, :license_mismatch} -> mark_failed(site)
+      {:error, _reason} -> {:error, :ppb_unavailable}
     end
   end
 

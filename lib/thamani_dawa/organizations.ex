@@ -6,12 +6,12 @@ defmodule ThamaniDawa.Organizations do
 
   import Ecto.Query, warn: false
   alias ThamaniDawa.Accounts
-  alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Grp.GlnVerificationWorker
   alias ThamaniDawa.Grp.PrefixVerificationWorker
+  alias ThamaniDawa.GS1.MemberApi
+  alias ThamaniDawa.Kmlttb.VerificationWorker, as: KmlttbVerificationWorker
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Organizations.OrganizationGs1Prefix
-  alias ThamaniDawa.Kmlttb.VerificationWorker, as: KmlttbVerificationWorker
   alias ThamaniDawa.Ppb.VerificationWorker, as: PpbVerificationWorker
   alias ThamaniDawa.Products
   alias ThamaniDawa.Repo
@@ -85,7 +85,7 @@ defmodule ThamaniDawa.Organizations do
       description: "Add your EPCIS keys so PPB reporting works.",
       cta: "Add API keys",
       done?: fn _ -> keys_ready?(organization) end,
-      path: "/org/api-keys?return_to=onboarding"
+      path: "/onboarding/api-keys"
     )
   end
 
@@ -176,10 +176,6 @@ defmodule ThamaniDawa.Organizations do
     )
   end
 
-  def change_gs1_prefix(%OrganizationGs1Prefix{} = prefix \\ %OrganizationGs1Prefix{}, attrs) do
-    OrganizationGs1Prefix.changeset(prefix, attrs)
-  end
-
   @doc """
   Adds a new GS1 company prefix to an organization and enqueues its
   verification against the GS1 registry. The first prefix an organization
@@ -223,6 +219,80 @@ defmodule ThamaniDawa.Organizations do
 
   @doc "Removes a GS1 company prefix from an organization."
   def delete_gs1_prefix(%OrganizationGs1Prefix{} = prefix), do: Repo.delete(prefix)
+
+  @doc """
+  Replaces the organization's GS1 company prefixes with those registered to
+  its GS1 member account. GS1 is the source of truth: new prefixes are added,
+  missing ones removed and all are marked verified. The current primary is
+  kept while GS1 still lists it, otherwise GS1's first prefix takes over.
+  Nothing changes when there is no API key, the call fails or GS1 returns no
+  usable prefix. Returns `{:ok, count}`.
+  """
+  def sync_gs1_prefixes(%Organization{} = organization) do
+    with api_key when is_binary(api_key) <- gs1_api_key(organization),
+         {:ok, remote} <- MemberApi.get_company_prefixes(api_token: api_key),
+         [_ | _] = prefixes <- usable_prefixes(organization, remote) do
+      Repo.transaction(fn -> replace_gs1_prefixes(organization.id, prefixes) end)
+    else
+      nil -> {:error, :unconfigured}
+      [] -> {:error, :no_prefixes}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp usable_prefixes(organization, remote) do
+    remote
+    |> Enum.map(&(&1 |> to_string() |> String.trim()))
+    |> Enum.uniq()
+    |> Enum.filter(fn prefix ->
+      OrganizationGs1Prefix.changeset(%OrganizationGs1Prefix{}, %{
+        organization_id: organization.id,
+        prefix: prefix
+      }).valid?
+    end)
+  end
+
+  defp replace_gs1_prefixes(organization_id, [first | _] = prefixes) do
+    Repo.one!(from o in Organization, where: o.id == ^organization_id, lock: "FOR UPDATE")
+
+    Repo.delete_all(
+      from p in OrganizationGs1Prefix,
+        where: p.organization_id == ^organization_id and p.prefix not in ^prefixes
+    )
+
+    existing = Map.new(list_gs1_prefixes(organization_id), &{&1.prefix, &1})
+    Enum.each(prefixes, &save_verified_prefix(organization_id, existing[&1], &1))
+
+    if is_nil(primary_gs1_prefix(organization_id)) do
+      OrganizationGs1Prefix
+      |> Repo.get_by!(organization_id: organization_id, prefix: first)
+      |> Ecto.Changeset.change(is_primary: true)
+      |> Repo.update!()
+    end
+
+    length(prefixes)
+  end
+
+  defp save_verified_prefix(organization_id, nil, prefix) do
+    %OrganizationGs1Prefix{}
+    |> OrganizationGs1Prefix.changeset(%{organization_id: organization_id, prefix: prefix})
+    |> Ecto.Changeset.change(
+      verification_status: :verified,
+      verified_at: DateTime.utc_now(:second)
+    )
+    |> Repo.insert!()
+  end
+
+  defp save_verified_prefix(_organization_id, %{verification_status: :verified}, _prefix), do: :ok
+
+  defp save_verified_prefix(_organization_id, existing, _prefix) do
+    existing
+    |> Ecto.Changeset.change(
+      verification_status: :verified,
+      verified_at: DateTime.utc_now(:second)
+    )
+    |> Repo.update!()
+  end
 
   @doc """
   Lists the GLNs registered to the organization's GS1 member account, as
@@ -278,7 +348,8 @@ defmodule ThamaniDawa.Organizations do
     end)
   end
 
-  defp blank?(value), do: value in [nil, ""]
+  defp blank?(value) when is_binary(value), do: String.trim(value) == ""
+  defp blank?(value), do: value in [nil, false]
 
   @doc "Marks the organization's GLN as verified directly (skips Oban)."
   def mark_gln_verified(%Organization{} = organization) do
@@ -297,7 +368,6 @@ defmodule ThamaniDawa.Organizations do
     |> Repo.update()
     |> case do
       {:ok, %Organization{epcis_submission_mode: :automatic} = updated} ->
-        # Flush anything that queued up while the org was on manual.
         ThamaniDawa.Epcis.SubmissionWorker.enqueue_now(updated.id)
         {:ok, updated}
 
@@ -308,8 +378,8 @@ defmodule ThamaniDawa.Organizations do
 
   @doc """
   Sets (or, given `""`/`nil`, clears) this org's own PPB API key for one
-  tier. There is no platform-wide fallback: an org with no key for a tier
-  gets its EPCIS submissions blocked until one is added.
+  tier. There is no platform-wide fallback: a missing or refused key pauses
+  sending for that tier until a working key is saved.
   """
   def set_epcis_api_key(%Organization{} = organization, tier, key)
       when tier in ["distributor", "facility", "manufacturer"] do
@@ -317,16 +387,42 @@ defmodule ThamaniDawa.Organizations do
     |> Organization.epcis_api_key_changeset(tier, key)
     |> Repo.update()
     |> case do
-      {:ok, updated} = ok ->
-        if epcis_api_key_configured?(updated, tier),
-          do: release_key_blocked_events(updated, tier)
-
-        ok
+      {:ok, updated} ->
+        if epcis_api_key_configured?(updated, tier) do
+          {:ok, resume_epcis_tier(updated, tier)}
+        else
+          {:ok, updated}
+        end
 
       error ->
         error
     end
   end
+
+  @doc "Records an API-key problem that stops EPCIS sending for one tier."
+  def pause_epcis_tier(%Organization{} = organization, tier, reason)
+      when tier in ["distributor", "facility", "manufacturer"] do
+    at = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    entry = %{
+      "reason" => pause_reason(reason),
+      "at" => DateTime.to_iso8601(at)
+    }
+
+    paused = (organization.epcis_paused || %{}) |> Map.put(tier, entry)
+
+    organization
+    |> Ecto.Changeset.change(epcis_paused: paused)
+    |> Repo.update()
+  end
+
+  @doc "Whether EPCIS sending is paused for one tier."
+  def epcis_tier_paused?(%Organization{} = organization, tier),
+    do: Map.has_key?(organization.epcis_paused || %{}, tier)
+
+  @doc "The stored pause entry for one tier, or `nil`."
+  def epcis_pause(%Organization{} = organization, tier),
+    do: Map.get(organization.epcis_paused || %{}, tier)
 
   @doc "Whether this org has its own PPB TNT API key saved for `tier` — nothing is sent without one."
   def epcis_api_key_configured?(%Organization{} = organization, tier) do
@@ -337,27 +433,29 @@ defmodule ThamaniDawa.Organizations do
         _facility -> organization.epcis_facility_api_key
       end
 
-    is_binary(key) and key != ""
+    is_binary(key) and String.trim(key) != ""
   end
 
-  # Events blocked only because the key was missing go back to the queue now
-  # that one exists; the worker then sends them according to the org's mode.
-  defp release_key_blocked_events(organization, tier) do
-    from(e in ThamaniDawa.Epcis.OutboxEvent,
-      where: e.organization_id == ^organization.id,
-      where: e.participant_tier == ^tier and e.status == "blocked",
-      where: like(e.blocked_reason, "No EPCIS % API key configured%")
-    )
-    |> Repo.update_all(
-      set: [status: "pending", blocked_reason: nil, attempts: 0, next_attempt_at: nil]
-    )
+  defp resume_epcis_tier(organization, tier) do
+    resumed =
+      if epcis_tier_paused?(organization, tier) do
+        paused = organization.epcis_paused |> Map.delete(tier)
 
-    %{organization_id: organization.id, forced: false}
-    |> ThamaniDawa.Epcis.SubmissionWorker.new()
-    |> Oban.insert!()
+        organization
+        |> Ecto.Changeset.change(epcis_paused: paused)
+        |> Repo.update!()
+      else
+        organization
+      end
+
+    ThamaniDawa.Epcis.SubmissionWorker.enqueue_now(organization.id)
+    resumed
   end
 
-  @doc "Clears an org's own PPB API key for one tier. EPCIS submissions block until a new one is added."
+  defp pause_reason(reason) when is_binary(reason), do: reason
+  defp pause_reason(reason), do: inspect(reason)
+
+  @doc "Clears an org's own PPB API key for one tier. EPCIS submissions pause until a new one is added."
   def clear_epcis_api_key(%Organization{} = organization, tier) do
     set_epcis_api_key(organization, tier, nil)
   end
@@ -379,6 +477,14 @@ defmodule ThamaniDawa.Organizations do
   end
 
   def gs1_api_key(_organization), do: nil
+
+  @doc """
+  The organization's live serialisation balance from GS1 Kenya. See
+  `ThamaniDawa.GS1.MemberApi.serialisation_balance/1`.
+  """
+  def serialisation_balance(organization_id, opts \\ []) do
+    MemberApi.serialisation_balance([api_token: gs1_api_key(organization_id)] ++ opts)
+  end
 
   @doc """
   Sets (or, given `""`/`nil`, clears) this organization's GS1 member API token.
@@ -523,13 +629,6 @@ defmodule ThamaniDawa.Organizations do
     signup(org_attrs, default_site_attrs(org_attrs), admin_attrs)
   end
 
-  # Site-level PPB/KMLTTB licensing is required whenever the resulting
-  # activities call for it (see `Site.ppb_ftype/1`/`Site.kmlttb_required?/1`),
-  # so this backward-compatible path forwards the same fields a caller
-  # would otherwise already be passing at the organization level (PPB) or
-  # must now pass explicitly for lab activities (KMLTTB) — there's no
-  # org-level KMLTTB field to fall back on, since that's always been a
-  # site-only concern.
   defp default_site_attrs(org_attrs) do
     models = Map.get(org_attrs, "operating_models", Map.get(org_attrs, :operating_models, []))
 

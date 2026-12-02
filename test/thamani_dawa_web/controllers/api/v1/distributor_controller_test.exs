@@ -1,13 +1,19 @@
 defmodule ThamaniDawaWeb.Api.V1.DistributorControllerTest do
   use ThamaniDawaWeb.ConnCase, async: true
 
+  import Ecto.Query
   import ThamaniDawa.AccountsFixtures
   import ThamaniDawa.DistributorFixtures
+  import ThamaniDawa.ManufacturerFixtures
+  import ThamaniDawa.OrganizationsFixtures
   import ThamaniDawa.ProductsFixtures
 
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawa.GoodsReceipts.GoodsReceipt
+  alias ThamaniDawa.GS1.MemberApiStub
+  alias ThamaniDawa.Manufacturing.Shipment, as: ManufacturerShipment
+  alias ThamaniDawa.Manufacturing.ShipmentItem
   alias ThamaniDawa.Repo
 
   setup do
@@ -124,8 +130,10 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorControllerTest do
     |> json_response(404)
   end
 
-  test "a customer return goes from draft to completed and puts stock away", ctx do
-    customer = customer(ctx)
+  test "a customer return goes from draft to inspected; completing waits on EPCIS", ctx do
+    # Completing reports the return to EPCIS with the customer as the source
+    # party, so the customer needs a GLN.
+    customer = customer_with_gln(ctx)
 
     draft =
       ctx.user
@@ -198,18 +206,25 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorControllerTest do
     |> post(~p"/api/v1/distributor/customer-returns/#{id}/inspect")
     |> json_response(200)
 
-    completed =
+    # Master's EPCIS receiving event now needs at least one SSCC, and
+    # `CustomerReturns.complete_return/3` reports a return with none, so
+    # completing is refused (on the web too) and nothing is put away.
+    refused =
       ctx.user
       |> auth()
       |> post(~p"/api/v1/distributor/customer-returns/#{id}/complete")
+      |> json_response(422)
+
+    assert refused["error"]["code"] == "epcis_unbuildable"
+
+    still_inspected =
+      ctx.user
+      |> auth()
+      |> get(~p"/api/v1/distributor/customer-returns/#{id}")
       |> json_response(200)
 
-    assert completed["data"]["status"] == "completed"
-    [done] = completed["data"]["items"]
-    batch = Repo.get!(Batch, done["batch_id"])
-    assert batch.site_id == ctx.warehouse.id
-    assert batch.remaining_quantity == 4
-    assert batch.status == :active
+    assert still_inspected["data"]["status"] == "inspected"
+    refute Repo.exists?(from b in Batch, where: b.batch_no == "RET-1")
   end
 
   test "a return refuses a product or customer from another organization", ctx do
@@ -336,6 +351,19 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorControllerTest do
     assert again["error"]["code"] == "already_resolved"
   end
 
+  defp customer_with_gln(ctx) do
+    destination = destination_fixture(ctx.organization.id)
+
+    {:ok, customer} =
+      ThamaniDawa.Customers.create_customer(ctx.organization.id, %{
+        "name" => "Customer #{System.unique_integer([:positive])}",
+        "customer_type" => "pharmacy",
+        "gln" => destination.gln
+      })
+
+    customer
+  end
+
   defp customer(ctx) do
     {:ok, customer} =
       ThamaniDawa.Customers.create_customer(ctx.organization.id, %{
@@ -344,6 +372,150 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorControllerTest do
       })
 
     customer
+  end
+
+  describe "capabilities" do
+    test "distributor staff without dist.view are turned away", ctx do
+      ThamaniDawa.Repo.delete_all(
+        from r in ThamaniDawa.Authorization.UserOrgRole, where: r.user_id == ^ctx.user.id
+      )
+
+      body =
+        ctx.user |> auth() |> get(~p"/api/v1/distributor/customers") |> json_response(403)
+
+      assert body["error"]["code"] == "forbidden"
+    end
+
+    test "the balance needs dist.billing and reports GS1's answer", ctx do
+      ctx.user |> auth() |> get(~p"/api/v1/distributor/balance") |> json_response(403)
+
+      admin = user_fixture(%{organization_id: ctx.organization.id})
+      assign_legacy_capabilities(admin)
+
+      MemberApiStub.put_balance(
+        {:ok, MemberApiStub.balance(%{plan: "prepay", quantity_limit: 100, remaining: 75})}
+      )
+
+      body = admin |> auth() |> get(~p"/api/v1/distributor/balance") |> json_response(200)
+      assert body["data"]["error"] == nil
+      assert body["data"]["balance"]["plan"] == "prepay"
+      assert body["data"]["balance"]["remaining"] == 75
+      assert body["data"]["balance"]["generated"] == 7
+
+      MemberApiStub.put_balance({:error, :unconfigured})
+      body = admin |> auth() |> get(~p"/api/v1/distributor/balance") |> json_response(200)
+      assert body["data"]["balance"] == nil
+      assert body["data"]["error"]["code"] == "unconfigured"
+      assert is_binary(body["data"]["error"]["message"])
+    end
+  end
+
+  describe "consignments from the organization's own plants" do
+    setup do
+      MemberApiStub.reset()
+
+      organization =
+        organization_with_prefix_fixture(%{operating_models: [:manufacturer, :distributor]})
+
+      warehouse = warehouse_fixture(organization.id)
+      plant = manufacturing_site_fixture(organization.id)
+
+      user = distributor_user_fixture(%{organization_id: organization.id, site_id: warehouse.id})
+      shipper = pallet_ready_shipper_fixture(organization.id, count: 6)
+
+      shipment =
+        Repo.insert!(%ManufacturerShipment{
+          organization_id: organization.id,
+          reference: "MS-#{System.unique_integer([:positive])}",
+          order_number: "MO-1",
+          status: "approved",
+          origin_gln: plant.gln,
+          origin_company: "Plant",
+          destination_gln: warehouse.gln,
+          destination_company: "Warehouse",
+          destination_site_id: warehouse.id,
+          destination_organization_id: organization.id,
+          transfer_kind: "own_site",
+          shipped_at: DateTime.utc_now() |> DateTime.truncate(:second)
+        })
+
+      Repo.insert!(%ShipmentItem{
+        manufacturer_shipment_id: shipment.id,
+        manufacturer_shipper_sscc_id: shipper.id
+      })
+
+      {:ok, user: user, shipment: shipment, shipper: shipper, warehouse: warehouse}
+    end
+
+    test "lists an incoming consignment and receives it once", ctx do
+      listed =
+        ctx.user |> auth() |> get(~p"/api/v1/distributor/consignments") |> json_response(200)
+
+      assert [consignment] = listed["data"]
+      assert consignment["id"] == ctx.shipment.id
+      assert consignment["status"] == "approved"
+      assert consignment["destination_site"]["id"] == ctx.warehouse.id
+      assert [shipper] = consignment["shippers"]
+      assert shipper["sscc"] == ctx.shipper.code
+      assert shipper["count_of_trade_items"] == 6
+
+      received =
+        ctx.user
+        |> auth()
+        |> post(~p"/api/v1/distributor/consignments/#{ctx.shipment.id}/receive")
+        |> json_response(201)
+
+      assert received["data"]["manufacturer_shipment_id"] == ctx.shipment.id
+      assert [%{"site_id" => site_id, "remaining_quantity" => 6}] = received["data"]["items"]
+      assert site_id == ctx.warehouse.id
+
+      assert [batch] =
+               Repo.all(from b in Batch, where: b.site_id == ^ctx.warehouse.id)
+
+      assert batch.remaining_quantity == 6
+
+      again =
+        ctx.user
+        |> auth()
+        |> post(~p"/api/v1/distributor/consignments/#{ctx.shipment.id}/receive")
+        |> json_response(409)
+
+      assert again["error"]["code"] == "already_received"
+
+      assert ctx.user
+             |> auth()
+             |> get(~p"/api/v1/distributor/consignments")
+             |> json_response(200)
+             |> Map.fetch!("data") == []
+    end
+
+    test "receiving needs dist.receive", ctx do
+      ThamaniDawa.Repo.delete_all(
+        from r in ThamaniDawa.Authorization.UserOrgRole, where: r.user_id == ^ctx.user.id
+      )
+
+      viewer =
+        find_or_create_preset_role(ctx.user.organization_id, :warehouse_dispatch_officer, [
+          :distributor
+        ])
+
+      Repo.insert!(%ThamaniDawa.Authorization.UserOrgRole{
+        user_id: ctx.user.id,
+        org_role_id: viewer.id,
+        organization_id: ctx.user.organization_id
+      })
+
+      ctx.user |> auth() |> get(~p"/api/v1/distributor/consignments") |> json_response(403)
+
+      ctx.user
+      |> auth()
+      |> post(~p"/api/v1/distributor/consignments/#{ctx.shipment.id}/receive")
+      |> json_response(403)
+
+      refute Repo.exists?(
+               from r in GoodsReceipt, where: r.manufacturer_shipment_id == ^ctx.shipment.id
+             )
+    end
   end
 
   defp auth(user) do

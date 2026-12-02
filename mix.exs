@@ -11,7 +11,14 @@ defmodule ThamaniDawa.MixProject do
       aliases: aliases(),
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
-      listeners: [Phoenix.CodeReloader]
+      listeners: [Phoenix.CodeReloader],
+      hex: [
+        # cloak 1.1.4 and cloak_ecto 1.3.0 are the newest releases and both are
+        # flagged. Neither applies here: `ThamaniDawa.Vault` configures only
+        # `Cloak.Ciphers.AES.GCM` (the advisory is about AES.CTR), and no field
+        # uses `Cloak.Ecto.PBKDF2`. Drop these entries when upstream ships a fix.
+        ignore_advisories: ["CVE-2026-95105", "CVE-2026-94206"]
+      ]
     ]
   end
 

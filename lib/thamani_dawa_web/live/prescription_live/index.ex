@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
   alias ThamaniDawa.Prescriptions
   alias ThamaniDawa.Prescriptions.Prescription
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.DistributorPagination
   alias ThamaniDawaWeb.SiteScoping
 
   @default_filters %{status: "", payment_type: "", paid: ""}
@@ -26,6 +27,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
     socket =
       socket
       |> assign(:page, page)
+      |> assign(:search, Map.get(params, "search", ""))
       |> assign_prescriptions()
 
     {:noreply, apply_action(socket, socket.assigns.live_action)}
@@ -65,7 +67,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
   end
 
   def handle_event("search", %{"search" => search}, socket) do
-    {:noreply, socket |> assign(:search, search) |> assign_prescriptions()}
+    {:noreply, socket |> assign(search: search, page: 1) |> assign_prescriptions()}
   end
 
   def handle_event("apply_filters", %{"filters" => filter_params}, socket) do
@@ -300,27 +302,24 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
     organization_id = socket.assigns.current_scope.organization_id
     page = socket.assigns.page
 
-    page_result = Prescriptions.list_prescriptions_paginated(organization_id, page)
-    prescriptions = page_result.entries
+    prescriptions =
+      organization_id
+      |> Prescriptions.list_prescriptions()
+      |> SiteScoping.for_current_site(socket.assigns.current_scope)
 
     filtered =
       prescriptions
-      |> SiteScoping.for_current_site(socket.assigns.current_scope)
       |> filter_by_search(socket.assigns.search)
       |> filter_by_status(socket.assigns.filters.status)
       |> filter_by_payment_type(socket.assigns.filters.payment_type)
       |> filter_by_paid(socket.assigns.filters.paid)
 
-    status_counts =
-      organization_id
-      |> Prescriptions.list_prescriptions()
-      |> SiteScoping.for_current_site(socket.assigns.current_scope)
-      |> status_counts()
+    page_result = DistributorPagination.page(filtered, page, 8)
 
     socket
-    |> assign(:prescriptions, filtered)
+    |> assign(:prescriptions, page_result.entries)
     |> assign(:page_info, page_result)
-    |> assign(:status_counts, status_counts)
+    |> assign(:status_counts, status_counts(prescriptions))
   end
 
   defp status_counts(prescriptions) do
@@ -368,22 +367,12 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.pharmacy_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path="/pharmacy/prescriptions"
       crumb="Prescriptions"
     >
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search by patient name or phone"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
       <:tools>
         <.td_button
           id="prescription-new-button"
@@ -428,6 +417,11 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
         </nav>
 
         <div class="td-toolbar">
+          <.td_table_search
+            id="prescription-table-search"
+            value={@search}
+            placeholder="Search patient name or phone"
+          />
           <.td_filter_menu
             id="prescriptions"
             field="payment_type"
@@ -485,9 +479,8 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
               <div :if={@patient_mode == :new} class="td-fgrid is-2">
                 <.td_input field={@patient_form[:full_name]} label="Full name" required />
                 <.td_input field={@patient_form[:gsrn]} label="GSRN" required />
-                <.td_input
+                <.date_picker
                   field={@patient_form[:date_of_birth]}
-                  type="date"
                   label="Date of birth"
                   placeholder="Choose date of birth"
                   max="today"
@@ -763,7 +756,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
           </tbody>
         </table>
 
-        <.pagination page={@page_info} path={~p"/pharmacy/prescriptions"} />
+        <.td_pagination page={@page_info} path={~p"/pharmacy/prescriptions?#{%{search: @search}}"} patch />
       </section>
     </Layouts.pharmacy_shell>
     """

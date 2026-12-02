@@ -6,6 +6,8 @@ defmodule ThamaniDawa.Products do
   """
 
   import Ecto.Query, warn: false
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Gtin
   alias ThamaniDawa.Organizations
@@ -289,6 +291,14 @@ defmodule ThamaniDawa.Products do
   @doc "Gets a single product scoped to an organization. Raises if not found."
   def get_product!(organization_id, id) do
     Repo.get_by!(Product, id: id, organization_id: organization_id)
+  end
+
+  @doc false
+  def create_product(%Scope{} = scope, organization_id, attrs)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_receive) do
+      create_product(organization_id, attrs)
+    end
   end
 
   @doc "Creates a product under the given organization."

@@ -4,15 +4,16 @@ defmodule ThamaniDawa.RecallsTest do
   alias ThamaniDawa.AccountsFixtures
   alias ThamaniDawa.Batches
   alias ThamaniDawa.BatchesFixtures
+  alias ThamaniDawa.OrganizationsFixtures
   alias ThamaniDawa.Recalls
 
   describe "initiate_recall/6" do
     test "creates a Recall and a RecallHolder per matching batch, cascading :recalled" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{System.unique_integer()}"
+      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
 
-      batch_a = BatchesFixtures.batch_fixture(%{gtin: gtin, batch_no: batch_no})
-      batch_b = BatchesFixtures.batch_fixture(%{gtin: gtin, batch_no: batch_no})
+      batch_a = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
+      batch_b = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
       superadmin = AccountsFixtures.superadmin_fixture()
 
       assert {:ok, recall} =
@@ -40,9 +41,9 @@ defmodule ThamaniDawa.RecallsTest do
 
     test "does not recall a batch already destroyed" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{System.unique_integer()}"
+      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
 
-      destroyed = BatchesFixtures.batch_fixture(%{gtin: gtin, batch_no: batch_no})
+      destroyed = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
       superadmin = AccountsFixtures.superadmin_fixture()
       {:ok, destroyed} = Batches.mark_damaged(destroyed, "DMG-1", superadmin)
       {:ok, destroyed} = Batches.mark_destroyed(destroyed, "DST-1", superadmin)
@@ -56,11 +57,27 @@ defmodule ThamaniDawa.RecallsTest do
     end
   end
 
+  test "searches recall history before paginating and treats wildcard characters literally" do
+    superadmin = AccountsFixtures.superadmin_fixture()
+    gtin = BatchesFixtures.unique_gtin()
+
+    for reference <- ["INC_1", "INC-1"] do
+      assert {:ok, _recall} =
+               Recalls.initiate_recall(gtin, reference, reference, :class_ii, nil, superadmin)
+    end
+
+    assert %{total_entries: 1, entries: [%{reference: "INC_1"}]} =
+             Recalls.paginate_recalls("inc_", 1)
+
+    assert %{total_entries: 2} = Recalls.paginate_recalls(gtin, 1)
+    assert %{total_entries: 0} = Recalls.paginate_recalls("unmatched", 1)
+  end
+
   describe "acknowledge_holder/2" do
     test "succeeds for an admin of the holder's own organization" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{System.unique_integer()}"
-      batch = BatchesFixtures.batch_fixture(%{gtin: gtin, batch_no: batch_no})
+      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
+      batch = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
       superadmin = AccountsFixtures.superadmin_fixture()
 
       {:ok, recall} =
@@ -76,8 +93,8 @@ defmodule ThamaniDawa.RecallsTest do
 
     test "rejects an admin from a different organization" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{System.unique_integer()}"
-      _batch = BatchesFixtures.batch_fixture(%{gtin: gtin, batch_no: batch_no})
+      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
+      _batch = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
       superadmin = AccountsFixtures.superadmin_fixture()
 
       {:ok, recall} =
@@ -93,8 +110,8 @@ defmodule ThamaniDawa.RecallsTest do
   describe "progress/1" do
     test "reflects acknowledgement and recovery read live off batch status" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{System.unique_integer()}"
-      batch = BatchesFixtures.batch_fixture(%{gtin: gtin, batch_no: batch_no, quantity: 50})
+      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
+      batch = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no, quantity: 50})
       superadmin = AccountsFixtures.superadmin_fixture()
 
       {:ok, recall} = Recalls.initiate_recall(gtin, batch_no, "INC-5", :class_i, nil, superadmin)
@@ -117,5 +134,13 @@ defmodule ThamaniDawa.RecallsTest do
                units_recovered: 50
              }
     end
+  end
+
+  defp batch_with_prefix_fixture(attrs) do
+    organization = OrganizationsFixtures.organization_with_prefix_fixture()
+
+    attrs
+    |> Map.put(:organization_id, organization.id)
+    |> BatchesFixtures.batch_fixture()
   end
 end

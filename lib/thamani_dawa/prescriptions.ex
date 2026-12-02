@@ -15,8 +15,6 @@ defmodule ThamaniDawa.Prescriptions do
   alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Repo
 
-  ## Prescriptions
-
   @doc """
   Lists an organization's prescriptions. Each returned struct has a virtual
   `:site_id` field populated from the associated `patient_visits` row so that
@@ -292,8 +290,6 @@ defmodule ThamaniDawa.Prescriptions do
     end
   end
 
-  ## Prescription items
-
   @doc "Gets a single prescription item scoped to an organization. Raises if not found."
   def get_prescription_item!(organization_id, id) do
     Repo.get_by!(PrescriptionItem, id: id, organization_id: organization_id)
@@ -403,8 +399,6 @@ defmodule ThamaniDawa.Prescriptions do
         end
     end
   end
-
-  ## Dispensing (§9 "Walk-in prescription → dispense", steps 2-3)
 
   @doc """
   Dispenses `quantity` for a prescription item by decrementing stock from eligible
@@ -643,8 +637,6 @@ defmodule ThamaniDawa.Prescriptions do
     end)
   end
 
-  # `prescriptions` no longer carries its own `site_id` — it's derived from
-  # the `patient_visits` row it's tied to via `patient_visit_id`.
   defp prescription_site_id(%Prescription{patient_visit_id: nil}), do: nil
 
   defp prescription_site_id(%Prescription{patient_visit_id: patient_visit_id}) do
@@ -676,9 +668,6 @@ defmodule ThamaniDawa.Prescriptions do
     |> Repo.audited_update()
   end
 
-  # A prescription is `completed` once every item is fully dispensed,
-  # `partially_dispensed` once at least one dispense has happened, and left
-  # alone otherwise (e.g. still `cancelled`).
   defp recompute_status(%Prescription{} = prescription) do
     items = Repo.all(from i in PrescriptionItem, where: i.prescription_id == ^prescription.id)
 

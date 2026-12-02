@@ -1,6 +1,7 @@
 defmodule ThamaniDawaWeb.Api.V1.StockTakeControllerTest do
   use ThamaniDawaWeb.ConnCase, async: true
 
+  import Ecto.Query
   import ThamaniDawa.AccountsFixtures
   import ThamaniDawa.BatchesFixtures
   import ThamaniDawa.ProductsFixtures
@@ -218,6 +219,32 @@ defmodule ThamaniDawaWeb.Api.V1.StockTakeControllerTest do
     |> post(~p"/api/v1/pharmacy/stock-takes", Jason.encode!(%{}))
     |> json_response(201)
     |> Map.fetch!("data")
+  end
+
+  test "distributor staff holding dist.stock_take work the org queue like the web", _ctx do
+    organization = ThamaniDawa.DistributorFixtures.distributor_organization_fixture()
+
+    keeper =
+      ThamaniDawa.DistributorFixtures.distributor_user_fixture(%{
+        organization_id: organization.id
+      })
+
+    keeper
+    |> auth()
+    |> get(~p"/api/v1/org/stock-takes?status=pending")
+    |> json_response(200)
+
+    ThamaniDawa.Repo.delete_all(
+      from r in ThamaniDawa.Authorization.UserOrgRole, where: r.user_id == ^keeper.id
+    )
+
+    body =
+      keeper
+      |> auth()
+      |> get(~p"/api/v1/org/stock-takes?status=pending")
+      |> json_response(403)
+
+    assert body["error"]["code"] == "forbidden"
   end
 
   defp auth(user) do

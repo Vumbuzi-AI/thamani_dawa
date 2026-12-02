@@ -40,26 +40,37 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
 
   def reset do
     ensure_started()
-    Agent.update(__MODULE__, fn _state -> default_state() end)
+
+    owned_reset([
+      :contents,
+      :lookups,
+      :products,
+      :serial_creates,
+      :serial_responses,
+      :shipper_sscc_creates,
+      :prefixes,
+      :glns,
+      :mobile_users,
+      :balance
+    ])
   end
 
   def put_prefixes(prefixes) when is_list(prefixes) do
     ensure_started()
-    Agent.update(__MODULE__, &Map.put(&1, :prefixes, prefixes))
+    owned_update(:prefixes, @default_prefixes, fn _ -> prefixes end)
   end
 
   def put_glns(glns) when is_list(glns) do
     ensure_started()
-    Agent.update(__MODULE__, &Map.put(&1, :glns, glns))
+    owned_update(:glns, @default_glns, fn _ -> glns end)
   end
 
   @doc "Adds directory rows without dropping the defaults other tests search for."
   def add_glns(glns) when is_list(glns) do
     ensure_started()
 
-    Agent.update(__MODULE__, fn state ->
-      merged = Enum.uniq_by(glns ++ state.glns, & &1["gln"])
-      %{state | glns: merged}
+    owned_update(:glns, @default_glns, fn current ->
+      Enum.uniq_by(glns ++ current, & &1["gln"])
     end)
   end
 
@@ -67,14 +78,91 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     ensure_started()
     drop = MapSet.new(glns, & &1["gln"])
 
-    Agent.update(__MODULE__, fn state ->
-      %{state | glns: Enum.reject(state.glns, &MapSet.member?(drop, &1["gln"]))}
+    owned_update(:glns, @default_glns, fn current ->
+      Enum.reject(current, &MapSet.member?(drop, &1["gln"]))
     end)
   end
 
   def fail_next(reason) do
     Process.put({__MODULE__, :fail}, reason)
     :ok
+  end
+
+  def lose_next_response(reason) do
+    Process.put({__MODULE__, :lose_response}, reason)
+    :ok
+  end
+
+  def drop_next_request(reason) do
+    Process.put({__MODULE__, :drop_request}, reason)
+    :ok
+  end
+
+  def lose_next_shipper_response(reason) do
+    Process.put({__MODULE__, :lose_shipper_response}, reason)
+    :ok
+  end
+
+  def report_shipper_ssccs do
+    Process.put({__MODULE__, :report_ssccs}, true)
+    :ok
+  end
+
+  def fail_prefixes(reason) do
+    Process.put({__MODULE__, :fail_prefixes}, reason)
+    :ok
+  end
+
+  # Stub data is scoped to the test process that created it. LiveView and
+  # controller processes resolve the same owner through `$callers`, so one
+  # async test's `reset/1` cannot wipe another test's data.
+  defp owner do
+    [self() | Process.get(:"$callers", [])]
+    |> Enum.reverse()
+    |> Enum.find(&Process.alive?/1)
+  end
+
+  defp owned_get(field, default) do
+    owner = owner()
+
+    Agent.get(__MODULE__, fn state ->
+      case Map.get(state, field) do
+        %{^owner => value} -> value
+        _ -> default
+      end
+    end)
+  end
+
+  defp owned_update(field, default, fun) do
+    owner = owner()
+
+    Agent.update(__MODULE__, fn state ->
+      values = Map.get(state, field, %{})
+      current = Map.get(values, owner, default)
+      Map.put(state, field, Map.put(values, owner, fun.(current)))
+    end)
+  end
+
+  defp owned_reset(fields) do
+    owner = owner()
+
+    Agent.update(__MODULE__, fn state ->
+      Enum.reduce(fields, state, fn field, acc ->
+        Map.update(acc, field, %{}, &Map.delete(&1, owner))
+      end)
+    end)
+  end
+
+  defp prefixes_failure do
+    [self() | Process.get(:"$callers", [])]
+    |> Enum.find_value(fn pid ->
+      with {:dictionary, dictionary} <- Process.info(pid, :dictionary),
+           {_key, reason} <- List.keyfind(dictionary, {__MODULE__, :fail_prefixes}, 0) do
+        reason
+      else
+        _ -> nil
+      end
+    end)
   end
 
   def create_requests do
@@ -85,37 +173,64 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
 
   def shipper_sscc_requests do
     ensure_started()
-    Agent.get(__MODULE__, fn state -> Enum.reverse(state.shipper_sscc_creates) end)
+    Enum.reverse(owned_get(:shipper_sscc_creates, []))
   end
 
   def serial_requests do
     ensure_started()
-    Agent.get(__MODULE__, fn state -> Enum.reverse(state.serial_creates) end)
+    Enum.reverse(owned_get(:serial_creates, []))
   end
 
   @doc "Simulates GS1 reporting that no serials were issued for any batch."
   def clear_serial_creates do
     ensure_started()
-    Agent.update(__MODULE__, &Map.put(&1, :serial_creates, []))
+    owned_update(:serial_creates, [], fn _ -> [] end)
   end
 
   def put_contents(sscc, products) when is_binary(sscc) and is_list(products) do
     ensure_started()
-
-    Agent.update(__MODULE__, fn state ->
-      put_in(state, [:contents, sscc], products)
-    end)
+    owned_update(:contents, %{}, fn contents -> Map.put(contents, sscc, products) end)
   end
 
   def requested_contents do
     ensure_started()
-    Agent.get(__MODULE__, fn state -> Enum.reverse(state.lookups) end)
+    Enum.reverse(owned_get(:lookups, []))
+  end
+
+  @doc "Sets the balance result; the default is an uncapped flex cycle."
+  def put_balance(result) do
+    ensure_started()
+    owned_update(:balance, nil, fn _ -> result end)
+  end
+
+  @doc "A serialisation balance in the live client's normalized shape."
+  def balance(attrs \\ %{}) do
+    Map.merge(
+      %{
+        plan: "flex",
+        status: "active",
+        quantity_limit: nil,
+        generated: 7,
+        remaining: nil,
+        buffer_limit: 100,
+        buffer_used: 0,
+        available: nil,
+        next_billing_date: nil
+      },
+      attrs
+    )
+  end
+
+  @impl true
+  def post_serialisation_balance(_params) do
+    ensure_started()
+    owned_get(:balance, nil) || {:ok, balance()}
   end
 
   @doc "Sets what `list_products/2` returns next, in the live client's normalized shape."
   def put_products(products) when is_list(products) do
     ensure_started()
-    Agent.update(__MODULE__, &Map.put(&1, :products, products))
+    owned_update(:products, [], fn _ -> products end)
   end
 
   @impl true
@@ -151,45 +266,65 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   @impl true
   def post_create_shipper_sscc(params) when is_map(params) do
     ensure_started()
+    owned_update(:shipper_sscc_creates, [], fn creates -> [params | creates] end)
 
-    Agent.update(__MODULE__, fn state ->
-      %{state | shipper_sscc_creates: [params | state.shipper_sscc_creates]}
-    end)
+    case {Process.delete({__MODULE__, :fail}),
+          Process.delete({__MODULE__, :lose_shipper_response})} do
+      {nil, nil} ->
+        sscc = mint_sscc()
+        record_packed(params["serials"] || [], sscc)
+        {:ok, sscc}
 
-    case Process.delete({__MODULE__, :fail}) do
-      nil -> {:ok, mint_sscc()}
-      reason -> {:error, reason}
+      {nil, reason} ->
+        record_packed(params["serials"] || [], mint_sscc())
+        {:error, reason}
+
+      {reason, _} ->
+        {:error, reason}
     end
+  end
+
+  defp record_packed(serials, sscc) do
+    packed = Process.get({__MODULE__, :packed}, %{})
+    Process.put({__MODULE__, :packed}, Enum.reduce(serials, packed, &Map.put(&2, &1, sscc)))
   end
 
   @impl true
   def post_sscc_contents(sscc) when is_binary(sscc) do
     ensure_started()
+    owned_update(:lookups, [], fn lookups -> [sscc | lookups] end)
 
-    Agent.get_and_update(__MODULE__, fn state ->
-      state = %{state | lookups: [sscc | state.lookups]}
-
-      result =
-        case state.contents[sscc] do
-          nil -> {:error, :not_found}
-          products -> {:ok, %{"result" => "success", "sscc" => sscc, "products" => products}}
-        end
-
-      {result, state}
-    end)
+    case Map.get(owned_get(:contents, %{}), sscc) do
+      nil -> {:error, :not_found}
+      products -> {:ok, %{"result" => "success", "sscc" => sscc, "products" => products}}
+    end
   end
 
   @impl true
   def post_create_serials(params) when is_map(params) do
     ensure_started()
 
-    Agent.update(__MODULE__, fn state ->
-      %{state | serial_creates: [params | state.serial_creates]}
-    end)
-
-    case Process.delete({__MODULE__, :fail}) do
-      nil -> {:ok, build_serialisation(params)}
+    case Process.delete({__MODULE__, :drop_request}) do
+      nil -> post_received_create_serials(params)
       reason -> {:error, reason}
+    end
+  end
+
+  defp post_received_create_serials(params) do
+    owned_update(:serial_creates, [], fn creates -> [params | creates] end)
+
+    case {Process.delete({__MODULE__, :fail}), Process.delete({__MODULE__, :lose_response})} do
+      {nil, lost} ->
+        response = build_serialisation(params)
+        owned_update(:serial_responses, [], fn responses -> [response | responses] end)
+
+        for shipper <- response["shippers"] || [],
+            do: record_packed(shipper["primary_serials"] || [], shipper["sscc"])
+
+        if lost, do: {:error, lost}, else: {:ok, response}
+
+      {reason, _} ->
+        {:error, reason}
     end
   end
 
@@ -230,6 +365,14 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
         }
       end
 
+    results =
+      if Process.get({__MODULE__, :report_ssccs}) do
+        packed = Process.get({__MODULE__, :packed}, %{})
+        Enum.map(results, &Map.put(&1, "sscc", Map.get(packed, &1["serial"])))
+      else
+        results
+      end
+
     {:ok, results}
   end
 
@@ -267,9 +410,10 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   def post_unpacked_serials(gtin, batch) when is_binary(gtin) do
     ensure_started()
 
+    shipper_creates = owned_get(:shipper_sscc_creates, [])
+
     packed =
-      __MODULE__
-      |> Agent.get(& &1.shipper_sscc_creates)
+      shipper_creates
       |> Enum.filter(&(&1["barcode"] == gtin))
       |> Enum.flat_map(&List.wrap(&1["serials"]))
       |> MapSet.new()
@@ -292,34 +436,53 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   end
 
   defp created_for(gtin) do
-    __MODULE__
-    |> Agent.get(& &1.serial_creates)
+    creates = owned_get(:serial_creates, [])
+
+    creates
     |> Enum.reverse()
     |> Enum.filter(&(&1["barcode"] == gtin))
   end
 
   defp created_serials(params) do
-    # Mirrors the serials `build_serialisation/1` hands back.
-    for n <- 1..parse_qty(Map.get(params, "trade_item_qty", 1)),
-        do: n |> Integer.to_string() |> String.pad_leading(4, "0")
+    case stored_serial_response(params) do
+      %{"primary_datamatrices" => rows} when is_list(rows) ->
+        Enum.map(rows, & &1["serial"])
+
+      _ ->
+        for n <- 1..parse_qty(Map.get(params, "trade_item_qty", 1)),
+            do: n |> Integer.to_string() |> String.pad_leading(4, "0")
+    end
+  end
+
+  defp stored_serial_response(params) do
+    :serial_responses
+    |> owned_get([])
+    |> Enum.find(fn response ->
+      response["gtin"] == params["barcode"] and response["batch"] == params["batch"] and
+        response["primary_count"] == parse_qty(Map.get(params, "trade_item_qty", 1))
+    end)
   end
 
   @impl true
   def post_list_products(_params) do
     ensure_started()
-    {:ok, Agent.get(__MODULE__, & &1.products)}
+    {:ok, owned_get(:products, [])}
   end
 
   @impl true
   def post_get_company_prefixes(_params) do
     ensure_started()
-    {:ok, Agent.get(__MODULE__, & &1.prefixes)}
+
+    case prefixes_failure() do
+      nil -> {:ok, owned_get(:prefixes, @default_prefixes)}
+      reason -> {:error, reason}
+    end
   end
 
   @impl true
   def post_list_glns(_params) do
     ensure_started()
-    {:ok, Agent.get(__MODULE__, & &1.glns)}
+    {:ok, owned_get(:glns, @default_glns)}
   end
 
   @impl true
@@ -327,8 +490,10 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     ensure_started()
     term = query |> String.trim() |> String.downcase()
 
+    all_glns = owned_get(:glns, @default_glns)
+
     glns =
-      Agent.get(__MODULE__, & &1.glns)
+      all_glns
       |> Enum.filter(fn gln ->
         Enum.any?(["gln", "description", "address", "location", "company"], fn field ->
           gln
@@ -345,23 +510,35 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   defp default_state do
     %{
       next: 1,
+      serial_next: %{},
       contents: %{},
-      lookups: [],
-      products: [],
-      serial_creates: [],
-      shipper_sscc_creates: [],
-      prefixes: @default_prefixes,
-      glns: @default_glns,
+      lookups: %{},
+      products: %{},
+      serial_creates: %{},
+      serial_responses: %{},
+      shipper_sscc_creates: %{},
+      prefixes: %{},
+      glns: %{},
       mobile_users: %{}
     }
+  end
+
+  defp next_serial_start(gtin, batch, quantity) do
+    ensure_started()
+    key = {gtin, batch}
+
+    Agent.get_and_update(__MODULE__, fn state ->
+      current = Map.get(state.serial_next, key, 1)
+      {current, %{state | serial_next: Map.put(state.serial_next, key, current + quantity)}}
+    end)
   end
 
   @impl true
   def post_mobile_users("list", _params) do
     ensure_started()
 
-    users =
-      __MODULE__ |> Agent.get(& &1.mobile_users) |> Map.values() |> Enum.sort_by(& &1["name"])
+    users_by_id = owned_get(:mobile_users, %{})
+    users = users_by_id |> Map.values() |> Enum.sort_by(& &1["name"])
 
     {:ok, %{"result" => "success", "count" => length(users), "mobile_users" => users}}
   end
@@ -372,7 +549,7 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     with :ok <- validate_mobile_user(params) do
       id = Ecto.UUID.generate()
       user = params |> mobile_user_fields(%{"id" => id, "active" => true}) |> mobile_user_json()
-      Agent.update(__MODULE__, &put_in(&1, [:mobile_users, id], user))
+      put_mobile_user(id, user)
       {:ok, %{"result" => "success", "mobile_user" => user, "pin_delivery" => "sent"}}
     end
   end
@@ -381,7 +558,7 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     with {:ok, existing} <- fetch_mobile_user(id),
          :ok <- validate_mobile_user(Map.merge(existing, params)) do
       user = params |> mobile_user_fields(existing) |> mobile_user_json()
-      Agent.update(__MODULE__, &put_in(&1, [:mobile_users, id], user))
+      put_mobile_user(id, user)
       {:ok, %{"result" => "success", "mobile_user" => user}}
     end
   end
@@ -394,15 +571,19 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   def post_mobile_users("set_active", %{"id" => id, "active" => active}) do
     with {:ok, user} <- fetch_mobile_user(id) do
       user = Map.put(user, "active", active)
-      Agent.update(__MODULE__, &put_in(&1, [:mobile_users, id], user))
+      put_mobile_user(id, user)
       {:ok, %{"result" => "success", "mobile_user" => user}}
     end
+  end
+
+  defp put_mobile_user(id, user) do
+    owned_update(:mobile_users, %{}, fn users -> Map.put(users, id, user) end)
   end
 
   defp fetch_mobile_user(id) do
     ensure_started()
 
-    case Agent.get(__MODULE__, &get_in(&1, [:mobile_users, id])) do
+    case Map.get(owned_get(:mobile_users, %{}), id) do
       nil -> {:error, :not_found}
       user -> {:ok, user}
     end
@@ -436,9 +617,10 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
 
   defp build_serialisation(params) do
     quantity = parse_qty(Map.get(params, "trade_item_qty", 1))
+    start = next_serial_start(params["barcode"], params["batch"], quantity)
 
     primary_datamatrices =
-      for n <- 1..quantity do
+      for n <- start..(start + quantity - 1) do
         serial = n |> Integer.to_string() |> String.pad_leading(4, "0")
 
         %{
@@ -449,12 +631,12 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       end
 
     shippers =
-      if Map.get(params, "create_shippers") do
-        shipper_quantity = Map.fetch!(params, "shipper_qty")
+      if create_shippers?(params) do
+        shipper_quantity = params |> Map.fetch!("shipper_qty") |> parse_qty()
 
         primary_datamatrices
         |> Enum.map(& &1["serial"])
-        |> Enum.chunk_every(shipper_quantity)
+        |> Enum.chunk_every(shipper_quantity, shipper_quantity, :discard)
         |> Enum.with_index(1)
         |> Enum.map(fn {primary_serials, index} ->
           %{
@@ -482,6 +664,8 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   defp parse_qty(value) when is_integer(value), do: value
   defp parse_qty(value) when is_binary(value), do: String.to_integer(value)
 
+  defp create_shippers?(params), do: Map.get(params, "create_shippers") in [true, "true", "1", 1]
+
   defp mint_sscc do
     ensure_started()
 
@@ -494,8 +678,10 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     body <> Integer.to_string(ThamaniDawa.GS1.Sscc.mod10_check_digit(body))
   end
 
+  # The stub is shared by async tests, so it must not be linked to whichever
+  # test process happens to start it first.
   defp ensure_started do
-    case start_link() do
+    case Agent.start(&default_state/0, name: __MODULE__) do
       {:ok, pid} -> pid
       {:error, {:already_started, pid}} -> pid
     end

@@ -5,10 +5,11 @@ import Config
 # The MIX_TEST_PARTITION environment variable can be used
 # to provide built-in test partitioning in CI environment.
 # Run `mix help test` for more information.
+# Credentials come from the environment so the local password is not committed.
 config :thamani_dawa, ThamaniDawa.Repo,
-  username: "postgres",
-  password: "postgres",
-  hostname: "localhost",
+  username: System.get_env("DB_USERNAME") || "postgres",
+  password: System.get_env("DB_PASSWORD") || "postgres",
+  hostname: System.get_env("DB_HOST") || "localhost",
   database: "thamani_dawa_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2
@@ -133,6 +134,15 @@ config :thamani_dawa, :demo_login_accounts, [
 # Print only warnings and errors during test
 config :logger, level: :warning
 
+config :thamani_dawa, ThamaniDawa.Manufacturing.Generation,
+  combined_shipper_creation: false,
+  gs1_idempotency: false,
+  serial_chunk_size: 5_000,
+  max_reconciliation_resends: 3,
+  stuck_request_minutes: 1
+
+config :thamani_dawa, Oban, testing: :manual
+
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime
 
@@ -145,3 +155,5 @@ config :phoenix,
   sort_verified_routes_query_params: true
 
 config :thamani_dawa, Oban, testing: :manual
+
+config :thamani_dawa, ThamaniDawa.Epcis.Client, client: ThamaniDawa.EpcisClientStub

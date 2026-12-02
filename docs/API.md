@@ -21,6 +21,10 @@ endpoint below are in `docs/bruno/api-v1`.
 - Staff (every portal except packing): `POST /login` with email and
   password, `POST /token/refresh`, `POST /logout`, `GET /me`. `/me` lists
   the portals the user can open; the rules match `ThamaniDawaWeb.Portals`.
+  `/me` also returns `capabilities`, the user's capability keys in their
+  stored dotted form (`dist.receive`, `org.team.view`, ...) from
+  `Authorization.scope_for_user/1`; admins hold every key for their
+  organization's modules. Apps can hide what the server would refuse.
   `PATCH /me` with `name` and `email` is the web's account settings
   (`Accounts.update_profile`); roles and sites can't be changed there.
   Passwords need at least 6 characters, as on the web.
@@ -90,8 +94,10 @@ Site staff work at their current site under `/pharmacy/...` (medicine) or
 - Disposals: `kind` is `expiry` (write-off) or `returned` (supplier
   return). Add batches with a `quantity`, then `submit` or `reopen`.
 
-Only admins approve, under `/org/stock-takes` and `/org/disposals`
-(`approve`, and `reject` with `rejection_reason`). Approving a disposal
+Admins approve under `/org/stock-takes` and `/org/disposals`
+(`approve`, and `reject` with `rejection_reason`). The stock-take queue is
+also open to staff holding `dist.stock_take`, as on the web's
+`/org/stock-takes`. Approving a disposal
 re-checks stock; if it moved since submission the answer is 409
 `stock_changed`.
 
@@ -104,8 +110,10 @@ Admins list recalls that touch their stock with `GET /org/recalls`
 ## Distributor staff
 
 Under `/distributor`, for distributor staff and admins in an organization on
-the distributor model. Staff stationed at a warehouse only see that
-warehouse's receipts, discrepancies and returns.
+the distributor model, holding `dist.view` (like the web portal). Staff
+stationed at a warehouse only see that warehouse's receipts, discrepancies
+and returns. Resolving a discrepancy needs `dist.receive`; return writes
+need `dist.returns` (the contexts' scope checks).
 
 - `GET receipts`, `GET receipts/:id`: goods receipts with their batches and
   discrepancies.
@@ -127,8 +135,41 @@ warehouse's receipts, discrepancies and returns.
   `quarantine`), `POST :id/inspect`, `POST :id/complete`. Completing puts
   each item away as a new batch and fires the EPCIS receiving event.
 
-Receiving a delivery (`GoodsReceipts.receive_delivery`) is web only for
-now; see the open questions in the pull request.
+- Consignments from the organization's own plants (needs `dist.receive`,
+  current site must be a distribution site): `GET consignments` lists
+  approved own-site shipments to that site not yet received
+  (`Manufacturing.list_incoming_shipments/2`), each with its `shippers`.
+  `POST consignments/:id/receive` posts them into stock
+  (`GoodsReceipts.receive_consignment/3`) and returns the goods receipt
+  (201, with `manufacturer_shipment_id`). Again is 409 `already_received`;
+  expired lines 422 `expired_stock`; shippers missing GTIN/lot/expiry 422
+  `incomplete_contents`.
+- `GET balance` (needs `dist.billing`): the GS1 Kenya serialisation balance
+  read live with the organization's member API key, as on the web's
+  billing page. `{"balance": {...} | null, "error": null | {"code",
+  "message"}}`; codes `unconfigured`, `unauthorized`, `forbidden`,
+  `unavailable`. Plan changes stay on GS1 Kenya.
+
+Completing a customer return currently answers 422 `epcis_unbuildable`:
+master builds its EPCIS receiving event with no SSCCs, and the web refuses
+it the same way.
+
+Receiving a scanned delivery (`GoodsReceipts.receive_delivery`) is web only
+for now; see the open questions in the pull request.
+
+## Team and roles
+
+- `GET /org/team` needs admin or `org.team.view`; each member carries
+  `capabilities` and `org_role_ids`.
+- `GET /org/roles` (admin or `org.roles.manage`): roles with `capabilities`,
+  `preset_key`, `protected`, `member_count`.
+- `POST /org/team` and `PATCH /org/team/:id` (admin or `org.roles.manage`)
+  accept `org_role_ids` and call `Authorization.assign_roles/3`. A PATCH
+  with only `org_role_ids` leaves the rest of the member alone. Your own
+  roles: 403 `cannot_edit_self`; capabilities you don't hold: 403
+  `cannot_grant_unheld_capability`; unknown ids: 422 `invalid_role`; the
+  last role manager: 422 `last_roles_manager`. Creating, editing and
+  deleting roles is web only.
 
 ## Distributor packing (mobile users)
 

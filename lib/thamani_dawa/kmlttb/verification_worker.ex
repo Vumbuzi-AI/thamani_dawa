@@ -24,14 +24,18 @@ defmodule ThamaniDawa.Kmlttb.VerificationWorker do
         :ok
 
       true ->
-        case Kmlttb.verify_license(site.kmlttb_facility_name, site.kmlttb_license_number) do
-          {:ok, :verified, detail} -> mark_verified(site, detail)
-          {:ok, :license_inactive, _detail} -> mark_failed(site)
-          {:ok, :ambiguous, _candidates} -> mark_failed(site)
-          {:error, :name_not_found} -> mark_failed(site)
-          {:error, :license_mismatch} -> mark_failed(site)
-          {:error, _reason} -> {:error, :kmlttb_unavailable}
-        end
+        verify_site(site)
+    end
+  end
+
+  defp verify_site(site) do
+    case Kmlttb.verify_license(site.kmlttb_facility_name, site.kmlttb_license_number) do
+      {:ok, :verified, detail} -> mark_verified(site, detail)
+      {:ok, :license_inactive, _detail} -> mark_failed(site)
+      {:ok, :ambiguous, _candidates} -> mark_failed(site)
+      {:error, :name_not_found} -> mark_failed(site)
+      {:error, :license_mismatch} -> mark_failed(site)
+      {:error, _reason} -> {:error, :kmlttb_unavailable}
     end
   end
 

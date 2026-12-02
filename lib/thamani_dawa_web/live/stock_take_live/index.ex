@@ -20,6 +20,7 @@ defmodule ThamaniDawaWeb.StockTakeLive.Index do
 
     {:ok,
      socket
+     |> assign(:search, "")
      |> assign(:sites, sites)
      |> assign(:sites_by_id, scope.organization_id |> Sites.list_sites() |> Map.new(&{&1.id, &1}))
      |> reload_stock_takes()}
@@ -54,6 +55,10 @@ defmodule ThamaniDawaWeb.StockTakeLive.Index do
 
   defp apply_action(socket, :index, _params) do
     assign(socket, form: nil)
+  end
+
+  def handle_event("search", %{"search" => search}, socket) do
+    {:noreply, socket |> assign(:search, search) |> reload_stock_takes()}
   end
 
   def handle_event("validate", %{"stock_take" => attrs}, socket) do
@@ -128,6 +133,16 @@ defmodule ThamaniDawaWeb.StockTakeLive.Index do
           StockTakes.list_stock_takes_for_site(org_id, site_id, inventory_type(socket))
       end
 
+    query = socket.assigns.search |> String.trim() |> String.downcase()
+
+    stock_takes =
+      Enum.filter(stock_takes, fn take ->
+        query == "" or
+          Enum.any?([take.id, take.notes, site_name(socket.assigns.sites_by_id, take.site_id)], fn value ->
+            value |> to_string() |> String.downcase() |> String.contains?(query)
+          end)
+      end)
+
     stream(socket, :stock_takes, stock_takes, reset: true)
   end
 
@@ -145,6 +160,7 @@ defmodule ThamaniDawaWeb.StockTakeLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.care_shell
+      table_search
       portal={@portal}
       flash={@flash}
       current_scope={@current_scope}
@@ -197,6 +213,14 @@ defmodule ThamaniDawaWeb.StockTakeLive.Index do
             </div>
           </.form>
         </.modal>
+
+        <div class="td-toolbar">
+          <.td_table_search
+            id="stock-take-search"
+            value={@search}
+            placeholder="Search by stock take, site, or notes"
+          />
+        </div>
 
         <.table id="stock-takes" rows={@streams.stock_takes}>
           <:col :let={{_id, take}} label="Site">{site_name(@sites_by_id, take.site_id)}</:col>

@@ -12,6 +12,8 @@ defmodule ThamaniDawaWeb.Api.V1.DisposalControllerTest do
   setup do
     admin = user_fixture()
     org_id = admin.organization_id
+    # Approving a disposal reports it to EPCIS, which needs a GS1 prefix.
+    add_gs1_prefix(org_id)
     pharmacy = site_fixture(%{organization_id: org_id, activities: [:pharmacy]})
     supplier = supplier_fixture(%{organization_id: org_id})
 
@@ -236,5 +238,12 @@ defmodule ThamaniDawaWeb.Api.V1.DisposalControllerTest do
     |> put_req_header("authorization", "Bearer " <> token)
     |> put_req_header("content-type", "application/json")
     |> put_req_header("idempotency-key", "test-#{System.unique_integer([:positive])}")
+  end
+
+  defp add_gs1_prefix(organization_id) do
+    {:ok, _prefix} =
+      organization_id
+      |> ThamaniDawa.Organizations.get_organization!()
+      |> ThamaniDawa.Organizations.add_gs1_prefix(%{prefix: "0614141"})
   end
 end

@@ -5,7 +5,7 @@ defmodule ThamaniDawa.DistributorTest do
 
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Distributor.{Billing, SerialReservation, ShipmentItem, Shipper}
+  alias ThamaniDawa.Distributor.{SerialReservation, ShipmentItem, Shipper}
   alias ThamaniDawa.Organizations
 
   setup do
@@ -293,12 +293,12 @@ defmodule ThamaniDawa.DistributorTest do
       assert request["count_of_trade_items"] == 1
 
       assert Repo.get_by!(SerialReservation, shipment_id: shipment.id).committed_at
-      assert Billing.active_usage(ctx.organization.id).running_quantity == 1
     end
 
     test "depletes remaining stock from scanned units and moves an empty batch to dispatch",
          ctx do
-      batch = unit(ctx) |> Ecto.Changeset.change(remaining_quantity: 1) |> Repo.update!()
+      batch_unit = unit(ctx)
+      batch = batch_unit |> Ecto.Changeset.change(remaining_quantity: 1) |> Repo.update!()
 
       shipment =
         submitted_shipment_fixture(ctx.organization.id, ctx.user, [batch], %{
@@ -373,11 +373,9 @@ defmodule ThamaniDawa.DistributorTest do
 
       assert {:already_approved, _} =
                Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
-
-      assert Billing.active_usage(ctx.organization.id).running_quantity == 1
     end
 
-    test "issues an SSCC from GS1 without a local company prefix", ctx do
+    test "rejects approval without a local GS1 company prefix", ctx do
       before = ctx.organization.next_sscc_serial
 
       ctx.organization.id
@@ -390,10 +388,11 @@ defmodule ThamaniDawa.DistributorTest do
           destination: ctx.destination
         })
 
-      assert {:ok, _} = Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
+      assert {:error, :missing_gs1_company_prefix} =
+               Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
 
       [shipper] = Repo.all(from s in Shipper, where: s.shipment_id == ^shipment.id)
-      assert shipper.sscc =~ ~r/^\d{18}$/
+      assert is_nil(shipper.sscc)
 
       assert Repo.get!(ctx.organization.__struct__, ctx.organization.id).next_sscc_serial ==
                before
@@ -413,7 +412,6 @@ defmodule ThamaniDawa.DistributorTest do
 
       [shipper] = Repo.all(from s in Shipper, where: s.shipment_id == ^shipment.id)
       assert is_nil(shipper.sscc)
-      assert Billing.active_usage(ctx.organization.id).running_quantity == 0
     end
   end
 
@@ -445,15 +443,31 @@ defmodule ThamaniDawa.DistributorTest do
     end
   end
 
-  describe "approve_shipment/3 without allowance" do
-    test "fails with a billing error when no plan is active", ctx do
+  describe "approve_shipment/3 and the GS1 balance" do
+    test "issues nothing when GS1 has no active plan or too few serials", ctx do
+      alias ThamaniDawa.GS1.MemberApiStub
+
       shipment =
         submitted_shipment_fixture(ctx.organization.id, ctx.user, [unit(ctx)], %{
           warehouse: ctx.warehouse,
           destination: ctx.destination
         })
 
-      assert {:error, {:billing, :no_active_plan}} =
+      for {balance, reason} <- [
+            {%{status: "no_active_plan", available: 0}, :no_active_plan},
+            {%{plan: "prepay", status: "exhausted", available: 0}, :insufficient_allowance}
+          ] do
+        MemberApiStub.put_balance({:ok, MemberApiStub.balance(balance)})
+
+        assert {:error, {:billing, ^reason}} =
+                 Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
+      end
+
+      assert MemberApiStub.create_requests() == []
+
+      MemberApiStub.put_balance({:error, :unavailable})
+
+      assert {:ok, %{status: "approved"}} =
                Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
     end
   end
@@ -517,6 +531,128 @@ defmodule ThamaniDawa.DistributorTest do
 
       assert {:ok, inactive} = Distributor.set_mobile_user_active(mobile_user, false)
       refute inactive.active
+    end
+  end
+
+  describe "reporting helpers" do
+    test "status_counts/1 returns every status and counts scoped shipments", ctx do
+      draft(ctx)
+
+      submitted_shipment_fixture(ctx.organization.id, ctx.user, [unit(ctx)], %{
+        warehouse: ctx.warehouse,
+        destination: ctx.destination
+      })
+
+      counts = Distributor.status_counts(ctx.organization.id)
+
+      assert counts["draft"] == 1
+      assert counts["submitted"] == 1
+      assert counts["approved"] == 0
+      assert counts["rejected"] == 0
+
+      assert Distributor.status_counts(distributor_organization_fixture().id) ==
+               %{"draft" => 0, "submitted" => 0, "approved" => 0, "rejected" => 0}
+    end
+
+    test "list_approved_shipments/1 and destination_summaries/2 include approval details", ctx do
+      prepay_allowance_fixture(ctx.organization.id, ctx.user, 100)
+
+      shipment =
+        submitted_shipment_fixture(ctx.organization.id, ctx.user, [unit(ctx)], %{
+          warehouse: ctx.warehouse,
+          destination: ctx.destination
+        })
+
+      assert {:ok, approved} =
+               Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
+
+      assert Enum.map(Distributor.list_approved_shipments(ctx.organization.id), & &1.id) == [
+               approved.id
+             ]
+
+      summaries =
+        Distributor.destination_summaries(
+          ctx.organization.id,
+          [nil, ctx.destination.gln, ctx.destination.gln]
+        )
+
+      assert map_size(summaries) == 1
+
+      assert %{
+               open_orders: 0,
+               order_count: 1,
+               last_order_at: %DateTime{},
+               last_shipment: %{id: id, reference: reference, approved_at: %DateTime{}}
+             } = summaries[ctx.destination.gln]
+
+      assert id == approved.id
+      assert reference == approved.reference
+    end
+
+    test "list_shipments_to/3 returns the newest shipments first and honors the limit", ctx do
+      older = draft(ctx)
+      newer = draft(ctx, %{order_number: "PO-NEWEST"})
+
+      assert Enum.map(
+               Distributor.list_shipments_to(ctx.organization.id, ctx.destination.gln),
+               & &1.id
+             ) ==
+               [newer.id, older.id]
+
+      assert Enum.map(
+               Distributor.list_shipments_to(ctx.organization.id, ctx.destination.gln, 1),
+               & &1.id
+             ) == [newer.id]
+    end
+
+    test "mobile_user_activity/1 groups assigned shipments by status", ctx do
+      mobile_user = mobile_user_fixture(ctx.organization.id)
+      shipment = draft(ctx)
+      assert {:ok, _} = Distributor.select_shipment(mobile_user, shipment.id)
+
+      assert Distributor.mobile_user_activity(ctx.organization.id) == %{
+               mobile_user.id => %{"draft" => 1, total: 1}
+             }
+    end
+
+    test "list_shipments/2 filters by search, status, and destination", ctx do
+      matching = draft(ctx, %{order_number: "PO-FIND-ME"})
+      _other = draft(ctx, %{order_number: "PO-SKIP-ME"})
+
+      result = Distributor.list_shipments(ctx.organization.id, %{search: "find-me"})
+      assert Enum.map(result.entries, & &1.id) == [matching.id]
+
+      by_status = Distributor.list_shipments(ctx.organization.id, %{status: "draft"})
+      assert matching.id in Enum.map(by_status.entries, & &1.id)
+
+      by_destination =
+        Distributor.list_shipments(ctx.organization.id, %{
+          destination_gln: ctx.destination.gln
+        })
+
+      assert Enum.sort(Enum.map(by_destination.entries, & &1.id)) ==
+               Enum.sort(Enum.map(by_status.entries, & &1.id))
+    end
+
+    test "mobile-user shipment helpers list, count, and search assigned shipments", ctx do
+      mobile_user = mobile_user_fixture(ctx.organization.id)
+      shipment = draft(ctx, %{order_number: "PO-MOBILE-UNIQUE"})
+      assert {:ok, _} = Distributor.select_shipment(mobile_user, shipment.id)
+
+      assert Enum.map(Distributor.list_shipments_for_mobile_user(mobile_user), & &1.id) == [
+               shipment.id
+             ]
+
+      assert Distributor.count_shipments_for_mobile_user(mobile_user) == 1
+
+      assert Enum.map(
+               Distributor.search_shipments_for_mobile_user(mobile_user, "MOBILE-UNIQUE"),
+               & &1.id
+             ) == [shipment.id]
+
+      assert Distributor.count_search_shipments_for_mobile_user(mobile_user, %{
+               order_number: "MOBILE-UNIQUE"
+             }) == 1
     end
   end
 end

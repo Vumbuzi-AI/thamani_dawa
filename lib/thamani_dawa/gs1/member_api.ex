@@ -46,6 +46,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
               {:ok, [map()]} | {:error, term()}
   @callback post_mobile_users(String.t(), map()) :: {:ok, map()} | {:error, term()}
 
+  @callback post_serialisation_balance(map()) :: {:ok, map()} | {:error, term()}
+
   @mobile_user_actions ~w(list create update resend_pin set_active)
 
   @doc """
@@ -58,7 +60,7 @@ defmodule ThamaniDawa.GS1.MemberApi do
 
   @doc "Mints a shipper SSCC around previously issued primary serials."
   def create_shipper_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
-    dispatch(:post_create_shipper_sscc, [params], opts)
+    dispatch(:post_create_shipper_sscc, [params], with_idempotency_key(opts, "shipper", params))
   end
 
   @doc """
@@ -82,7 +84,28 @@ defmodule ThamaniDawa.GS1.MemberApi do
   `trade_item_qty`, `shipper_qty`, `from`, and `to` are required.
   """
   def create_serials(params, opts \\ []) when is_map(params) and is_list(opts) do
-    dispatch(:post_create_serials, [params], opts)
+    dispatch(:post_create_serials, [params], with_idempotency_key(opts, "serials", params))
+  end
+
+  @doc """
+  The `Idempotency-Key` GS1 uses to replay a create instead of issuing new
+  codes. Derived from the request body, so a retry of the same request
+  always carries the same key. A caller-supplied `:idempotency_key` wins.
+  """
+  def idempotency_key(kind, params) when is_map(params) do
+    digest =
+      params
+      |> :erlang.term_to_binary([:deterministic])
+      |> then(&:crypto.hash(:sha256, &1))
+      |> Base.encode16(case: :lower)
+
+    "td-#{kind}-#{digest}"
+  end
+
+  defp with_idempotency_key(opts, kind, params) do
+    if Keyword.get(config(), :idempotency, true),
+      do: Keyword.put_new_lazy(opts, :idempotency_key, fn -> idempotency_key(kind, params) end),
+      else: opts
   end
 
   @doc """
@@ -100,6 +123,15 @@ defmodule ThamaniDawa.GS1.MemberApi do
   """
   def get_company_prefixes(opts \\ []) when is_list(opts) do
     dispatch(:post_get_company_prefixes, [%{}], opts)
+  end
+
+  @doc """
+  The member account's current serialisation balance, via
+  `POST /get_serialisation_balance`. Read-only: plans and purchases are
+  managed on the GS1 Kenya portal. `available` nil means not capped.
+  """
+  def serialisation_balance(opts \\ []) when is_list(opts) do
+    dispatch(:post_serialisation_balance, [%{}], opts)
   end
 
   @doc """
@@ -269,6 +301,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
   end
 
   def post_create_shipper_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
+    opts = create_opts(params, opts)
+
     params
     |> post("/create_shipper_sscc", opts)
     |> decode_create_response()
@@ -287,6 +321,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
   end
 
   def post_create_serials(params, opts \\ []) when is_map(params) and is_list(opts) do
+    opts = create_opts(params, opts)
+
     params
     |> post("/create_serialised_datamatrix", opts)
     |> decode_serials_response()
@@ -302,6 +338,12 @@ defmodule ThamaniDawa.GS1.MemberApi do
     params
     |> post("/get_company_prefixes", opts)
     |> decode_prefixes_response()
+  end
+
+  def post_serialisation_balance(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/get_serialisation_balance", opts)
+    |> decode_balance_response()
   end
 
   def post_list_glns(params, opts \\ []) when is_map(params) and is_list(opts) do
@@ -501,6 +543,38 @@ defmodule ThamaniDawa.GS1.MemberApi do
   def decode_prefixes_response({:error, _reason}), do: {:error, :unavailable}
 
   @doc false
+  def decode_balance_response({:ok, status, %{"balance" => %{"status" => state} = balance}})
+      when status in 200..299 and is_binary(state) do
+    {:ok,
+     %{
+       plan: balance["plan"],
+       status: state,
+       quantity_limit: balance["quantity_limit"],
+       generated: balance["generated"] || 0,
+       remaining: balance["remaining"],
+       buffer_limit: balance["buffer_limit"] || 0,
+       buffer_used: balance["buffer_used"] || 0,
+       available: balance["available"],
+       next_billing_date: parse_balance_date(balance["next_billing_date"])
+     }}
+  end
+
+  def decode_balance_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, auth_error(status, nil)}
+
+  def decode_balance_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_balance_response(_response), do: {:error, :unavailable}
+
+  defp parse_balance_date(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> date
+      _ -> nil
+    end
+  end
+
+  defp parse_balance_date(_value), do: nil
+
+  @doc false
   def decode_glns_response({:ok, status, body}) when status in 200..299 do
     case gln_rows(body) do
       rows when is_list(rows) -> {:ok, Enum.map(rows, &normalize_gln_row/1)}
@@ -547,11 +621,13 @@ defmodule ThamaniDawa.GS1.MemberApi do
       options = [
         base_url: base_url,
         url: path,
-        headers: [{"authorization", "Bearer " <> token}],
+        headers: request_headers(token, opts),
         json: params,
-        receive_timeout: Keyword.get(opts, :receive_timeout, 15_000),
-        retry: false
+        receive_timeout: Keyword.get(opts, :receive_timeout, 15_000)
       ]
+
+      options = Keyword.merge(options, retry_options(path, opts))
+      options = Enum.reject(options, fn {_k, v} -> is_nil(v) end)
 
       options =
         case Keyword.get(config(), :plug) do
@@ -575,9 +651,13 @@ defmodule ThamaniDawa.GS1.MemberApi do
         base_url: origin(base_url),
         url: path,
         headers: [{"authorization", "Bearer " <> token}],
-        receive_timeout: 15_000,
-        retry: false
+        receive_timeout: Keyword.get(opts, :receive_timeout, 15_000),
+        retry: Keyword.get(opts, :retry, read_retry_mode()),
+        retry_delay: Keyword.get(opts, :retry_delay, &read_retry_delay/1),
+        max_retries: Keyword.get(opts, :max_retries, 3)
       ]
+
+      options = Enum.reject(options, fn {_k, v} -> is_nil(v) end)
 
       options =
         case Keyword.get(config(), :plug) do
@@ -646,6 +726,105 @@ defmodule ThamaniDawa.GS1.MemberApi do
   end
 
   defp normalize_body(body), do: %{"result" => inspect(body)}
+
+  def create_receive_timeout(opts) do
+    Keyword.get(opts, :create_receive_timeout) ||
+      Keyword.get(config(), :create_receive_timeout) ||
+      create_receive_timeout_for(opts)
+  end
+
+  defp create_receive_timeout_for(opts) do
+    qty = opts |> Keyword.get(:trade_item_qty, 0) |> parse_qty_int()
+    shipper_count = opts |> Keyword.get(:shipper_count, 0) |> parse_qty_int()
+    base = 60_000
+    per = 15
+    cap = 300_000
+    min(base + (qty + shipper_count) * per, cap)
+  end
+
+  defp parse_qty_int(v) when is_integer(v) and v >= 0, do: v
+
+  defp parse_qty_int(v) when is_binary(v) do
+    case Integer.parse(v) do
+      {n, ""} when n >= 0 -> n
+      _ -> 0
+    end
+  end
+
+  defp parse_qty_int(_), do: 0
+
+  defp create_opts(params, opts) do
+    qty =
+      (Map.get(params, "trade_item_qty") || Map.get(params, "quantity") || 0) |> parse_qty_int()
+
+    shipper_count =
+      case {Map.get(params, "create_shippers"),
+            params |> Map.get("shipper_qty") |> parse_qty_int()} do
+        {created, per_shipper} when created in [true, "true"] and per_shipper > 0 ->
+          div(qty, per_shipper)
+
+        _ ->
+          0
+      end
+
+    Keyword.put_new(
+      opts,
+      :receive_timeout,
+      create_receive_timeout(
+        Keyword.merge(opts, trade_item_qty: qty, shipper_count: shipper_count)
+      )
+    )
+  end
+
+  defp read_retry?, do: Keyword.get(config(), :read_retry, true)
+
+  defp read_retry_mode, do: if(read_retry?(), do: :transient, else: false)
+
+  defp request_headers(token, opts) do
+    case Keyword.get(opts, :idempotency_key) do
+      key when is_binary(key) and key != "" ->
+        [{"authorization", "Bearer " <> token}, {"idempotency-key", key}]
+
+      _ ->
+        [{"authorization", "Bearer " <> token}]
+    end
+  end
+
+  defp retry_options("/create_" <> _path, opts) do
+    if Keyword.get(opts, :idempotency_key) in [nil, ""] do
+      [retry: false]
+    else
+      [
+        retry: Keyword.get(opts, :retry, keyed_create_retry()),
+        retry_delay: Keyword.get(opts, :retry_delay, &read_retry_delay/1),
+        max_retries: Keyword.get(opts, :max_retries, 3)
+      ]
+    end
+  end
+
+  defp retry_options(_path, opts) do
+    [
+      retry: Keyword.get(opts, :retry, read_retry_mode()),
+      retry_delay: Keyword.get(opts, :retry_delay, &read_retry_delay/1),
+      max_retries: Keyword.get(opts, :max_retries, 3)
+    ]
+  end
+
+  defp keyed_create_retry do
+    if read_retry?(), do: &keyed_create_retry?/2, else: false
+  end
+
+  defp keyed_create_retry?(_request, %Req.Response{status: status}),
+    do: status in [408, 409, 429, 500, 502, 503, 504]
+
+  defp keyed_create_retry?(_request, %{__exception__: true}), do: true
+  defp keyed_create_retry?(_request, _response), do: false
+
+  defp read_retry_delay(attempt) do
+    base = trunc(:math.pow(2, attempt) * 250)
+    jitter = :rand.uniform(250)
+    min(base + jitter, 5_000)
+  end
 
   defp impl, do: Keyword.get(config(), :client, __MODULE__)
   defp config, do: Application.get_env(:thamani_dawa, __MODULE__, [])

@@ -26,6 +26,12 @@ if config_env() in [:dev, :test] do
   end
 end
 
+if config_env() == :dev do
+  if password = System.get_env("THAMANI_DB_PASSWORD") do
+    config :thamani_dawa, ThamaniDawa.Repo, password: password
+  end
+end
+
 email_asset_base_url =
   case System.get_env("EMAIL_ASSET_BASE_URL") do
     url when is_binary(url) and url != "" -> String.trim_trailing(url, "/")

@@ -7,6 +7,15 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerBatchController do
 
   action_fallback FallbackController
 
+  plug ThamaniDawaWeb.Plugs.RequirePackerCapability,
+       %{
+         index: :mfg_view,
+         show: :mfg_view,
+         resolve: :mfg_view,
+         parties: :mfg_batch_parties_edit,
+         create_box: :mfg_aggregate_shipper
+       }
+
   def index(conn, _params) do
     batches = Mobile.list_batches(org_id(conn), mobile_user(conn))
     Response.data(conn, batches)
@@ -24,13 +33,16 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerBatchController do
            org_id(conn),
            id,
            params["from_gln"],
-           params["to_gln"],
+           parties_destination(params),
            mobile_user(conn)
          ) do
       {:ok, batch} -> Response.data(conn, batch)
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp parties_destination(%{"to" => %{} = to}), do: to
+  defp parties_destination(params), do: params["to_gln"]
 
   def resolve(conn, %{"raw" => raw}) do
     case Mobile.resolve_line(org_id(conn), raw, mobile_user(conn)) do

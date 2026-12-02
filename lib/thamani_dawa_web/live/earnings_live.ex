@@ -14,8 +14,8 @@ defmodule ThamaniDawaWeb.EarningsLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.LabOrders
-  alias ThamaniDawa.PatientVisits
   alias ThamaniDawa.Patients
+  alias ThamaniDawa.PatientVisits
   alias ThamaniDawa.PaymentMethods
   alias ThamaniDawa.Payments
   alias ThamaniDawa.Payments.Payment
@@ -280,17 +280,17 @@ defmodule ThamaniDawaWeb.EarningsLive do
   attr :portal, :atom, required: true
   attr :flash, :map, required: true
   attr :current_scope, :map, required: true
-  slot :search
+  attr :table_search, :boolean, default: false
   slot :inner_block, required: true
 
   defp portal_shell(%{portal: :pharmacy} = assigns) do
     ~H"""
     <Layouts.pharmacy_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={portal_path(@portal)}
     >
-      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.pharmacy_shell>
     """
@@ -299,11 +299,11 @@ defmodule ThamaniDawaWeb.EarningsLive do
   defp portal_shell(%{portal: :lab} = assigns) do
     ~H"""
     <Layouts.lab_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={portal_path(@portal)}
     >
-      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.lab_shell>
     """
@@ -312,11 +312,11 @@ defmodule ThamaniDawaWeb.EarningsLive do
   defp portal_shell(assigns) do
     ~H"""
     <Layouts.org_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={portal_path(@portal)}
     >
-      <:search :if={@search != []}>{render_slot(@search)}</:search>
       {render_slot(@inner_block)}
     </Layouts.org_shell>
     """
@@ -739,21 +739,16 @@ defmodule ThamaniDawaWeb.EarningsLive do
 
   def render(assigns) do
     ~H"""
-    <.portal_shell portal={@portal} flash={@flash} current_scope={@current_scope}>
-      <:search>
-        <form id="transaction-search-form" phx-change="search_transactions">
-          <.td_search
-            name="search"
-            value={@filters.search}
-            placeholder="Search method, reference, amount, or order"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
+    <.portal_shell table_search portal={@portal} flash={@flash} current_scope={@current_scope}>
       <section class="td-recipe td-list-page">
         <.td_page_header title={portal_title(@portal)} subtitle={portal_description(@portal)} />
         <div class="td-toolbar">
+          <.td_table_search
+            id="transaction-search"
+            value={@filters.search}
+            placeholder="Search method, reference, amount, or order"
+            event="search_transactions"
+          />
           <.td_filter_menu
             :if={@show_site_filter?}
             id="earnings"

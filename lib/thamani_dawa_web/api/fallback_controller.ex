@@ -15,6 +15,34 @@ defmodule ThamaniDawaWeb.Api.FallbackController do
     Response.reason(conn, reason)
   end
 
+  def call(conn, {:error, {:invalid, message}}) when is_binary(message) do
+    Response.reason(conn, {:invalid, message})
+  end
+
+  def call(conn, {:error, {:epcis_unbuildable, _} = reason}) do
+    Response.reason(conn, reason)
+  end
+
+  def call(conn, {:error, {:biz_location_gln, _} = reason}) do
+    Response.reason(conn, reason)
+  end
+
+  def call(conn, {:error, {:destination_gln, _} = reason}) do
+    Response.reason(conn, reason)
+  end
+
+  def call(conn, {:error, {:source_party_gln, :missing} = reason}) do
+    Response.reason(conn, reason)
+  end
+
+  def call(conn, {:error, {:gs1_rejected, _} = reason}) do
+    Response.reason(conn, reason)
+  end
+
+  def call(conn, {:error, {:epcis, _} = reason}) do
+    Response.reason(conn, reason)
+  end
+
   def call(conn, {:error, {_index, reason}}) do
     Response.reason(conn, reason)
   end

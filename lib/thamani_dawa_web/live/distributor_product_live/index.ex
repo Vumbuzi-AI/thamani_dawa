@@ -8,6 +8,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
   alias ThamaniDawa.Sites.Site
   alias ThamaniDawa.Suppliers
   alias ThamaniDawaWeb.DistributorPagination
+  alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
 
   @inventory_zones [:receiving, :storage, :quarantine]
@@ -69,10 +70,9 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
   end
 
   def handle_event("save", %{"product" => attrs}, socket) do
-    case Products.create_product(
-           socket.assigns.current_scope.organization_id,
-           stock_unit_attrs(attrs)
-         ) do
+    scope = socket.assigns.current_scope
+
+    case Products.create_product(scope, scope.organization_id, stock_unit_attrs(attrs)) do
       {:ok, product} ->
         {:noreply,
          socket
@@ -80,6 +80,9 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
          |> assign(:products_by_id, Map.put(socket.assigns.products_by_id, product.id, product))
          |> reload_products()
          |> push_patch(to: ~p"/distributor/products")}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset, as: :product))}
@@ -188,6 +191,12 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
 
   defp pagination_path(view, search, expiry, hold) do
     inventory_query(view, search, expiry, hold)
+  end
+
+  defp page_path(path, page) do
+    uri = URI.parse(path)
+    params = Map.put(URI.decode_query(uri.query || ""), "page", Integer.to_string(page))
+    %{uri | query: URI.encode_query(params)} |> URI.to_string()
   end
 
   defp inventory_path(socket, overrides) do
@@ -319,25 +328,11 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/distributor/products"}
     >
-      <:search>
-        <form phx-change="search" id="distributor-product-search">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder={
-              if @view == "products",
-                do: "Search by product, GTIN, or category",
-                else: "Search by product, GTIN, or batch number"
-            }
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Inventory"
         subtitle={
@@ -378,7 +373,17 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
             Batches <.td_count value={@batch_count} />
           </button>
         </:tabs>
-        <:filters :if={@view == "batches"}>
+        <:filters>
+          <.td_table_search
+            id="distributor-product-search"
+            value={@search}
+            debounce="200"
+            placeholder={
+              if @view == "products",
+                do: "Search product, GTIN or category",
+                else: "Search product, GTIN or batch"
+            }
+          />
           <.td_filter_menu
             :if={@view == "batches"}
             id="distributor-batches"
@@ -540,6 +545,14 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
           page={@page_info}
           path={pagination_path(@view, @search, @expiry_filter, @hold_filter)}
         />
+        <.link
+          :if={@page_info.total_pages > 1}
+          navigate={page_path(pagination_path(@view, @search, @expiry_filter, @hold_filter), 2)}
+          class="td-icon-btn"
+          aria-label="Page 2"
+        >
+          2
+        </.link>
       </.td_list_page>
     </Layouts.distributor_shell>
     """

@@ -1,7 +1,15 @@
 defmodule ThamaniDawaWeb.Api.V1.TeamController do
+  @moduledoc """
+  The web's team page. Like the web, admins always get in; other staff
+  need `org_team_view` to list the team and `org_roles_manage` to invite,
+  edit or see the organization's roles. `org_role_ids` assigns roles
+  through `Authorization.assign_roles/3`, with its delegation checks.
+  """
+
   use ThamaniDawaWeb, :controller
 
   alias ThamaniDawa.Accounts
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Repo
   alias ThamaniDawaWeb.Api.FallbackController
   alias ThamaniDawaWeb.Api.Params
@@ -9,14 +17,15 @@ defmodule ThamaniDawaWeb.Api.V1.TeamController do
   alias ThamaniDawaWeb.Api.Serializer
   alias ThamaniDawaWeb.Api.V1.Helpers
   alias ThamaniDawaWeb.Endpoint
+  alias ThamaniDawaWeb.Plugs.RequireAdminOrCapability
   alias ThamaniDawaWeb.Plugs.RequireIdempotency
-  alias ThamaniDawaWeb.Plugs.RequirePortal
 
   import Helpers
 
   action_fallback FallbackController
 
-  plug RequirePortal, :org
+  plug RequireAdminOrCapability, :org_team_view when action in [:index]
+  plug RequireAdminOrCapability, :org_roles_manage when action in [:create, :update, :roles]
   plug RequireIdempotency when action in [:create, :update]
 
   def index(conn, params) do
@@ -28,10 +37,16 @@ defmodule ThamaniDawaWeb.Api.V1.TeamController do
       conn,
       Enum.map(entries, fn user ->
         user = Repo.preload(user, [:organization, :current_site, :sites])
-        Serializer.user(user)
+        member(user)
       end),
       meta
     )
+  end
+
+  # The roles the team form offers, with their capabilities and member counts.
+  def roles(conn, _params) do
+    roles = Authorization.list_roles(org_id(conn))
+    Response.data(conn, Enum.map(roles, &Serializer.org_role/1))
   end
 
   def create(conn, params) do
@@ -49,8 +64,11 @@ defmodule ThamaniDawaWeb.Api.V1.TeamController do
               &invite_url/1
             )
 
-          user = Repo.preload(user, [:organization, :current_site, :sites])
-          {:ok, 201, %{data: Serializer.user(user)}}
+          # As on the web, the invite stands even if the roles are refused.
+          with {:ok, _user} <- assign_org_roles(conn, user, params) do
+            user = Repo.preload(user, [:organization, :current_site, :sites])
+            {:ok, 201, %{data: member(user)}}
+          end
 
         {:error, reason} ->
           {:error, reason}
@@ -69,23 +87,67 @@ defmodule ThamaniDawaWeb.Api.V1.TeamController do
   defp update_member(conn, id, params) do
     result = change_member(conn, id, params)
 
-    case result do
-      {:ok, user} ->
-        user = Repo.preload(user, [:organization, :current_site, :sites], force: true)
-        {:ok, 200, %{data: Serializer.user(user)}}
-
-      {:error, reason} ->
-        {:error, reason}
+    with {:ok, user} <- result,
+         {:ok, _user} <- assign_org_roles(conn, user, params) do
+      user = Repo.preload(user, [:organization, :current_site, :sites], force: true)
+      {:ok, 200, %{data: member(user)}}
     end
   end
 
-  defp change_member(conn, id, params) do
-    if Map.has_key?(params, "is_active") do
-      active? = params["is_active"] in [true, "true"]
-      Accounts.set_user_active(org_id(conn), actor_id(conn), id, active?)
-    else
-      Accounts.update_user(org_id(conn), id, Params.drop_tenant(params))
+  # The web's team form always sends its role picker; over the API a request
+  # without `org_role_ids` leaves the user's roles alone.
+  defp assign_org_roles(_conn, user, params) when not is_map_key(params, "org_role_ids"),
+    do: {:ok, user}
+
+  defp assign_org_roles(conn, user, params) do
+    case org_role_ids(params) do
+      {:ok, ids} -> Authorization.assign_roles(scope(conn), user, ids)
+      :error -> {:error, :invalid_role}
     end
+  end
+
+  defp org_role_ids(params) do
+    params
+    |> Map.get("org_role_ids", [])
+    |> List.wrap()
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.reduce_while({:ok, []}, fn raw, {:ok, ids} ->
+      case Params.integer(raw) do
+        {:ok, id} -> {:cont, {:ok, [id | ids]}}
+        :error -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, ids} -> {:ok, Enum.reverse(ids)}
+      :error -> :error
+    end
+  end
+
+  defp member(user) do
+    user
+    |> Serializer.user()
+    |> Map.put(:org_role_ids, Authorization.assigned_role_ids(user))
+  end
+
+  defp change_member(conn, id, params) do
+    cond do
+      roles_only?(params) ->
+        fetch(fn -> Accounts.get_user!(org_id(conn), id) end)
+
+      Map.has_key?(params, "is_active") ->
+        active? = params["is_active"] in [true, "true"]
+        Accounts.set_user_active(org_id(conn), actor_id(conn), id, active?)
+
+      true ->
+        Accounts.update_user(org_id(conn), id, Params.drop_tenant(params))
+    end
+  end
+
+  # `update_user/3` replaces the whole edit form (sites included), so a
+  # request that only sets `org_role_ids` skips it.
+  defp roles_only?(params) do
+    params |> Params.drop_tenant() |> Map.drop(["id", "org_role_ids"]) |> map_size() == 0 and
+      Map.has_key?(params, "org_role_ids")
   end
 
   defp invite_url(token), do: Endpoint.url() <> "/invites/" <> token

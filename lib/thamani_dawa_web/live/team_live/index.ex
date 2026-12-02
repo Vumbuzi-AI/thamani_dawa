@@ -3,15 +3,22 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
 
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Accounts.User
+  alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Authorization.{Catalog, OrgRole}
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.DistributorPagination
 
   @default_filters %{role: "", site_id: "", status: ""}
 
   def mount(_params, _session, socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+
     {:ok,
      socket
+     |> assign(:org_roles, Authorization.list_roles(organization_id))
+     |> assign(:selected_org_role_ids, [])
      |> assign(:search, "")
      |> assign(:filters, @default_filters)
      |> assign(:editing_user, nil)
@@ -36,10 +43,10 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
       |> assign_lists()
       |> maybe_restore_onboarding_invites(params)
 
-    {form, user, checked_site_ids, selected_roles} =
+    {form, user, checked_site_ids, selected_roles, selected_org_role_ids} =
       case socket.assigns.live_action do
         :new ->
-          {to_form(User.invite_changeset(%User{}, %{}), as: :user), nil, [], []}
+          {to_form(User.invite_changeset(%User{}, %{}), as: :user), nil, [], [], []}
 
         :edit ->
           user_id = String.to_integer(params["id"])
@@ -47,10 +54,11 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           user = Accounts.get_user!(organization_id, user_id)
 
           {to_form(User.edit_changeset(user, %{}), as: :user), user,
-           Enum.map(user.sites, & &1.id), Enum.map(user.roles, &to_string/1)}
+           Enum.map(user.sites, & &1.id), Enum.map(user.roles, &to_string/1),
+           Enum.map(Authorization.assigned_role_ids(user), &to_string/1)}
 
         _ ->
-          {nil, nil, [], []}
+          {nil, nil, [], [], []}
       end
 
     {:noreply,
@@ -59,6 +67,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
      |> assign(:editing_user, user)
      |> assign(:checked_site_ids, checked_site_ids)
      |> assign(:selected_roles, selected_roles)
+     |> assign(:selected_org_role_ids, selected_org_role_ids)
      |> assign(:replay_next, params["replay_next"])
      |> assign(:back_path, back_path(params))}
   end
@@ -78,7 +87,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
        |> assign(:form, to_form(changeset, as: :user))
        |> put_flash(:error, "Select at least one branch.")}
     else
-      invite_user(socket, organization_id, admin, attrs)
+      invite_user(socket, organization_id, admin, attrs, org_role_ids_from(attrs))
     end
   end
 
@@ -86,13 +95,21 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     %{organization_id: organization_id} = socket.assigns.current_scope
     user_id = socket.assigns.editing_user.id
 
+    org_role_ids = org_role_ids_from(attrs)
+
     case Accounts.update_user(organization_id, user_id, attrs) do
       {:ok, user} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "#{user.name} updated successfully.")
-         |> assign_lists()
-         |> push_patch(to: ~p"/org/team")}
+        case Authorization.assign_roles(socket.assigns.current_scope, user, org_role_ids) do
+          {:ok, _user} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "#{user.name} updated successfully.")
+             |> assign_lists()
+             |> push_patch(to: ~p"/org/team")}
+
+          {:error, reason} ->
+            {:noreply, put_flash(socket, :error, role_error(reason))}
+        end
 
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset, as: :user))}
@@ -101,6 +118,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
 
   def handle_event("form_change", %{"user" => attrs}, socket) do
     selected_roles = attrs |> Map.get("roles", []) |> Enum.reject(&(&1 == ""))
+    selected_org_role_ids = org_role_ids_from(attrs)
 
     checked_site_ids =
       attrs
@@ -112,6 +130,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     {:noreply,
      socket
      |> assign(:selected_roles, selected_roles)
+     |> assign(:selected_org_role_ids, selected_org_role_ids)
      |> assign(:checked_site_ids, checked_site_ids)}
   end
 
@@ -137,7 +156,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
   end
 
   def handle_event("search", %{"search" => search}, socket) do
-    {:noreply, socket |> assign(:search, search) |> assign_lists()}
+    {:noreply, socket |> assign(search: search, page: 1) |> assign_lists()}
   end
 
   def handle_event("set_filter", %{"field" => field, "value" => value}, socket)
@@ -167,16 +186,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           |> put_flash(:info, "#{updated_user.name} #{action}.")
           |> assign_lists()
 
-        socket =
-          if socket.assigns.live_action == :edit do
-            if updated_user.is_active do
-              assign(socket, :editing_user, updated_user)
-            else
-              push_patch(socket, to: ~p"/org/team")
-            end
-          else
-            socket
-          end
+        socket = after_toggle_active(socket, updated_user)
 
         {:noreply, socket}
 
@@ -205,7 +215,19 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     {:noreply, assign(socket, :confirming_user, nil)}
   end
 
-  defp invite_user(socket, organization_id, admin, attrs) do
+  defp after_toggle_active(socket, updated_user) do
+    if socket.assigns.live_action == :edit do
+      if updated_user.is_active do
+        assign(socket, :editing_user, updated_user)
+      else
+        push_patch(socket, to: ~p"/org/team")
+      end
+    else
+      socket
+    end
+  end
+
+  defp invite_user(socket, organization_id, admin, attrs, org_role_ids) do
     case Accounts.invite_user(organization_id, admin.id, attrs) do
       {:ok, user, encoded_token} ->
         Accounts.deliver_user_invite(
@@ -218,25 +240,31 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           end
         )
 
-        socket =
-          socket
-          |> put_flash(:info, "Invite sent to #{user.email}.")
-          |> assign_lists()
-
-        if socket.assigns.back_path == ~p"/onboarding" do
-          {:noreply,
-           socket
-           |> update(:onboarding_invited, &(&1 ++ [user]))
-           |> assign(:form, to_form(User.invite_changeset(%User{}, %{}), as: :user))
-           |> assign(:selected_roles, [])
-           |> assign(:checked_site_ids, [])
-           |> assign(:show_onboarding_invite_form?, false)}
-        else
-          {:noreply, return_after_invite(socket)}
+        case Authorization.assign_roles(socket.assigns.current_scope, user, org_role_ids) do
+          {:ok, _user} -> {:noreply, finish_invite(socket, user)}
+          {:error, reason} -> {:noreply, put_flash(socket, :error, role_error(reason))}
         end
 
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset, as: :user))}
+    end
+  end
+
+  defp finish_invite(socket, user) do
+    socket =
+      socket
+      |> put_flash(:info, "Invite sent to #{user.email}.")
+      |> assign_lists()
+
+    if socket.assigns.back_path == ~p"/onboarding" do
+      socket
+      |> update(:onboarding_invited, &(&1 ++ [user]))
+      |> assign(:form, to_form(User.invite_changeset(%User{}, %{}), as: :user))
+      |> assign(:selected_roles, [])
+      |> assign(:checked_site_ids, [])
+      |> assign(:show_onboarding_invite_form?, false)
+    else
+      return_after_invite(socket)
     end
   end
 
@@ -259,7 +287,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     if socket.assigns.back_path in [~p"/org/dashboard", ~p"/onboarding"] do
       push_navigate(socket, to: socket.assigns.back_path)
     else
-      push_patch(socket, to: socket.assigns.back_path)
+      assign(socket, :live_action, :index)
     end
   end
 
@@ -291,18 +319,19 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     page = socket.assigns.page
     sites = Sites.list_sites(organization_id)
 
-    page_result = Accounts.list_users_paginated(organization_id, page)
-    users = page_result.entries
-
     filtered =
-      users
+      organization_id
+      |> Accounts.list_users()
+      |> Enum.sort_by(& &1.id)
       |> filter_by_search(socket.assigns.search)
       |> filter_by_role(socket.assigns.filters.role)
       |> filter_by_site(socket.assigns.filters.site_id)
       |> filter_by_status(socket.assigns.filters.status)
 
+    page_result = DistributorPagination.page(filtered, page, 8)
+
     socket
-    |> assign(:users, filtered)
+    |> assign(:users, page_result.entries)
     |> assign(:sites, sites)
     |> assign(:page_info, page_result)
     |> assign_new(:organization, fn -> Organizations.get_organization!(organization_id) end)
@@ -338,6 +367,24 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
   defp filter_by_status(users, "active"), do: Enum.filter(users, &(status(&1) == :active))
   defp filter_by_status(users, "inactive"), do: Enum.filter(users, &(status(&1) == :inactive))
 
+  defp org_role_ids_from(attrs) do
+    attrs
+    |> Map.get("org_role_ids", [])
+    |> List.wrap()
+    |> Enum.reject(&(&1 in [nil, ""]))
+  end
+
+  defp role_error(:cannot_edit_self), do: "You cannot edit your own roles."
+
+  defp role_error(:cannot_grant_unheld_capability),
+    do: "You cannot grant a permission you do not hold."
+
+  defp role_error(:last_roles_manager),
+    do: "The organization must keep at least one role manager."
+
+  defp role_error(:invalid_role), do: "Select a valid role."
+  defp role_error(reason), do: "The role assignment could not be saved (#{inspect(reason)})."
+
   defp active_filter_count(filters) do
     Enum.count([filters.role != "", filters.site_id != "", filters.status != ""], & &1)
   end
@@ -372,6 +419,66 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
   defp role_copy("distributor"), do: "Receive, pack, and ship at warehouse sites."
   defp role_copy("manufacturer"), do: "Commission, pack, and ship from manufacturing sites."
   defp role_copy(_role), do: nil
+
+  attr :org_roles, :list, required: true
+  attr :selected_org_role_ids, :list, required: true
+
+  defp org_role_selector(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :access_summary,
+        access_summary(assigns.org_roles, assigns.selected_org_role_ids)
+      )
+
+    ~H"""
+    <div class="mt-5">
+      <label class="block text-sm font-medium mb-2">Access roles</label>
+      <input type="hidden" name="user[org_role_ids][]" value="" />
+      <div class="grid gap-2">
+        <label
+          :for={role <- @org_roles}
+          class={["td-role-card", to_string(role.id) in @selected_org_role_ids && "is-selected"]}
+        >
+          <input
+            type="checkbox"
+            name="user[org_role_ids][]"
+            value={role.id}
+            checked={to_string(role.id) in @selected_org_role_ids}
+            class="size-4 shrink-0 rounded accent-[var(--color-td-accent)] cursor-pointer mt-0.5"
+          />
+          <span>
+            <b>{role.name}</b>
+            <span>{length(role.capabilities || [])} permissions · {role.member_count}
+            {if role.member_count == 1, do: "member", else: "members"}</span>
+          </span>
+        </label>
+      </div>
+      <div
+        :if={@access_summary != []}
+        id="access-summary"
+        class="mt-3 rounded-xl border border-thamani-stone bg-thamani-stone/20 p-3"
+      >
+        <p class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
+          Access summary
+        </p>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          <span :for={label <- @access_summary} class="td-badge is-neutral">{label}</span>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp access_summary(roles, selected_ids) do
+    roles
+    |> Enum.filter(fn role -> to_string(role.id) in selected_ids end)
+    |> Enum.flat_map(&OrgRole.capability_atoms/1)
+    |> Enum.uniq()
+    |> Enum.map(fn key -> key |> Catalog.get() |> Map.get(:label) end)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.sort()
+  end
 
   attr :selected_roles, :list, required: true
   attr :errors, :list, default: []
@@ -693,6 +800,10 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
                 errors={@form[:roles].errors}
                 organization={@organization}
               />
+              <.org_role_selector
+                org_roles={@org_roles}
+                selected_org_role_ids={@selected_org_role_ids}
+              />
               <.site_checkboxes
                 :if={@selected_roles != ["admin"]}
                 sites={compatible_sites(@sites, @selected_roles)}
@@ -724,23 +835,22 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
         </div>
       </Layouts.app>
     <% else %>
-      <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/team"}>
-        <:search>
-          <form phx-change="search" id="search-form" onsubmit="return false">
-            <.td_search
-              name="search"
-              value={@search}
-              placeholder="Search by name or email"
-              shortcut="⌘K"
-              phx-debounce="200"
-            />
-          </form>
-        </:search>
+      <Layouts.org_shell
+        table_search
+        flash={@flash}
+        current_scope={@current_scope}
+        current_path={~p"/org/team"}
+      >
         <.td_list_page title="Team" subtitle="Search, filter, and manage your team.">
           <:actions>
             <.td_button variant="primary" label="Invite staff" glyph="plus" patch={~p"/org/team/new"} />
           </:actions>
           <:filters>
+            <.td_table_search
+              id="team-table-search"
+              value={@search}
+              placeholder="Search name or email"
+            />
             <.td_filter_menu
               id="team"
               field="role"
@@ -791,6 +901,10 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
                 errors={@form[:roles].errors}
                 organization={@organization}
               />
+              <.org_role_selector
+                org_roles={@org_roles}
+                selected_org_role_ids={@selected_org_role_ids}
+              />
               <.site_checkboxes
                 :if={@selected_roles != ["admin"]}
                 sites={compatible_sites(@sites, @selected_roles)}
@@ -830,6 +944,10 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
                   selected_roles={@selected_roles}
                   errors={@form[:roles].errors}
                   organization={@organization}
+                />
+                <.org_role_selector
+                  org_roles={@org_roles}
+                  selected_org_role_ids={@selected_org_role_ids}
                 />
                 <.site_checkboxes
                   :if={@selected_roles != ["admin"]}
@@ -965,7 +1083,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             </:empty_state>
           </.table>
 
-          <.pagination page={@page_info} path={~p"/org/team"} />
+          <.td_pagination page={@page_info} path={~p"/org/team?#{%{search: @search}}"} patch />
 
           <.td_confirm
             :if={@confirming_user}

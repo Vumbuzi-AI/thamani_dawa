@@ -2,6 +2,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawaWeb.SerialisationBalance
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -9,22 +10,16 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
     {:ok,
      socket
      |> assign(:page_title, "Manufacturer dashboard")
+     |> assign(:balance, nil)
+     |> SerialisationBalance.load_async()
      |> assign(:counts, Manufacturing.dashboard_counts(organization_id))
      |> assign(:summary, Manufacturing.dashboard_summary(organization_id))}
   end
 
-  def render(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :pipeline_max,
-        Enum.max([
-          assigns.summary.open_aggregations,
-          assigns.summary.ready_to_ship,
-          assigns.summary.shipped_this_week
-        ])
-      )
+  def handle_async(:serialisation_balance, result, socket),
+    do: {:noreply, SerialisationBalance.assign_result(socket, result)}
 
+  def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
       flash={@flash}
@@ -32,16 +27,6 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
       current_path={~p"/manufacturer"}
       crumb="Dashboard"
     >
-      <:tools>
-        <.td_button
-          id="manufacturer-view-products"
-          variant="primary"
-          label="Add product"
-          glyph="plus"
-          navigate={~p"/manufacturer/products/new"}
-        />
-      </:tools>
-
       <.td_dashboard
         id="manufacturer-dashboard"
         title="Manufacturer dashboard"
@@ -77,12 +62,23 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
           </.td_glance_cell>
           <.td_glance_cell
             id="stat-manufacturer-ssccs"
-            navigate={~p"/manufacturer/aggregations"}
+            navigate={~p"/manufacturer/inventory?tab=shippers"}
             tone="warning"
             value={phrase(@counts.ssccs, "SSCC issued", "SSCCs issued")}
-            caption="Shipper cases packed and labeled"
+            caption="Shipper case codes created"
           >
             <:icon><.td_icon name="archive" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+        </:strip>
+        <:strip id="manufacturer-balance">
+          <.td_glance_cell
+            id="stat-manufacturer-balance"
+            navigate={if(SerialisationBalance.link?(@current_scope), do: ~p"/manufacturer/billing")}
+            tone="info"
+            value={SerialisationBalance.summary(@balance)}
+            caption={SerialisationBalance.caption(@balance)}
+          >
+            <:icon><.td_icon name="barcode" class="size-[18px]" /></:icon>
           </.td_glance_cell>
         </:strip>
 
@@ -93,7 +89,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             subtitle="Latest DataMatrix issuance by batch"
           >
             <:actions>
-              <.td_button label="View products" glyph="plus" navigate={~p"/manufacturer/products"} />
+              <.td_button label="View products" navigate={~p"/manufacturer/products"} />
             </:actions>
             <table :if={@summary.recent_jobs != []} class="td-rows is-tight">
               <thead>
@@ -133,33 +129,35 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
 
           <.td_dash_card
             id="manufacturer-aggregation-pipeline"
-            title="Aggregation pipeline"
-            subtitle="Cases waiting to be packed"
+            title="Packing and shipping"
             width={340}
           >
             <.td_tick_row
-              label="Open aggregations"
-              caption="Serials grouped into SSCCs"
-              count={@summary.open_aggregations}
-              max={@pipeline_max}
+              id="pipeline-open-packing"
+              label="Open packing"
+              caption={"#{@summary.open_packing} of #{@summary.packing_total} packing jobs open or finished in 7 days"}
+              count={@summary.open_packing}
+              max={@summary.packing_total}
               tone="warning"
               navigate={~p"/manufacturer/aggregations"}
             />
             <.td_tick_row
+              id="pipeline-ready-to-ship"
               label="Ready to ship"
-              caption="SSCCs not yet on a shipment"
-              count={@summary.ready_to_ship}
-              max={@pipeline_max}
+              caption={"#{phrase(@summary.ready_pallets, "pallet", "pallets")} · #{phrase(@summary.ready_shippers, "loose shipper", "loose shippers")}, of #{@summary.unshipped_units} unshipped"}
+              count={@summary.ready_pallets + @summary.ready_shippers}
+              max={@summary.unshipped_units}
               tone="success"
-              navigate={~p"/manufacturer/shipments"}
+              navigate={~p"/manufacturer/shipments/new"}
             />
             <.td_tick_row
-              label="Shipped this week"
-              caption="Shipments sent in the last 7 days"
-              count={@summary.shipped_this_week}
-              max={@pipeline_max}
+              id="pipeline-shipped"
+              label="Shipped in last 7 days"
+              caption={"#{@summary.shipped_last_7_days} of #{@summary.dispatch_total} recently shipped or awaiting dispatch"}
+              count={@summary.shipped_last_7_days}
+              max={@summary.dispatch_total}
               tone="success"
-              navigate={~p"/manufacturer/shipments"}
+              navigate={~p"/manufacturer/shipments?shipped=7d"}
             />
           </.td_dash_card>
         </.td_dash_row>

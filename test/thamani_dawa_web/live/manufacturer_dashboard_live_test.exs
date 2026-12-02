@@ -24,7 +24,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLiveTest do
     assert has_element?(
              view,
              "#manufacturer-aggregation-pipeline .td-status-row",
-             "Open aggregations"
+             "Open packing"
            )
   end
 

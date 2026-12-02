@@ -63,6 +63,10 @@
   --color-td-selected: #E3E3E6;
   --color-td-hairline: #E3E3E6;
   --color-td-border: #E3E3E6;
+  /* Search and other filled fields need an edge that reads as a field, not a
+     page edge: the surface border above is too faint under a control fill. */
+  --color-td-field-edge: #808085;
+  --color-td-field-edge-hover: #63636A;
   --color-td-ink: #171917;
   --color-td-ink-2: #6B6E6A;
   --color-td-ink-3: #A2A5A1;
@@ -196,6 +200,10 @@
   --color-td-selected: #2B2D2C;
   --color-td-hairline: #222423;
   --color-td-border: rgba(0, 0, 0, 0);
+  /* Dark surface borders are transparent by design (cards separate by fill),
+     so fields carry their own visible edge and a lighter fill than the page. */
+  --color-td-field-edge: #7A7F7C;
+  --color-td-field-edge-hover: #999E9B;
   --color-td-ink: #ECEDEB;
   --color-td-ink-2: #9C9F9B;
   --color-td-ink-3: #676A66;

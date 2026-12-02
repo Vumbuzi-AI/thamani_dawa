@@ -14,6 +14,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.OrderFormComponent do
 
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
+  alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
 
   def update(%{gln_selected: {_field_id, party}}, socket) do
@@ -113,8 +114,17 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.OrderFormComponent do
 
     result =
       case action do
-        :new -> Distributor.create_shipment(scope.organization_id, scope.user, attrs)
-        :edit -> Distributor.update_shipment(scope.organization_id, scope.user, shipment, attrs)
+        :new ->
+          Distributor.create_shipment(
+            scope,
+            scope.organization_id,
+            scope.user,
+            attrs,
+            "distributor"
+          )
+
+        :edit ->
+          Distributor.update_shipment(scope, scope.organization_id, scope.user, shipment, attrs)
       end
 
     case result do
@@ -135,6 +145,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.OrderFormComponent do
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset, as: :shipment))}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
 
       {:error, :not_editable} ->
         {:noreply,

@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.Layouts do
   use ThamaniDawaWeb, :html
 
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
@@ -99,6 +100,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -113,6 +115,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -139,6 +142,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -146,6 +150,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def lab_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -175,6 +180,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -182,6 +188,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def pharmacy_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -246,6 +253,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -253,6 +261,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def org_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -279,6 +288,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -286,6 +296,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def platform_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -325,6 +336,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -332,6 +344,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def distributor_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -363,6 +376,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -370,6 +384,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def manufacturer_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -410,6 +425,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -438,6 +454,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
     ~H"""
     <.td_app_shell
+      table_search={@table_search}
       id="sidebar-shell"
       crumb_root={@current_picker_option && @current_picker_option.name}
       crumb={@crumb || active_nav_label(@nav_groups, @current_path, @base_path) || @section_label}
@@ -793,9 +810,27 @@ defmodule ThamaniDawaWeb.Layouts do
     nav_groups
     |> Enum.map(fn {label, items} ->
       {label,
-       Enum.filter(items, fn {_label, _icon, path} -> Portals.path_accessible?(scope, path) end)}
+       Enum.filter(items, fn {_label, _icon, path} -> nav_path_accessible?(scope, path) end)}
     end)
     |> Enum.reject(fn {_label, items} -> items == [] end)
+  end
+
+  defp nav_path_accessible?(scope, path) do
+    Portals.path_accessible?(scope, path) or role_based_nav_access?(scope, path)
+  end
+
+  defp role_based_nav_access?(%Scope{} = scope, path) do
+    cond do
+      Scope.admin?(scope) ->
+        true
+
+      Enum.empty?(scope.capabilities) and Scope.manufacturer_access?(scope) and
+          path in ["/manufacturer/products", "/manufacturer/epcis"] ->
+        true
+
+      true ->
+        false
+    end
   end
 
   defp multi_site?(%Scope{organization_id: nil}), do: false
@@ -836,9 +871,6 @@ defmodule ThamaniDawaWeb.Layouts do
     labeled_ops ++ visible_account_groups(scope, ops_groups, site)
   end
 
-  # Management (Account, org settings, TNT) only appears in the unsited
-  # admin context. Sited admins still need API keys, so that one item
-  # stays in an Account group (APIKEYS-1).
   defp visible_account_groups(%Scope{} = scope, ops_groups, site) do
     case management_groups(scope, ops_groups, site) do
       [] -> sited_admin_account_groups(scope, ops_groups)
@@ -852,7 +884,7 @@ defmodule ThamaniDawaWeb.Layouts do
         []
 
       Enum.any?(ops_groups, &match?({:distributor, _}, &1)) ->
-        [{"Account", [{"API keys", "hero-key", ~p"/distributor/api-keys"}]}]
+        [{"Account", [{"Org settings", "gear", ~p"/distributor/settings"}]}]
 
       Enum.any?(ops_groups, &match?({:manufacturer, _}, &1)) ->
         []
@@ -1006,7 +1038,6 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Account",
        [
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
-         {"API keys", "key", ~p"/manufacturer/api-keys"},
          {"Org settings", "gear", ~p"/manufacturer/settings"}
        ]}
     ]
@@ -1033,16 +1064,59 @@ defmodule ThamaniDawaWeb.Layouts do
   # the "Manage organization" context (no specific site picked), not while
   # drilled into one site's operations.
   defp management_groups(%Scope{} = scope, ops_groups, site) do
-    cond do
-      not Scope.admin?(scope) or not is_nil(site) -> []
-      Enum.any?(ops_groups, &match?({:distributor, _}, &1)) -> distributor_admin_groups()
-      Enum.any?(ops_groups, &match?({:manufacturer, _}, &1)) -> manufacturer_admin_groups()
-      true -> org_management_groups()
+    if is_nil(site) do
+      groups =
+        cond do
+          Enum.any?(ops_groups, &match?({:distributor, _}, &1)) -> distributor_admin_groups()
+          Enum.any?(ops_groups, &match?({:manufacturer, _}, &1)) -> manufacturer_admin_groups()
+          true -> org_management_groups(scope)
+        end
+
+      filter_nav_groups(groups, scope)
+    else
+      []
     end
   end
 
+  defp filter_nav_groups(groups, scope) do
+    groups
+    |> Enum.map(fn {label, items} ->
+      {label, Enum.filter(items, &nav_allowed?(scope, &1))}
+    end)
+    |> Enum.reject(fn {_label, items} -> items == [] end)
+  end
+
+  defp nav_allowed?(scope, {_label, _icon, "/org/roles"}) do
+    Scope.admin?(scope) and Authorization.can?(scope, :org_roles_manage)
+  end
+
+  defp nav_allowed?(scope, {_label, _icon, path}) do
+    case nav_capability(path) do
+      nil -> true
+      capability -> Authorization.can?(scope, capability)
+    end
+  end
+
+  defp nav_capability("/org/team"), do: :org_team_view
+  defp nav_capability("/org/mobile-users"), do: :org_team_manage
+  defp nav_capability("/org/sites"), do: :org_settings
+  defp nav_capability("/org/epcis"), do: :integrations_view
+  defp nav_capability("/org/settings"), do: :integrations_manage
+  defp nav_capability("/distributor/mobile-users"), do: :org_team_manage
+  defp nav_capability("/distributor/billing"), do: :dist_billing
+  defp nav_capability("/distributor/epcis"), do: :integrations_view
+  defp nav_capability("/distributor/settings"), do: :integrations_manage
+  defp nav_capability("/manufacturer/mobile-users"), do: :org_team_manage
+  defp nav_capability("/manufacturer/settings"), do: :integrations_manage
+  defp nav_capability(_path), do: nil
+
   defp manufacturer_admin_groups do
     [
+      {"People",
+       [
+         {"Team", "hero-user-group", ~p"/org/team"},
+         {"Roles", "hero-shield-check", ~p"/org/roles"}
+       ]},
       {"Reference data",
        [
          {"Sites", "buildings", ~p"/org/sites"}
@@ -1052,14 +1126,18 @@ defmodule ThamaniDawaWeb.Layouts do
 
   defp distributor_admin_groups do
     [
+      {"People",
+       [
+         {"Team", "hero-user-group", ~p"/org/team"},
+         {"Roles", "hero-shield-check", ~p"/org/roles"},
+         {"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}
+       ]},
       {"Reference data",
        [
-         {"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"},
          {"Sites", "buildings", ~p"/org/sites"}
        ]},
       {"Account",
        [
-         {"Billing", "credit-card", ~p"/distributor/billing"},
          {"API keys", "key", ~p"/distributor/api-keys"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
          {"Org settings", "gear", ~p"/distributor/settings"}
@@ -1067,7 +1145,14 @@ defmodule ThamaniDawaWeb.Layouts do
     ]
   end
 
-  defp org_management_groups do
+  # One GS1 balance per organization, so it sits here and in no site menu.
+  defp balance_items(scope) do
+    if Portals.distributor_organization?(scope) or Portals.manufacturer_organization?(scope),
+      do: [{"Serial balance", "credit-card", ~p"/org/billing"}],
+      else: []
+  end
+
+  defp org_management_groups(scope) do
     [
       {"Organization",
        [
@@ -1075,14 +1160,16 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Products", "hero-cube", ~p"/org/products"},
          {"Suppliers", "hero-truck", ~p"/org/suppliers"},
          {"Team", "hero-user-group", ~p"/org/team"},
+         {"Roles", "hero-shield-check", ~p"/org/roles"},
          {"Mobile users", "hero-device-phone-mobile", ~p"/org/mobile-users"}
        ]},
       {"Account",
-       [
-         {"API keys", "hero-key", ~p"/org/api-keys"},
-         {"TNT reporting", "broadcast", ~p"/org/epcis"},
-         {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
-       ]}
+       balance_items(scope) ++
+         [
+           {"API keys", "hero-key", ~p"/org/api-keys"},
+           {"TNT reporting", "broadcast", ~p"/org/epcis"},
+           {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
+         ]}
     ]
   end
 
@@ -1100,7 +1187,13 @@ defmodule ThamaniDawaWeb.Layouts do
       ThamaniDawa.Requisitions.count_pending(scope.organization_id)
     end)
     |> maybe_badge(paths, ~p"/distributor/orders", fn ->
-      ThamaniDawa.Distributor.status_counts(scope.organization_id) |> Map.get("submitted", 0)
+      Map.get(ThamaniDawa.Distributor.status_counts(scope.organization_id), "submitted", 0)
+    end)
+    |> maybe_badge(paths, ~p"/distributor/receiving", fn ->
+      incoming_shipments_count(scope)
+    end)
+    |> maybe_badge(paths, ~p"/org/receiving", fn ->
+      incoming_shipments_count(scope)
     end)
   end
 
@@ -1114,6 +1207,20 @@ defmodule ThamaniDawaWeb.Layouts do
   defp maybe_badge(badges, paths, path, fun) do
     if path in paths, do: Map.put(badges, path, fun.()), else: badges
   end
+
+  def incoming_shipments(%Scope{} = scope, site_id) do
+    ThamaniDawa.Manufacturing.list_incoming_shipments(scope, site_id: site_id)
+  end
+
+  def incoming_shipments(_scope, _site_id), do: []
+
+  defp incoming_shipments_count(%Scope{} = scope) do
+    scope
+    |> incoming_shipments(scope.current_site_id)
+    |> length()
+  end
+
+  defp incoming_shipments_count(_scope), do: 0
 
   # Site picker options: the organization (admins only) plus the sites
   # this scope is allowed to be stationed at — assigned sites whose
@@ -1297,9 +1404,13 @@ defmodule ThamaniDawaWeb.Layouts do
 
   defp active_nav_label(nav_groups, current_path, base_path) do
     Enum.find_value(nav_groups, fn {_group, items} ->
-      Enum.find_value(items, fn {label, _icon, path} ->
-        if nav_active?(path, current_path, base_path), do: label
-      end)
+      active_item_label(items, current_path, base_path)
+    end)
+  end
+
+  defp active_item_label(items, current_path, base_path) do
+    Enum.find_value(items, fn {label, _icon, path} ->
+      if nav_active?(path, current_path, base_path), do: label
     end)
   end
 

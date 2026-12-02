@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.DistributorCaseLive do
 
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Products
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -42,14 +43,15 @@ defmodule ThamaniDawaWeb.DistributorCaseLive do
   def handle_event("remove_shipper", %{"batch_id" => batch_id, "row_id" => row_id}, socket) do
     batch_id = parse_quantity(batch_id)
     row_id = parse_quantity(row_id)
-    rows = Map.get(socket.assigns.allocations, batch_id, []) |> Enum.reject(&(&1.id == row_id))
+    rows = Enum.reject(Map.get(socket.assigns.allocations, batch_id, []), &(&1.id == row_id))
     {:noreply, assign(socket, :allocations, Map.put(socket.assigns.allocations, batch_id, rows))}
   end
 
   def handle_event("break_case", params, socket) do
+    scope = socket.assigns.current_scope
     lines = socket.assigns.lines
     allocations = allocations_from_params(params, socket.assigns.allocations)
-    user_id = socket.assigns.current_scope.user.id
+    user_id = scope.user.id
 
     line_plans =
       Enum.map(lines, fn line ->
@@ -57,7 +59,8 @@ defmodule ThamaniDawaWeb.DistributorCaseLive do
       end)
 
     with :ok <- validate_allocations(lines, allocations),
-         {:ok, results} <- Batches.break_logistic_unit(socket.assigns.unit, line_plans, user_id) do
+         {:ok, results} <-
+           Batches.break_logistic_unit(scope, socket.assigns.unit, line_plans, user_id) do
       children = Enum.flat_map(results, & &1.children)
       organization_id = socket.assigns.current_scope.organization_id
       unit = Batches.get_logistic_unit!(organization_id, socket.assigns.unit.id)
@@ -69,6 +72,9 @@ defmodule ThamaniDawaWeb.DistributorCaseLive do
        |> assign(:minted, Enum.map(children, &minted_summary/1))
        |> put_flash(:info, minted_flash(length(children)))}
     else
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
       {:error, reason} ->
         {:noreply,
          socket
@@ -87,23 +93,24 @@ defmodule ThamaniDawaWeb.DistributorCaseLive do
     case Map.get(params, "allocations") do
       allocations when is_map(allocations) ->
         Map.new(allocations, fn {batch_id, rows} ->
-          parsed_rows =
-            rows
-            |> Enum.map(fn {row_id, attrs} ->
-              %{
-                id: parse_quantity(row_id),
-                quantity: Map.get(attrs, "quantity", ""),
-                serials: List.wrap(Map.get(attrs, "serials", []))
-              }
-            end)
-            |> Enum.sort_by(& &1.id)
-
-          {parse_quantity(batch_id), parsed_rows}
+          {parse_quantity(batch_id), parsed_allocation_rows(rows)}
         end)
 
       _other ->
         fallback
     end
+  end
+
+  defp parsed_allocation_rows(rows) do
+    rows
+    |> Enum.map(fn {row_id, attrs} ->
+      %{
+        id: parse_quantity(row_id),
+        quantity: Map.get(attrs, "quantity", ""),
+        serials: List.wrap(Map.get(attrs, "serials", []))
+      }
+    end)
+    |> Enum.sort_by(& &1.id)
   end
 
   defp allocation_groups(rows) do

@@ -148,11 +148,18 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
 
   # Lists batches at distribution (warehouse) sites for requisition fulfillment
   defp list_warehouse_batches_for_product(organization_id, product_id) do
-    Batches.list_batches_for_product(organization_id, product_id)
-    |> Enum.filter(fn batch ->
-      batch.site && ThamaniDawa.Sites.Site.distribution?(batch.site) &&
-        batch.remaining_quantity > 0
-    end)
+    org_batches =
+      Batches.list_undispatched_batches_for_product(organization_id, product_id)
+
+    site_batches =
+      organization_id
+      |> Batches.list_batches_for_product(product_id)
+      |> Enum.filter(fn batch ->
+        batch.site && ThamaniDawa.Sites.Site.distribution?(batch.site) &&
+          batch.remaining_quantity > 0
+      end)
+
+    org_batches ++ site_batches
   end
 
   defp apply_index(socket) do
@@ -487,23 +494,23 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
 
   def render(assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path="/org/requisitions">
-      <:search>
-        <form id="requisition-search" phx-change="search" phx-submit="search" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@filters["search"]}
-            placeholder="Search by reference"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
+    <Layouts.org_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path="/org/requisitions"
+    >
       <.td_list_page
         title="Requisitions"
         subtitle="Stock requests raised by your sites, awaiting review or fulfillment."
       >
         <:filters>
+          <.td_table_search
+            id="requisition-search"
+            value={@filters["search"]}
+            placeholder="Search by reference"
+            debounce="200"
+          />
           <.td_filter_menu
             id="requisitions"
             field="status"

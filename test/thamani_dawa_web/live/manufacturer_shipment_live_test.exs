@@ -1,18 +1,93 @@
 defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
-  use ThamaniDawaWeb.ConnCase, async: true
+  use ThamaniDawaWeb.ConnCase, async: false
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
+  import ThamaniDawa.AccountsFixtures
   import ThamaniDawa.DistributorFixtures
   import ThamaniDawa.ManufacturerFixtures
+  import ThamaniDawa.OrganizationsFixtures
 
-  alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Authorization.UserOrgRole
+  alias ThamaniDawa.Distributor.Shipment, as: LegacyShipment
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Epcis.Urn
   alias ThamaniDawa.GS1.MemberApiStub
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Organizations
+  alias ThamaniDawa.Repo
+
+  defp portal_organization_fixture(models) do
+    organization = organization_fixture(operating_models: models)
+    {:ok, _prefix} = Organizations.add_gs1_prefix(organization, %{prefix: "0614141"})
+    organization
+  end
+
+  defp assign_preset(user, preset) do
+    organization = Organizations.get_organization!(user.organization_id)
+    role = find_or_create_preset_role(organization.id, preset, organization.operating_models)
+
+    Repo.delete_all(from assignment in UserOrgRole, where: assignment.user_id == ^user.id)
+
+    %UserOrgRole{}
+    |> UserOrgRole.changeset(%{user_id: user.id, org_role_id: role.id})
+    |> Ecto.Changeset.put_change(:organization_id, user.organization_id)
+    |> Repo.insert!()
+
+    user
+  end
+
+  defp create_draft(organization, user, origin, destination, selections, order_number) do
+    {:ok, shipment} =
+      Manufacturing.create_shipment(
+        organization.id,
+        user,
+        %{
+          "origin_gln" => origin.gln,
+          "destination_gln" => destination.gln,
+          "order_number" => order_number
+        },
+        selections
+      )
+
+    shipment
+  end
+
+  defp linked_shipper(organization, batch) do
+    shipper = pallet_ready_shipper_fixture(organization.id, batch: batch.batch_no)
+
+    {:ok, _batch} = Manufacturing.add_batch_to_sscc(organization.id, shipper.id, batch.id)
+
+    {:ok, _serial} =
+      Manufacturing.create_manual_serial(organization.id, batch, shipper, %{
+        "serial" => "SER-#{System.unique_integer([:positive])}"
+      })
+
+    shipper
+  end
+
+  defp select_destination(view, gln) do
+    view
+    |> element("#destination-gln-search-input")
+    |> render_keyup(%{"value" => gln})
+
+    render_async(view)
+
+    view
+    |> element("#destination-gln-search-option-#{gln}")
+    |> render_click()
+  end
+
+  defp dispatch_from_builder(view, gln) do
+    view |> element("#confirm-dispatch") |> render_click()
+
+    view
+    |> form("#consignment-dispatch-form", %{"shipment" => %{"destination_gln" => gln}})
+    |> render_submit()
+  end
 
   test "the shipments list filters by the shared status and date chips", %{conn: conn} do
-    organization = manufacturer_organization_fixture()
+    organization = portal_organization_fixture([:manufacturer])
     origin = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
 
@@ -49,278 +124,386 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     )
   end
 
-  test "refresh reloads shipments created after the page was loaded", %{conn: conn} do
-    organization = manufacturer_organization_fixture()
+  test "refresh reloads an Engine 1 shipment created after the page was loaded", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
     origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
-    warehouse = warehouse_fixture(organization.id)
-    destination = destination_fixture(organization.id)
+    shipper = pallet_ready_shipper_fixture(organization.id)
     order_number = "PO-REFRESH-#{System.unique_integer([:positive])}"
 
     {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments")
 
-    {:ok, shipment} =
-      Distributor.create_shipment(
-        organization.id,
+    shipment =
+      create_draft(
+        organization,
         user,
-        %{
-          "order_number" => order_number,
-          "origin_gln" => warehouse.gln,
-          "destination_gln" => destination.gln
-        },
-        "manufacturer"
+        origin,
+        destination,
+        [{:shipper, shipper.id}],
+        order_number
       )
 
-    refute has_element?(view, "#shipment-d-#{shipment.id}-order")
+    refute has_element?(view, "#shipment-m-#{shipment.id}-order")
 
     html = view |> element("#refresh-manufacturer-shipments") |> render_click()
 
-    assert has_element?(view, "#shipment-d-#{shipment.id}-order", order_number)
+    assert has_element?(view, "#shipment-m-#{shipment.id}-order", order_number)
     assert html =~ "Shipments refreshed."
   end
 
-  test "creates and dispatches a manufacturer shipment with a manufacturer EPCIS event", %{
+  test "a pallet is dispatched directly from the builder and emits the shipping event", %{
     conn: conn
   } do
-    organization = manufacturer_organization_fixture()
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
     origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
-    destination = manufacturing_site_fixture(organization.id)
-
-    conn = log_in_user(conn, user)
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/shipments")
-
-    assert has_element?(
-             view,
-             "#create-manufacturer-shipment-from-ssccs[href='/manufacturer/shipments/create']"
-           )
-
-    assert has_element?(view, "#create-manufacturer-shipment-from-ssccs", "New shipment")
-    refute has_element?(view, "#new-manufacturer-shipment")
-
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/shipments/new")
-    assert has_element?(view, "#manufacturer-shipment-form")
-    refute has_element?(view, "#manufacturer-shipment-ssccs")
-
-    # Use the "one of your sites" destination so the GLN is a real select
-    # field rather than the hidden input owned by the GLN picker.
-    view |> element("#manufacturer-shipment-transfer") |> render_click()
-
-    view
-    |> form("#manufacturer-shipment-form", %{
-      "shipment" => %{
-        "order_number" => "MO-1001",
-        "origin_gln" => origin.gln,
-        "destination_gln" => destination.gln
-      }
-    })
-    |> render_submit()
-
-    [shipment] =
-      Distributor.list_shipments(organization.id, %{participant_tier: "manufacturer"}).entries
-
-    assert shipment.status == "draft"
-    assert shipment.shippers == []
-    assert shipment.participant_tier == "manufacturer"
-    assert_redirect(view, ~p"/manufacturer/shipments/#{shipment.id}")
-
-    mobile_user = mobile_user_fixture(organization.id, %{"site_id" => origin.id})
-    batch = received_unit_fixture(organization.id, origin.id, user.id)
-    prepay_allowance_fixture(organization.id, user)
-    {:ok, _shipment} = Distributor.select_shipment(mobile_user, shipment.id)
-    {:ok, shipper} = Distributor.create_shipper(mobile_user, shipment.id, %{})
-
-    {:ok, _item} =
-      Distributor.scan_item(mobile_user, shipper.id, %{
-        "raw_data_matrix" => data_matrix_for(batch)
-      })
-
-    {:ok, _shipment} = Distributor.submit_shipment(mobile_user, shipment.id)
-
-    {:ok, show, _html} = live(conn, ~p"/manufacturer/shipments/#{shipment.id}")
-    assert has_element?(show, "#approve-manufacturer-shipment")
-    show |> element("#approve-manufacturer-shipment") |> render_click()
-
-    shipment = Distributor.get_shipment!(organization.id, shipment.id)
-    assert shipment.status == "approved"
-    refute has_element?(show, "#approve-manufacturer-shipment")
-
-    event = Enum.find(Outbox.list_events(organization.id), &(&1.event_type == "shipping"))
-    assert event.participant_tier == "manufacturer"
-    assert event.source_type == "shipment"
-    assert event.source_id == shipment.id
-    assert event.payload["bizStep"] == "shipping"
-    assert length(event.payload["epcList"]) == 1
-    assert [%{"bizTransaction" => transaction}] = event.payload["bizTransactionList"]
-    assert transaction =~ "MO-1001"
-  end
-
-  test "creates a shipment from packed SSCCs and sends EPCIS shipping on dispatch", %{
-    conn: conn
-  } do
-    organization = manufacturer_organization_fixture()
-    origin = manufacturing_site_fixture(organization.id)
-    destination = manufacturing_site_fixture(manufacturer_organization_fixture().id)
-    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
-
-    MemberApiStub.add_glns([
-      %{
-        "gln" => destination.gln,
-        "description" => "Test Licensee",
-        "address" => destination.address || "Nairobi, Kenya",
-        "location" => "Nairobi",
-        "status" => "active",
-        "company" => destination.name
-      }
-    ])
-
-    shipper = pallet_ready_shipper_fixture(organization.id, order_number: "PO-88")
-    {:ok, pallet} = Manufacturing.create_pallet_from_shippers(organization.id, [shipper.id])
-
-    {:ok, loose} =
-      Manufacturing.create_manual_sscc(organization.id, nil, %{
-        "code" => "006141411234567890",
-        "gtin" => "06141410000022",
-        "from_gln" => origin.gln,
-        "from_company_name" => "Factory",
-        "from_address" => "12 Industrial Road, Nairobi",
-        "to_gln" => destination.gln,
-        "to_company_name" => "Warehouse",
-        "to_address" => "8 Port Road, Mombasa",
-        "status" => "completed",
-        "count_of_trade_items" => 2
-      })
-
     product = manufacturer_product_fixture(organization.id)
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
+    shipper = linked_shipper(organization, batch)
+    pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-PALLET")
 
-    batch =
-      manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
 
-    {:ok, _linked} = Manufacturing.add_batch_to_sscc(organization.id, shipper.id, batch.id)
+    assert has_element?(view, "#manufacturer-consignment-form")
+    assert has_element?(view, "#save-draft[form='manufacturer-consignment-form']")
+    assert has_element?(view, "#consignment-stock")
+    assert has_element?(view, "#stock-tab-pallets")
+    assert has_element?(view, "#stock-tab-shippers")
+    assert has_element?(view, "#consignment-batch-form")
+    assert has_element?(view, "#consignment-summary")
+    refute has_element?(view, "#consignment-submit")
 
-    for index <- 1..4 do
-      {:ok, _serial} =
-        Manufacturing.create_manual_serial(organization.id, batch, shipper, %{
-          "serial" => "SN-#{index}"
-        })
-    end
+    view |> element("#add-stock-pallet-#{pallet.id}") |> render_click()
+    assert has_element?(view, "#consignment-selected", pallet.code)
 
-    conn = log_in_user(conn, user)
+    select_destination(view, destination.gln)
+    assert has_element?(view, "#destination-resolution", "Own site")
+    refute has_element?(view, "#confirm-dispatch[disabled]")
 
-    {:ok, list, _html} = live(conn, ~p"/manufacturer/shipments")
-
-    assert has_element?(
-             list,
-             "#create-manufacturer-shipment-from-ssccs[href='/manufacturer/shipments/create']"
-           )
-
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/shipments/create")
-    assert has_element?(view, "#create-manufacturer-shipment")
-    assert has_element?(view, "#manufacturer-shipment-ssccs")
-    assert has_element?(view, "#destination-gln-search-input")
-    refute has_element?(view, "#manufacturer-shipments")
-
-    assert has_element?(view, "#manufacturer-shipment-ssccs", "LOT-A")
-    assert has_element?(view, "#manufacturer-shipment-ssccs", "SSCC #{shipper.code}")
-    assert has_element?(view, "#manufacturer-shipment-ssccs", "PO-88")
-    assert has_element?(view, "#manufacturer-shipment-ssccs", "Warehouse")
-    assert has_element?(view, "#manufacturer-shipment-ssccs", "Standalone")
-
-    view
-    |> element("#destination-gln-search-input")
-    |> render_keyup(%{"value" => destination.gln})
-
-    render_async(view)
-
-    assert has_element?(view, "#destination-gln-search-option-#{destination.gln}")
-
-    view
-    |> element("#destination-gln-search-option-#{destination.gln}")
-    |> render_click()
-
-    view
-    |> form("#manufacturer-shipment-form", %{
-      "shipment" => %{
-        "order_number" => "PO-88",
-        "sscc_ids" => [to_string(shipper.id), to_string(loose.id)]
-      }
-    })
-    |> render_submit()
+    dispatch_from_builder(view, destination.gln)
 
     [shipment] = Manufacturing.list_shipments(organization.id)
-    assert shipment.status == "draft"
+    assert shipment.status == "approved"
+    assert Enum.map(shipment.shipper_ssccs, & &1.id) == [shipper.id]
+    assert_redirect(view, ~p"/manufacturer/shipments/#{shipment.id}")
 
-    assert Enum.sort(Enum.map(shipment.shipper_ssccs, & &1.id)) ==
-             Enum.sort([shipper.id, loose.id])
-
-    assert_redirect(view, ~p"/manufacturer/shipments/packed/#{shipment.id}")
-    refute Enum.any?(Outbox.list_events(organization.id), &(&1.event_type == "shipping"))
-
-    {:ok, show, _html} = live(conn, ~p"/manufacturer/shipments/packed/#{shipment.id}")
-
-    assert has_element?(show, ".td-page-header", shipment.reference)
-    assert has_element?(show, ".td-page-header", "Last updated")
-    refute has_element?(show, "#packed-shipment-summary")
-    assert has_element?(show, "#packed-shipment-origin", shipment.origin_company)
-    assert has_element?(show, "#packed-shipment-origin", shipment.origin_address || "—")
-    assert has_element?(show, "#packed-shipment-destination", shipment.destination_company)
-    assert has_element?(show, "#packed-shipment-destination", shipment.destination_address || "—")
-    assert has_element?(show, "#packed-shipment-lifecycle", "Units packed and verified")
-    assert has_element?(show, "#packed-shipment-packing")
-    assert has_element?(show, "#shipment-pallets-table")
-    assert has_element?(show, "#shipment-pallets-table thead th", "Pallet")
-    assert has_element?(show, "#shipment-pallet-#{pallet.id}", pallet.code)
-    assert has_element?(show, "#shipment-pallet-#{pallet.id}", shipper.code)
-    assert has_element?(show, "#shipment-pallet-#{pallet.id}", "View")
-
-    assert has_element?(show, "#shipment-shippers-table")
-    assert has_element?(show, "#shipment-sscc-#{shipper.id}", shipper.code)
-
-    assert has_element?(
-             show,
-             "#shipment-sscc-id-#{shipper.id}-peek .printable-sscc-label",
-             "From Address"
-           )
-
-    assert has_element?(show, "#shipment-sscc-#{shipper.id}", pallet.code)
-    assert has_element?(show, "#shipment-sscc-#{shipper.id}", "LOT-A")
-
-    assert has_element?(
-             show,
-             "#shipment-sscc-#{shipper.id}",
-             Date.to_iso8601(shipper.production_date)
-           )
-
-    assert has_element?(show, "#expand-sscc-#{shipper.id}", "4 serials")
-    assert has_element?(show, "#shipment-sscc-#{loose.id}", loose.code)
-    assert has_element?(show, "#shipment-sscc-#{loose.id}", "Standalone")
-    assert has_element?(show, "#expand-sscc-#{loose.id}", "0 serials")
-
-    show |> element("#expand-sscc-#{shipper.id}") |> render_click()
-
-    assert has_element?(show, "#shipper-serials-#{shipper.id}", "4 serials")
-    assert has_element?(show, "#shipper-serials-#{shipper.id}", "SN-1")
-
-    show |> element("#expand-sscc-#{loose.id}") |> render_click()
-
-    assert has_element?(show, "#shipper-serials-#{loose.id}", "No serials recorded")
-    refute has_element?(show, "#packed-items-table")
-    refute has_element?(show, "#packed-shipment-table")
-    refute has_element?(show, "#packed-shipment-epcis")
-
-    show |> element("#dispatch-shipment") |> render_click()
-    show |> element("#confirm-dispatch") |> render_click()
-
-    assert Manufacturing.get_shipment!(organization.id, shipment.id).status == "approved"
-
-    event = Enum.find(Outbox.list_events(organization.id), &(&1.event_type == "shipping"))
+    [event] = Enum.filter(Outbox.list_events(organization.id), &(&1.event_type == "shipping"))
     assert event.source_type == "manufacturer_shipment"
     assert event.source_id == shipment.id
-    assert {:ok, pallet_epc} = Urn.sscc(pallet.code, 7)
-    assert {:ok, loose_epc} = Urn.sscc(loose.code, 7)
-    assert Enum.sort(event.payload["epcList"]) == Enum.sort([pallet_epc, loose_epc])
+    assert event.payload["bizStep"] == "shipping"
+    assert event.payload["bizTransactionList"] != []
 
-    assert has_element?(show, "#packed-shipment-lifecycle", user.name)
-    refute has_element?(show, "#packed-shipment-epcis")
+    assert [
+             %{"type" => "owning_party", "source" => source_owner},
+             %{"type" => "location", "source" => source_location}
+           ] = event.payload["sourceList"]
+
+    assert source_owner == source_location
+
+    assert [
+             %{"type" => "owning_party", "destination" => destination_owner},
+             %{"type" => "location", "destination" => destination_location}
+           ] = event.payload["destinationList"]
+
+    assert destination_owner == destination_location
+
+    assert {:ok, pallet_epc} = Urn.sscc(pallet.code, 7)
+    assert event.payload["epcList"] == [pallet_epc]
+  end
+
+  test "scanning a pallet SSCC adds the whole pallet", %{conn: conn} do
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+    product = manufacturer_product_fixture(organization.id)
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
+    shipper = linked_shipper(organization, batch)
+    pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-SCAN")
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
+
+    view
+    |> form("#manufacturer-consignment-scan-form", %{"scan" => %{"code" => pallet.code}})
+    |> render_submit()
+
+    assert has_element?(view, "#consignment-scan-notice", pallet.code)
+    assert has_element?(view, "#consignment-selected", pallet.code)
+    assert has_element?(view, "#consignment-summary", "LOT-A")
+    assert has_element?(view, "#consignment-selection", "1 pallets · 0 shippers")
+  end
+
+  test "scanning a palletised shipper offers the whole pallet instead", %{conn: conn} do
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+    shipper = pallet_ready_shipper_fixture(organization.id)
+    pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-NESTED")
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
+
+    view
+    |> form("#manufacturer-consignment-scan-form", %{"scan" => %{"code" => shipper.code}})
+    |> render_submit()
+
+    assert has_element?(view, "#consignment-add-pallet-#{pallet.id}")
+    refute has_element?(view, "#consignment-selected", shipper.code)
+
+    view |> element("#consignment-add-pallet-#{pallet.id}") |> render_click()
+
+    assert has_element?(view, "#consignment-selected", pallet.code)
+  end
+
+  test "adding a batch lists mixed pallets as conflicts without adding them", %{conn: conn} do
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+
+    product = manufacturer_product_fixture(organization.id)
+    batch_a = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
+    batch_b = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-B"})
+
+    a1 = linked_shipper(organization, batch_a)
+    a2 = linked_shipper(organization, batch_a)
+    a3 = linked_shipper(organization, batch_a)
+    free = linked_shipper(organization, batch_a)
+    other = linked_shipper(organization, batch_b)
+
+    same_batch_pallet = pallet_from_shippers_fixture(organization.id, user, [a1, a2], "PO-SAME")
+    mixed_pallet = pallet_from_shippers_fixture(organization.id, user, [a3, other], "PO-MIXED")
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
+
+    view
+    |> form("#consignment-batch-form", %{"shipment" => %{"batch_id" => batch_a.id}})
+    |> render_submit()
+
+    assert has_element?(view, "#consignment-batch-feedback")
+    assert has_element?(view, "#consignment-selected", free.code)
+    assert has_element?(view, "#consignment-selected", same_batch_pallet.code)
+    assert has_element?(view, "#batch-conflict-#{mixed_pallet.id}")
+    refute has_element?(view, "#consignment-selected", mixed_pallet.code)
+
+    select_destination(view, destination.gln)
+    dispatch_from_builder(view, destination.gln)
+
+    [shipment] = Manufacturing.list_shipments(organization.id)
+
+    assert Enum.sort(Enum.map(shipment.shipper_ssccs, & &1.id)) ==
+             Enum.sort([a1.id, a2.id, free.id])
+  end
+
+  test "an unresolved destination disables dispatch", %{conn: conn} do
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+    shipper = pallet_ready_shipper_fixture(organization.id)
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
+
+    view |> element("#stock-tab-shippers") |> render_click()
+    view |> element("#add-stock-shipper-#{shipper.id}") |> render_click()
+
+    assert has_element?(view, "#destination-resolution", "Destination not resolved")
+    assert has_element?(view, "#confirm-dispatch[disabled]")
+    assert Manufacturing.list_shipments(organization.id) == []
+  end
+
+  test "dispatch is denied server-side without the dispatch capability", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+
+    user =
+      organization.id
+      |> then(&manufacturer_user_fixture(%{organization_id: &1, site_id: origin.id}))
+      |> assign_preset(:production_supervisor)
+
+    shipper = pallet_ready_shipper_fixture(organization.id)
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
+
+    view |> element("#stock-tab-shippers") |> render_click()
+    view |> element("#add-stock-shipper-#{shipper.id}") |> render_click()
+    select_destination(view, destination.gln)
+
+    html = view |> element("#confirm-dispatch") |> render_click()
+
+    assert html =~ "You do not have permission for that action."
+    assert Manufacturing.list_shipments(organization.id) == []
+  end
+
+  test "cancelling a draft releases its shipper for a new draft", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+    shipper = pallet_ready_shipper_fixture(organization.id)
+
+    shipment =
+      create_draft(
+        organization,
+        user,
+        origin,
+        destination,
+        [{:shipper, shipper.id}],
+        "PO-CANCEL"
+      )
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/#{shipment.id}")
+
+    assert has_element?(view, "#shipment-status", "Draft")
+    view |> element("#cancel-shipment") |> render_click()
+    assert has_element?(view, "#shipment-status", "Cancelled")
+    refute has_element?(view, "#dispatch-shipment")
+
+    reused =
+      create_draft(
+        organization,
+        user,
+        origin,
+        destination,
+        [{:shipper, shipper.id}],
+        "PO-REUSE"
+      )
+
+    assert reused.id != shipment.id
+  end
+
+  test "a legacy Engine 2 manufacturer shipment stays readable but read-only", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+
+    shipment =
+      %LegacyShipment{
+        organization_id: organization.id,
+        created_by_id: user.id,
+        reference: "LEGACY-#{System.unique_integer([:positive])}",
+        participant_tier: "manufacturer",
+        status: "submitted"
+      }
+      |> LegacyShipment.changeset(%{
+        "order_number" => "PO-LEGACY",
+        "origin_gln" => origin.gln,
+        "destination_gln" => destination.gln
+      })
+      |> Repo.insert!()
+
+    {:ok, view, _html} =
+      live(log_in_user(conn, user), ~p"/manufacturer/shipments/legacy/#{shipment.id}")
+
+    assert has_element?(view, "#legacy-shipment-note")
+    refute has_element?(view, "#approve-manufacturer-shipment")
+    assert has_element?(view, ".td-idh", "Ready to dispatch")
+  end
+
+  test "create and packed routes redirect or resolve to the Engine 1 pages", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+    shipper = pallet_ready_shipper_fixture(organization.id)
+
+    shipment =
+      create_draft(
+        organization,
+        user,
+        origin,
+        destination,
+        [{:shipper, shipper.id}],
+        "PO-ROUTES"
+      )
+
+    conn = log_in_user(conn, user)
+
+    assert {:error, {:live_redirect, %{to: "/manufacturer/shipments/new"}}} =
+             live(conn, ~p"/manufacturer/shipments/create")
+
+    {:ok, packed_view, _html} = live(conn, ~p"/manufacturer/shipments/packed/#{shipment.id}")
+    assert has_element?(packed_view, "#shipment-status", "Draft")
+
+    {:ok, show_view, _html} = live(conn, ~p"/manufacturer/shipments/#{shipment.id}")
+    assert has_element?(show_view, "#shipment-status", "Draft")
+
+    {:ok, note_view, _html} =
+      live(conn, ~p"/manufacturer/shipments/#{shipment.id}/delivery-note")
+
+    assert has_element?(note_view, "#manufacturer-delivery-note-page")
+  end
+
+  test "the receiving page lists incoming shipments and refreshes on dispatch", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer, :distributor])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+
+    manufacturer =
+      manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+
+    receiver =
+      distributor_user_fixture(%{organization_id: organization.id, site_id: destination.id})
+
+    shipper = pallet_ready_shipper_fixture(organization.id)
+
+    shipment =
+      create_draft(
+        organization,
+        manufacturer,
+        origin,
+        destination,
+        [{:shipper, shipper.id}],
+        "PO-INCOMING"
+      )
+
+    {:ok, view, _html} = live(log_in_user(conn, receiver), ~p"/distributor/receiving")
+
+    assert has_element?(view, "#incoming-manufacturer-shipments")
+    assert has_element?(view, "#incoming-shipment-count", "Incoming: 0")
+    refute has_element?(view, "#incoming-shipment-#{shipment.id}")
+
+    {:ok, _approved} =
+      Manufacturing.approve_shipment(organization.id, manufacturer, shipment.id)
+
+    assert has_element?(view, "#incoming-shipment-#{shipment.id}")
+    assert has_element?(view, "#incoming-shipment-count", "Incoming: 1")
+
+    view |> element("#refresh-incoming") |> render_click()
+
+    assert has_element?(view, "#incoming-shipment-#{shipment.id}", shipment.reference)
+
+    {:ok, receipt_view, _html} =
+      view
+      |> element("#receive-consignment-#{shipment.id}")
+      |> render_click()
+      |> follow_redirect(
+        log_in_user(conn, receiver),
+        ~p"/distributor/receiving/#{receipt_id(organization.id, shipment.id)}?return_to=%2Fdistributor%2Freceiving"
+      )
+
+    assert has_element?(receipt_view, "#goods-receipt-items", "LOT-A")
+  end
+
+  defp receipt_id(organization_id, shipment_id) do
+    ThamaniDawa.Repo.get_by!(ThamaniDawa.GoodsReceipts.GoodsReceipt,
+      organization_id: organization_id,
+      manufacturer_shipment_id: shipment_id
+    ).id
   end
 end

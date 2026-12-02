@@ -1,0 +1,19 @@
+meta {
+  name: Serialisation balance
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{base_url}}/api/v1/distributor/balance
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  The GS1 Kenya serialisation balance read live with the organization's member API key, as on the web's billing page. `balance` is null when GS1 can't be read; `error.code` is `unconfigured`, `unauthorized`, `forbidden` or `unavailable`. Needs `dist.billing` (admins have it). Changing the plan stays on GS1 Kenya.
+}

@@ -82,10 +82,10 @@ defmodule ThamaniDawaWeb.Portals do
 
   defp site_default_path(%Scope{} = scope, site) do
     cond do
-      Site.distribution?(site) and portal_access?(scope, :distributor) -> @distributor_root
-      Site.manufacturer?(site) and portal_access?(scope, :manufacturer) -> @manufacturer_root
-      Site.pharmacy?(site) and portal_access?(scope, :pharmacy) -> @pharmacy_root
-      Site.lab?(site) and portal_access?(scope, :lab) -> @lab_root
+      site_portal_path?(scope, site, :distributor) -> @distributor_root
+      site_portal_path?(scope, site, :manufacturer) -> @manufacturer_root
+      site_portal_path?(scope, site, :pharmacy) -> @pharmacy_root
+      site_portal_path?(scope, site, :lab) -> @lab_root
       Scope.admin?(scope) -> @org_dashboard
       # Role grants exist but the current site doesn't support any of them
       # (can't arise through the invite flow anymore, but a site's activities
@@ -96,15 +96,24 @@ defmodule ThamaniDawaWeb.Portals do
     end
   end
 
-  defp role_default_path(%Scope{} = scope) do
-    cond do
-      Scope.admin?(scope) ->
-        @org_dashboard
+  defp site_portal_path?(scope, site, portal),
+    do: site_matches?(site, portal) and portal_access?(scope, portal)
 
-      Scope.distributor_access?(scope) and distributor_organization?(scope) ->
+  defp site_matches?(site, :distributor), do: Site.distribution?(site)
+  defp site_matches?(site, :manufacturer), do: Site.manufacturer?(site)
+  defp site_matches?(site, :pharmacy), do: Site.pharmacy?(site)
+  defp site_matches?(site, :lab), do: Site.lab?(site)
+
+  defp role_default_path(%Scope{} = scope) do
+    if Scope.admin?(scope), do: @org_dashboard, else: role_portal_default_path(scope)
+  end
+
+  defp role_portal_default_path(scope) do
+    cond do
+      distributor_role?(scope) ->
         @distributor_root
 
-      Scope.manufacturer_access?(scope) and manufacturer_organization?(scope) ->
+      manufacturer_role?(scope) ->
         @manufacturer_root
 
       Scope.pharmacist?(scope) and Scope.lab_technician?(scope) ->
@@ -120,6 +129,12 @@ defmodule ThamaniDawaWeb.Portals do
         @app_root
     end
   end
+
+  defp distributor_role?(scope),
+    do: Scope.distributor_access?(scope) and distributor_organization?(scope)
+
+  defp manufacturer_role?(scope),
+    do: Scope.manufacturer_access?(scope) and manufacturer_organization?(scope)
 
   @doc """
   Whether a site may be offered to the scope in the site picker: admins are
@@ -177,6 +192,10 @@ defmodule ThamaniDawaWeb.Portals do
               :require_manufacturer_admin_access
             ],
        do: Scope.admin?(scope)
+
+  defp guard_allows?(scope, {:require_cap, capability}) do
+    ThamaniDawa.Authorization.can?(scope, capability)
+  end
 
   defp guard_allows?(scope, :require_superadmin), do: Scope.superadmin?(scope)
   defp guard_allows?(scope, :require_pharmacy_access), do: portal_role?(scope, :pharmacy)

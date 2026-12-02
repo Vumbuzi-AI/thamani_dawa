@@ -11,12 +11,26 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
 
   setup do
     organization = OrganizationsFixtures.organization_fixture()
+
+    {:ok, organization} =
+      ThamaniDawa.Organizations.update_organization_settings(organization, %{
+        gln: ThamaniDawa.Gln.generate!()
+      })
+
+    {:ok, _prefix} =
+      ThamaniDawa.Organizations.add_gs1_prefix(organization, %{prefix: "0614141"})
+
     user = AccountsFixtures.user_fixture(%{organization_id: organization.id})
 
     warehouse =
       SitesFixtures.site_fixture(%{organization_id: organization.id, activities: [:distribution]})
 
-    supplier = SuppliersFixtures.supplier_fixture(%{organization_id: organization.id})
+    supplier =
+      SuppliersFixtures.supplier_fixture(%{
+        organization_id: organization.id,
+        gln: ThamaniDawa.Gln.generate!()
+      })
+
     product = ProductsFixtures.product_fixture(%{organization_id: organization.id, uom: "U2"})
 
     %{
@@ -162,7 +176,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
     item = update_in(item.attrs, &Map.delete(&1, "supplier_id"))
 
     origin = %{
-      gln: "6109876543210",
+      gln: ThamaniDawa.Gln.generate!(),
       company: "Acme Pharma Imports",
       address: "Industrial Area, Nairobi",
       po_box: "P.O. Box 500-00100",
@@ -195,7 +209,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
     items = [
       cased_item(ctx, ctx.product, "CASE-A", 20, sscc),
       cased_item(ctx, product_b, "CASE-B", 15, sscc),
-      delivery_item(ctx, "LOOSE-1", 10)
+      loose_item(ctx, "LOOSE-1", 10)
     ]
 
     assert {:ok, _receipt} =
@@ -245,8 +259,26 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
         "gtin" => ctx.product.gtin,
         "batch_no" => batch_no,
         "expiry_date" => "2028-12-31",
-        "quantity" => Integer.to_string(quantity)
+        "quantity" => Integer.to_string(quantity),
+        "sscc" => valid_sscc()
       }
     }
+  end
+
+  defp loose_item(ctx, batch_no, quantity) do
+    item = delivery_item(ctx, batch_no, quantity)
+    %{item | attrs: Map.delete(item.attrs, "sscc")}
+  end
+
+  defp valid_sscc do
+    base =
+      "0614141" <>
+        String.pad_leading(
+          Integer.to_string(rem(System.unique_integer([:positive]), 10_000_000_000)),
+          10,
+          "0"
+        )
+
+    base <> Integer.to_string(ThamaniDawa.GS1.Sscc.mod10_check_digit(base))
   end
 end

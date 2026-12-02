@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Sites
   alias ThamaniDawaWeb.DistributorPagination
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(_params, _session, socket) do
     {:ok,
@@ -12,7 +13,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      |> assign(:search, "")
      |> assign(:view_mode, "list")
      |> assign(:page_number, 1)
-     |> assign(:serials_filter, "")
      |> assign(:sync_error, nil)
      |> assign(:syncing?, false)
      |> assign(:remote_counts, %{})
@@ -28,10 +28,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       |> assign(:page_number, DistributorPagination.page_number(params))
       |> assign(:search, Map.get(params, "search", socket.assigns.search))
       |> assign(:view_mode, view_mode(params, socket.assigns.view_mode))
-      |> assign(
-        :serials_filter,
-        if(params["serials"] in ["with", "none"], do: params["serials"], else: "")
-      )
       |> load_products()
       |> maybe_fetch_remote_counts(organization_id)
 
@@ -55,27 +51,21 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def handle_event("search", %{"search" => search}, socket) do
     {:noreply,
      push_patch(socket,
-       to: ~p"/manufacturer/products?#{%{search: search, view: socket.assigns.view_mode}}"
+       to: ~p"/manufacturer/products?#{product_query(socket, search: search, page: nil)}"
      )}
   end
 
-  def handle_event("set_filter", %{"field" => "serials", "value" => value}, socket) do
-    query =
-      Enum.reject([search: socket.assigns.search, serials: value], fn {_k, v} ->
-        v in [nil, ""]
-      end)
-
-    {:noreply, push_patch(socket, to: ~p"/manufacturer/products?#{query}")}
-  end
-
   def handle_event("reset", _params, socket) do
-    {:noreply, push_patch(socket, to: ~p"/manufacturer/products")}
+    {:noreply,
+     socket
+     |> assign(:search, "")
+     |> push_patch(to: ~p"/manufacturer/products")}
   end
 
   def handle_event("set_view", %{"view" => mode}, socket) when mode in ["list", "grid"] do
     {:noreply,
      push_patch(socket,
-       to: ~p"/manufacturer/products?#{%{search: socket.assigns.search, view: mode}}"
+       to: ~p"/manufacturer/products?#{product_query(socket, view: mode)}"
      )}
   end
 
@@ -84,12 +74,18 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   end
 
   def handle_event("sync_products", _params, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
+    scope = socket.assigns.current_scope
 
-    {:noreply,
-     socket
-     |> assign(:syncing?, true)
-     |> start_async(:gs1_sync, fn -> Manufacturing.sync_products(organization_id) end)}
+    if LiveAuthorization.can?(socket, :integrations_manage) do
+      {:noreply,
+       socket
+       |> assign(:syncing?, true)
+       |> start_async(:gs1_sync, fn ->
+         Manufacturing.sync_products(scope, scope.organization_id)
+       end)}
+    else
+      LiveAuthorization.deny(socket)
+    end
   end
 
   def handle_async(:gs1_sync, {:ok, {:ok, count}}, socket) do
@@ -121,7 +117,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
 
   def handle_async(:remote_counts, {:ok, {:ok, counts}}, socket) do
     rows = merge_remote_counts(socket.assigns.page_info.entries, counts)
-    rows = filter_rows(rows, socket.assigns.serials_filter)
     {:noreply, socket |> assign(:remote_counts, counts) |> assign(:rows, rows)}
   end
 
@@ -172,10 +167,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   defp sync_error_message(_reason),
     do: "Thamani couldn't reach GS1. Your products are unchanged. Try again in a moment."
 
-  defp filter_rows(rows, "with"), do: Enum.filter(rows, &(&1.serial_count > 0))
-  defp filter_rows(rows, "none"), do: Enum.filter(rows, &(&1.serial_count == 0))
-  defp filter_rows(rows, _), do: rows
-
   defp issued_stock_flash(count) do
     "#{count} primary serial#{if count == 1, do: "", else: "s"} generated."
   end
@@ -199,7 +190,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
         socket
         |> assign(:sync_error, nil)
         |> assign(:page_info, page_info)
-        |> assign(:rows, filter_rows(page_info.entries, socket.assigns[:serials_filter]))
+        |> assign(:rows, page_info.entries)
 
       {:error, reason} ->
         page_info = empty_page(socket.assigns.page_number)
@@ -243,6 +234,20 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     end
   end
 
+  defp product_query(source, overrides)
+
+  defp product_query(%{assigns: assigns}, overrides), do: product_query(assigns, overrides)
+
+  defp product_query(assigns, overrides) do
+    [
+      search: Keyword.get(overrides, :search, assigns.search),
+      serials: Keyword.get(overrides, :serials, Map.get(assigns, :serials_filter)),
+      view: Keyword.get(overrides, :view, assigns.view_mode),
+      page: Keyword.get(overrides, :page, assigns.page_number)
+    ]
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", 1] end)
+  end
+
   defp generation_error(%Ecto.Changeset{}),
     do: "The batch details conflict with an existing batch."
 
@@ -273,22 +278,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/products"}
       crumb="Products"
     >
-      <:search>
-        <form id="manufacturer-product-search" phx-change="search">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search GTINs or product names"
-            shortcut="⌘K"
-            phx-debounce="300"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Products"
         subtitle="GTINs registered to this organization and their serialisation activity."
@@ -297,7 +292,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           <.td_button
             id="sync-manufacturer-products"
             variant="secondary"
-            label={if @syncing?, do: "Refreshing", else: "Refresh from GS1"}
+            label={if @syncing?, do: "Syncing", else: "Sync from GS1"}
             glyph="arrows-clockwise"
             phx-click="sync_products"
             phx-disable-with="Syncing"
@@ -307,13 +302,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             tip_align="end"
           />
         </:actions>
+
         <:filters>
-          <.td_filter_menu
-            id="products"
-            field="serials"
-            label="Serials"
-            value={@serials_filter}
-            options={[{"", "All"}, {"with", "Has serials"}, {"none", "No serials yet"}]}
+          <.td_table_search
+            id="manufacturer-product-search"
+            form_id="manufacturer-product-search"
+            value={@search}
+            debounce="300"
+            placeholder="Search GTINs or product names"
           />
           <.td_toolbar_count
             id="manufacturer-products-count"
@@ -339,24 +335,27 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
 
         <div :if={@rows == []} id="manufacturer-products-empty" class="td-pad td-empty-wrap">
           <div class="td-card td-empty-card">
-            <%= if @search != "" or @serials_filter != "" do %>
+            <%= if @search != "" do %>
               <p class="td-empty-title">Nothing matches</p>
-              <p class="td-note">Try a different search, or clear the filters.</p>
-              <.td_button id="products-clear-filters" phx-click="reset" label="Clear filters" />
+
+              <p class="td-note">Try a different search.</p>
+              <.td_button id="products-clear-filters" phx-click="reset" label="Clear search" />
             <% else %>
               <p class="td-empty-title">No products yet</p>
+
               <p class="td-note">
                 <%= if @syncing? do %>
-                  Refreshing products from GS1.
+                  Syncing products from GS1.
                 <% else %>
                   Products are loaded directly from your GS1 member account. Refresh to check for newly registered GTINs.
                 <% end %>
               </p>
+
               <.td_button
                 id="products-empty-sync"
                 variant="primary"
                 glyph="arrows-clockwise"
-                label={if @syncing?, do: "Refreshing", else: "Refresh from GS1"}
+                label={if @syncing?, do: "Syncing", else: "Sync from GS1"}
                 phx-click="sync_products"
                 phx-disable-with="Syncing"
                 disabled={@syncing?}
@@ -371,13 +370,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             <thead>
               <tr>
                 <th>Product</th>
+
                 <th>GTIN</th>
+
                 <th class="is-num">Serials</th>
+
                 <th class="is-num">Shipper SSCCs</th>
+
                 <th>Status</th>
+
                 <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
+
             <tbody>
               <tr
                 :for={%{product: product, serial_count: serials, sscc_count: ssccs} <- @rows}
@@ -395,6 +400,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                   </.link>
                   <span :if={product.description} class="td-sub td-s12">{product.description}</span>
                 </td>
+
                 <td>
                   <.td_pid id={"product-#{product.id}-gtin"} label={product.gtin} mono>
                     <:peek>
@@ -402,11 +408,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                         <:row :if={product.brand_owner} label="Brand owner">
                           {product.brand_owner}
                         </:row>
+
                         <:row label="Serials">{serials}</:row>
+
                         <:row label="Shipper SSCCs">{ssccs}</:row>
+
                         <:row label="Added">
                           {ThamaniDawaWeb.TimeFormat.date(product.inserted_at)}
                         </:row>
+
                         <:action>
                           <.td_button
                             :if={serials > 0}
@@ -422,9 +432,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                     </:peek>
                   </.td_pid>
                 </td>
+
                 <td class="is-num">
                   <span id={"product-#{product.id}-serial-count"}>{serials}</span>
                 </td>
+
                 <td class="is-num">
                   <.link
                     id={"product-#{product.id}-ssccs"}
@@ -434,7 +446,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                     <span id={"product-#{product.id}-sscc-count"}>{ssccs}</span>
                   </.link>
                 </td>
+
                 <td><.td_badge tone="success" label="Active" /></td>
+
                 <td class="td-row-actions">
                   <.td_button
                     :if={serials > 0}
@@ -461,9 +475,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       <.pagination
         :if={@page_info.total_entries > 0}
         page={@page_info}
-        path={~p"/manufacturer/products?#{%{search: @search, view: @view_mode}}"}
+        path={~p"/manufacturer/products?#{product_query(assigns, page: nil)}"}
       />
-
       <.td_modal
         :if={@live_action == :new_serial}
         id="manufacturer-serial-modal"
@@ -477,6 +490,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             module={ThamaniDawaWeb.ManufacturerProductLive.SerialWizard}
             id={"serial-wizard-#{@product.id}"}
             product={@product}
+            scope={@current_scope}
             organization_id={@current_scope.organization_id}
             site={@site}
             facilities={@facilities}

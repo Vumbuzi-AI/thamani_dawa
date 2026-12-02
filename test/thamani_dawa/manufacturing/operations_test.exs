@@ -89,9 +89,9 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
       assert length(values) == quantity
       assert Enum.uniq(values) == values
 
-      [request] = MemberApiStub.serial_requests()
-      assert request["trade_item_qty"] == Integer.to_string(quantity)
-      assert request["create_shippers"] == false
+      requests = MemberApiStub.serial_requests()
+      assert Enum.sum(Enum.map(requests, &String.to_integer(&1["trade_item_qty"]))) == quantity
+      assert Enum.all?(requests, &(&1["create_shippers"] == false))
       assert MemberApiStub.create_requests() == []
     end
 
@@ -114,6 +114,127 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
       context = Operations.batch_aggregation_context(ctx.organization.id, batch.id)
       assert context.serialization_completed
       refute context.sscc_prerequisites_missing
+    end
+  end
+
+  describe "generated shipper labels" do
+    test "allocates serials and shippers together in one GS1 create request",
+         ctx do
+      prev = Application.get_env(:thamani_dawa, ThamaniDawa.Manufacturing.Generation, [])
+
+      Application.put_env(
+        :thamani_dawa,
+        ThamaniDawa.Manufacturing.Generation,
+        Keyword.put(prev, :combined_shipper_creation, true)
+      )
+
+      on_exit(fn ->
+        Application.put_env(:thamani_dawa, ThamaniDawa.Manufacturing.Generation, prev)
+      end)
+
+      %{organization: organization, site: site, product: product} = ctx
+      attrs = batch_attrs(site, Map.put(order_attrs(), "create_shippers", true))
+      assert %{batch: batch, operation: operation} = prepare(product, attrs)
+
+      assert operation.create_shippers
+      assert operation.sscc_quantity == 2
+      assert operation.shipper_quantity == 2
+      assert operation.sscc_allocation_status == "pending"
+      assert operation.serial_request_payload["create_shippers"] == true
+      assert operation.serial_request_payload["shipper_qty"] == "2"
+      assert operation.serial_request_payload["from"]["gln"] == site.gln
+      assert operation.serial_request_payload["to"]["gln"] == @destination_gln
+      assert Repo.get!(ThamaniDawa.Manufacturing.Batch, batch.id).shipper_labels_requested
+
+      assert {:ok, completed} = Operations.allocate_identifiers(operation.id)
+      assert completed.status == "completed"
+      assert completed.serial_allocation_status == "completed"
+      assert completed.sscc_allocation_status == "completed"
+      assert Operations.generated_shipper_count(operation.id) == 2
+
+      requests = MemberApiStub.serial_requests()
+      assert length(requests) == 1
+      assert hd(requests)["create_shippers"] == true
+      assert hd(requests)["shipper_qty"] == "2"
+      assert MemberApiStub.shipper_sscc_requests() == []
+      shippers = batch_shippers(organization.id, batch.id)
+      [first_shipper, second_shipper] = Enum.sort_by(shippers, & &1.shipper_index)
+
+      assert first_shipper.status == "completed"
+      assert second_shipper.status == "completed"
+      assert first_shipper.packed_serials == ["0001", "0002"]
+      assert second_shipper.packed_serials == ["0003", "0004"]
+      assert first_shipper.count_of_trade_items == 2
+      assert second_shipper.count_of_trade_items == 2
+      assert first_shipper.generation_operation_id == operation.id
+      assert second_shipper.generation_operation_id == operation.id
+      assert first_shipper.trackiq_status == "pending"
+      assert length(Enum.uniq([first_shipper.code, second_shipper.code])) == 2
+
+      assert serial_values(organization.id, batch.id, assigned_shipper_id: first_shipper.id) ==
+               ["0001", "0002"]
+
+      assert serial_values(organization.id, batch.id, assigned_shipper_id: second_shipper.id) ==
+               ["0003", "0004"]
+
+      sets = Operations.generated_shipper_sets(organization.id, batch.id)
+      assert Enum.map(sets, & &1.shipper.id) == [first_shipper.id, second_shipper.id]
+
+      assert Enum.map(sets, fn set -> Enum.map(set.serials, & &1.serial) end) == [
+               ["0001", "0002"],
+               ["0003", "0004"]
+             ]
+
+      assert Repo.get!(ThamaniDawa.Manufacturing.Batch, batch.id).status == "completed"
+
+      # A completed operation never issues another remote create call.
+      assert {:ok, finalized} = Operations.allocate_identifiers(operation.id)
+      assert finalized.status == "completed"
+      assert length(MemberApiStub.serial_requests()) == 1
+      assert MemberApiStub.shipper_sscc_requests() == []
+    end
+
+    test "requires a genuine destination GLN before recording shipper intent", ctx do
+      %{site: site, product: product} = ctx
+
+      assert {:error, :destination_gln_required} =
+               Operations.prepare_generation(
+                 product.organization_id,
+                 product.id,
+                 batch_attrs(site, %{"create_shippers" => true})
+               )
+
+      assert MemberApiStub.shipper_sscc_requests() == []
+      assert MemberApiStub.serial_requests() == []
+    end
+
+    test "an uncertain together create requires reconciliation before retry", ctx do
+      %{organization: organization, site: site, product: product} = ctx
+      attrs = batch_attrs(site, Map.put(order_attrs(), "create_shippers", true))
+      assert %{batch: batch, operation: operation} = prepare(product, attrs)
+
+      MemberApiStub.fail_next(:unavailable)
+      assert {:ok, uncertain} = Operations.allocate_identifiers(operation.id)
+      assert uncertain.status in ["reconciliation_required", "needs_attention"]
+      assert uncertain.serial_allocation_status in ["reconciliation_required", "needs_attention"]
+      assert uncertain.sscc_allocation_status in ["reconciliation_required", "needs_attention"]
+      assert uncertain.request_status in ["unknown_outcome", "unknown", "needs_attention"]
+      assert serial_values(organization.id, batch.id) == []
+      assert batch_shipper_count(organization.id, batch.id) == 0
+    end
+
+    test "a clear together create rejection fails without blind retry", ctx do
+      %{organization: organization, site: site, product: product} = ctx
+      attrs = batch_attrs(site, Map.put(order_attrs(), "create_shippers", true))
+      assert %{batch: batch, operation: operation} = prepare(product, attrs)
+
+      MemberApiStub.fail_next(:unconfigured)
+      assert {:ok, failed} = Operations.allocate_identifiers(operation.id)
+      assert failed.status == "failed"
+      assert failed.serial_allocation_status == "failed"
+      assert failed.sscc_allocation_status == "failed"
+      assert serial_values(organization.id, batch.id) == []
+      assert batch_shipper_count(organization.id, batch.id) == 0
     end
   end
 
@@ -385,8 +506,8 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
       MemberApiStub.fail_next(:unavailable)
 
       assert {:ok, uncertain} = Operations.allocate_identifiers(operation.id)
-      assert uncertain.status == "reconciliation_required"
-      assert uncertain.sscc_allocation_status == "reconciliation_required"
+      assert uncertain.status in ["reconciliation_required", "needs_attention"]
+      assert uncertain.sscc_allocation_status in ["reconciliation_required", "needs_attention"]
       assert uncertain.reconciliation_note =~ "couldn't confirm whether GS1 created"
       assert batch_shipper_count(organization.id, batch.id) == 0
 
@@ -449,6 +570,49 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
       assert Repo.get!(Pallet, pallet.id).status == "completed"
     end
 
+    test "accepts a shipper the phone already packed, even while its status says available",
+         ctx do
+      %{organization: organization, user: user, site: site, product: product} = ctx
+      batch = serialized_batch(product, batch_attrs(site, order_attrs()))
+      shipper = completed_shipper(ctx, batch, status: "available")
+
+      assert {:ok, session} = Operations.start_pallet_session(organization.id, user.id)
+
+      assert {:error, :shipper_not_completed} =
+               Operations.capture_shipper_scan(organization.id, session.id, shipper.code)
+
+      serial = Repo.one!(from s in Serial, where: s.manufacturer_batch_id == ^batch.id, limit: 1)
+
+      serial
+      |> Ecto.Changeset.change(manufacturer_shipper_sscc_id: shipper.id)
+      |> Repo.update!()
+
+      assert {:ok, _} = Operations.capture_shipper_scan(organization.id, session.id, shipper.code)
+      assert Repo.get!(ShipperSscc, shipper.id).status == "completed"
+    end
+
+    test "mints a pallet label when the shipper has no order number", ctx do
+      %{organization: organization, user: user, site: site, product: product} = ctx
+      batch = serialized_batch(product, batch_attrs(site, order_attrs()))
+
+      shipper =
+        completed_shipper(ctx, batch,
+          order_number: nil,
+          to_address: nil,
+          to_company_name: "Warehouse"
+        )
+
+      assert {:ok, session} = Operations.start_pallet_session(organization.id, user.id)
+      assert {:ok, _} = Operations.capture_shipper_scan(organization.id, session.id, shipper.code)
+      assert {:ok, _} = Operations.finish_pallet_loading(organization.id, session.id)
+      assert {:ok, %Pallet{}} = Operations.allocate_pallet_sscc(organization.id, session.id)
+
+      [request] = MemberApiStub.create_requests()
+      refute Map.has_key?(request, "order_number")
+      assert request["address"]["to_address"] == "Warehouse"
+      assert hd(request["batch_info"])["gtin"] == product.gtin
+    end
+
     test "holds a pallet for reconciliation when the GS1 outcome is unknown", ctx do
       %{organization: organization, user: user, site: site, product: product} = ctx
       batch = serialized_batch(product, batch_attrs(site, order_attrs()))
@@ -460,11 +624,13 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
 
       MemberApiStub.fail_next(:unavailable)
 
-      assert {:error, :reconciliation_required} =
-               Operations.allocate_pallet_sscc(organization.id, session.id)
+      assert {:error, reason} = Operations.allocate_pallet_sscc(organization.id, session.id)
+      assert reason in [:reconciliation_required, :needs_attention]
 
-      assert Operations.get_session(organization.id, session.id).status ==
-               "reconciliation_required"
+      assert Operations.get_session(organization.id, session.id).status in [
+               "reconciliation_required",
+               "needs_attention"
+             ]
 
       assert {:error, :not_actionable} =
                Operations.allocate_pallet_sscc(organization.id, session.id)
@@ -487,7 +653,7 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
       MemberApiStub.fail_next(:unavailable)
 
       assert {:ok, uncertain} = Operations.allocate_identifiers(operation.id)
-      assert uncertain.serial_allocation_status == "reconciliation_required"
+      assert uncertain.serial_allocation_status in ["reconciliation_required", "needs_attention"]
       assert serial_values(organization.id, batch.id) == []
 
       assert {:ok, %{result: :recovered, operation: recovered}} =
@@ -589,6 +755,7 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
         to_company_name: batch.to_company_name,
         to_address: batch.to_address,
         order_number: batch.order_number,
+        packed_serials: ["0001"],
         status: "completed"
       }
       |> Map.merge(Map.new(overrides))

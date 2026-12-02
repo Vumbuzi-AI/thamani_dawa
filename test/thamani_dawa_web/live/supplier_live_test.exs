@@ -27,6 +27,22 @@ defmodule ThamaniDawaWeb.SupplierLiveTest do
       assert html =~ supplier.gln
     end
 
+    test "table search can find suppliers beyond the first page", %{conn: conn, admin: admin} do
+      for number <- 1..8 do
+        supplier_fixture(%{organization_id: admin.organization_id, name: "Supplier #{number}"})
+      end
+
+      supplier_fixture(%{organization_id: admin.organization_id, name: "Later Page Supplier"})
+
+      {:ok, view, html} = live(log_in_user(conn, admin), ~p"/org/suppliers")
+      refute html =~ "Later Page Supplier"
+      refute has_element?(view, ".td-tl input[type=search]")
+
+      html = view |> form("#supplier-table-search-form", search: "Later Page") |> render_change()
+      assert html =~ "Later Page Supplier"
+      refute has_element?(view, ~s(a[aria-label="Next page"]))
+    end
+
     test "does not list another organization's suppliers", %{conn: conn, admin: admin} do
       other_org_supplier =
         supplier_fixture(%{organization_id: organization_fixture().id, name: "Hostile Supplier"})

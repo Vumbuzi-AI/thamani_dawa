@@ -9,6 +9,8 @@ defmodule ThamaniDawa.Manufacturing.ShipmentItem do
     belongs_to :shipper_sscc, ThamaniDawa.Manufacturing.ShipperSscc,
       foreign_key: :manufacturer_shipper_sscc_id
 
+    belongs_to :pallet, ThamaniDawa.Manufacturing.Pallet, foreign_key: :manufacturer_pallet_id
+
     timestamps(type: :utc_datetime)
   end
 

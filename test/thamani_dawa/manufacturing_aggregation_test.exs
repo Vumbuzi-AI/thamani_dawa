@@ -8,6 +8,7 @@ defmodule ThamaniDawa.ManufacturingAggregationTest do
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Aggregation
   alias ThamaniDawa.Manufacturing.AggregationItem
+  alias ThamaniDawa.Manufacturing.PalletPacking
   alias ThamaniDawa.Manufacturing.Serial
   alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Manufacturing.SsccBatch
@@ -257,20 +258,22 @@ defmodule ThamaniDawa.ManufacturingAggregationTest do
     end
 
     test "mints a GS1 pallet SSCC and enqueues the aggregation event", %{
-      organization: organization
+      organization: organization,
+      user: user
     } do
-      a = pallet_ready_shipper_fixture(organization.id, batch: "LOT-A")
-      b = pallet_ready_shipper_fixture(organization.id, batch: "LOT-B")
+      origin = ThamaniDawa.Gln.generate!()
+      a = pallet_ready_shipper_fixture(organization.id, batch: "LOT-A", from_gln: origin)
+      b = pallet_ready_shipper_fixture(organization.id, batch: "LOT-B", from_gln: origin)
 
-      assert {:ok, pallet} =
-               Manufacturing.create_pallet_from_shippers(organization.id, [a.id, b.id])
+      pallet = pallet_from_shippers_fixture(organization.id, user, [a, b], "PO-PALLET")
 
-      # The pallet is minted by GS1's aggregation API from the shipper SSCCs.
       assert MemberApiStub.create_requests() == []
       assert [%{"ssccs" => ssccs}] = MemberApiStub.pallet_requests()
       assert Enum.sort(ssccs) == Enum.sort([a.code, b.code])
 
       assert String.match?(pallet.code, ~r/^\d{18}$/)
+      assert pallet.status == "completed"
+      assert pallet.order_number == "PO-PALLET"
 
       persisted = Manufacturing.get_pallet!(organization.id, pallet.id)
 
@@ -285,38 +288,59 @@ defmodule ThamaniDawa.ManufacturingAggregationTest do
       assert event.payload["parentID"] =~ "urn:epc:id:sscc:"
       assert length(event.payload["childEPCs"]) == 2
 
-      # Manually supplied shippers have no local packing event to wait for.
       assert Outbox.dependencies_satisfied?(event)
     end
 
-    test "accepts pallet PO and address supplied after serial generation", %{
-      organization: organization
+    test "requires a confirmed PO and locks the destination from the shippers", %{
+      organization: organization,
+      user: user
     } do
+      {:ok, site} =
+        ThamaniDawa.Manufacturing.PalletSite.resolve(organization.id, {:user, user})
+
       shipper =
         pallet_ready_shipper_fixture(
           organization.id,
+          from_gln: site.gln,
           order_number: nil,
-          to_gln: nil,
           to_address: nil
         )
 
-      assert {:error, {:invalid, "GS1 create_sscc requires a PO and destination address"}} =
-               Manufacturing.create_pallet_from_shippers(organization.id, [shipper.id])
+      owner = {:user, user}
+      {:ok, :created, box} = PalletPacking.open_pallet(organization.id, owner)
 
-      assert {:ok, pallet} =
-               Manufacturing.create_pallet_from_shippers(organization.id, [shipper.id], %{
-                 "order_number" => "PO-DEFERRED",
-                 "to_gln" => "0614141000456",
-                 "to_company_name" => "Deferred Warehouse",
-                 "to_address" => "9 Port Road, Mombasa"
-               })
+      {:ok, :created, _scan} =
+        PalletPacking.claim_shipper(organization.id, box.id, shipper.code, owner)
+
+      assert {:error, :po_required} =
+               PalletPacking.save_pallet(
+                 organization.id,
+                 box.id,
+                 Ecto.UUID.generate(),
+                 "",
+                 owner
+               )
+
+      {:ok, saved} =
+        PalletPacking.save_pallet(
+          organization.id,
+          box.id,
+          Ecto.UUID.generate(),
+          "PO-DEFERRED",
+          owner
+        )
+
+      pallet =
+        organization.id
+        |> Manufacturing.list_pallets()
+        |> Enum.find(&(&1.code == saved.sscc))
 
       assert [%{"ssccs" => [code]}] = MemberApiStub.pallet_requests()
       assert code == shipper.code
 
-      assert pallet.to_gln == "0614141000456"
-      assert pallet.to_company_name == "Deferred Warehouse"
-      assert pallet.to_address == "9 Port Road, Mombasa"
+      assert pallet.order_number == "PO-DEFERRED"
+      assert pallet.to_gln == shipper.to_gln
+      assert pallet.to_company_name == shipper.to_company_name
     end
   end
 

@@ -4,11 +4,14 @@ defmodule ThamaniDawa.ManufacturerFixtures do
   users, manufacturing sites, and manufactured products/batches.
   """
 
+  alias Ecto.UUID
   alias ThamaniDawa.AccountsFixtures
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.DistributorFixtures
   alias ThamaniDawa.Gln
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.PalletPacking
+  alias ThamaniDawa.Manufacturing.PalletSite
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.OrganizationsFixtures
   alias ThamaniDawa.Repo
@@ -59,11 +62,8 @@ defmodule ThamaniDawa.ManufacturerFixtures do
   end
 
   def manufacturer_product_fixture(organization_id, attrs \\ %{}) do
-    serial =
-      System.unique_integer([:positive])
-      |> rem(100_000)
-      |> Integer.to_string()
-      |> String.pad_leading(5, "0")
+    n = rem(System.unique_integer([:positive]), 100_000)
+    serial = String.pad_leading(Integer.to_string(n), 5, "0")
 
     body = "00614141" <> serial
     gtin = body <> Integer.to_string(ThamaniDawa.GS1.Sscc.mod10_check_digit(body))
@@ -179,5 +179,38 @@ defmodule ThamaniDawa.ManufacturerFixtures do
       )
 
     shipper
+  end
+
+  @doc "Rewrites a shipper's origin so it can be palletised at the given site."
+  def move_shipper_to_site(shipper, site) do
+    shipper
+    |> Ecto.Changeset.change(from_gln: site.gln)
+    |> Repo.update!()
+  end
+
+  @doc "Creates and saves a pallet draft containing the given shippers for a web user."
+  def pallet_from_shippers_fixture(organization_id, user, shippers, po \\ "PO-24109") do
+    owner = {:user, user}
+    {:ok, site} = PalletSite.resolve(organization_id, owner)
+    shippers = Enum.map(shippers, &move_shipper_to_site(&1, site))
+    {:ok, :created, box} = PalletPacking.open_pallet(organization_id, owner)
+
+    Enum.each(shippers, fn shipper ->
+      {:ok, :created, _scan} =
+        PalletPacking.claim_shipper(organization_id, box.id, shipper.code, owner)
+    end)
+
+    {:ok, saved} =
+      PalletPacking.save_pallet(
+        organization_id,
+        box.id,
+        UUID.generate(),
+        po,
+        owner
+      )
+
+    organization_id
+    |> Manufacturing.list_pallets()
+    |> Enum.find(&(&1.code == saved.sscc))
   end
 end

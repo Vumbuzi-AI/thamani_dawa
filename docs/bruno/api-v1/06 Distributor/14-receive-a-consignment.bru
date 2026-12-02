@@ -1,0 +1,27 @@
+meta {
+  name: Receive a consignment
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{base_url}}/api/v1/distributor/consignments/{{consignment_id}}/receive
+  body: json
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{$guid}}
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+body:json {
+  {}
+}
+
+docs {
+  Posts the shipment's shipper lines into stock at your current distribution site without scanning, like the web's Receive button. Returns the goods receipt (201) with `manufacturer_shipment_id`. A second try is 409 `already_received`; expired lines are 422 `expired_stock`. Needs `dist.receive`.
+}

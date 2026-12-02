@@ -25,7 +25,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       assert {:ok, view, _html} = live(conn, ~p"/distributor")
       assert has_element?(view, "#sidebar-shell")
       assert has_element?(view, "#stat-shipments-submitted")
-      assert has_element?(view, "#distributor-plan-required")
+      assert has_element?(view, "#stat-ssccs-issued")
     end
 
     test "an admin is redirected away" do
@@ -65,7 +65,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
     test "non-admin staff can still reach day-to-day operations", %{conn: conn} do
       for path <- [~p"/distributor", ~p"/distributor/shipments", ~p"/distributor/products"] do
         assert {:ok, view, _html} = live(conn, path)
-        refute has_element?(view, ~s(a[href="/distributor/api-keys"]))
+        refute has_element?(view, ~s(a[href="/distributor/settings"]))
         refute has_element?(view, ~s(#sidebar-shell a[href="/distributor/mobile-users"]))
         refute has_element?(view, ~s(#sidebar-shell a[href="/distributor/settings"]))
       end
@@ -98,8 +98,8 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
           assert has_element?(view, ~s(a[href="/distributor/receiving"][aria-current="page"]))
         end
 
-        # Admins keep API keys in the sidebar (Gap pass 4).
-        assert has_element?(view, ~s(a[href="/distributor/api-keys"]))
+        # Admins keep org settings in the sidebar (Gap pass 4).
+        assert has_element?(view, ~s(a[href="/distributor/settings"]))
       end
     end
 
@@ -107,7 +107,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       conn: conn,
       distributor: distributor
     } do
-      {:ok, view, _html} = live(conn, ~p"/distributor/settings")
+      {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations")
 
       assert has_element?(view, ~s(#settings-epcis-mode-automatic[aria-pressed="true"]))
 
@@ -151,51 +151,9 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
     end
   end
 
-  describe "serialisation plan gate" do
-    test "shipment screens send you to the plan chooser until a plan is picked", %{conn: conn} do
-      assert {:error, {:redirect, %{to: "/distributor/billing/options"}}} =
-               live(conn, ~p"/distributor/shipments")
-
-      assert {:error, {:redirect, %{to: "/distributor/billing/options"}}} =
-               live(conn, ~p"/distributor/mobile-users")
-    end
-
-    test "choosing flex opens a cycle and unlocks shipments", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/distributor/billing/options")
-
-      assert {:error, {:live_redirect, %{to: "/distributor/shipments"}}} =
-               view |> element("#choose-flex") |> render_click()
-
-      assert {:ok, _view, _html} = live(conn, ~p"/distributor/shipments")
-      assert {:ok, billing, _html} = live(conn, ~p"/distributor/billing")
-      assert has_element?(billing, "#distributor-flex-usage")
-    end
-
-    test "prepay checkout confirms a manual reference immediately", %{
-      conn: conn,
-      distributor: distributor
-    } do
-      {:ok, view, _html} = live(conn, ~p"/distributor/billing/options")
-      view |> element("#choose-prepay") |> render_click()
-
-      {:ok, checkout, _html} = live(conn, ~p"/distributor/billing/payment")
-
-      checkout
-      |> form("#distributor-payment-form", payment: %{method: "manual"})
-      |> render_change()
-
-      refute has_element?(checkout, "input[value='mpesa']")
-
-      assert {:error, {:live_redirect, %{to: "/distributor/billing"}}} =
-               checkout
-               |> form("#distributor-payment-form",
-                 payment: %{quantity: "500", method: "manual", manual_reference: "BANK-42"}
-               )
-               |> render_submit()
-
-      usage = ThamaniDawa.Distributor.Billing.active_usage(distributor.organization_id)
-      assert usage.quantity_limit == 500
-    end
+  test "shipment and mobile user screens need no local plan", %{conn: conn} do
+    assert {:ok, _view, _html} = live(conn, ~p"/distributor/shipments")
+    assert {:ok, _view, _html} = live(conn, ~p"/distributor/mobile-users")
   end
 
   describe "shipments" do
@@ -310,9 +268,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
           destination: destination
         })
 
-      usage = ThamaniDawa.Distributor.Billing.active_usage(distributor.organization_id)
-
-      ThamaniDawa.Repo.update!(Ecto.Changeset.change(usage, running_quantity: 40))
+      put_available(60)
 
       {:ok, index, _html} = live(conn, ~p"/distributor/shipments")
       assert has_element?(index, "#distributor-shipments")
@@ -328,6 +284,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       assert has_element?(view, "#approval-shipper-count", "1")
       assert has_element?(view, "#approval-sscc-count", "1")
       assert has_element?(view, "#approval-credit-count", "1")
+      render_async(view, 1_000)
       assert has_element?(view, "#approval-current-allowance", "60")
       assert has_element?(view, "#approval-remaining-allowance", "59")
       refute has_element?(view, "#distributor-sscc-labels")
@@ -368,11 +325,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       warehouse: warehouse,
       destination: destination
     } do
-      usage = ThamaniDawa.Distributor.Billing.active_usage(distributor.organization_id)
-
-      ThamaniDawa.Repo.update!(
-        Ecto.Changeset.change(usage, running_quantity: usage.quantity_limit)
-      )
+      put_available(0)
 
       batch = received_unit_fixture(distributor.organization_id, warehouse.id, distributor.id)
 
@@ -384,17 +337,16 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
       {:ok, view, _html} = live(conn, ~p"/distributor/shipments/#{shipment.id}")
       view |> element("#approve-distributor-shipment") |> render_click()
+      render_async(view, 1_000)
       assert has_element?(view, "#approval-current-allowance", "0")
       assert has_element?(view, "#approval-insufficient-allowance", "only 0 remain")
 
       view |> element("#confirm-approve-shipment") |> render_click()
       render_click(view, "approve", %{})
       render_async(view, 1_000)
-      assert has_element?(view, "#distributor-sscc-labels")
-      updated_usage = ThamaniDawa.Distributor.Billing.active_usage(distributor.organization_id)
-
-      assert updated_usage.running_quantity + updated_usage.running_buffer ==
-               updated_usage.quantity_limit + 1
+      assert has_element?(view, "#approval-not-enough-serials")
+      assert has_element?(view, "#buy-serials[href='https://gs1kenya.org/healthcare']")
+      refute has_element?(view, "#distributor-sscc-labels")
     end
 
     test "non-distributor users cannot access a shipment approval screen", %{
@@ -735,4 +687,12 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
   defp iso_date(nil), do: nil
   defp iso_date(%Date{} = date), do: Date.to_iso8601(date)
+
+  defp put_available(available) do
+    alias ThamaniDawa.GS1.MemberApiStub
+
+    MemberApiStub.put_balance(
+      {:ok, MemberApiStub.balance(%{plan: "prepay", remaining: available, available: available})}
+    )
+  end
 end

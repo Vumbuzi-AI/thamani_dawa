@@ -6,7 +6,17 @@ defmodule ThamaniDawa.Accounts do
   """
 
   import Ecto.Query, warn: false
-  alias ThamaniDawa.Accounts.{Scope, User, UserLoginSession, UserNotifier, UserSite, UserToken}
+
+  alias ThamaniDawa.Accounts.{
+    MobileSession,
+    Scope,
+    User,
+    UserLoginSession,
+    UserNotifier,
+    UserSite,
+    UserToken
+  }
+
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
@@ -219,6 +229,42 @@ defmodule ThamaniDawa.Accounts do
   without a `current_site_id`.
   """
   def update_user(organization_id, user_id, attrs) when is_integer(organization_id) do
+    result =
+      Repo.transaction(fn ->
+        lock_active_admins(organization_id)
+
+        with :ok <- validate_role_change(organization_id, user_id, attrs),
+             {:ok, user} <- do_update_user(organization_id, user_id, attrs) do
+          user
+        else
+          {:error, reason} -> Repo.rollback(reason)
+        end
+      end)
+
+    case result do
+      {:ok, user} ->
+        user = Repo.preload(user, :sites, force: true)
+        before_user = Repo.preload(get_user!(organization_id, user_id), :sites, force: true)
+
+        if Enum.sort(Enum.map(before_user.roles, &to_string/1)) !=
+             Enum.sort(Enum.map(user.roles, &to_string/1)) do
+          MobileSession.revoke_user_sessions(user.id)
+        end
+
+        if Enum.sort(Enum.map(before_user.sites, & &1.id)) !=
+             Enum.sort(Enum.map(user.sites, & &1.id)) or
+             before_user.roles != user.roles do
+          broadcast_user_disconnect(user.id)
+        end
+
+        {:ok, user}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
+  defp do_update_user(organization_id, user_id, attrs) do
     user = organization_id |> get_user!(user_id)
     site_ids = extract_site_ids(attrs)
     sites = list_sites_by_ids(organization_id, site_ids)
@@ -232,6 +278,58 @@ defmodule ThamaniDawa.Accounts do
       |> maybe_reset_current_site(user, sites)
 
     Repo.audited_update(changeset)
+  end
+
+  defp validate_role_change(organization_id, user_id, attrs) do
+    case requested_role_strings(attrs) do
+      nil -> :ok
+      roles -> validate_admin_demotion(organization_id, user_id, roles)
+    end
+  end
+
+  defp validate_admin_demotion(organization_id, user_id, roles) do
+    if "admin" in roles do
+      :ok
+    else
+      user = organization_id |> get_user!(user_id)
+
+      cond do
+        :admin not in user.roles or not user.is_active -> :ok
+        acting_user_id() == user.id -> {:error, :cannot_demote_self}
+        last_active_admin?(organization_id) -> {:error, :last_active_admin}
+        true -> :ok
+      end
+    end
+  end
+
+  defp requested_role_strings(attrs) when is_map(attrs) do
+    case Map.get(attrs, :roles) || Map.get(attrs, "roles") do
+      roles when is_list(roles) -> Enum.map(roles, &to_string/1)
+      _other -> nil
+    end
+  end
+
+  defp requested_role_strings(_attrs), do: nil
+
+  defp acting_user_id do
+    case Repo.get_audit_actor() do
+      %{user_id: user_id} -> user_id
+      nil -> nil
+    end
+  end
+
+  @doc "The PubSub topic that LiveView subscribes to for session revocation."
+  def user_disconnect_topic(user_id), do: "users_sessions:#{user_id}"
+
+  @doc "Disconnects every live socket belonging to a user."
+  def broadcast_user_disconnect(user_id) do
+    Phoenix.PubSub.broadcast(
+      ThamaniDawa.PubSub,
+      user_disconnect_topic(user_id),
+      "disconnect"
+    )
+
+    :ok
   end
 
   @doc "Updates the signed-in user's name and email. Does not change roles or sites."
@@ -259,8 +357,23 @@ defmodule ThamaniDawa.Accounts do
       end)
 
     case result do
-      {:ok, result} -> result
-      {:error, reason} -> {:error, reason}
+      {:ok, {:ok, user}} ->
+        broadcast_user_disconnect(user.id)
+
+        unless active? do
+          MobileSession.revoke_user_sessions(user.id)
+        end
+
+        {:ok, user}
+
+      {:ok, {:unchanged, user}} ->
+        {:ok, user}
+
+      {:ok, {:error, reason}} ->
+        {:error, reason}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -309,7 +422,8 @@ defmodule ThamaniDawa.Accounts do
     |> Repo.all()
   end
 
-  defp last_active_admin?(organization_id) do
+  @doc "Whether the organization has at most one active admin."
+  def last_active_admin?(organization_id) do
     Repo.aggregate(
       from(u in User,
         where:
@@ -536,19 +650,23 @@ defmodule ThamaniDawa.Accounts do
         {:error, :invalid_token}
 
       user ->
-        Repo.transaction(fn ->
-          now = DateTime.utc_now() |> DateTime.truncate(:second)
-
-          case user |> Ecto.Changeset.change(confirmed_at: now) |> Repo.update() do
-            {:ok, user} ->
-              Repo.delete_all(UserToken.by_user_and_context_query(user, "confirm"))
-              user
-
-            {:error, changeset} ->
-              Repo.rollback(changeset)
-          end
-        end)
+        confirm_user_transaction(user)
     end
+  end
+
+  defp confirm_user_transaction(user) do
+    Repo.transaction(fn ->
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+      case user |> Ecto.Changeset.change(confirmed_at: now) |> Repo.update() do
+        {:ok, user} ->
+          Repo.delete_all(UserToken.by_user_and_context_query(user, "confirm"))
+          user
+
+        {:error, changeset} ->
+          Repo.rollback(changeset)
+      end
+    end)
   end
 
   @doc "Sends a reset link when an active account exists; callers always receive :ok."

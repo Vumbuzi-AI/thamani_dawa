@@ -167,7 +167,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
   end
 
   describe "role-gated sidebar links (manufacturer portal)" do
-    @admin_only_paths ~w(/manufacturer/mobile-users /manufacturer/api-keys /manufacturer/settings)
+    @admin_only_paths ~w(/manufacturer/mobile-users /manufacturer/settings)
 
     setup %{conn: conn} do
       organization = manufacturer_organization_fixture()
@@ -195,7 +195,11 @@ defmodule ThamaniDawaWeb.LayoutsTest do
       assert has_element?(lv, ".td-nav-group-label", "Account")
       assert has_element?(lv, "#account-org-settings[href='/manufacturer/settings']")
       assert has_element?(lv, "#td-command-palette a[href='/manufacturer/mobile-users']")
-      assert has_element?(lv, "#td-command-palette a[href='/manufacturer/api-keys']")
+
+      assert has_element?(
+               lv,
+               "#td-command-palette a[href='/manufacturer/settings?tab=integrations']"
+             )
     end
 
     test "a manufacturer-role user who is not an admin does not", %{staff_conn: conn} do
@@ -207,7 +211,11 @@ defmodule ThamaniDawaWeb.LayoutsTest do
 
       refute has_element?(lv, "#account-org-settings")
       refute has_element?(lv, "#td-command-palette a[href='/manufacturer/mobile-users']")
-      refute has_element?(lv, "#td-command-palette a[href='/manufacturer/api-keys']")
+
+      refute has_element?(
+               lv,
+               "#td-command-palette a[href='/manufacturer/settings?tab=integrations']"
+             )
 
       # Pages the router lets any manufacturer open stay in the nav.
       assert has_element?(lv, "a.td-nav-item[href='/manufacturer/products']")
@@ -223,14 +231,13 @@ defmodule ThamaniDawaWeb.LayoutsTest do
         {"Manufacturer", [{"Products", "package", "/manufacturer/products"}]},
         {"Account",
          [
-           {"API keys", "key", "/manufacturer/api-keys"},
            {"Org settings", "gear", "/manufacturer/settings"}
          ]}
       ]
 
       assert [{"Manufacturer", [_]}] = Layouts.accessible_nav_groups(staff, groups)
 
-      assert [{"Manufacturer", [_]}, {"Account", [_, _]}] =
+      assert [{"Manufacturer", [_]}, {"Account", [_]}] =
                Layouts.accessible_nav_groups(admin, groups)
     end
   end
@@ -241,7 +248,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, staff), ~p"/distributor")
 
-      for path <- ~w(/distributor/billing /distributor/mobile-users /distributor/api-keys
+      for path <- ~w(/distributor/billing /distributor/mobile-users
                      /distributor/settings /distributor/epcis /org/sites) do
         refute has_element?(lv, "a.td-nav-item[href='#{path}']")
       end
@@ -255,7 +262,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
     test "an admin keeps every management link and Org settings", %{conn: conn, admin: admin} do
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/dashboard")
 
-      for path <- ~w(/org/team /org/mobile-users /org/api-keys /org/epcis /org/settings) do
+      for path <- ~w(/org/team /org/mobile-users /org/epcis /org/settings) do
         assert has_element?(lv, "a.td-nav-item[href='#{path}']")
       end
 

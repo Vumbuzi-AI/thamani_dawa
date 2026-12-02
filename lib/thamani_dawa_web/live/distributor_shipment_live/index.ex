@@ -18,8 +18,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   alias ThamaniDawa.Distributor
   alias ThamaniDawaWeb.{DateRangeFilter, SiteScoping, TimeFormat}
 
-  on_mount {ThamaniDawaWeb.DistributorAccess, :require_serialisation_plan}
-
   @order_statuses ["draft", "submitted", "rejected"]
   @filter_keys ["status", "search", "customer", "mobile_user_id", "date", "date_from", "date_to"]
 
@@ -273,31 +271,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={@base_path}
       crumb={@page_title}
     >
-      <:search>
-        <form
-          id="distributor-shipment-search"
-          phx-change="search"
-          phx-submit="search"
-          onsubmit="return false"
-        >
-          <.td_search
-            name="search"
-            value={@filters["search"]}
-            placeholder={
-              if @mode == :orders,
-                do: "Search order number, customer, GLN or batch",
-                else: "Search shipment, order, customer, SSCC or batch"
-            }
-            shortcut="⌘K"
-            phx-debounce="250"
-          />
-        </form>
-      </:search>
       <:tools>
         <.td_button
           id="new-distributor-shipment"
@@ -362,6 +341,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
         </nav>
 
         <div class="td-toolbar">
+          <.td_table_search
+            id={"#{@mode}-table-search"}
+            value={@filters["search"]}
+            debounce="250"
+            placeholder={
+              if @mode == :orders,
+                do: "Search order, customer, GLN or batch",
+                else: "Search shipment, order, customer, SSCC or batch"
+            }
+          />
           <.td_filter_menu
             id="shipments"
             field="customer"

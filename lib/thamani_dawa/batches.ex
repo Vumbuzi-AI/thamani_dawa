@@ -6,14 +6,16 @@ defmodule ThamaniDawa.Batches do
   """
 
   import Ecto.Query, warn: false
+  alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Accounts.User
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Distributor.Shipment
   alias ThamaniDawa.Distributor.ShipmentItem
   alias ThamaniDawa.Epcis
-  alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.GoodsReceipts.GoodsReceipt
+  alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
@@ -74,8 +76,6 @@ defmodule ThamaniDawa.Batches do
       {site_id, ""} ->
         filter_by_site_opt(query, site_id)
 
-      # A malformed filter value is dropped rather than raising. Safe because the
-      # permitted-site scoping is a separate argument, applied independently.
       _ ->
         query
     end
@@ -724,14 +724,6 @@ defmodule ThamaniDawa.Batches do
     set_remaining_quantity(batch, batch.remaining_quantity - quantity)
   end
 
-  # The destination site batch reuses the source lot's `batch_no` verbatim
-  # (same physical batch, just delivered in installments), so dispatching
-  # the same org batch to the same site more than once — e.g. fulfilling two
-  # different requisitions from one warehouse lot — would otherwise collide
-  # with `batches_org_product_site_batch_no_index`. Each dispatch must stay
-  # its own row (merging into an existing one would re-tag its single
-  # `requisition_id`, silently zeroing out whichever requisition it already
-  # fulfilled), so disambiguate the batch_no instead.
   defp create_dispatched_batch(batch, site_id, quantity) do
     create_batch(batch.organization_id, %{
       "product_id" => batch.product_id,
@@ -747,6 +739,14 @@ defmodule ThamaniDawa.Batches do
       "supplier_id" => batch.supplier_id,
       "source_batch_id" => batch.id
     })
+  end
+
+  @doc false
+  def break_into_mini_ssccs(%Scope{} = scope, %Batch{} = source_batch, groups, user_id)
+      when scope.organization_id == source_batch.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      break_into_mini_ssccs(source_batch, groups, user_id)
+    end
   end
 
   @doc """
@@ -775,10 +775,21 @@ defmodule ThamaniDawa.Batches do
          {:ok, ssccs} <- mint_ssccs(batch, full_groups),
          {:ok, _} <- retire_source_batch(batch),
          {:ok, children} <- create_mini_sscc_batches(batch, full_groups, ssccs, user_id, nil) do
-      Epcis.record_mini_sscc_split(batch, children)
-      children
+      case Epcis.record_mini_sscc_split(batch, children) do
+        {:ok, _events} -> children
+        {:error, reason} -> Repo.rollback(reason)
+        other -> Repo.rollback(other)
+      end
     else
       {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  @doc false
+  def break_logistic_unit(%Scope{} = scope, %LogisticUnit{} = unit, line_plans, user_id)
+      when scope.organization_id == unit.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      break_logistic_unit(unit, line_plans, user_id)
     end
   end
 
@@ -802,8 +813,12 @@ defmodule ThamaniDawa.Batches do
          {:ok, results} <- disaggregate_lines(locked, line_plans, user_id) do
       emptied? = unit_active_line_count(locked) == 0
       if emptied?, do: {:ok, _} = retire_logistic_unit(locked)
-      Epcis.record_logistic_unit_break(locked, results, emptied?)
-      results
+
+      case Epcis.record_logistic_unit_break(locked, results, emptied?) do
+        {:ok, _events} -> results
+        {:error, reason} -> Repo.rollback(reason)
+        other -> Repo.rollback(other)
+      end
     else
       {:error, reason} -> Repo.rollback(reason)
     end
@@ -896,9 +911,6 @@ defmodule ThamaniDawa.Batches do
     end
   end
 
-  # Sweeps whatever the user groups did not claim into one remainder mini-SSCC
-  # so the break always consumes the whole parent. Serialized parents assign
-  # the leftover serials to the remainder; quantity-only parents carry none.
   defp groups_with_remainder(%Batch{} = batch, groups) do
     remainder = batch.remaining_quantity - total_quantity(groups)
 
@@ -916,9 +928,6 @@ defmodule ThamaniDawa.Batches do
     Enum.reject(serials, &MapSet.member?(taken, &1))
   end
 
-  # The inbound logistic unit no longer exists once opened: zero the parent,
-  # drop its serials (now carried by children), and retire it. Set directly
-  # with `change/2` to bypass the user-facing status transition rules.
   defp retire_source_batch(%Batch{} = batch) do
     batch
     |> Ecto.Changeset.change(remaining_quantity: 0, serials: [], status: :disaggregated)
@@ -928,9 +937,10 @@ defmodule ThamaniDawa.Batches do
   defp valid_serial_groups?(batch, groups) do
     serial_lists = Enum.map(groups, &group_serials/1)
 
+    group_pairs = Enum.zip(groups, serial_lists)
+
     counts_match? =
-      Enum.zip(groups, serial_lists)
-      |> Enum.all?(fn {group, serials} -> length(serials) == group_quantity(group) end)
+      Enum.all?(group_pairs, fn {group, serials} -> length(serials) == group_quantity(group) end)
 
     all_serials = List.flatten(serial_lists)
 
@@ -953,8 +963,6 @@ defmodule ThamaniDawa.Batches do
     Enum.reduce(groups, 0, fn group, total -> total + max(group_quantity(group), 0) end)
   end
 
-  # One member-API SSCC per carton. The batch number sent to GS1 is the
-  # source lot: that is the batch `get_sscc_contents` uses to find serials.
   defp mint_ssccs(batch, groups) do
     batch = Repo.preload(batch, :site)
 
@@ -1002,9 +1010,6 @@ defmodule ThamaniDawa.Batches do
   defp iso_date(_date), do: nil
 
   defp create_mini_sscc_batches(batch, groups, ssccs, user_id, parent_unit_id) do
-    # Count existing children once. A remainder can be split again later, and
-    # querying inside the loop would see siblings inserted earlier in this
-    # same transaction and skip suffixes.
     offset = count_mini_sscc_children(batch)
 
     groups
@@ -1045,8 +1050,6 @@ defmodule ThamaniDawa.Batches do
     end
   end
 
-  # Each mini-SSCC carton is its own single-product logistic unit, minted from
-  # the parent case (`parent_unit_id`, nil when casing loose stock).
   defp create_child_logistic_unit(batch, sscc, parent_unit_id) do
     %LogisticUnit{}
     |> LogisticUnit.changeset(%{
@@ -1071,9 +1074,6 @@ defmodule ThamaniDawa.Batches do
     )
   end
 
-  # `n` is the 1-based index within this call, plus how many mini-SSCCs this
-  # parent already has. Splitting LOT123 yields LOT123-S1, then LOT123-S2.
-  # Splitting LOT123-S1 again yields LOT123-S1-S1.
   defp mini_sscc_batch_no(batch, n) do
     "#{batch.batch_no}-S#{n}"
   end
@@ -1301,16 +1301,18 @@ defmodule ThamaniDawa.Batches do
   "where did it come from". Returns `%{shipment: shipment, unit_count: n}`.
   """
   def list_shipments_from_batch(%Batch{} = batch) do
-    Repo.all(
-      from si in ShipmentItem,
-        join: s in Shipment,
-        on: s.id == si.shipment_id,
-        where: si.batch_id == ^batch.id,
-        group_by: s.id,
-        order_by: [desc: s.id],
-        select: %{shipment_id: s.id, unit_count: count(si.id)}
-    )
-    |> Enum.map(fn %{shipment_id: shipment_id, unit_count: unit_count} ->
+    rows =
+      Repo.all(
+        from si in ShipmentItem,
+          join: s in Shipment,
+          on: s.id == si.shipment_id,
+          where: si.batch_id == ^batch.id,
+          group_by: s.id,
+          order_by: [desc: s.id],
+          select: %{shipment_id: s.id, unit_count: count(si.id)}
+      )
+
+    Enum.map(rows, fn %{shipment_id: shipment_id, unit_count: unit_count} ->
       %{shipment: Repo.get!(Shipment, shipment_id), unit_count: unit_count}
     end)
   end
@@ -1331,18 +1333,25 @@ defmodule ThamaniDawa.Batches do
   def relocate(%Batch{} = batch, attrs), do: putaway(batch, attrs)
 
   defp transition_status(%Batch{} = batch, new_status, build_event) do
-    batch
-    |> Batch.status_changeset(new_status)
-    |> Repo.audited_update()
-    |> case do
-      {:ok, updated} ->
-        build_event.(updated)
-        {:ok, updated}
+    Repo.transaction(fn ->
+      update_result =
+        batch
+        |> Batch.status_changeset(new_status)
+        |> Repo.audited_update()
 
-      error ->
-        error
+      finish_status_transition(update_result, build_event)
+    end)
+  end
+
+  defp finish_status_transition({:ok, updated}, build_event) do
+    case build_event.(updated) do
+      {:ok, _event} -> updated
+      {:error, reason} -> Repo.rollback(reason)
+      other -> Repo.rollback(other)
     end
   end
+
+  defp finish_status_transition({:error, reason}, _build_event), do: Repo.rollback(reason)
 
   @doc "Marks a batch damaged (§4.4.1). May start from `:active` or `:quarantined`."
   def mark_damaged(%Batch{} = batch, reference, _user)

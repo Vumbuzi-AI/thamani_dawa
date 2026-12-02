@@ -21,3 +21,7 @@ auth:bearer {
 body:json {
   {}
 }
+
+docs {
+  Puts inspected packs away and reports the return to EPCIS. Master currently builds that EPCIS event with no SSCCs, so this answers 422 `epcis_unbuildable` (the web refuses too) until that is fixed.
+}

@@ -12,6 +12,7 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
   alias ThamaniDawa.InventoryDisposals.InventoryDisposal
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
+  alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
 
   @inventory_type :medicine
@@ -102,7 +103,7 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
       |> validate_site_access(socket.assigns.sites)
 
     if changeset.valid? do
-      case InventoryDisposals.create_disposal(org_id, attrs) do
+      case InventoryDisposals.create_disposal(scope, org_id, attrs) do
         {:ok, disposal} ->
           {:noreply,
            socket
@@ -114,6 +115,9 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
                  ~p"/distributor/returns"
                )
            )}
+
+        {:error, :forbidden} ->
+          LiveAuthorization.deny(socket)
 
         {:error, changeset} ->
           {:noreply, assign(socket, form: to_form(changeset, as: :disposal))}
@@ -159,11 +163,10 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
     query = socket.assigns.search |> String.trim() |> String.downcase()
 
     shown =
-      returns
-      |> Enum.filter(
-        &(socket.assigns.status == "" or Atom.to_string(&1.status) == socket.assigns.status)
-      )
-      |> Enum.filter(&(query == "" or return_matches?(&1, query)))
+      Enum.filter(returns, fn ret ->
+        (socket.assigns.status == "" or Atom.to_string(ret.status) == socket.assigns.status) and
+          (query == "" or return_matches?(ret, query))
+      end)
 
     socket
     |> assign(:return_count, length(returns))
@@ -236,26 +239,11 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path="/distributor/returns"
     >
-      <:search>
-        <form
-          id="supplier-return-search"
-          phx-change="search"
-          phx-submit="search"
-          onsubmit="return false"
-        >
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search return, supplier or batch"
-            shortcut="⌘K"
-            phx-debounce="250"
-          />
-        </form>
-      </:search>
       <div class="td-recipe td-list-page">
         <.td_page_header
           title="Supplier returns"
@@ -341,6 +329,14 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
             patch={list_path(status, @search)}
           />
         </nav>
+        <div class="td-toolbar">
+          <.td_table_search
+            id="supplier-return-search"
+            value={@search}
+            placeholder="Search return, supplier or batch"
+            debounce="250"
+          />
+        </div>
         <div :if={@shown_count == 0} id="supplier-returns-empty" class="td-pad td-empty-wrap">
           <div class="td-card td-empty-card">
             <%= if @return_count == 0 do %>
