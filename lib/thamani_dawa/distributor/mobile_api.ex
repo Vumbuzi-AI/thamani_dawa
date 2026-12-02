@@ -5,18 +5,21 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   import Ecto.Query, warn: false
 
+  require Logger
+
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches.{Batch, LogisticUnit}
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Distributor.{MobileUser, Shipment, ShipmentJson, Shipper}
+  alias ThamaniDawa.Distributor.{MobileInboundResolve, MobileUser, Shipment, ShipmentJson, Shipper}
   alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.GS1Encoder
   alias ThamaniDawa.Gtin
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Shipment, as: ManufacturerShipment
+  alias ThamaniDawa.Manufacturing.ShipperSscc, as: ManufacturerShipperSscc
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
@@ -35,6 +38,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   def resolve_inbound_sscc(%MobileUser{} = mobile_user, sscc) when is_binary(sscc) do
     with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
          {:ok, shipper} <- lookup_sscc(sscc, mobile_user.organization_id) do
+      MobileInboundResolve.put(mobile_user.id, sscc, shipper)
       {:ok, inbound_shipper_json(shipper, mobile_user)}
     end
   end
@@ -59,42 +63,58 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   def receive_sealed_shipper(%MobileUser{} = mobile_user, sscc, posting_key) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
-         %Site{id: site_id} <- site!(mobile_user),
-         {:ok, shipper} <- lookup_sscc(sscc, mobile_user.organization_id),
-         {:ok, items} <- sealed_items(shipper, site_id),
-         actor_id <- receipt_actor_id(mobile_user.organization_id) do
-      origin =
-        if shipper.shipment do
-          %{
-            gln: shipper.shipment.origin_gln,
-            company: shipper.shipment.origin_company,
-            address: shipper.shipment.origin_address,
-            po_box: shipper.shipment.origin_po_box,
-            site_id: shipper.shipment.origin_site_id
-          }
+    Logger.warning(
+      "[receive-line] record.start user=#{mobile_user.id} org=#{mobile_user.organization_id} sscc=#{sscc}"
+    )
+
+    result =
+      with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
+           %Site{id: site_id} <- site!(mobile_user),
+           {:ok, shipper} <- lookup_sscc_for_receipt(mobile_user, sscc),
+           {:ok, items} <- sealed_items(shipper, site_id),
+           {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
+        origin = receipt_origin(shipper, sscc)
+
+        Logger.warning(
+          "[receive-line] record.posting user=#{mobile_user.id} sscc=#{sscc} items=#{length(items)} origin_gln=#{origin && origin.gln}"
+        )
+
+        case GoodsReceipts.receive_delivery(
+               mobile_user.organization_id,
+               actor_id,
+               items,
+               posting_key,
+               origin
+             ) do
+          {:ok, receipt} ->
+            MobileInboundResolve.forget(mobile_user.id, sscc)
+
+            {:ok,
+             %{
+               receipt_id: receipt.id,
+               number: receipt.number,
+               sscc: sscc,
+               received_at: DateTime.to_iso8601(receipt.received_at)
+             }}
+
+          error ->
+            error
         end
-
-      case GoodsReceipts.receive_delivery(
-             mobile_user.organization_id,
-             actor_id,
-             items,
-             posting_key,
-             origin
-           ) do
-        {:ok, receipt} ->
-          {:ok,
-           %{
-             receipt_id: receipt.id,
-             number: receipt.number,
-             sscc: sscc,
-             received_at: DateTime.to_iso8601(receipt.received_at)
-           }}
-
-        error ->
-          error
       end
+
+    case result do
+      {:ok, receipt} ->
+        Logger.warning(
+          "[receive-line] record.ok user=#{mobile_user.id} sscc=#{sscc} receipt=#{receipt.number}"
+        )
+
+      {:error, reason} ->
+        Logger.warning(
+          "[receive-line] record.error user=#{mobile_user.id} sscc=#{sscc} reason=#{inspect(reason)}"
+        )
     end
+
+    result
   end
 
   def list_shipments(%MobileUser{} = mobile_user, opts) do
@@ -372,6 +392,16 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
+  defp lookup_sscc_for_receipt(%MobileUser{} = mobile_user, sscc) do
+    case MobileInboundResolve.get(mobile_user.id, sscc) do
+      {:ok, shipper} ->
+        {:ok, shipper}
+
+      :miss ->
+        lookup_sscc(sscc, mobile_user.organization_id)
+    end
+  end
+
   defp receive_scope(%MobileUser{} = mobile_user) do
     with {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
       user = %User{
@@ -460,15 +490,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   defp inbound_shipper_json(shipper, mobile_user) do
-    destination_mismatch =
-      case {shipper.shipment, mobile_user.site} do
-        {%{destination_gln: gln}, %Site{gln: site_gln}}
-        when is_binary(gln) and is_binary(site_gln) ->
-          gln != site_gln
-
-        _ ->
-          false
-      end
+    platform = manufacturer_platform_shipper(shipper.sscc)
+    destination_mismatch = destination_mismatch?(shipper, platform, mobile_user)
 
     %{
       sscc: shipper.sscc,
@@ -478,12 +501,23 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       batch: shipper.batch,
       production_date: date(shipper.production_date),
       expiry_date: date(shipper.expiry_date),
-      origin: party_json(shipper.shipment, :origin),
-      destination: party_json(shipper.shipment, :destination),
+      origin: inbound_origin_json(shipper, platform),
+      destination: inbound_destination_json(shipper, platform),
       destination_mismatch: destination_mismatch,
       sealed: shipper.items == [] && not is_nil(shipper.unit_count),
-      items: Enum.map(shipper.items || [], &ShipmentJson.item/1),
+      items: Enum.map(shipper.items || [], &inbound_item_json/1),
       contents_unavailable: shipper.items == [] && is_nil(shipper.unit_count)
+    }
+  end
+
+  defp inbound_item_json(item) do
+    %{
+      gtin: item.gtin,
+      batch: item.batch,
+      serial: item.serial,
+      production_date: date(item.production_date),
+      expiry_date: date(item.expiry_date),
+      product_name: item.product_name
     }
   end
 
@@ -515,6 +549,83 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   defp party_json(_, _), do: nil
+
+  defp inbound_origin_json(shipper, platform) do
+    party_json(shipper.shipment, :origin) ||
+      platform_party(platform, :origin)
+  end
+
+  defp inbound_destination_json(shipper, platform) do
+    party_json(shipper.shipment, :destination) ||
+      platform_party(platform, :destination)
+  end
+
+  defp platform_party(%ManufacturerShipperSscc{} = shipper, :origin) do
+    %{
+      gln: shipper.from_gln,
+      company: shipper.from_company_name,
+      address: shipper.from_address
+    }
+  end
+
+  defp platform_party(%ManufacturerShipperSscc{} = shipper, :destination) do
+    %{
+      gln: shipper.to_gln,
+      company: shipper.to_company_name,
+      address: shipper.to_address
+    }
+  end
+
+  defp platform_party(_, _), do: nil
+
+  defp destination_mismatch?(shipper, platform, mobile_user) do
+    site_gln =
+      case mobile_user do
+        %MobileUser{site: %Site{gln: gln}} when is_binary(gln) -> gln
+        _ -> nil
+      end
+
+    dest_gln =
+      case shipper.shipment do
+        %{destination_gln: gln} when is_binary(gln) and gln != "" -> gln
+        _ -> platform && platform.to_gln
+      end
+
+    case {dest_gln, site_gln} do
+      {dest, site} when is_binary(dest) and is_binary(site) -> dest != site
+      _ -> false
+    end
+  end
+
+  defp receipt_origin(shipper, sscc) do
+    cond do
+      shipper.shipment ->
+        %{
+          gln: shipper.shipment.origin_gln,
+          company: shipper.shipment.origin_company,
+          address: shipper.shipment.origin_address,
+          po_box: shipper.shipment.origin_po_box,
+          site_id: shipper.shipment.origin_site_id
+        }
+
+      true ->
+        case manufacturer_platform_shipper(sscc) do
+          %ManufacturerShipperSscc{from_gln: gln} = platform when is_binary(gln) and gln != "" ->
+            %{
+              gln: gln,
+              company: platform.from_company_name,
+              address: platform.from_address
+            }
+
+          _ ->
+            nil
+        end
+    end
+  end
+
+  defp manufacturer_platform_shipper(sscc) when is_binary(sscc) do
+    Repo.one(from s in ManufacturerShipperSscc, where: s.code == ^sscc, limit: 1)
+  end
 
   defp local_sscc_stock(organization_id, site_id, sscc) do
     items =
