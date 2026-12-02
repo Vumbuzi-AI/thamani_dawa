@@ -1,15 +1,9 @@
 defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   @moduledoc """
-  Two views over the distributor's shipments (Doop "Flagship · Distributor"):
-
-    * Orders (`/distributor/orders`, `BtVvvYcI0u`): drafts, submitted and
-      rejected shipments, with New order as a modal (`oOLJEW6Y9i`).
-    * Shipments (`/distributor/shipments`, `3qslZ7MTx3`): approved shipments
-      ("Ready to dispatch") by default; the All shipments tab drops the filter.
-
-  Tabs, search, the Customer and Packed by menus and the shared date filter
-  all filter in place. IDs carry TD Peek cards. Lists refresh live when the
-  mobile app or another tab changes a shipment.
+  The distributor's shipments, including returns to suppliers, with status
+  tabs: Packing (draft), To approve (submitted), Approved and Rejected.
+  Search and the date filter work in place. The list refreshes live when the
+  mobile app changes a shipment.
   """
 
   use ThamaniDawaWeb, :live_view
@@ -18,7 +12,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   alias ThamaniDawa.Distributor
   alias ThamaniDawaWeb.{DateRangeFilter, SiteScoping, TimeFormat}
 
-  @order_statuses ["draft", "submitted", "rejected"]
+  @statuses ["draft", "submitted", "approved", "rejected"]
   @filter_keys ["status", "search", "customer", "mobile_user_id", "date", "date_from", "date_to"]
 
   def mount(_params, _session, socket) do
@@ -27,28 +21,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
     {:ok,
      socket
-     |> assign(:mobile_users, Distributor.list_mobile_users(organization_id))
      |> assign(:customers, Customers.list_customers(organization_id))
      |> assign(:summaries, %{})
      |> stream(:shipments, [])}
   end
 
-  # Old links to /distributor/shipments?status=draft|submitted|rejected now
-  # live on Orders.
-  def handle_params(
-        %{"status" => status} = params,
-        _url,
-        %{assigns: %{live_action: :index}} = socket
-      )
-      when status in @order_statuses do
-    {:noreply, push_navigate(socket, to: ~p"/distributor/orders?#{params}", replace: true)}
-  end
-
   def handle_params(params, _url, socket) do
-    mode = if socket.assigns.live_action in [:orders, :new], do: :orders, else: :shipments
-
     filters = %{
-      "status" => valid_status(mode, params["status"]),
+      "status" => if(params["status"] in @statuses, do: params["status"], else: ""),
       "search" => params["search"] || "",
       "customer" => params["customer"] || "",
       "mobile_user_id" => params["mobile_user_id"] || "",
@@ -59,12 +39,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
     {:noreply,
      socket
-     |> assign(:mode, mode)
-     |> assign(:page_title, if(mode == :orders, do: "Orders", else: "Shipments"))
-     |> assign(
-       :base_path,
-       if(mode == :orders, do: "/distributor/orders", else: "/distributor/shipments")
-     )
+     |> assign(:page_title, "Shipments")
+     |> assign(:base_path, "/distributor/shipments")
      |> assign(:filters, filters)
      |> assign(:page, page_number(params))
      |> safe_load_shipments()}
@@ -119,23 +95,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
   defp load_shipments(socket) do
     organization_id = socket.assigns.current_scope.organization_id
-    %{filters: filters, mode: mode} = socket.assigns
+    %{filters: filters} = socket.assigns
 
     {from, to} =
       DateRangeFilter.resolve(filters["date"], filters["date_from"], filters["date_to"])
 
-    status =
-      cond do
-        filters["status"] not in ["", "all"] -> filters["status"]
-        mode == :orders -> @order_statuses
-        filters["status"] == "all" -> nil
-        true -> "approved"
-      end
-
-    date_opts =
-      if mode == :orders,
-        do: %{date_from: from, date_to: to},
-        else: %{approved_from: from, approved_to: to}
+    status = if filters["status"] == "", do: nil, else: filters["status"]
+    date_opts = %{date_from: from, date_to: to}
 
     result =
       Distributor.list_shipments(
@@ -150,16 +116,17 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
         })
       )
 
-    counts = Distributor.status_counts(organization_id)
+    counts =
+      Distributor.status_counts(
+        organization_id,
+        SiteScoping.default_site_id(socket.assigns.current_scope)
+      )
 
     summaries =
-      if mode == :orders,
-        do:
-          Distributor.destination_summaries(
-            organization_id,
-            Enum.map(result.entries, & &1.destination_gln)
-          ),
-        else: %{}
+      Distributor.destination_summaries(
+        organization_id,
+        result.entries |> Enum.map(& &1.destination_gln) |> Enum.reject(&is_nil/1)
+      )
 
     socket
     |> assign(:counts, counts)
@@ -189,10 +156,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   end
 
   defp pagination_path(base_path, filters), do: tab_path(base_path, filters, filters["status"])
-
-  defp valid_status(:orders, status) when status in @order_statuses, do: status
-  defp valid_status(:shipments, "all"), do: "all"
-  defp valid_status(_mode, _status), do: ""
 
   defp page_number(params) do
     case Integer.parse(params["page"] || "1") do
@@ -258,9 +221,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
   defp customer_for(customers, gln), do: Enum.find(customers, &(&1.gln == gln))
 
-  defp detail_path(shipment, mode),
-    do:
-      ~p"/distributor/shipments/#{shipment.id}?#{%{return_to: if(mode == :orders, do: "/distributor/orders", else: "/distributor/shipments")}}"
+  defp detail_path(shipment), do: ~p"/distributor/shipments/#{shipment.id}"
 
   defp short_time(nil), do: "—"
   defp short_time(value), do: TimeFormat.short_datetime(value)
@@ -276,121 +237,77 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
       current_path={@base_path}
       crumb={@page_title}
     >
-      <:search>
-        <form
-          id="distributor-shipment-search"
-          phx-change="search"
-          phx-submit="search"
-          onsubmit="return false"
-        >
-          <.td_search
-            name="search"
-            value={@filters["search"]}
-            placeholder={
-              if @mode == :orders,
-                do: "Search order number, customer, GLN or batch",
-                else: "Search shipment, order, customer, SSCC or batch"
-            }
-            shortcut="⌘K"
-            phx-debounce="250"
-          />
-        </form>
-      </:search>
-      <:tools>
-        <.td_button
-          id="new-distributor-shipment"
-          variant="primary"
-          label="New order"
-          glyph="plus"
-          patch={~p"/distributor/orders/new"}
-        />
-      </:tools>
-
-      <section class="td-recipe td-list-page" id={"distributor-#{@mode}-page"}>
+      <section class="td-recipe td-list-page" id="distributor-shipments-page">
         <.td_page_header
-          title={@page_title}
-          subtitle={
-            if @mode == :orders,
-              do:
-                "Customer orders your mobile team is packing or has sent for approval. Approving an order issues its SSCCs and turns it into a shipment.",
-              else:
-                "Approved orders with SSCCs issued. Print the shipper labels and dispatch documents from here."
-          }
-        />
+          title="Shipments"
+          subtitle="Your mobile team packs drafts; approving one issues any new SSCCs and sends it."
+        >
+          <:actions>
+            <.td_button
+              id="new-distributor-shipment"
+              variant="primary"
+              label="New shipment"
+              glyph="plus"
+              navigate={~p"/distributor/shipments/new"}
+            />
+          </:actions>
+        </.td_page_header>
 
         <nav class="td-tabs" aria-label={"#{@page_title} status"}>
-          <%= if @mode == :orders do %>
-            <.td_tab
-              id="tab-all"
-              label="All"
-              count={count_for(@counts, ["draft", "submitted", "rejected"])}
-              active={@filters["status"] == ""}
-              patch={tab_path(@base_path, @filters, "")}
-            />
-            <.td_tab
-              :for={
-                {status, label} <- [
-                  {"draft", "Draft"},
-                  {"submitted", "Submitted"},
-                  {"rejected", "Rejected"}
-                ]
-              }
-              id={"tab-#{status}"}
-              label={label}
-              count={Map.get(@counts, status, 0)}
-              active={@filters["status"] == status}
-              patch={tab_path(@base_path, @filters, status)}
-            />
-          <% else %>
-            <.td_tab
-              id="tab-ready"
-              label="Ready to dispatch"
-              count={Map.get(@counts, "approved", 0)}
-              active={@filters["status"] != "all"}
-              patch={tab_path(@base_path, @filters, "")}
-            />
-            <.td_tab
-              id="tab-all-shipments"
-              label="All shipments"
-              count={count_for(@counts, ["draft", "submitted", "approved", "rejected"])}
-              active={@filters["status"] == "all"}
-              patch={tab_path(@base_path, @filters, "all")}
-            />
-          <% end %>
+          <.td_tab
+            id="tab-all"
+            label="All"
+            count={count_for(@counts, ["draft", "submitted", "approved", "rejected"])}
+            active={@filters["status"] == ""}
+            patch={tab_path(@base_path, @filters, "")}
+          />
+          <.td_tab
+            :for={
+              {status, label} <- [
+                {"draft", "Packing"},
+                {"submitted", "To approve"},
+                {"approved", "Approved"},
+                {"rejected", "Rejected"}
+              ]
+            }
+            id={"tab-#{status}"}
+            label={label}
+            count={Map.get(@counts, status, 0)}
+            active={@filters["status"] == status}
+            patch={tab_path(@base_path, @filters, status)}
+          />
         </nav>
 
         <div class="td-toolbar">
-          <.td_filter_menu
-            id="shipments"
-            field="customer"
-            label="Customer"
-            value={@filters["customer"]}
-            options={[{"", "Any"} | Enum.map(Enum.filter(@customers, & &1.gln), &{&1.gln, &1.name})]}
-          />
-          <.td_filter_menu
-            :if={@mode == :orders}
-            id="shipments"
-            field="mobile_user_id"
-            label="Packed by"
-            value={@filters["mobile_user_id"]}
-            options={[{"", "Anyone"} | Enum.map(@mobile_users, &{Integer.to_string(&1.id), &1.name})]}
-          />
+          <form
+            id="distributor-shipment-search"
+            class="td-search-grow"
+            phx-change="search"
+            phx-submit="search"
+            onsubmit="return false"
+          >
+            <.td_search
+              name="search"
+              value={@filters["search"]}
+              placeholder="Search shipment, order, customer, SSCC or batch"
+              phx-debounce="250"
+            />
+          </form>
           <.td_date_filter
             id="shipments-date"
-            label={if @mode == :orders, do: "Created", else: "Approved"}
+            label="Created"
             preset={@filters["date"]}
             date_from={@filters["date_from"]}
             date_to={@filters["date_to"]}
           />
-          <span class="flex-1"></span>
         </div>
 
-        <div :if={@page_info.total_entries == 0} id={"#{@mode}-empty"} class="td-pad td-empty-wrap">
+        <div :if={@page_info.total_entries == 0} id="shipments-empty" class="td-pad td-empty-wrap">
           <div class="td-card td-empty-card">
             <%= cond do %>
               <% @load_error -> %>
                 <p class="td-empty-title" id="list-load-error">
-                  {if @mode == :orders, do: "Orders didn't load", else: "Shipments didn't load"}
+                  Shipments didn't load
                 </p>
                 <p class="td-note">
                   Thamani couldn't reach the server. Check your connection, then try again.
@@ -400,34 +317,32 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                 <p class="td-empty-title">Nothing matches</p>
                 <p class="td-note">Try a different search, or clear the filters.</p>
                 <.td_button id="clear-filters" phx-click="clear_filters" label="Clear filters" />
-              <% @mode == :orders -> %>
-                <p class="td-empty-title">No orders yet</p>
-                <p class="td-note">
-                  Record a customer order and your mobile team can start packing it.
-                </p>
-                <.td_button
-                  id="empty-new-order"
-                  patch={~p"/distributor/orders/new"}
-                  label="New order"
-                />
               <% true -> %>
-                <p class="td-empty-title">Nothing ready to dispatch</p>
+                <p class="td-empty-title">No shipments yet</p>
                 <p class="td-note">
-                  Approved orders appear here with their SSCCs, labels and dispatch documents.
+                  Create a shipment and any mobile user at the warehouse can start packing it.
                 </p>
                 <.td_button
-                  id="empty-open-orders"
-                  navigate={~p"/distributor/orders"}
-                  label="Open orders"
+                  id="empty-new-shipment"
+                  navigate={~p"/distributor/shipments/new"}
+                  label="New shipment"
                 />
             <% end %>
           </div>
         </div>
 
         <div class="td-list-table" hidden={@page_info.total_entries == 0}>
-          <table class="td-rows" id="distributor-shipments-table">
+          <table class="td-rows td-shipments-table" id="distributor-shipments-table">
+            <colgroup>
+              <col class="td-shipments-col-order" />
+              <col class="td-shipments-col-customer" />
+              <col class="td-shipments-col-status" />
+              <col class="td-shipments-col-units" />
+              <col class="td-shipments-col-packer" />
+              <col class="td-shipments-col-updated" />
+            </colgroup>
             <thead>
-              <tr :if={@mode == :orders}>
+              <tr>
                 <th>Order</th>
                 <th>Customer</th>
                 <th>Status</th>
@@ -435,66 +350,63 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                 <th>Packed by</th>
                 <th>Updated (EAT)</th>
               </tr>
-              <tr :if={@mode == :shipments}>
-                <th>Shipment</th>
-                <th>Order</th>
-                <th>Customer</th>
-                <th class="is-num">SSCCs</th>
-                <th class="is-num">Units</th>
-                <th>Approved (EAT)</th>
-                <th>Approved by</th>
-              </tr>
             </thead>
             <tbody id="distributor-shipments" phx-update="stream">
               <tr
                 :for={{dom_id, shipment} <- @streams.shipments}
                 id={dom_id}
                 class="is-link"
-                phx-click={JS.navigate(detail_path(shipment, @mode))}
+                phx-click={JS.navigate(detail_path(shipment))}
               >
-                <%= if @mode == :orders do %>
-                  <td>
-                    <.td_pid id={"#{dom_id}-order"} label={shipment.order_number}>
-                      <:peek>
-                        <.td_peek
-                          kind="Order"
-                          title={shipment.order_number}
-                          subtitle={
-                            Enum.join(
-                              Enum.reject(
-                                [shipment.destination_company, shipment.destination_address],
-                                &is_nil/1
-                              ),
-                              " · "
-                            )
-                          }
-                        >
-                          <:badge><.order_badge status={shipment.status} /></:badge>
-                          <:row label="Shipment">{shipment.reference}</:row>
-                          <:row label="Status">{status_long(shipment.status)}</:row>
-                          <:row label="Shippers / units">
-                            {length(shipment.shippers)} / {unit_count(shipment)}
-                          </:row>
-                          <:row label="Products">{products(shipment)}</:row>
-                          <:row label="Packed by">
-                            {(holder(shipment) && holder(shipment).name) || "Not started"}
-                          </:row>
-                          <:row :if={shipment.submitted_at} label="Submitted">
-                            {TimeFormat.datetime(shipment.submitted_at)} EAT
-                          </:row>
-                          <:action>
-                            <.td_button
-                              navigate={detail_path(shipment, @mode)}
-                              label="Open order"
-                              glyph="arrow-right"
-                            />
-                          </:action>
-                        </.td_peek>
-                      </:peek>
-                    </.td_pid>
-                    <span class="td-sub td-s12">{shipment.reference}</span>
-                  </td>
-                  <td>
+                <td>
+                  <.td_pid id={"#{dom_id}-order"} label={shipment.order_number}>
+                    <:peek>
+                      <.td_peek
+                        kind="Order"
+                        title={shipment.order_number}
+                        subtitle={
+                          Enum.join(
+                            Enum.reject(
+                              [shipment.destination_company, shipment.destination_address],
+                              &is_nil/1
+                            ),
+                            " · "
+                          )
+                        }
+                      >
+                        <:badge><.order_badge status={shipment.status} /></:badge>
+                        <:row label="Shipment">{shipment.reference}</:row>
+                        <:row label="Status">{status_long(shipment.status)}</:row>
+                        <:row label="Shippers / units">
+                          {length(shipment.shippers)} / {unit_count(shipment)}
+                        </:row>
+                        <:row label="Products">{products(shipment)}</:row>
+                        <:row label="Packed by">
+                          {(holder(shipment) && holder(shipment).name) || "Not started"}
+                        </:row>
+                        <:row :if={shipment.submitted_at} label="Submitted">
+                          {TimeFormat.datetime(shipment.submitted_at)} EAT
+                        </:row>
+                        <:action>
+                          <.td_button
+                            navigate={detail_path(shipment)}
+                            label="Open order"
+                            glyph="arrow-right"
+                          />
+                        </:action>
+                      </.td_peek>
+                    </:peek>
+                  </.td_pid>
+                  <span class="td-sub td-s12">
+                    {shipment.reference}
+                    <.td_badge :if={shipment.is_return} tone="neutral" label="Return" />
+                  </span>
+                </td>
+                <td class="td-shipment-customer">
+                  <div
+                    class="td-shipment-customer-name"
+                    title={shipment.destination_company || "Unknown customer"}
+                  >
                     <.td_pid id={"#{dom_id}-customer"} label={shipment.destination_company || "—"}>
                       <:peek>
                         <.customer_peek
@@ -504,78 +416,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                         />
                       </:peek>
                     </.td_pid>
-                    <span class="td-sub td-s12">{shipment.destination_address}</span>
-                  </td>
-                  <td><.order_badge status={shipment.status} /></td>
-                  <td class="is-num">{length(shipment.shippers)} / {unit_count(shipment)}</td>
-                  <td>
-                    <.td_person_cell
-                      :if={holder(shipment)}
-                      name={holder(shipment).name}
-                      seed={holder(shipment).id}
-                    />
-                    <span :if={!holder(shipment)} class="td-muted">Not started</span>
-                  </td>
-                  <td>{short_time(shipment.updated_at)}</td>
-                <% else %>
-                  <td>
-                    <.td_pid id={"#{dom_id}-shipment"} label={shipment.reference}>
-                      <:peek>
-                        <.td_peek
-                          kind="Shipment"
-                          icon="truck"
-                          title={shipment.reference}
-                          subtitle={
-                            Enum.join(
-                              Enum.reject(
-                                [shipment.destination_company, shipment.destination_address],
-                                &is_nil/1
-                              ),
-                              " · "
-                            )
-                          }
-                        >
-                          <:badge><.order_badge status={shipment.status} /></:badge>
-                          <:row label="Order">{shipment.order_number}</:row>
-                          <:row label="SSCCs / units">
-                            {length(shipment.shippers)} / {unit_count(shipment)}
-                          </:row>
-                          <:row label="Approved">
-                            {if shipment.approved_at,
-                              do: "#{TimeFormat.datetime(shipment.approved_at)} EAT",
-                              else: "Not yet"}
-                          </:row>
-                          <:action>
-                            <.td_button
-                              navigate={detail_path(shipment, @mode)}
-                              label="Open shipment"
-                              glyph="arrow-right"
-                            />
-                          </:action>
-                        </.td_peek>
-                      </:peek>
-                    </.td_pid>
-                    <span :if={shipment.status != "approved"} class="td-sub"><.order_badge status={
-                      shipment.status
-                    } /></span>
-                  </td>
-                  <td>{shipment.order_number}</td>
-                  <td>
-                    {shipment.destination_company}
-                    <span class="td-sub td-mono">{shipment.destination_gln}</span>
-                  </td>
-                  <td class="is-num">{length(shipment.shippers)}</td>
-                  <td class="is-num">{unit_count(shipment)}</td>
-                  <td>{short_time(shipment.approved_at)}</td>
-                  <td>
-                    <.td_person_cell
-                      :if={shipment.approved_by}
-                      name={shipment.approved_by.name || shipment.approved_by.email}
-                      seed={shipment.approved_by.id}
-                    />
-                    <span :if={!shipment.approved_by} class="td-muted">—</span>
-                  </td>
-                <% end %>
+                  </div>
+                  <span
+                    class="td-sub td-s12 td-shipment-customer-address"
+                    title={shipment.destination_address}
+                  >
+                    {shipment.destination_address}
+                  </span>
+                </td>
+                <td><.order_badge status={shipment.status} /></td>
+                <td class="is-num">{length(shipment.shippers)} / {unit_count(shipment)}</td>
+                <td>
+                  <.td_person_cell
+                    :if={holder(shipment)}
+                    name={holder(shipment).name}
+                    seed={holder(shipment).id}
+                  />
+                  <span :if={!holder(shipment)} class="td-muted">Not started</span>
+                </td>
+                <td>{short_time(shipment.updated_at)}</td>
               </tr>
             </tbody>
           </table>
@@ -583,19 +442,10 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
             page={@page_info}
             path={pagination_path(@base_path, Map.delete(@filters, "page"))}
             patch
-            noun={if @mode == :orders, do: "orders", else: "shipments"}
+            noun="shipments"
           />
         </div>
       </section>
-
-      <.live_component
-        :if={@live_action == :new}
-        module={ThamaniDawaWeb.DistributorShipmentLive.OrderFormComponent}
-        id="new-order"
-        action={:new}
-        current_scope={@current_scope}
-        cancel={~p"/distributor/orders"}
-      />
     </Layouts.distributor_shell>
     """
   end
@@ -627,14 +477,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
       <:row :if={@customer && @customer.contact_phone} label="Contact">
         {@customer.contact_phone}
       </:row>
-      <:action>
-        <.td_button
-          :if={@customer}
-          navigate={~p"/distributor/customers?#{%{selected: @customer.id}}"}
-          label="Open customer"
-          glyph="arrow-right"
-        />
-      </:action>
     </.td_peek>
     """
   end

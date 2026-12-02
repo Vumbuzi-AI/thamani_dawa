@@ -28,7 +28,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLiveTest do
     conn = log_in_user(conn, ctx.user)
     {:ok, index, _html} = live(conn, ~p"/distributor/receiving")
 
-    assert has_element?(index, "#receipt-open-lines-#{receipt.id}", "1 not confirmed")
+    assert has_element?(index, "#receipt-status-#{receipt.id}", "1 not confirmed")
     refute render(index) =~ "/distributor/discrepancies"
 
     {:ok, view, _html} = live(conn, ~p"/distributor/receiving/#{receipt.id}")
@@ -54,7 +54,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLiveTest do
     assert closed.resolution_reference == "INC-100"
 
     {:ok, index, _html} = live(conn, ~p"/distributor/receiving")
-    refute has_element?(index, "#receipt-open-lines-#{receipt.id}")
+    refute has_element?(index, "#receipt-status-#{receipt.id}", "not confirmed")
   end
 
   test "lost and stolen stay open until an investigation reference is given",
@@ -84,7 +84,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLiveTest do
     conn = log_in_user(conn, ctx.user)
     {:ok, index, _html} = live(conn, ~p"/distributor/receiving")
 
-    assert has_element?(index, "#receipt-open-lines-#{receipt.id}", "1 not confirmed")
+    assert has_element?(index, "#receipt-status-#{receipt.id}", "1 not confirmed")
   end
 
   test "the standalone discrepancies page is gone", %{conn: conn} = ctx do

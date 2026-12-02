@@ -55,16 +55,34 @@ defmodule ThamaniDawa.Epcis do
         ssccs: []
       }
 
-      build_and_enqueue(Event.receiving(args), %{
-        organization_id: return.organization_id,
-        event_type: "receiving",
-        participant_tier: @distributor,
-        occurred_at: args.event_time,
-        source_type: "customer_return",
-        source_id: return.id
-      })
+      case Event.receiving(args) do
+        {:error, reason} ->
+          {:ok,
+           block_event(
+             return.organization_id,
+             "receiving",
+             "customer_return",
+             return.id,
+             customer_return_block(reason),
+             @distributor
+           )}
+
+        built ->
+          build_and_enqueue(built, %{
+            organization_id: return.organization_id,
+            event_type: "receiving",
+            participant_tier: @distributor,
+            occurred_at: args.event_time,
+            source_type: "customer_return",
+            source_id: return.id
+          })
+      end
     end
   end
+
+  defp customer_return_block(:empty_event), do: :customer_return_loose
+  defp customer_return_block({:source_party_gln, :missing}), do: :customer_no_gln
+  defp customer_return_block(reason), do: reason
 
   @doc """
   Records D1 Receiving events for a freshly posted goods receipt. A
@@ -132,19 +150,97 @@ defmodule ThamaniDawa.Epcis do
   end
 
   @doc """
-  Records D2 Packing (one per shipper, in sequence order) and D3 Shipping
-  events for an approved shipment. Shipping's `occurred_at` lands after
-  every packing event so the Hub receives them chronologically.
+  Records the events for an approved shipment: D4 Unpacking for each
+  received unit that was opened (`opened`, from
+  `ThamaniDawa.Distributor.Packing.settle!/1`), D2 Packing for each new
+  shipper, pallet packing for each new pallet, and D3 Shipping for the
+  top-level SSCCs. Received units shipped whole keep their SSCC and get no
+  packing event. Shipping's `occurred_at` lands after every packing event so
+  the Hub receives them chronologically.
   """
-  def record_shipment_approval(%Shipment{} = shipment) do
+  def record_shipment_approval(%Shipment{} = shipment, opened \\ []) do
     shipment = Repo.preload(shipment, [shippers: [:items]], force: true)
 
     with {:ok, prefix} <- org_prefix(shipment.organization_id) do
-      packing = Enum.map(shipment.shippers, &enqueue_packing(shipment, prefix, &1))
+      shipping =
+        if Shipment.address_destination?(shipment),
+          do:
+            block_event(
+              shipment.organization_id,
+              "shipping",
+              "shipment",
+              shipment.id,
+              :address_destination,
+              shipment_tier(shipment)
+            ),
+          else: enqueue_shipping(shipment, prefix)
 
-      [enqueue_shipping(shipment, prefix) | packing]
-      |> collect_events()
+      unpacking = Enum.map(opened, &enqueue_shipment_unpack(shipment, prefix, &1))
+
+      packing =
+        shipment.shippers
+        |> Enum.filter(&(&1.kind == "new_shipper"))
+        |> Enum.map(&enqueue_packing(shipment, prefix, &1))
+
+      pallets =
+        shipment.shippers
+        |> Enum.filter(&(&1.kind == "new_pallet"))
+        |> Enum.map(&enqueue_shipment_pallet(shipment, prefix, &1))
+
+      collect_events([shipping | unpacking ++ packing ++ pallets])
     end
+  end
+
+  @doc "The organization's GS1 Company Prefix, which every event needs."
+  def company_prefix(organization_id), do: org_prefix(organization_id)
+
+  defp enqueue_shipment_unpack(_shipment, _prefix, %{children: [], sscc_children: []}),
+    do: {:ok, nil}
+
+  defp enqueue_shipment_unpack(shipment, prefix, %{unit: unit} = entry) do
+    args = %{
+      event_id: Ecto.UUID.generate(),
+      event_time: now(),
+      org_prefix: prefix,
+      biz_location_gln: shipment.origin_gln,
+      parent_sscc: unit.sscc,
+      children: entry.children,
+      sscc_children: entry.sscc_children
+    }
+
+    build_and_enqueue(Event.unpack(args), %{
+      organization_id: shipment.organization_id,
+      event_type: "unpacking",
+      participant_tier: shipment_tier(shipment),
+      occurred_at: args.event_time,
+      source_type: "logistic_unit",
+      source_id: unit.id
+    })
+  end
+
+  defp enqueue_shipment_pallet(shipment, prefix, %Shipper{} = pallet) do
+    occurred_at = DateTime.add(pallet.sscc_assigned_at || now(), 1)
+
+    args = %{
+      event_id: Ecto.UUID.generate(),
+      event_time: occurred_at,
+      org_prefix: prefix,
+      biz_location_gln: shipment.origin_gln,
+      parent_sscc: pallet.sscc,
+      sscc_children:
+        shipment.shippers
+        |> Enum.filter(&(&1.parent_shipper_id == pallet.id))
+        |> Enum.map(& &1.sscc)
+    }
+
+    build_and_enqueue(Event.sscc_packing(args), %{
+      organization_id: shipment.organization_id,
+      event_type: "pallet_packing",
+      participant_tier: shipment_tier(shipment),
+      occurred_at: occurred_at,
+      source_type: "shipper",
+      source_id: pallet.id
+    })
   end
 
   defp shipment_tier(%Shipment{participant_tier: "manufacturer"}), do: @manufacturer
@@ -1019,7 +1115,7 @@ defmodule ThamaniDawa.Epcis do
       |> Enum.map(& &1.sscc_assigned_at)
       |> Enum.reject(&is_nil/1)
       |> Enum.max(DateTime, fn -> now() end)
-      |> DateTime.add(1)
+      |> DateTime.add(2)
 
     args = %{
       event_id: Ecto.UUID.generate(),
@@ -1029,7 +1125,11 @@ defmodule ThamaniDawa.Epcis do
       destination_gln: shipment.destination_gln,
       order_number: shipment.order_number,
       disposition: if(shipment.is_return, do: "returned", else: "in_transit"),
-      ssccs: shipment.shippers |> Enum.map(& &1.sscc) |> Enum.reject(&is_nil/1)
+      ssccs:
+        shipment.shippers
+        |> Enum.filter(&is_nil(&1.parent_shipper_id))
+        |> Enum.map(& &1.sscc)
+        |> Enum.reject(&is_nil/1)
     }
 
     build_and_enqueue(Event.shipping(args), %{
@@ -1197,6 +1297,13 @@ defmodule ThamaniDawa.Epcis do
 
   defp blocked_reason(:empty_event),
     do: "No inbound SSCC captured. Receiving requires at least one scanned case/pallet SSCC."
+
+  defp blocked_reason(:customer_no_gln),
+    do: "The customer has no GLN on record, so the return can't be reported."
+
+  defp blocked_reason(:customer_return_loose),
+    do:
+      "Customer returns come back as loose units with no SSCC, so the receiving event can't be reported."
 
   defp blocked_reason(:address_destination),
     do:

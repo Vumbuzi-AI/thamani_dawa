@@ -1,0 +1,241 @@
+defmodule ThamaniDawa.Distributor.PackingTest do
+  use ThamaniDawa.DataCase, async: true
+
+  import ThamaniDawa.DistributorFixtures
+
+  alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Batches.LogisticUnit
+  alias ThamaniDawa.Batches.StockSerial
+  alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Distributor.Shipper
+  alias ThamaniDawa.Epcis.OutboxEvent
+  alias ThamaniDawa.Gln
+  alias ThamaniDawa.GoodsReceipts
+  alias ThamaniDawa.GS1.MemberApiStub
+  alias ThamaniDawa.GS1.Sscc
+  alias ThamaniDawa.ProductsFixtures
+
+  setup do
+    organization = distributor_organization_fixture()
+    user = distributor_user_fixture(%{organization_id: organization.id})
+    warehouse = warehouse_fixture(organization.id)
+    destination = destination_fixture(organization.id)
+    product = ProductsFixtures.product_fixture(%{organization_id: organization.id})
+
+    %{
+      organization: organization,
+      user: user,
+      warehouse: warehouse,
+      destination: destination,
+      product: product
+    }
+  end
+
+  defp sscc do
+    body =
+      "0616" <> String.pad_leading(Integer.to_string(System.unique_integer([:positive])), 13, "0")
+
+    body <> Integer.to_string(Sscc.mod10_check_digit(body))
+  end
+
+  defp line(ctx, serials) do
+    %{
+      gtin: ctx.product.gtin,
+      product_name: "Amoxil",
+      batch_no: "LOT-P",
+      production_date: ~D[2026-01-01],
+      expiry_date: Date.add(Date.utc_today(), 400),
+      serials: serials
+    }
+  end
+
+  defp receive_pallet(ctx, shippers) do
+    contents = %{
+      sscc: sscc(),
+      kind: :pallet,
+      source: :platform,
+      origin: nil,
+      lines: [],
+      cases: Enum.map(shippers, &%{sscc: sscc(), lines: [line(ctx, &1)]})
+    }
+
+    origin = %{gln: Gln.generate!(), company: "Factory"}
+    scope = Authorization.scope_for_user(ctx.user)
+    {:ok, _receipt} = GoodsReceipts.receive_sscc(scope, ctx.warehouse, contents, origin)
+    contents
+  end
+
+  defp claimed_draft(ctx) do
+    shipment =
+      shipment_fixture(ctx.organization.id, ctx.user, %{
+        warehouse: ctx.warehouse,
+        destination: ctx.destination
+      })
+
+    mobile_user = mobile_user_fixture(ctx.organization.id)
+    {:ok, _} = Distributor.select_shipment(mobile_user, shipment.id)
+    {shipment, mobile_user}
+  end
+
+  defp unit_status(ctx, code),
+    do: Repo.get_by!(LogisticUnit, organization_id: ctx.organization.id, sscc: code).status
+
+  defp serial_status(ctx, serial),
+    do: Repo.get_by!(StockSerial, organization_id: ctx.organization.id, serial: serial).status
+
+  defp approve(ctx, shipment),
+    do: Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
+
+  test "a whole pallet ships under its own SSCC and mints nothing", ctx do
+    pallet = receive_pallet(ctx, [["P1", "P2"], ["P3"]])
+    {shipment, mobile_user} = claimed_draft(ctx)
+
+    assert {:ok, shipper} = Distributor.add_unit(mobile_user, shipment.id, pallet.sscc)
+    assert shipper.kind == "existing_pallet"
+    assert shipper.sscc == pallet.sscc
+    assert length(shipper.items) == 3
+
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+    assert {:ok, approved} = approve(ctx, shipment)
+    assert approved.status == "approved"
+
+    assert MemberApiStub.create_requests() == []
+    assert MemberApiStub.pallet_requests() == []
+    assert unit_status(ctx, pallet.sscc) == :shipped
+    assert Enum.all?(pallet.cases, &(unit_status(ctx, &1.sscc) == :shipped))
+    assert serial_status(ctx, "P3") == :shipped
+
+    refute Repo.exists?(
+             from e in OutboxEvent,
+               where: e.organization_id == ^ctx.organization.id and e.event_type == "packing"
+           )
+  end
+
+  test "a shipper taken off a pallet opens the pallet, and can't be added twice", ctx do
+    pallet = receive_pallet(ctx, [["S1"], ["S2"]])
+    [first, _second] = pallet.cases
+    {shipment, mobile_user} = claimed_draft(ctx)
+
+    assert {:ok, %Shipper{kind: "existing_shipper"}} =
+             Distributor.add_unit(mobile_user, shipment.id, first.sscc)
+
+    assert {:error, :already_in_shipment} =
+             Distributor.add_unit(mobile_user, shipment.id, pallet.sscc)
+
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+    assert {:ok, _} = approve(ctx, shipment)
+
+    assert unit_status(ctx, first.sscc) == :shipped
+    assert unit_status(ctx, pallet.sscc) == :disaggregated
+    assert serial_status(ctx, "S2") == :in_stock
+
+    {next, mobile_user} = claimed_draft(ctx)
+    assert {:error, :unit_opened} = Distributor.add_unit(mobile_user, next.id, pallet.sscc)
+  end
+
+  test "break bulk mints a new shipper SSCC and opens the source shipper", ctx do
+    pallet = receive_pallet(ctx, [["B1", "B2"]])
+    [source] = pallet.cases
+    {shipment, mobile_user} = claimed_draft(ctx)
+    {:ok, shipper} = Distributor.create_shipper(mobile_user, shipment.id, %{})
+
+    batch = Repo.get_by!(StockSerial, organization_id: ctx.organization.id, serial: "B1")
+    batch = Repo.preload(batch, :batch).batch
+
+    raw =
+      "01#{ctx.product.gtin}17#{Calendar.strftime(batch.expiry_date, "%y%m%d")}10LOT-P" <>
+        <<29>> <> "21B1"
+
+    assert {:ok, item} =
+             Distributor.scan_item(mobile_user, shipper.id, %{"raw_data_matrix" => raw})
+
+    assert item.production_date == ~D[2026-01-01]
+
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+    assert {:ok, _} = approve(ctx, shipment)
+
+    assert [%Shipper{sscc: new_sscc}] =
+             Repo.all(from s in Shipper, where: s.shipment_id == ^shipment.id)
+
+    assert is_binary(new_sscc) and new_sscc != source.sscc
+    assert unit_status(ctx, source.sscc) == :disaggregated
+    assert unit_status(ctx, pallet.sscc) == :disaggregated
+    assert serial_status(ctx, "B1") == :shipped
+    assert serial_status(ctx, "B2") == :in_stock
+
+    assert Repo.exists?(
+             from e in OutboxEvent,
+               where: e.organization_id == ^ctx.organization.id and e.event_type == "unpacking"
+           )
+  end
+
+  test "shippers wrapped onto a new pallet get a pallet SSCC; only the pallet ships", ctx do
+    pallet = receive_pallet(ctx, [["W1"], ["W2"]])
+    [first, second] = pallet.cases
+    {shipment, mobile_user} = claimed_draft(ctx)
+
+    {:ok, a} = Distributor.add_unit(mobile_user, shipment.id, first.sscc)
+    {:ok, b} = Distributor.add_unit(mobile_user, shipment.id, second.sscc)
+    assert {:ok, new_pallet} = Distributor.wrap_in_pallet(mobile_user, shipment.id, [a.id, b.id])
+    assert new_pallet.kind == "new_pallet"
+
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+    assert {:ok, _} = approve(ctx, shipment)
+
+    minted = Repo.get!(Shipper, new_pallet.id)
+    assert is_binary(minted.sscc)
+
+    shipping =
+      Repo.one!(
+        from e in OutboxEvent,
+          where: e.organization_id == ^ctx.organization.id and e.event_type == "shipping"
+      )
+
+    assert [_one_pallet] = shipping.payload["epcList"]
+  end
+
+  test "a GS1 failure keeps minted SSCCs, releases the claim, and a retry finishes", ctx do
+    pallet = receive_pallet(ctx, [["R1"], ["R2"]])
+    [first, second] = pallet.cases
+    {shipment, mobile_user} = claimed_draft(ctx)
+
+    {:ok, a} = Distributor.add_unit(mobile_user, shipment.id, first.sscc)
+    {:ok, b} = Distributor.add_unit(mobile_user, shipment.id, second.sscc)
+    {:ok, wrapped} = Distributor.wrap_in_pallet(mobile_user, shipment.id, [a.id, b.id])
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+
+    MemberApiStub.fail_next(:timeout)
+    assert {:error, {:gs1, :timeout}} = approve(ctx, shipment)
+
+    reloaded = Distributor.get_shipment!(ctx.organization.id, shipment.id)
+    assert reloaded.status == "submitted"
+    assert is_nil(reloaded.approval_started_at)
+    assert is_nil(Repo.get!(Shipper, wrapped.id).sscc)
+
+    assert {:ok, approved} = approve(ctx, shipment)
+    assert approved.status == "approved"
+    assert {:already_approved, _} = approve(ctx, shipment)
+  end
+
+  test "a second approval while one is running is refused", ctx do
+    pallet = receive_pallet(ctx, [["C1"]])
+    {shipment, mobile_user} = claimed_draft(ctx)
+    {:ok, _} = Distributor.add_unit(mobile_user, shipment.id, pallet.sscc)
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+
+    shipment
+    |> Ecto.Changeset.change(approval_started_at: DateTime.utc_now(:second))
+    |> Repo.update!()
+
+    assert {:error, :approval_in_progress} = approve(ctx, shipment)
+  end
+
+  test "units of a whole unit can't be removed or moved one by one", ctx do
+    pallet = receive_pallet(ctx, [["U1"]])
+    {shipment, mobile_user} = claimed_draft(ctx)
+    {:ok, whole} = Distributor.add_unit(mobile_user, shipment.id, pallet.sscc)
+    [item] = whole.items
+
+    assert {:error, :whole_unit} = Distributor.delete_item(mobile_user, item.id)
+  end
+end

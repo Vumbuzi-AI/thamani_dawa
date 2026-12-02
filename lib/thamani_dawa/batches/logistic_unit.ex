@@ -10,7 +10,7 @@ defmodule ThamaniDawa.Batches.LogisticUnit do
   import Ecto.Changeset
 
   @kinds [:case, :pallet]
-  @statuses [:active, :disaggregated]
+  @statuses [:active, :disaggregated, :shipped]
   @sources [:inbound, :minted]
 
   schema "logistic_units" do

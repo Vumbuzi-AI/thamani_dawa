@@ -35,6 +35,26 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
      |> assign(:resolution_reference, "")}
   end
 
+  def handle_event("mark_reviewed", _params, socket) do
+    case GoodsReceipts.mark_reviewed(socket.assigns.current_scope, socket.assigns.receipt) do
+      {:ok, _receipt} ->
+        receipt =
+          GoodsReceipts.get_receipt!(
+            socket.assigns.current_scope.organization_id,
+            socket.assigns.receipt.id
+          )
+
+        {:noreply,
+         socket |> assign(:receipt, receipt) |> put_flash(:info, "Receipt marked reviewed.")}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "This receipt couldn't be marked reviewed.")}
+    end
+  end
+
   def handle_event("close_resolve", _params, socket) do
     {:noreply, assign(socket, :resolving_id, nil)}
   end
@@ -686,13 +706,25 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
                   label={"#{open_count(@receipt)} open #{if open_count(@receipt) == 1, do: "discrepancy", else: "discrepancies"}"}
                 />
                 <.td_badge :if={open_count(@receipt) == 0} tone="success" label="Received" />
+                <.td_badge :if={@receipt.needs_review} tone="warning" label="Needs review" />
               </h1>
+              <p :if={@receipt.needs_review} class="td-idh-sub" id="receipt-review-note">
+                Entered by hand because GS1 Kenya didn't know the SSCC. Check it against the documents, then mark it reviewed.
+              </p>
               <p class="td-idh-sub">
                 Accepted by {received_by_label(@receipt)} on {ThamaniDawaWeb.TimeFormat.datetime(
                   @receipt.received_at
                 )} EAT
               </p>
             </div>
+            <.td_button
+              :if={@receipt.needs_review}
+              id="mark-reviewed"
+              variant="primary"
+              label="Mark reviewed"
+              phx-click="mark_reviewed"
+              phx-disable-with="Saving…"
+            />
           </header>
           <section class="td-card" id="receipt-summary">
             <dl class="td-kv-grid is-pad is-6">
@@ -920,6 +952,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
 
   defp doc_type_label(:delivery_note), do: "Delivery note"
   defp doc_type_label(:invoice), do: "Invoice"
+  defp doc_type_label(:coa), do: "Certificate of analysis"
   defp doc_type_label(:po), do: "Purchase order"
   defp doc_type_label(:other), do: "Other document"
 

@@ -17,6 +17,8 @@ defmodule ThamaniDawa.CustomerReturns do
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
+  alias ThamaniDawa.Batches.Batch
+  alias ThamaniDawa.Batches.StockSerial
   alias ThamaniDawa.CustomerReturns.CustomerReturn
   alias ThamaniDawa.CustomerReturns.CustomerReturnAttachment
   alias ThamaniDawa.CustomerReturns.CustomerReturnItem
@@ -302,8 +304,16 @@ defmodule ThamaniDawa.CustomerReturns do
       "status" => status
     }
 
-    case Batches.create_batch(customer_return.organization_id, attrs) do
+    result =
+      case existing_batch(customer_return, item, attrs["batch_no"], status) do
+        nil -> Batches.create_batch(customer_return.organization_id, attrs)
+        batch -> top_up_batch(batch, item)
+      end
+
+    case result do
       {:ok, batch} ->
+        restock_serial(customer_return, item, batch, status)
+
         item
         |> ThamaniDawa.CustomerReturns.CustomerReturnItem.assign_batch_changeset(batch.id)
         |> Repo.update!()
@@ -312,6 +322,53 @@ defmodule ThamaniDawa.CustomerReturns do
         Repo.rollback(changeset)
     end
   end
+
+  defp existing_batch(customer_return, item, batch_no, status) do
+    Repo.one(
+      from b in Batch,
+        where:
+          b.organization_id == ^customer_return.organization_id and
+            b.product_id == ^item.product_id and b.site_id == ^customer_return.site_id and
+            b.batch_no == ^batch_no and b.status == ^status,
+        lock: "FOR UPDATE",
+        limit: 1
+    )
+  end
+
+  defp top_up_batch(batch, item) do
+    serials =
+      if is_binary(item.serial) and item.serial != "",
+        do: Enum.uniq(batch.serials ++ [item.serial]),
+        else: batch.serials
+
+    batch
+    |> Ecto.Changeset.change(
+      quantity: (batch.quantity || 0) + item.quantity,
+      remaining_quantity: (batch.remaining_quantity || 0) + item.quantity,
+      serials: serials
+    )
+    |> Repo.audited_update()
+  end
+
+  defp restock_serial(customer_return, %{serial: serial} = item, batch, :active)
+       when is_binary(serial) and serial != "" do
+    from(s in StockSerial,
+      where:
+        s.organization_id == ^customer_return.organization_id and s.serial == ^serial and
+          s.gtin == ^item.product.gtin
+    )
+    |> Repo.update_all(
+      set: [
+        status: :in_stock,
+        logistic_unit_id: nil,
+        shipment_id: nil,
+        site_id: customer_return.site_id,
+        batch_id: batch.id
+      ]
+    )
+  end
+
+  defp restock_serial(_customer_return, _item, _batch, _status), do: :ok
 
   defp zone_and_status(:sellable), do: {:storage, :active}
   defp zone_and_status(:damaged), do: {:storage, :damaged}

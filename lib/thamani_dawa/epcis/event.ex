@@ -121,8 +121,12 @@ defmodule ThamaniDawa.Epcis.Event do
   """
   def unpack(args) do
     with {:ok, biz_location} <- sgln(args, :biz_location_gln),
-         {:ok, parent} <- Urn.sscc(args.parent_sscc, String.length(args.org_prefix)),
-         {:ok, children} <- child_sgtins(args),
+         {:ok, parent} <-
+           Urn.sscc(args.parent_sscc, Urn.prefix_length_for(args.parent_sscc, args.org_prefix)),
+         {:ok, unit_children} <- child_sgtins(args),
+         {:ok, sscc_children} <-
+           sscc_urns(Map.put(args, :ssccs, Map.get(args, :sscc_children, []))),
+         children = sscc_children ++ unit_children,
          {:ok, quantity_list} <- quantity_elements(args),
          :ok <- require_content(children, quantity_list) do
       event =
