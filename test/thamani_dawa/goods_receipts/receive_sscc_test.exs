@@ -166,6 +166,48 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
       assert batches |> Enum.map(& &1.quantity) |> Enum.sum() == 5
     end
 
+    test "receives a pallet and a loose shipper as one receipt with one event", ctx do
+      {pallet, _shippers} = platform_pallet([["M1", "M2"], ["M3"]])
+      {other, [loose]} = platform_pallet([["L1", "L2"]])
+      Repo.update!(Ecto.Changeset.change(loose, manufacturer_pallet_id: nil))
+      Repo.delete!(other)
+      {:ok, pallet_contents} = SsccContents.resolve(pallet.code)
+      {:ok, loose_contents} = SsccContents.resolve(loose.code)
+      assert loose_contents.kind == :case
+
+      assert {:ok, receipt} =
+               GoodsReceipts.receive_ssccs(
+                 ctx.scope,
+                 ctx.site,
+                 [pallet_contents, loose_contents],
+                 ctx.origin
+               )
+
+      assert Repo.aggregate(
+               from(s in StockSerial, where: s.goods_receipt_id == ^receipt.id),
+               :count
+             ) == 5
+
+      assert [event] =
+               Repo.all(
+                 from e in ThamaniDawa.Epcis.OutboxEvent,
+                   where: e.source_type == "goods_receipt" and e.source_id == ^receipt.id
+               )
+
+      assert length(event.payload["epcList"]) == 2
+
+      assert {:error, :already_received} =
+               GoodsReceipts.receive_ssccs(ctx.scope, ctx.site, [loose_contents], ctx.origin)
+    end
+
+    test "refuses a delivery that lists the same SSCC twice", ctx do
+      {pallet, _shippers} = platform_pallet([["D1"]])
+      {:ok, contents} = SsccContents.resolve(pallet.code)
+
+      assert {:error, :duplicate_sscc} =
+               GoodsReceipts.receive_ssccs(ctx.scope, ctx.site, [contents, contents], ctx.origin)
+    end
+
     test "refuses the same SSCC twice", ctx do
       {pallet, _shippers} = platform_pallet([["A1"]])
       {:ok, contents} = SsccContents.resolve(pallet.code)

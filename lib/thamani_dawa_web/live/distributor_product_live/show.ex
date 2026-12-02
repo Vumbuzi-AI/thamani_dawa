@@ -62,8 +62,12 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Show do
         subtitle="Product details and warehouse batches for this catalog item."
       >
         <:actions>
-          <.button variant="ghost" navigate={~p"/distributor/products"}>
-            <.icon name="hero-arrow-left" class="size-4" /> Inventory
+          <.button
+            id="back-to-distributor-products"
+            variant="ghost"
+            navigate={~p"/distributor/products"}
+          >
+            <.icon name="hero-arrow-left" class="size-4" /> Products
           </.button>
           <.button variant="primary" navigate={~p"/distributor/receiving/new"}>
             <.icon name="hero-plus" class="size-4" /> Receive stock

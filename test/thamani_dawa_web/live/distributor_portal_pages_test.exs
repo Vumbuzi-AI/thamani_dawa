@@ -2,14 +2,16 @@ defmodule ThamaniDawaWeb.DistributorPortalPagesTest do
   use ThamaniDawaWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
+  import ThamaniDawa.BatchesFixtures
   import ThamaniDawa.DistributorFixtures
+  import ThamaniDawa.ProductsFixtures
 
   alias ThamaniDawaWeb.UserAuth
 
   setup %{conn: conn} do
     distributor = distributor_user_fixture(%{roles: [:admin, :distributor]})
     conn = conn |> init_test_session(%{}) |> UserAuth.log_in_user(distributor)
-    %{conn: conn}
+    %{conn: conn, distributor: distributor}
   end
 
   test "inventory lists with all three filters", %{conn: conn} do
@@ -21,6 +23,44 @@ defmodule ThamaniDawaWeb.DistributorPortalPagesTest do
       {:ok, view, _html} = live(conn, ~p"/distributor/inventory?#{%{filter: filter}}")
       assert has_element?(view, "#inventory-#{filter}")
     end
+  end
+
+  test "inventory shows only the current site's stock and omits the site column", %{
+    conn: conn,
+    distributor: distributor
+  } do
+    organization_id = distributor.organization_id
+    current_site_id = distributor.current_site_id
+    other_site = warehouse_fixture(organization_id)
+
+    current_product =
+      product_fixture(%{organization_id: organization_id, generic_name: "Current site stock"})
+
+    other_product =
+      product_fixture(%{organization_id: organization_id, generic_name: "Other site stock"})
+
+    batch_fixture(%{
+      organization_id: organization_id,
+      product_id: current_product.id,
+      site_id: current_site_id,
+      batch_no: "CURRENT-SITE-BATCH"
+    })
+
+    batch_fixture(%{
+      organization_id: organization_id,
+      product_id: other_product.id,
+      site_id: other_site.id,
+      batch_no: "OTHER-SITE-BATCH"
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/inventory")
+
+    assert has_element?(view, "#inventory-table thead th:nth-child(1)", "Batch")
+    assert has_element?(view, "#inventory-table thead th:nth-child(2)", "Product")
+    refute has_element?(view, "#inventory-table thead th", "Site")
+    refute has_element?(view, "#inventory-table thead th", "Packed as")
+    assert has_element?(view, "#inventory-rows", "Current site stock")
+    refute has_element?(view, "#inventory-rows", "Other site stock")
   end
 
   test "returns list and new return direction choice", %{conn: conn} do

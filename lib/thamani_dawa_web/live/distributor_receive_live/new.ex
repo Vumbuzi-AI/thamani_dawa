@@ -51,7 +51,8 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
     |> assign(:scan_form, to_form(%{"sscc" => ""}, as: :scan))
     |> assign(:scan_error, nil)
     |> assign(:looking_up?, false)
-    |> assign(:contents, nil)
+    |> assign(:deliveries, [])
+    |> assign(:adding?, false)
     |> assign(:open, MapSet.new())
     |> assign(:origin_gln, "")
     |> assign(:origin_check, :idle)
@@ -81,11 +82,31 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
   end
 
   def handle_event("toggle_all", _params, socket) do
-    %{contents: contents, open: open} = socket.assigns
+    %{deliveries: deliveries, open: open} = socket.assigns
 
-    open = if all_open?(contents, open), do: MapSet.new(), else: MapSet.new(row_keys(contents))
+    open =
+      if all_open?(deliveries, open), do: MapSet.new(), else: MapSet.new(row_keys(deliveries))
 
     {:noreply, assign(socket, :open, open)}
+  end
+
+  def handle_event("add_another", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:adding?, true)
+     |> assign(:scan_error, nil)
+     |> assign(:scan_form, to_form(%{"sscc" => ""}, as: :scan))}
+  end
+
+  def handle_event("cancel_add", _params, socket) do
+    {:noreply, socket |> assign(:adding?, false) |> assign(:scan_error, nil)}
+  end
+
+  def handle_event("remove_unit", %{"sscc" => sscc}, socket) do
+    case Enum.reject(socket.assigns.deliveries, &(&1.sscc == sscc)) do
+      [] -> {:noreply, reset_flow(socket)}
+      deliveries -> {:noreply, assign(socket, :deliveries, deliveries)}
+    end
   end
 
   def handle_event("check_origin", %{"origin" => %{"gln" => raw}}, socket) do
@@ -111,8 +132,8 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
   def handle_event("receive", _params, socket) do
     case matched_origin(socket) do
       {:ok, origin} ->
-        %{current_scope: scope, site: site, contents: contents} = socket.assigns
-        finish(socket, GoodsReceipts.receive_sscc(scope, site, contents, origin))
+        %{current_scope: scope, site: site, deliveries: deliveries} = socket.assigns
+        finish(socket, GoodsReceipts.receive_ssccs(scope, site, deliveries, origin))
 
       :error ->
         {:noreply, put_flash(socket, :error, "Enter and verify the sender's GLN first.")}
@@ -133,14 +154,30 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
   end
 
   def handle_async(:lookup, {:ok, {_sscc, {:ok, contents}}}, socket) do
-    if GoodsReceipts.already_received?(socket.assigns.current_scope.organization_id, contents) do
-      {:noreply,
-       socket
-       |> assign(:looking_up?, false)
-       |> assign(:scan_error, receive_error(:already_received))}
-    else
-      show_contents(socket, contents)
+    case add_check(socket, contents) do
+      :ok when socket.assigns.step == :check ->
+        add_delivery(socket, contents)
+
+      :ok ->
+        show_contents(socket, contents)
+
+      {:error, message} ->
+        {:noreply, socket |> assign(:looking_up?, false) |> assign(:scan_error, message)}
     end
+  end
+
+  def handle_async(
+        :lookup,
+        {:ok, {_sscc, {:error, :not_found}}},
+        %{assigns: %{step: :check}} = socket
+      ) do
+    {:noreply,
+     socket
+     |> assign(:looking_up?, false)
+     |> assign(
+       :scan_error,
+       "GS1 Kenya doesn't know this SSCC. Receive it on its own so its contents can be entered by hand."
+     )}
   end
 
   def handle_async(:lookup, {:ok, {sscc, {:error, :not_found}}}, socket) do
@@ -198,12 +235,49 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
     end
   end
 
+  defp add_check(socket, contents) do
+    %{current_scope: scope, deliveries: deliveries, origin_gln: origin_gln} = socket.assigns
+    scanned = Enum.flat_map(deliveries, &unit_ssccs/1)
+
+    cond do
+      Enum.any?(unit_ssccs(contents), &(&1 in scanned)) ->
+        {:error, "This SSCC, or a shipper in it, is already in this delivery."}
+
+      GoodsReceipts.already_received?(scope.organization_id, contents) ->
+        {:error, receive_error(:already_received)}
+
+      deliveries != [] and other_sender?(contents, origin_gln) ->
+        {:error,
+         "This came from #{contents.origin.company || contents.origin.gln}, not this delivery's sender. Receive it separately."}
+
+      true ->
+        :ok
+    end
+  end
+
+  defp unit_ssccs(contents), do: [contents.sscc | Enum.map(contents.cases, & &1.sscc)]
+
+  defp other_sender?(%{origin: %{gln: gln}}, origin_gln)
+       when is_binary(gln) and gln != "" and origin_gln != "",
+       do: gln != origin_gln
+
+  defp other_sender?(_contents, _origin_gln), do: false
+
+  defp add_delivery(socket, contents) do
+    {:noreply,
+     socket
+     |> assign(:looking_up?, false)
+     |> assign(:adding?, false)
+     |> assign(:scan_error, nil)
+     |> assign(:deliveries, socket.assigns.deliveries ++ [contents])}
+  end
+
   defp show_contents(socket, contents) do
     socket =
       socket
       |> assign(:looking_up?, false)
       |> assign(:step, :check)
-      |> assign(:contents, contents)
+      |> assign(:deliveries, [contents])
       |> assign(:open, MapSet.new())
 
     socket =
@@ -301,6 +375,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
   defp receive_error(:lot_conflict),
     do: "A lot in stock has different details, so nothing was received."
 
+  defp receive_error(:duplicate_sscc), do: "The same SSCC was scanned twice in this delivery."
   defp receive_error(:product_required), do: "Choose the product."
   defp receive_error(:invalid_sscc), do: "The SSCC is not valid."
   defp receive_error(:batch_required), do: "Enter the batch number."
@@ -337,27 +412,49 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
   defp sender_verified?({:matched, _resolved}), do: true
   defp sender_verified?(_origin_check), do: false
 
-  defp row_keys(contents) do
-    line_keys = for {_line, i} <- Enum.with_index(contents.lines), do: "#{contents.sscc}:#{i}"
-    line_keys ++ Enum.map(contents.cases, & &1.sscc)
+  defp row_keys(deliveries) do
+    Enum.flat_map(deliveries, fn contents ->
+      line_keys = for {_line, i} <- Enum.with_index(contents.lines), do: "#{contents.sscc}:#{i}"
+      line_keys ++ Enum.map(contents.cases, & &1.sscc)
+    end)
   end
 
-  defp all_open?(contents, open) do
-    keys = row_keys(contents)
+  defp all_open?(deliveries, open) do
+    keys = row_keys(deliveries)
     keys != [] and Enum.all?(keys, &MapSet.member?(open, &1))
   end
 
-  defp product_count(contents) do
-    contents |> SsccContents.all_lines() |> Enum.uniq_by(& &1.gtin) |> length()
+  defp all_lines(deliveries), do: Enum.flat_map(deliveries, &SsccContents.all_lines/1)
+
+  defp unit_total(deliveries),
+    do: deliveries |> Enum.map(&SsccContents.unit_count/1) |> Enum.sum()
+
+  defp pallet_count(deliveries), do: Enum.count(deliveries, &(&1.kind == :pallet))
+
+  defp shipper_count(deliveries) do
+    deliveries
+    |> Enum.map(fn
+      %{kind: :pallet, cases: cases} -> length(cases)
+      %{kind: :case} -> 1
+      %{cases: cases} -> length(cases)
+    end)
+    |> Enum.sum()
   end
 
-  defp batch_count(contents) do
-    contents |> SsccContents.all_lines() |> Enum.uniq_by(&{&1.gtin, &1.batch_no}) |> length()
+  defp summary_title([contents]), do: "#{kind_label(contents.kind)} #{contents.sscc}"
+  defp summary_title(deliveries), do: "#{length(deliveries)} SSCCs in this delivery"
+
+  defp product_count(deliveries) do
+    deliveries |> all_lines() |> Enum.uniq_by(& &1.gtin) |> length()
   end
 
-  defp earliest_expiry(contents) do
-    contents
-    |> SsccContents.all_lines()
+  defp batch_count(deliveries) do
+    deliveries |> all_lines() |> Enum.uniq_by(&{&1.gtin, &1.batch_no}) |> length()
+  end
+
+  defp earliest_expiry(deliveries) do
+    deliveries
+    |> all_lines()
     |> Enum.map(& &1.expiry_date)
     |> Enum.reject(&is_nil/1)
     |> Enum.min(Date, fn -> nil end)
@@ -435,8 +532,8 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
             <div class="td-receive-main">
               <section class="td-card" id="receive-summary">
                 <.td_card_header
-                  title={"#{kind_label(@contents.kind)} #{@contents.sscc}"}
-                  subtitle={"From the dispatch record on #{source_label(@contents.source)}"}
+                  title={summary_title(@deliveries)}
+                  subtitle={"From the dispatch record on #{source_label(hd(@deliveries).source)}"}
                 >
                   <:actions>
                     <.td_badge
@@ -481,28 +578,32 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                 <div class="td-receive-glance" id="receive-glance">
                   <div>
                     <span>Units</span>
-                    <strong>{SsccContents.unit_count(@contents)}</strong>
+                    <strong>{unit_total(@deliveries)}</strong>
                   </div>
                   <div>
-                    <span>Shippers</span>
-                    <strong>{length(@contents.cases)}</strong>
+                    <span>{if pallet_count(@deliveries) > 0, do: "Pallets", else: "Shippers"}</span>
+                    <strong :if={pallet_count(@deliveries) > 0}>
+                      {pallet_count(@deliveries)}<small>· {shipper_count(@deliveries)} shippers</small>
+                    </strong>
+                    <strong :if={pallet_count(@deliveries) == 0}>{shipper_count(@deliveries)}</strong>
                   </div>
                   <div>
                     <span>Products</span>
                     <strong>
-                      {product_count(@contents)}<small>· {batch_count(@contents)} {if batch_count(
-                                                                                        @contents
-                                                                                      ) == 1,
-                                                                                      do: "batch",
-                                                                                      else: "batches"}</small>
+                      {product_count(@deliveries)}<small>· {batch_count(@deliveries)} {if batch_count(
+                                                                                            @deliveries
+                                                                                          ) == 1,
+                                                                                          do: "batch",
+                                                                                          else:
+                                                                                            "batches"}</small>
                     </strong>
                   </div>
                   <div>
                     <span>Earliest expiry</span>
                     <strong>
-                      {format_month(earliest_expiry(@contents))}<small :if={
-                        earliest_expiry(@contents)
-                      }>{months_left(earliest_expiry(@contents))}</small>
+                      {format_month(earliest_expiry(@deliveries))}<small :if={
+                        earliest_expiry(@deliveries)
+                      }>{months_left(earliest_expiry(@deliveries))}</small>
                     </strong>
                   </div>
                 </div>
@@ -513,15 +614,68 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                   <:actions>
                     <.td_button
                       id="toggle-all-units"
-                      label={if all_open?(@contents, @open), do: "Collapse all", else: "Expand all"}
+                      label={if all_open?(@deliveries, @open), do: "Collapse all", else: "Expand all"}
                       phx-click="toggle_all"
                     />
                   </:actions>
                 </.td_card_header>
-                <p :if={@contents.source == :gs1} class="td-pad td-note" id="gs1-flat-note">
-                  GS1 Kenya lists the serials in this SSCC but not the shippers inside it.
-                </p>
-                <.td_sscc_tree id="contents-tree" contents={@contents} open={@open} />
+                <div
+                  :for={contents <- @deliveries}
+                  id={"delivery-#{contents.sscc}"}
+                  class="td-receive-delivery"
+                >
+                  <div :if={length(@deliveries) > 1} class="td-receive-delivery-head">
+                    <span>{kind_label(contents.kind)} <span class="td-mono">{contents.sscc}</span></span>
+                    <span class="td-note">{SsccContents.unit_count(contents)} units</span>
+                    <.td_icon_button
+                      id={"remove-#{contents.sscc}"}
+                      label="Remove from this delivery"
+                      phx-click={JS.push("remove_unit", value: %{sscc: contents.sscc})}
+                    >
+                      <:icon><.td_icon name="x" /></:icon>
+                    </.td_icon_button>
+                  </div>
+                  <p
+                    :if={contents.source == :gs1 and contents.kind == :unit}
+                    id={"gs1-flat-note-#{contents.sscc}"}
+                    class="td-pad td-note"
+                  >
+                    GS1 Kenya lists the serials in this SSCC but not the shippers inside it.
+                  </p>
+                  <.td_sscc_tree
+                    id={"contents-tree-#{contents.sscc}"}
+                    contents={contents}
+                    open={@open}
+                  />
+                </div>
+
+                <.form
+                  :if={@adding?}
+                  for={@scan_form}
+                  id="add-scan-form"
+                  phx-submit="lookup"
+                  class="td-pad td-receive-scan-form"
+                >
+                  <.td_input
+                    field={@scan_form[:sscc]}
+                    label="Next pallet or shipper SSCC"
+                    inputmode="numeric"
+                    autocomplete="off"
+                    autofocus
+                    state={if @scan_error, do: "error", else: "default"}
+                    errors={List.wrap(@scan_error)}
+                  />
+                  <div class="td-actions">
+                    <.td_button id="cancel-add" label="Cancel" phx-click="cancel_add" />
+                    <.td_button
+                      id="add-sscc"
+                      type="submit"
+                      variant="primary"
+                      label={if @looking_up?, do: "Looking up…", else: "Add"}
+                      disabled={@looking_up?}
+                    />
+                  </div>
+                </.form>
               </section>
             </div>
 
@@ -535,14 +689,20 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                     id="receive-sscc"
                     variant="primary"
                     size="lg"
-                    label={"Receive #{SsccContents.unit_count(@contents)} units"}
+                    label={"Receive #{unit_total(@deliveries)} units"}
                     phx-click="receive"
                     phx-disable-with="Receiving…"
                     disabled={!sender_verified?(@origin_check)}
                   />
-                  <.td_button id="back-to-scan" label="Scan another SSCC" phx-click="back" />
+                  <.td_button
+                    id="scan-another"
+                    label="Scan another SSCC"
+                    glyph="plus"
+                    phx-click="add_another"
+                    disabled={@adding?}
+                  />
                   <p class="td-note">
-                    {SsccContents.unit_count(@contents)} units will be added to {@site.name}.
+                    {unit_total(@deliveries)} units will be added to {@site.name}.
                   </p>
                 </div>
               </section>

@@ -121,6 +121,19 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       assert has_element?(view, ".td-tabs #distributor-batches-tab", "Batches")
       refute has_element?(view, "#distributor-product-search #distributor-products-tab")
       assert has_element?(view, "#distributor-product-search")
+      assert has_element?(view, "#distributor-product-search-form.is-full")
+    end
+
+    test "product detail links back to Products", %{conn: conn, distributor: distributor} do
+      product = ProductsFixtures.product_fixture(%{organization_id: distributor.organization_id})
+
+      {:ok, view, _html} = live(conn, ~p"/distributor/products/#{product.id}")
+
+      assert has_element?(
+               view,
+               "#back-to-distributor-products[href='/distributor/products']",
+               "Products"
+             )
     end
   end
 
@@ -144,32 +157,21 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
     test "creating a draft shipment", %{
       conn: conn,
-      warehouse: warehouse,
       destination: destination
     } do
       {:ok, view, _html} = live(conn, ~p"/distributor/shipments/new")
 
-      view
-      |> form("#distributor-shipment-form",
-        shipment: %{
-          order_number: "PO-7781",
-          origin_gln: warehouse.gln,
-          destination_gln: destination.gln
-        }
+      send(
+        view.pid,
+        {:gln_selected, "destination-gln",
+         %{gln: destination.gln, company: destination.name, address: destination.address}}
       )
-      |> render_change(%{"_target" => ["shipment", "destination_gln"]})
 
-      render_async(view, 5_000)
+      assert render(view) =~ destination.name
 
       assert {:error, {:live_redirect, %{to: "/distributor/shipments/" <> _id}}} =
                view
-               |> form("#distributor-shipment-form",
-                 shipment: %{
-                   order_number: "PO-7781",
-                   origin_gln: warehouse.gln,
-                   destination_gln: destination.gln
-                 }
-               )
+               |> form("#distributor-shipment-form", shipment: %{order_number: "PO-7781"})
                |> render_submit()
     end
 
@@ -191,44 +193,77 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       refute has_element?(view, "#distributor-add-line-item-form")
       refute has_element?(view, "#generate-shipment-pick-list")
       assert has_element?(view, "#distributor-shippers")
+      assert has_element?(view, "#shippers-empty .td-empty-tile")
+      assert has_element?(view, "#shippers-empty", "Ready for the first scan")
+      assert has_element?(view, "#shippers-empty", shipment.order_number)
     end
 
-    test "transfer destination dropdown excludes the selected origin site", %{
+    test "draft shipment details are edited in a modal", %{
+      conn: conn,
+      distributor: distributor,
+      warehouse: warehouse,
+      destination: destination
+    } do
+      shipment =
+        shipment_fixture(distributor.organization_id, distributor, %{
+          warehouse: warehouse,
+          destination: destination,
+          order_number: "PO-BEFORE"
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/distributor/shipments/#{shipment.id}")
+
+      view |> element("#edit-distributor-shipment") |> render_click()
+      assert has_element?(view, "#edit-distributor-shipment-modal")
+      assert has_element?(view, "#edit-distributor-shipment-form")
+
+      view
+      |> element("#edit-distributor-shipment-modal button[aria-label='Close']")
+      |> render_click()
+
+      refute has_element?(view, "#edit-distributor-shipment-modal")
+
+      view |> element("#edit-distributor-shipment") |> render_click()
+
+      view
+      |> form("#edit-distributor-shipment-form", shipment: %{order_number: "PO-AFTER"})
+      |> render_submit()
+
+      refute has_element?(view, "#edit-distributor-shipment-modal")
+      assert has_element?(view, "#distributor-shipment-detail", "Order PO-AFTER")
+    end
+
+    test "new shipment infers ship-from from the current site", %{
+      conn: conn,
+      distributor: distributor
+    } do
+      origin = Sites.get_site!(distributor.organization_id, distributor.current_site_id)
+      {:ok, view, html} = live(conn, ~p"/distributor/shipments/new")
+
+      refute has_element?(view, "#shipment_origin_gln")
+      refute has_element?(view, "input[phx-click='toggle_transfer_mode']")
+      assert has_element?(view, "#shipment-origin-gln[value='#{origin.gln}']")
+      assert html =~ origin.name
+    end
+
+    test "destination search includes other org sites and excludes the origin", %{
       conn: conn,
       distributor: distributor,
       warehouse: warehouse
     } do
-      other_site = Sites.get_site!(distributor.organization_id, distributor.current_site_id)
-      assert other_site.gln != warehouse.gln
+      origin = Sites.get_site!(distributor.organization_id, distributor.current_site_id)
+      assert warehouse.gln != origin.gln
 
       {:ok, view, _html} = live(conn, ~p"/distributor/shipments/new")
 
       view
-      |> form("#distributor-shipment-form", shipment: %{origin_gln: warehouse.gln})
-      |> render_change()
+      |> element("#destination-gln-input")
+      |> render_keyup(%{"value" => warehouse.gln})
 
-      view
-      |> element("input[type='checkbox'][phx-click='toggle_transfer_mode']")
-      |> render_click()
+      render_async(view)
 
-      assert has_element?(view, "#shipment_destination_gln option[value='#{other_site.gln}']")
-      refute has_element?(view, "#shipment_destination_gln option[value='#{warehouse.gln}']")
-    end
-
-    test "transfer mode explains when there is no other site to ship to", %{
-      conn: conn,
-      warehouse: warehouse
-    } do
-      {:ok, _} = Sites.update_site(warehouse, %{is_active: false})
-
-      {:ok, view, _html} = live(conn, ~p"/distributor/shipments/new")
-
-      view
-      |> element("input[type='checkbox'][phx-click='toggle_transfer_mode']")
-      |> render_click()
-
-      assert has_element?(view, "#shipment_destination_gln")
-      assert has_element?(view, "p", "No other sites with a GLN yet.")
+      assert has_element?(view, "#destination-gln-option-#{warehouse.gln}", "Your site")
+      refute has_element?(view, "#destination-gln-option-#{origin.gln}")
     end
 
     test "approving a submitted shipment issues SSCC labels", %{
@@ -414,10 +449,10 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       actions = "#mobile-user-actions-#{mobile_user.id}"
 
       assert has_element?(view, "#distributor-mobile-users tr")
-      assert has_element?(view, "#{actions}.sm\\:min-w-\\[19rem\\]")
-      assert has_element?(view, "#{actions} > #edit-mobile-user-#{mobile_user.id}.shrink-0")
-      assert has_element?(view, "#{actions} > #resend-pin-#{mobile_user.id}.shrink-0")
-      assert has_element?(view, "#{actions} > #deactivate-mobile-user-#{mobile_user.id}.shrink-0")
+      assert has_element?(view, "#{actions}.td-mobile-user-actions")
+      assert has_element?(view, "#{actions} > #edit-mobile-user-#{mobile_user.id}")
+      assert has_element?(view, "#{actions} > #resend-pin-#{mobile_user.id}")
+      assert has_element?(view, "#{actions} > #deactivate-mobile-user-#{mobile_user.id}")
     end
   end
 
@@ -468,7 +503,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       view |> form("#scan-form", %{"scan" => %{"sscc" => sscc}}) |> render_submit()
       _ = render_async(view)
 
-      assert has_element?(view, "#contents-tree")
+      assert has_element?(view, "[id^=contents-tree-]")
       assert has_element?(view, "#receive-summary")
       assert has_element?(view, "#receive-route")
       assert has_element?(view, "#receive-documents")
@@ -476,7 +511,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       refute has_element?(view, "#receive-steps")
       refute has_element?(view, "#receive-checks")
       refute has_element?(view, "#change-sender")
-      assert has_element?(view, "#gs1-flat-note")
+      assert has_element?(view, "[id^=gs1-flat-note-]")
       assert has_element?(view, "#receive-sscc[disabled]")
 
       warehouse = Sites.get_site!(distributor.organization_id, distributor.current_site_id)
@@ -490,7 +525,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       view |> element("#receive-sscc") |> render_click()
 
       [receipt] = GoodsReceipts.list_distributor_receipts(distributor.organization_id)
-      assert_redirect(view, ~p"/distributor/receiving/#{receipt.id}")
+      assert_redirect(view, ~p"/distributor/receiving?new=#{receipt.id}")
       refute receipt.needs_review
     end
 

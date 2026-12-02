@@ -41,13 +41,15 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
   end
 
   defp assign_stock(socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-    counts = Inventory.counts(organization_id)
-    top_products = Inventory.top_products(organization_id)
+    scope = socket.assigns.current_scope
+    organization_id = scope.organization_id
+    site_id = scope.current_site_id
+    counts = Inventory.counts(organization_id, site_id)
+    top_products = Inventory.top_products(organization_id, site_id)
 
     socket
     |> assign(:stock_counts, counts)
-    |> assign(:products_in_stock_count, Inventory.product_count(organization_id))
+    |> assign(:products_in_stock_count, Inventory.product_count(organization_id, site_id))
     |> assign(:receipts_to_review, GoodsReceipts.count_receipts_to_review(organization_id))
     |> assign(:top_products, top_products)
     |> assign(

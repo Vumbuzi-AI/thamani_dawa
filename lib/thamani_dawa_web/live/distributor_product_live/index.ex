@@ -376,6 +376,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
         <:filters>
           <.td_table_search
             id="distributor-product-search"
+            class="is-full"
             value={@search}
             debounce="200"
             placeholder={
