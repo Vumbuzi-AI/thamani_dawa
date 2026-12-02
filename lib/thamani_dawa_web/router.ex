@@ -408,7 +408,6 @@ defmodule ThamaniDawaWeb.Router do
       live "/org/disposals/:id/approve", InventoryDisposalQueueLive.Index, :approve
       live "/org/disposals/:id/reject", InventoryDisposalQueueLive.Index, :reject
       live "/org/disposals/:id", InventoryDisposalQueueLive.Show, :show
-      live "/org/billing", SerialisationBalanceLive, :organization
     end
 
     live_session :organization_integrations,
@@ -418,7 +417,6 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
       ] do
       live "/onboarding/api-keys", OnboardingKeysLive, :index
-      live "/org/api-keys", OnboardingKeysLive, :index
       live "/org/settings", OrganizationSettingsLive, :index
     end
 
@@ -708,7 +706,6 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
       ] do
       live "/manufacturer/billing", SerialisationBalanceLive, :manufacturer
-      live "/manufacturer/api-keys", OnboardingKeysLive, :index
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end
   end

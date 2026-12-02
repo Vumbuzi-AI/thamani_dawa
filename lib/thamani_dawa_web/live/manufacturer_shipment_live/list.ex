@@ -87,14 +87,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
 
     packed = Manufacturing.list_shipments_page(organization_id, opts)
 
-    reporting_statuses =
-      Manufacturing.shipment_reporting_statuses(
-        organization_id,
-        Enum.map(packed.entries, & &1.id)
-      )
-
     rows =
-      (Enum.map(packed.entries, &packed_row(&1, reporting_statuses)) ++
+      (Enum.map(packed.entries, &packed_row/1) ++
          Enum.map(legacy_shipments(organization_id, opts), &legacy_row/1))
       |> Enum.sort_by(& &1.updated_at, {:desc, DateTime})
 
@@ -111,13 +105,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     Distributor.list_shipments(organization_id, opts).entries
   end
 
-  defp packed_row(shipment, reporting_statuses) do
+  defp packed_row(shipment) do
     %{
       id: "m-#{shipment.id}",
       reference: shipment.reference,
       order_number: shipment.order_number,
       status: physical_status(shipment),
-      reporting_status: Map.get(reporting_statuses, shipment.id, "not_submitted"),
       legacy?: false,
       origin_company: shipment.origin_company,
       destination_company: shipment.destination_company,
@@ -133,7 +126,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       reference: shipment.reference,
       order_number: shipment.order_number,
       status: legacy_status(shipment.status),
-      reporting_status: nil,
       legacy?: true,
       origin_company: shipment.origin_company,
       destination_company: shipment.destination_company,
@@ -204,6 +196,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
         <:filters>
           <.td_table_search
             id="manufacturer-shipment-search"
+            class="is-grow"
             value={@filters["search"]}
             placeholder="Search order, reference, GLN, customer, GTIN or SSCC"
             debounce="300"
@@ -222,7 +215,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
             date_from={@filters["date_from"]}
             date_to={@filters["date_to"]}
           />
-          <span class="flex-1"></span>
         </:filters>
 
         <div :if={@filters["shipped"] == "7d"} id="shipped-filter-note" class="td-pad td-note">
@@ -268,14 +260,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               <.td_badge :if={shipment.legacy?} tone="neutral" label="Legacy" />
             </div>
           </:col>
-          <:col :let={{_id, shipment}} label="EPCIS">
-            <.td_badge
-              :if={shipment.reporting_status}
-              tone={reporting_tone(shipment.reporting_status)}
-              label={Phoenix.Naming.humanize(shipment.reporting_status)}
-            />
-            <span :if={!shipment.reporting_status} class="td-note">—</span>
-          </:col>
           <:col :let={{_id, shipment}} label="From">{shipment.origin_company}</:col>
           <:col :let={{_id, shipment}} label="To">{shipment.destination_company}</:col>
           <:col :let={{_id, shipment}} label="Last updated">{date_time(shipment.updated_at)}</:col>
@@ -317,9 +301,4 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   defp status_tone("ready to dispatch"), do: "warning"
   defp status_tone("rejected"), do: "danger"
   defp status_tone(_), do: "neutral"
-
-  defp reporting_tone(status) when status in ~w(accepted warning), do: "success"
-  defp reporting_tone(status) when status in ~w(pending blocked), do: "warning"
-  defp reporting_tone(status) when status in ~w(rejected dead), do: "danger"
-  defp reporting_tone(_status), do: "neutral"
 end

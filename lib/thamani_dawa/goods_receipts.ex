@@ -487,15 +487,25 @@ defmodule ThamaniDawa.GoodsReceipts do
   serial gets a `StockSerial` row, and the receiving event is queued. All or
   nothing. No damage or shortage is recorded: what the SSCC holds is received.
   """
-  def receive_sscc(%Scope{} = scope, %Site{} = site, contents, origin) when is_map(contents) do
+  def receive_sscc(%Scope{} = scope, %Site{} = site, contents, origin) when is_map(contents),
+    do: receive_ssccs(scope, site, [contents], origin)
+
+  @doc """
+  Receives several scanned pallets or shippers from one sender as a single
+  goods receipt, like `receive_sscc/4`. One receiving event lists every
+  scanned SSCC. All or nothing.
+  """
+  def receive_ssccs(%Scope{} = scope, %Site{} = site, [_ | _] = deliveries, origin) do
     with :ok <- Authorization.authorize(scope, :dist_receive),
          :ok <- ensure_site(scope, site),
          :ok <- ensure_origin(origin) do
-      fn -> post_sscc!(scope, site, contents, origin) end
+      fn -> post_ssccs!(scope, site, deliveries, origin) end
       |> Repo.transaction()
       |> notify(scope.organization_id)
     end
   end
+
+  def receive_ssccs(_scope, _site, [], _origin), do: {:error, :empty_delivery}
 
   @doc """
   Receives stock entered by hand because GS1 Kenya did not know its SSCC.
@@ -589,17 +599,30 @@ defmodule ThamaniDawa.GoodsReceipts do
   defp ensure_origin(%{gln: gln}) when is_binary(gln) and gln != "", do: :ok
   defp ensure_origin(_origin), do: {:error, :origin_required}
 
-  defp post_sscc!(%Scope{organization_id: organization_id} = scope, site, contents, origin) do
-    ssccs = [contents.sscc | Enum.map(contents.cases, & &1.sscc)]
-    lines = SsccContents.all_lines(contents)
+  defp post_ssccs!(%Scope{organization_id: organization_id} = scope, site, deliveries, origin) do
+    ssccs = Enum.flat_map(deliveries, &[&1.sscc | Enum.map(&1.cases, fn c -> c.sscc end)])
+    lines = Enum.flat_map(deliveries, &SsccContents.all_lines/1)
 
     if lines == [], do: Repo.rollback(:empty_delivery)
+    if Enum.uniq(ssccs) != ssccs, do: Repo.rollback(:duplicate_sscc)
     ensure_not_received!(organization_id, ssccs, lines)
     ensure_not_expired!(lines)
 
-    top_kind = if contents.kind == :pallet, do: :pallet, else: :case
-    receipt = insert_receipt!(scope, origin, false, %{sscc: contents.sscc, sscc_kind: top_kind})
-    top_id = ensure_unit!(organization_id, site, receipt, contents.sscc, top_kind, nil)
+    [first | _] = deliveries
+
+    receipt =
+      insert_receipt!(scope, origin, false, %{sscc: first.sscc, sscc_kind: top_kind(first)})
+
+    Enum.each(deliveries, &post_unit!(scope, site, receipt, &1))
+
+    record_receipt_event!(receipt, site, Enum.map(deliveries, & &1.sscc))
+  end
+
+  defp top_kind(%{kind: :pallet}), do: :pallet
+  defp top_kind(_contents), do: :case
+
+  defp post_unit!(%Scope{organization_id: organization_id} = scope, site, receipt, contents) do
+    top_id = ensure_unit!(organization_id, site, receipt, contents.sscc, top_kind(contents), nil)
 
     Enum.each(contents.lines, &post_line!(scope, site, receipt, top_id, &1, contents.sscc))
 
@@ -607,8 +630,6 @@ defmodule ThamaniDawa.GoodsReceipts do
       case_id = ensure_unit!(organization_id, site, receipt, sscc, :case, top_id)
       Enum.each(case_lines, &post_line!(scope, site, receipt, case_id, &1, sscc))
     end)
-
-    record_receipt_event!(receipt, site, [contents.sscc])
   end
 
   defp post_manual!(%Scope{organization_id: organization_id} = scope, site, line, origin) do

@@ -310,12 +310,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             value={@search}
             debounce="300"
             placeholder="Search GTINs or product names"
-          />
-          <.td_toolbar_count
-            id="manufacturer-products-count"
-            shown={length(@rows)}
-            total={@page_info.total_entries}
-            noun={if @page_info.total_entries == 1, do: "product", else: "products"}
+            class="is-full"
           />
         </:filters>
 

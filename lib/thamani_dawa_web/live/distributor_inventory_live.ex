@@ -7,17 +7,20 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
   @filters %{"near" => :near, "low" => :low}
 
   def mount(_params, _session, socket) do
+    scope = socket.assigns.current_scope
+
     {:ok,
      socket
      |> assign(:page_title, "Inventory")
-     |> assign(:counts, Inventory.counts(socket.assigns.current_scope.organization_id))
+     |> assign(:counts, Inventory.counts(scope.organization_id, scope.current_site_id))
      |> assign(:rows_empty?, true)
      |> stream(:rows, [])}
   end
 
   def handle_params(params, _url, socket) do
     filter = Map.get(@filters, params["filter"], :all)
-    rows = Inventory.list(socket.assigns.current_scope.organization_id, filter)
+    scope = socket.assigns.current_scope
+    rows = Inventory.list(scope.organization_id, scope.current_site_id, filter)
 
     {:noreply,
      socket
@@ -72,39 +75,27 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
           </div>
         </div>
 
-        <div class="td-list-table" hidden={@rows_empty?}>
-          <table class="td-rows" id="inventory-table">
-            <thead>
-              <tr>
-                <th>Product</th>
-                <th>Batch</th>
-                <th>Site</th>
-                <th>Expiry</th>
-                <th>Packed as</th>
-                <th>Status</th>
-                <th class="is-num">Units</th>
-              </tr>
-            </thead>
-            <tbody id="inventory-rows" phx-update="stream">
-              <tr
-                :for={{dom_id, row} <- @streams.rows}
-                id={dom_id}
-                class="is-link"
-                phx-click={JS.navigate(~p"/distributor/batches/#{row.id}")}
-              >
-                <td>{row.product_name}</td>
-                <td><span>{row.batch_no}</span></td>
-                <td>{row.site_name || "—"}</td>
-                <td>{TimeFormat.date(row.expiry_date)}</td>
-                <td>{row.packed_as}</td>
-                <td>
-                  <% {tone, label} = Inventory.status(row) %>
-                  <.td_badge tone={tone} label={label} />
-                </td>
-                <td class="is-num">{row.units}</td>
-              </tr>
-            </tbody>
-          </table>
+        <div id="inventory-table" class="mt-5" hidden={@rows_empty?}>
+          <.table
+            id="inventory-rows"
+            rows={@streams.rows}
+            row_click={fn {_id, row} -> JS.navigate(~p"/distributor/batches/#{row.id}") end}
+          >
+            <:col :let={{_id, row}} label="Batch">
+              <span class="font-mono">{row.batch_no}</span>
+            </:col>
+            <:col :let={{_id, row}} label="Product">{row.product_name}</:col>
+            <:col :let={{_id, row}} label="Expiry">
+              <span class="text-thamani-pewter">{TimeFormat.date(row.expiry_date)}</span>
+            </:col>
+            <:col :let={{_id, row}} label="Qty">
+              {row.units} {if row.units == 1, do: "unit", else: "units"}
+            </:col>
+            <:col :let={{_id, row}} label="Status" mobile="aside">
+              <% {tone, label} = Inventory.status(row) %>
+              <.td_badge tone={tone} label={label} />
+            </:col>
+          </.table>
         </div>
       </section>
     </Layouts.distributor_shell>

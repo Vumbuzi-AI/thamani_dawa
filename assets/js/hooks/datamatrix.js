@@ -17,6 +17,9 @@ export const DataMatrix = {
     const text = rawPayload || gs1Text || plainText;
     if (!text) return;
 
+    this.el.classList.remove("is-invalid");
+    this.el.removeAttribute("title");
+
     try {
       const bw = window.bwipjs || bwipjs;
       if (bw && typeof bw.toCanvas === "function") {
@@ -35,6 +38,10 @@ export const DataMatrix = {
       }
     } catch (err) {
       console.error("DataMatrix barcode generation failed:", err);
+      const context = this.el.getContext && this.el.getContext("2d");
+      if (context) context.clearRect(0, 0, this.el.width, this.el.height);
+      this.el.classList.add("is-invalid");
+      this.el.setAttribute("title", "Can't encode: the batch number or serial has characters GS1 doesn't allow");
     }
   },
 };

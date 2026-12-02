@@ -2,7 +2,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   use ThamaniDawaWeb, :live_view
 
   import ThamaniDawaWeb.EpcisReporting,
-    only: [manufacturer_batch_search: 1, manufacturer_epcis_body: 1]
+    only: [manufacturer_epcis_body: 1]
 
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Epcis.Client
@@ -13,6 +13,8 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   alias ThamaniDawa.Sites
   alias ThamaniDawaWeb.EpcisReporting
   alias ThamaniDawaWeb.LiveAuthorization
+
+  @page_size 10
 
   def mount(_params, _session, socket) do
     epcis_portal =
@@ -30,6 +32,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
      |> assign(:inspection_tab, :request)
      |> assign(:search_query, "")
      |> assign(:selected_status, "all")
+     |> assign(:page, 1)
      |> assign(:confirm_action, nil)
      |> stream_configure(:batches, dom_id: fn batch -> "epcis-batch-#{batch.id}" end)
      |> reload()}
@@ -39,12 +42,16 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
 
   def handle_event("filter_status", %{"status" => status}, socket) do
     if EpcisReporting.status_group?(status),
-      do: {:noreply, socket |> assign(:selected_status, status) |> reload()},
+      do: {:noreply, socket |> assign(selected_status: status, page: 1) |> reload()},
       else: {:noreply, socket}
   end
 
   def handle_event("search", %{"search" => query}, socket) do
-    {:noreply, socket |> assign(:search_query, query) |> reload()}
+    {:noreply, socket |> assign(search_query: query, page: 1) |> reload()}
+  end
+
+  def handle_event("page", %{"to" => page}, socket) do
+    {:noreply, socket |> assign(:page, parse_page(page)) |> reload()}
   end
 
   def handle_event("inspect_payload", %{"id" => id} = params, socket) do
@@ -180,6 +187,13 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       end)
       |> Enum.reject(&(&1.events == []))
 
+    total_batches = length(batches)
+    total_pages = max(ceil(total_batches / @page_size), 1)
+    page = min(max(socket.assigns.page, 1), total_pages)
+    visible_batches = Enum.slice(batches, (page - 1) * @page_size, @page_size)
+    page_from = if total_batches == 0, do: 0, else: (page - 1) * @page_size + 1
+    page_to = min(page * @page_size, total_batches)
+
     socket
     |> assign(:organization, organization)
     |> assign(:tnt_keys_missing?, tnt_keys_missing?(organization))
@@ -187,12 +201,34 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     |> assign(:api_keys_path, api_keys_path(socket))
     |> assign(:submission_enabled?, Client.enabled?())
     |> assign(:paused_tiers, paused_tiers(organization, ["manufacturer"]))
-    |> assign(:batch_index, Map.new(batches, &{to_string(&1.id), &1.batch_no}))
-    |> assign(:batch_pending_counts, Map.new(batches, &{to_string(&1.id), &1.pending_count}))
+    |> assign(:page, page)
+    |> assign(:pagination, %{
+      from: page_from,
+      to: page_to,
+      total: total_batches,
+      current: page,
+      pages: total_pages
+    })
+    |> assign(:batch_index, Map.new(visible_batches, &{to_string(&1.id), &1.batch_no}))
+    |> assign(
+      :batch_pending_counts,
+      Map.new(visible_batches, &{to_string(&1.id), &1.pending_count})
+    )
     |> assign(:status_counts, status_counts(organization_id))
     |> assign(:site_names, site_names_by_gln(organization_id))
-    |> stream(:batches, batches, reset: true)
+    |> stream(:batches, visible_batches, reset: true)
   end
+
+  defp parse_page(page) when is_integer(page), do: max(page, 1)
+
+  defp parse_page(page) when is_binary(page) do
+    case Integer.parse(page) do
+      {value, ""} -> max(value, 1)
+      _error -> 1
+    end
+  end
+
+  defp parse_page(_page), do: 1
 
   defp paused_tiers(organization, tiers),
     do: Enum.filter(tiers, &Organizations.epcis_tier_paused?(organization, &1))
@@ -238,10 +274,6 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   def render(%{epcis_portal: :organization} = assigns) do
     ~H"""
     <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={@epcis_path}>
-      <:search>
-        <.manufacturer_batch_search search_query={@search_query} />
-      </:search>
-
       <.manufacturer_epcis_body
         empty_copy="Generate serials or complete a batch and its events will appear here."
         status_counts={@status_counts}
@@ -257,6 +289,8 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}
         confirm_action={@confirm_action}
+        search_query={@search_query}
+        pagination={@pagination}
       />
     </Layouts.org_shell>
     """
@@ -269,10 +303,6 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       current_scope={@current_scope}
       current_path={@epcis_path}
     >
-      <:search>
-        <.manufacturer_batch_search search_query={@search_query} />
-      </:search>
-
       <.manufacturer_epcis_body
         empty_copy="Generate serials or complete a batch and their events will appear here."
         status_counts={@status_counts}
@@ -288,6 +318,8 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}
         confirm_action={@confirm_action}
+        search_query={@search_query}
+        pagination={@pagination}
       />
     </Layouts.manufacturer_shell>
     """

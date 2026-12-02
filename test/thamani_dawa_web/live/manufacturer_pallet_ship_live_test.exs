@@ -78,6 +78,10 @@ defmodule ThamaniDawaWeb.ManufacturerPalletShipLiveTest do
     assert_redirect(form, ~p"/manufacturer/shipments/#{shipment.id}")
 
     {:ok, show, _html} = live(conn, ~p"/manufacturer/shipments/#{shipment.id}")
+    assert has_element?(show, "#packed-shipment-route .td-receive-route.is-flush")
+    assert has_element?(show, "#packed-shipment-origin", "Ship from")
+    assert has_element?(show, "#packed-shipment-destination", "Ship to")
+    assert has_element?(show, "#packed-shipment-route .td-receive-route-arrow")
     assert has_element?(show, "#shipment-pallets-table")
     assert has_element?(show, "#shipment-shippers-table")
     assert has_element?(show, "#shipment-sscc-#{a.id}")

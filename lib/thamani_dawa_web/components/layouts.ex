@@ -581,7 +581,7 @@ defmodule ThamaniDawaWeb.Layouts do
                       active={active}
                       count={Map.get(@nav_badges, path, 0)}
                       label_id={"nav-label-#{path}"}
-                      navigate={path}
+                      navigate={nav_target(path, @nav_badges)}
                       data-tour-target={path}
                       data-tooltip={label}
                     />
@@ -1124,14 +1124,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
   defp distributor_admin_groups, do: manufacturer_admin_groups()
 
-  # One GS1 balance per organization, so it sits here and in no site menu.
-  defp balance_items(scope) do
-    if Portals.distributor_organization?(scope) or Portals.manufacturer_organization?(scope),
-      do: [{"Serial balance", "credit-card", ~p"/org/billing"}],
-      else: []
-  end
-
-  defp org_management_groups(scope) do
+  defp org_management_groups(_scope) do
     [
       {"Organization",
        [
@@ -1143,12 +1136,10 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Mobile users", "hero-device-phone-mobile", ~p"/org/mobile-users"}
        ]},
       {"Account",
-       balance_items(scope) ++
-         [
-           {"API keys", "hero-key", ~p"/org/api-keys"},
-           {"TNT reporting", "broadcast", ~p"/org/epcis"},
-           {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
-         ]}
+       [
+         {"TNT reporting", "broadcast", ~p"/org/epcis"},
+         {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
+       ]}
     ]
   end
 
@@ -1179,6 +1170,12 @@ defmodule ThamaniDawaWeb.Layouts do
       incoming_shipments_count(scope)
     end)
   end
+
+  defp nav_target("/distributor/shipments" = path, badges) do
+    if Map.get(badges, path, 0) > 0, do: path <> "?status=submitted", else: path
+  end
+
+  defp nav_target(path, _badges), do: path
 
   defp nav_paths(nav_groups) do
     nav_groups

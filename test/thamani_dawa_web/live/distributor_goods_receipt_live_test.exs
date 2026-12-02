@@ -87,6 +87,16 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLiveTest do
     assert has_element?(index, "#receipt-status-#{receipt.id}", "1 not confirmed")
   end
 
+  test "a completed receipt is labelled received", %{conn: conn} = ctx do
+    receipt = receipt_fixture(ctx)
+
+    conn = log_in_user(conn, ctx.user)
+    {:ok, index, _html} = live(conn, ~p"/distributor/receiving")
+
+    assert has_element?(index, "#receipt-status-#{receipt.id}", "Received")
+    refute has_element?(index, "#receipt-status-#{receipt.id}", "Posted")
+  end
+
   test "the standalone discrepancies page is gone", %{conn: conn} = ctx do
     conn = get(log_in_user(conn, ctx.user), "/distributor/discrepancies")
     assert html_response(conn, 404)

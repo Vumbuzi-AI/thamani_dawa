@@ -2350,7 +2350,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       Map.put(
         values,
         :expected_shipper_count,
-        div(values.pack_quantity, values.packs_per_shipper)
+        div(values.pack_quantity + values.packs_per_shipper - 1, values.packs_per_shipper)
       )
     end)
   end

@@ -148,7 +148,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
     end
   end
 
-  defp status(_receipt), do: {"success", "Posted"}
+  defp status(_receipt), do: {"success", "Received"}
 
   def render(assigns) do
     ~H"""

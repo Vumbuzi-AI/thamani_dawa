@@ -19,10 +19,13 @@ defmodule ThamaniDawaWeb.IntegrationKeysLiveTest do
   test "holds the TNT key card and a GS1 key", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations")
 
-    assert has_element?(view, "#epcis-api-key-settings", "Add your TNT API key")
-    assert has_element?(view, "#tnt-api-key-distributor", "No key saved")
     assert has_element?(view, "#gs1-api-key-settings", "GS1 member API key")
     assert has_element?(view, "#gs1-api-key-row", "No key saved")
+
+    view |> element("#integrations-section-tnt") |> render_click()
+
+    assert has_element?(view, "#epcis-api-key-settings", "Add your TNT API key")
+    assert has_element?(view, "#tnt-api-key-distributor", "No key saved")
     assert has_element?(view, "span[id='nav-label-/distributor/settings']", "Org settings")
     refute has_element?(view, "[data-confirm]")
     refute has_element?(view, ".is-ghost, [variant=ghost]")
@@ -159,7 +162,7 @@ defmodule ThamaniDawaWeb.IntegrationKeysLiveTest do
     do: Organizations.get_organization!(distributor.organization_id).epcis_distributor_api_key
 
   defp submit_tnt_key(conn, key) do
-    {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations")
+    {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations&section=tnt")
     view |> element("#edit-tnt-key-distributor") |> render_click()
     view |> form("#tnt-api-key-form-distributor", %{key: key}) |> render_submit()
     render_async(view, 1_000)
@@ -211,9 +214,13 @@ defmodule ThamaniDawaWeb.IntegrationKeysLiveTest do
   test "the organization admin page is the same set of keys", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/org/settings?tab=integrations")
 
-    assert has_element?(view, "#epcis-api-key-settings", "TNT API key")
     assert has_element?(view, "#gs1-api-key-settings", "GS1 member API key")
+
     assert has_element?(view, "a[href$='/settings']", "Org settings")
+
+    {:ok, view, _html} = live(conn, ~p"/org/settings?tab=integrations&section=tnt")
+
+    assert has_element?(view, "#epcis-api-key-settings", "TNT API key")
   end
 
   test "the manufacturer page stores the same keys", %{conn: conn} do
@@ -222,9 +229,12 @@ defmodule ThamaniDawaWeb.IntegrationKeysLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/settings?tab=integrations")
 
+    assert has_element?(view, "#gs1-api-key-settings", "GS1 member API key")
+
+    view |> element("#integrations-section-tnt") |> render_click()
+
     assert has_element?(view, "#epcis-api-key-settings", "Add your TNT API key")
     assert has_element?(view, "#tnt-api-key-manufacturer", "No key saved")
-    assert has_element?(view, "#gs1-api-key-settings", "GS1 member API key")
     assert has_element?(view, "span[id='nav-label-/manufacturer/settings']", "Org settings")
   end
 

@@ -17,13 +17,7 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
      socket
      |> assign(:page_title, "Serial balance")
      |> assign(:portal, portal)
-     |> assign(
-       :keys_path,
-       case portal do
-         :manufacturer -> ~p"/manufacturer/api-keys"
-         :organization -> ~p"/org/api-keys"
-       end
-     )
+     |> assign(:keys_path, ~p"/manufacturer/settings?tab=integrations")
      |> assign(:balance, nil)
      |> SerialisationBalance.load_async()}
   end
@@ -33,14 +27,6 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
 
   def handle_async(:serialisation_balance, result, socket),
     do: {:noreply, SerialisationBalance.assign_result(socket, result)}
-
-  defp shell(%{portal: :organization} = assigns) do
-    ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/billing"}>
-      {render_slot(@inner_block)}
-    </Layouts.org_shell>
-    """
-  end
 
   defp shell(assigns) do
     ~H"""

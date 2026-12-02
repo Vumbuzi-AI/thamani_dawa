@@ -3498,28 +3498,15 @@ defmodule ThamaniDawa.Manufacturing do
     end
   end
 
-  def shipment_reporting_status(organization_id, shipment_id) when is_integer(shipment_id) do
+  @doc "Latest manufacturer-shipment EPCIS outbox event, if one has been queued."
+  def shipment_reporting_event(organization_id, shipment_id) when is_integer(shipment_id) do
     Repo.one(
       from e in OutboxEvent,
         where:
           e.organization_id == ^organization_id and e.source_type == "manufacturer_shipment" and
             e.source_id == ^shipment_id,
         order_by: [desc: e.id],
-        limit: 1,
-        select: e.status
-    ) || "not_submitted"
-  end
-
-  def shipment_reporting_statuses(organization_id, shipment_ids) when is_list(shipment_ids) do
-    Map.new(
-      Repo.all(
-        from e in OutboxEvent,
-          where:
-            e.organization_id == ^organization_id and e.source_type == "manufacturer_shipment" and
-              e.source_id in ^shipment_ids,
-          order_by: [asc: e.id],
-          select: {e.source_id, e.status}
-      )
+        limit: 1
     )
   end
 

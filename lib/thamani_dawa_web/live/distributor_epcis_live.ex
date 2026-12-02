@@ -30,6 +30,8 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     {:noreply, socket}
   end
 
+  @page_size 10
+
   def mount(_params, _session, socket) do
     epcis_portal =
       if Scope.admin?(socket.assigns.current_scope), do: :organization, else: :distributor
@@ -46,6 +48,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
      |> assign(:inspection_tab, :request)
      |> assign(:selected_status, "all")
      |> assign(:search_query, "")
+     |> assign(:page, 1)
      |> assign(:confirm_action, nil)
      |> stream_configure(:events, dom_id: fn event -> "epcis-events-#{event.id}" end)
      |> reload()}
@@ -57,14 +60,18 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
 
   def handle_event("filter_status", %{"status" => status}, socket) do
     if EpcisReporting.status_group?(status),
-      do: {:noreply, socket |> assign(:selected_status, status) |> reload()},
+      do: {:noreply, socket |> assign(:selected_status, status) |> assign(:page, 1) |> reload()},
       else: {:noreply, socket}
   end
 
   def handle_event("filter_status", _params, socket), do: {:noreply, socket}
 
   def handle_event("search", %{"search" => query}, socket) do
-    {:noreply, socket |> assign(:search_query, query) |> reload()}
+    {:noreply, socket |> assign(:search_query, query) |> assign(:page, 1) |> reload()}
+  end
+
+  def handle_event("page", %{"to" => page}, socket) do
+    {:noreply, socket |> assign(:page, parse_page(page)) |> reload()}
   end
 
   def handle_event("inspect_payload", %{"id" => id} = params, socket) do
@@ -319,7 +326,20 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
       |> filter_events(socket.assigns.selected_status)
       |> filter_by_search(socket.assigns.search_query)
 
+    total = length(events)
+    total_pages = max(ceil(total / @page_size), 1)
+    page = min(max(socket.assigns.page, 1), total_pages)
+    visible = Enum.slice(events, (page - 1) * @page_size, @page_size)
+
     socket
+    |> assign(:page, page)
+    |> assign(:pagination, %{
+      from: if(total == 0, do: 0, else: (page - 1) * @page_size + 1),
+      to: min(page * @page_size, total),
+      total: total,
+      current: page,
+      pages: total_pages
+    })
     |> assign(:organization, organization)
     |> assign(:tnt_keys_missing?, tnt_keys_missing?(organization))
     |> assign(:api_keys_path, api_keys_path(socket))
@@ -328,8 +348,18 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     |> assign(:paused_tiers, paused_tiers(organization))
     |> assign(:status_counts, status_counts(organization_id))
     |> assign(:site_names, site_names_by_gln(organization_id))
-    |> stream(:events, events, reset: true)
+    |> stream(:events, visible, reset: true)
   end
+
+  defp parse_page(page) when is_binary(page) do
+    case Integer.parse(page) do
+      {number, ""} when number > 0 -> number
+      _ -> 1
+    end
+  end
+
+  defp parse_page(page) when is_integer(page) and page > 0, do: page
+  defp parse_page(_page), do: 1
 
   defp queue_halted?(organization_id) do
     Enum.any?(["distributor", "facility"], &Outbox.halted?(organization_id, &1))
@@ -406,6 +436,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
         tnt_keys_missing?={@tnt_keys_missing?}
         api_keys_path={@api_keys_path}
         streams={@streams}
+        pagination={@pagination}
         site_names={@site_names}
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}
@@ -435,6 +466,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
         tnt_keys_missing?={@tnt_keys_missing?}
         api_keys_path={@api_keys_path}
         streams={@streams}
+        pagination={@pagination}
         site_names={@site_names}
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}

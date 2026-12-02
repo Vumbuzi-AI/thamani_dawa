@@ -55,7 +55,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     assert has_element?(view, "#aggregation-pallets-tab.is-active")
     assert has_element?(view, "#aggregation-pallets-panel")
     refute has_element?(view, "#build-pallet")
-    assert has_element?(view, "#aggregation-pallet-#{pallet.id}", "361640010000000184")
+    assert has_element?(view, "#aggregation-pallet-drafts-empty", "No unfinished pallets")
+
+    assert has_element?(
+             view,
+             "#view-pallet-inventory[href='/manufacturer/inventory?tab=pallets']"
+           )
+
+    refute has_element?(view, "#aggregation-pallet-#{pallet.id}")
     refute has_element?(view, "#aggregation-shippers-panel")
   end
 

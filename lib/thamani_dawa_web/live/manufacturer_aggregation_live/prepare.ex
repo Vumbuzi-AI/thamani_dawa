@@ -654,13 +654,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
-  defp validate_shipper_quantity(quantity, batch, local_batch?)
+  defp validate_shipper_quantity(quantity, batch, _local_batch?)
        when is_integer(quantity) and quantity > 0 do
     total = Map.get(batch, :pack_quantity) || Map.get(batch, :serial_count)
 
     cond do
       is_integer(total) and quantity > total -> :error
-      local_batch? and is_integer(total) and rem(total, quantity) != 0 -> :error
       true -> :ok
     end
   end
@@ -880,31 +879,39 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               tip="Print a DataMatrix label for each unpacked serial, to scan while packing."
               tip_align="end"
             />
-            <div id="prepare-shipment-parties" class="td-shipment-brief">
-              <div class="td-shipment-brief-party">
-                <span class="td-shipment-brief-label">From</span>
-                <span
-                  id="prepare-ship-from-name"
-                  title={party_name(@from_company_name, @from_gln, "Manufacturing site")}
-                  class="td-shipment-brief-name"
-                >
-                  {party_name(@from_company_name, @from_gln, "Manufacturing site")}
+            <div id="prepare-shipment-parties" class="td-receive-route is-compact">
+              <div class="td-receive-party">
+                <span class="td-receive-party-icon is-destination">
+                  <.td_icon name="factory" />
                 </span>
-                <span class="td-shipment-brief-gln">{@from_gln}</span>
+                <div>
+                  <span>Ship from</span>
+                  <strong
+                    id="prepare-ship-from-name"
+                    title={party_name(@from_company_name, @from_gln, "Manufacturing site")}
+                  >
+                    {party_name(@from_company_name, @from_gln, "Manufacturing site")}
+                  </strong>
+                  <small :if={@from_gln} class="td-mono">GLN {@from_gln}</small>
+                </div>
               </div>
 
-              <span aria-hidden="true" class="td-shipment-brief-arrow">→</span>
+              <span class="td-receive-route-arrow" aria-hidden="true">
+                <.td_icon name="arrow-right" />
+              </span>
 
-              <div class="td-shipment-brief-party">
-                <span class="td-shipment-brief-label">To</span>
-                <span
-                  id="prepare-ship-to-name"
-                  title={party_name(@to_company_name, @to_gln, "Destination not selected")}
-                  class="td-shipment-brief-name"
-                >
-                  {party_name(@to_company_name, @to_gln, "Destination not selected")}
-                </span>
-                <span class="td-shipment-brief-gln">{@to_gln}</span>
+              <div class="td-receive-party">
+                <span class="td-receive-party-icon"><.td_icon name="storefront" /></span>
+                <div>
+                  <span>Ship to</span>
+                  <strong
+                    id="prepare-ship-to-name"
+                    title={party_name(@to_company_name, @to_gln, "Destination not selected")}
+                  >
+                    {party_name(@to_company_name, @to_gln, "Destination not selected")}
+                  </strong>
+                  <small :if={@to_gln} class="td-mono">GLN {@to_gln}</small>
+                </div>
               </div>
             </div>
           </:actions>

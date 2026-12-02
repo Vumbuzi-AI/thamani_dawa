@@ -167,8 +167,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   end
 
   defp assign_shipment(socket, shipment) do
-    reporting_status =
-      Manufacturing.shipment_reporting_status(
+    reporting_event =
+      Manufacturing.shipment_reporting_event(
         socket.assigns.current_scope.organization_id,
         shipment.id
       )
@@ -176,7 +176,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
     socket
     |> assign(:shipment, shipment)
     |> assign(:unit_count, unit_count(shipment))
-    |> assign(:reporting_status, reporting_status)
+    |> assign(:reporting_event, reporting_event)
   end
 
   @impl true
@@ -356,10 +356,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         <:status>
           <div id="shipment-status" class="flex flex-wrap items-center gap-2">
             <.td_badge tone={physical_tone(@shipment)} label={physical_status(@shipment)} />
-            <.td_badge
-              tone={reporting_tone(@reporting_status)}
-              label={"EPCIS · #{Phoenix.Naming.humanize(@reporting_status)}"}
-            />
           </div>
         </:status>
         <:actions>
@@ -411,50 +407,59 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
             </span>
           </div>
 
-          <div class="grid gap-4 md:grid-cols-2">
-            <section class="td-card td-party-card" id="packed-shipment-origin">
-              <span class="td-k"><.td_icon name="factory" /> From</span>
-              <span class="td-v">{@shipment.origin_company || "—"}</span>
-              <span class="td-mono">GLN {@shipment.origin_gln || "—"}</span>
-              <span :if={@shipment.origin_address} class="td-a">{@shipment.origin_address}</span>
-              <span class="td-note">Created by {actor(@shipment.created_by)}</span>
-            </section>
-            <section class="td-card td-party-card" id="packed-shipment-destination">
-              <span class="td-k"><.td_icon name="warehouse" /> To</span>
-              <span class="td-v">{@shipment.destination_company || "—"}</span>
-              <span :if={@shipment.destination_gln} class="td-mono">
-                GLN {@shipment.destination_gln}
+          <section class="td-card" id="packed-shipment-route">
+            <div class="td-receive-route is-flush">
+              <div class="td-receive-party" id="packed-shipment-origin">
+                <span class="td-receive-party-icon is-destination">
+                  <.td_icon name="factory" />
+                </span>
+                <div>
+                  <span>Ship from</span>
+                  <strong>{@shipment.origin_company || "—"}</strong>
+                  <small class="td-mono">GLN {@shipment.origin_gln || "—"}</small>
+                  <small :if={@shipment.origin_address}>{@shipment.origin_address}</small>
+                  <small>Created by {actor(@shipment.created_by)}</small>
+                </div>
+              </div>
+
+              <span class="td-receive-route-arrow" aria-hidden="true">
+                <.td_icon name="arrow-right" />
               </span>
-              <span :if={is_nil(@shipment.destination_gln)} class="td-note">
-                No GLN · not reported to PPB
-              </span>
-              <span
-                :if={
-                  ThamaniDawa.Manufacturing.Destination.address_line(
-                    ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
-                  )
-                }
-                class="td-a"
-              >
-                {ThamaniDawa.Manufacturing.Destination.address_line(
-                  ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
-                )}
-              </span>
-              <span
-                :if={
-                  ThamaniDawa.Manufacturing.Destination.contact_line(
-                    ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
-                  )
-                }
-                class="td-note"
-              >
-                Contact {ThamaniDawa.Manufacturing.Destination.contact_line(
-                  ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
-                )}
-              </span>
-              <span class="td-note">Shipped by {actor(@shipment.shipped_by)}</span>
-            </section>
-          </div>
+
+              <div class="td-receive-party" id="packed-shipment-destination">
+                <span class="td-receive-party-icon"><.td_icon name="warehouse" /></span>
+                <div>
+                  <span>Ship to</span>
+                  <strong>{@shipment.destination_company || "—"}</strong>
+                  <small :if={@shipment.destination_gln} class="td-mono">
+                    GLN {@shipment.destination_gln}
+                  </small>
+                  <small :if={is_nil(@shipment.destination_gln)}>
+                    No GLN · not reported to PPB
+                  </small>
+                  <small :if={
+                    ThamaniDawa.Manufacturing.Destination.address_line(
+                      ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
+                    )
+                  }>
+                    {ThamaniDawa.Manufacturing.Destination.address_line(
+                      ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
+                    )}
+                  </small>
+                  <small :if={
+                    ThamaniDawa.Manufacturing.Destination.contact_line(
+                      ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
+                    )
+                  }>
+                    Contact {ThamaniDawa.Manufacturing.Destination.contact_line(
+                      ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
+                    )}
+                  </small>
+                  <small>Shipped by {actor(@shipment.shipped_by)}</small>
+                </div>
+              </div>
+            </div>
+          </section>
 
           <section :if={@shipment.goods_receipt} class="td-card" id="packed-shipment-receipt">
             <.td_card_header
@@ -515,7 +520,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                           <.td_pid
                             id={"shipment-pallet-id-#{group.pallet.id}"}
                             label={pallet_label(group.pallet)}
-                            mono
                             navigate={~p"/manufacturer/aggregations/pallets/#{group.pallet.id}"}
                           >
                             <:peek>
@@ -524,7 +528,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                                 title={pallet_label(group.pallet)}
                                 subtitle={count_phrase(length(group.shippers), "shipper")}
                                 icon="cube"
-                                mono
                               >
                                 <:row label="Units">{units_for(group.shippers)}</:row>
                                 <:row label="Verified">{eat(group.pallet.verified_at)}</:row>
@@ -537,7 +540,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                             <.link
                               :for={sscc <- group.shippers}
                               navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
-                              class="td-code-chip td-mono"
+                              class="td-code-chip tabular-nums"
                             >
                               {sscc.code}
                             </.link>
@@ -593,7 +596,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                               <.td_pid
                                 id={"shipment-sscc-id-#{sscc.id}"}
                                 label={sscc.code}
-                                mono
                                 navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
                               >
                                 <:peek>
@@ -602,7 +604,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                                     title={sscc.code}
                                     subtitle={product_batch(sscc)}
                                     icon="cube"
-                                    mono
                                   >
                                     <:body>
                                       <Label.sheet
@@ -621,13 +622,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                                 </:peek>
                               </.td_pid>
                             </div>
-                            <span class="td-sub td-mono">GTIN {sscc.gtin || "—"}</span>
+                            <span class="td-sub tabular-nums">GTIN {sscc.gtin || "—"}</span>
                           </td>
                           <td :if={pallet_groups(@shipment) != []}>
                             <%= if sscc.pallet do %>
                               <.link
                                 navigate={~p"/manufacturer/aggregations/pallets/#{sscc.pallet.id}"}
-                                class="td-mono td-table-link"
+                                class="td-table-link tabular-nums"
                               >
                                 {pallet_label(sscc.pallet)}
                               </.link>
@@ -721,6 +722,24 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                   <b>Dispatched</b>
                   <span>{actor(@shipment.shipped_by)} · {eat(@shipment.shipped_at)}</span>
                 </div>
+              </li>
+              <li
+                :if={@reporting_event || @shipment.status == "approved"}
+                id="packed-shipment-epcis"
+                class="td-li"
+              >
+                <.td_orb seed="epcis" size={24} />
+                <div class="td-li-g">
+                  <b>{epcis_title(@reporting_event)}</b>
+                  <span>{epcis_subtitle(@reporting_event)}</span>
+                  <span :if={epcis_note(@reporting_event)} class="td-note">
+                    {epcis_note(@reporting_event)}
+                  </span>
+                </div>
+                <.td_badge
+                  tone={epcis_tone(@reporting_event)}
+                  label={epcis_status_label(@reporting_event)}
+                />
               </li>
               <li :if={@shipment.goods_receipt} class="td-li">
                 <.td_orb seed="receiver" size={24} />
@@ -850,10 +869,29 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   defp physical_tone(%{status: "cancelled"}), do: "neutral"
   defp physical_tone(_shipment), do: "danger"
 
-  defp reporting_tone(status) when status in ~w(accepted warning), do: "success"
-  defp reporting_tone(status) when status in ~w(pending blocked), do: "warning"
-  defp reporting_tone(status) when status in ~w(rejected dead), do: "danger"
-  defp reporting_tone(_status), do: "neutral"
+  defp epcis_title(%{event_type: type}) when is_binary(type) and type != "",
+    do: "EPCIS #{type} event"
+
+  defp epcis_title(_), do: "EPCIS shipping event"
+
+  defp epcis_subtitle(nil), do: "Not reported to PPB yet"
+
+  defp epcis_subtitle(event), do: eat(event.updated_at || event.occurred_at)
+
+  defp epcis_status_label(nil), do: "Not submitted"
+  defp epcis_status_label(%{status: status}), do: Phoenix.Naming.humanize(status)
+
+  defp epcis_tone(nil), do: "neutral"
+  defp epcis_tone(%{status: status}) when status in ~w(accepted), do: "success"
+  defp epcis_tone(%{status: status}) when status in ~w(pending warning blocked), do: "warning"
+  defp epcis_tone(%{status: status}) when status in ~w(rejected dead), do: "danger"
+  defp epcis_tone(_), do: "neutral"
+
+  defp epcis_note(%{status: "blocked", blocked_reason: reason})
+       when is_binary(reason) and reason != "",
+       do: reason
+
+  defp epcis_note(_), do: nil
 
   defp eat(nil), do: "—"
   defp eat(datetime), do: "#{date_time(datetime)} EAT"

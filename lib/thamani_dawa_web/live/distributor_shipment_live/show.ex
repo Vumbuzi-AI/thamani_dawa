@@ -14,10 +14,23 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Customers.Customer
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
   alias ThamaniDawa.Distributor.Reports
   alias ThamaniDawa.Distributor.Shipper
+  alias ThamaniDawaWeb.DestinationAddress
+  alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SerialisationBalance
+  alias ThamaniDawaWeb.SiteScoping
+
+  @address_fields %{
+    company: :destination_company,
+    address: :destination_address,
+    city: :destination_city,
+    country: :destination_country,
+    contact_name: :destination_contact_name,
+    contact_phone: :destination_contact_phone
+  }
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -35,6 +48,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
      |> assign(:prompt_save_customer, false)
      |> assign(:saving_customer?, false)
      |> assign(:customer_form, nil)
+     |> assign(:editing?, false)
+     |> assign(:edit_form, nil)
+     |> assign(:edit_origins, [])
+     |> assign(:edit_origin_locked?, false)
+     |> assign(:edit_destination_check, :idle)
+     |> assign(:edit_address_mode?, false)
+     |> assign(:edit_gs1_api_key, nil)
+     |> assign(:edit_address_field_map, @address_fields)
      |> assign(:reject_form, to_form(%{"reason" => ""}, as: :reject))
      |> load(id)}
   end
@@ -137,6 +158,103 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       {:noreply, load(socket, shipment_id)}
     else
       {:noreply, socket}
+    end
+  end
+
+  def handle_info({:gln_selected, "edit-destination-gln", party}, socket) do
+    check = if party, do: {:matched, party.company, party.address}, else: :idle
+    gln = party && party.gln
+
+    form =
+      socket.assigns.shipment
+      |> Distributor.change_shipment(
+        put_locked_edit_origin(
+          socket,
+          Map.put(socket.assigns.edit_form.params || %{}, "destination_gln", gln)
+        )
+      )
+      |> to_form(as: :shipment)
+
+    {:noreply, assign(socket, edit_destination_check: check, edit_form: form)}
+  end
+
+  def handle_event("open_edit", _params, %{assigns: %{shipment: %{status: "draft"}}} = socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+    origins = GlnLookup.search_origin(organization_id, "", 500)
+    shipment = socket.assigns.shipment
+
+    site_id = SiteScoping.default_site_id(socket.assigns.current_scope)
+    origin_locked? = Enum.any?(origins, &(&1.id == site_id and &1.gln == shipment.origin_gln))
+
+    {:noreply,
+     assign(socket,
+       editing?: true,
+       edit_form: to_form(Distributor.change_shipment(shipment), as: :shipment),
+       edit_origins: origins,
+       edit_origin_locked?: origin_locked?,
+       edit_destination_check: edit_destination_check(shipment),
+       edit_address_mode?: Shipment.address_destination?(shipment),
+       edit_gs1_api_key: ThamaniDawa.Organizations.gs1_api_key(organization_id)
+     )}
+  end
+
+  def handle_event("open_edit", _params, socket),
+    do: {:noreply, put_flash(socket, :error, "Only draft shipments can be edited.")}
+
+  def handle_event("close_edit", _params, socket),
+    do: {:noreply, assign(socket, editing?: false, edit_form: nil)}
+
+  def handle_event("validate_edit", %{"shipment" => attrs}, socket) do
+    changeset =
+      socket.assigns.shipment
+      |> Distributor.change_shipment(put_locked_edit_origin(socket, attrs))
+      |> Map.put(:action, :validate)
+
+    {:noreply, assign(socket, :edit_form, to_form(changeset, as: :shipment))}
+  end
+
+  def handle_event("toggle_edit_address_destination", _params, socket) do
+    address_mode? = not socket.assigns.edit_address_mode?
+
+    attrs =
+      @address_fields
+      |> Map.values()
+      |> Map.new(&{Atom.to_string(&1), nil})
+      |> Map.merge(%{
+        "destination_gln" => nil,
+        "destination_country" => if(address_mode?, do: "KE")
+      })
+
+    changeset =
+      Distributor.change_shipment(
+        socket.assigns.shipment,
+        put_locked_edit_origin(socket, Map.merge(socket.assigns.edit_form.params || %{}, attrs))
+      )
+
+    {:noreply,
+     assign(socket,
+       edit_address_mode?: address_mode?,
+       edit_destination_check: :idle,
+       edit_form: to_form(changeset, as: :shipment)
+     )}
+  end
+
+  def handle_event("save_edit", %{"shipment" => attrs}, socket) do
+    attrs =
+      socket
+      |> put_locked_edit_origin(attrs)
+      |> put_selected_edit_destination(socket)
+
+    cond do
+      socket.assigns.edit_address_mode? ->
+        update_shipment(socket, Map.put(attrs, "destination_gln", nil))
+
+      not match?({:matched, _, _}, socket.assigns.edit_destination_check) and
+          blank_destination?(attrs["destination_gln"]) ->
+        {:noreply, put_flash(socket, :error, "Pick a destination before saving.")}
+
+      true ->
+        update_shipment(socket, attrs)
     end
   end
 
@@ -391,6 +509,60 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def error_message(:not_found), do: "That item no longer exists."
   def error_message(_reason), do: "Something went wrong. Please try again."
 
+  defp update_shipment(socket, attrs) do
+    %{current_scope: scope, shipment: shipment} = socket.assigns
+
+    case Distributor.update_shipment(scope, scope.organization_id, scope.user, shipment, attrs) do
+      {:ok, updated_shipment} ->
+        {:noreply,
+         socket
+         |> assign(editing?: false, edit_form: nil)
+         |> put_flash(:info, "Shipment details updated.")
+         |> load(updated_shipment.id)}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, :edit_form, to_form(changeset, as: :shipment))}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, :not_editable} ->
+        {:noreply,
+         socket
+         |> assign(editing?: false, edit_form: nil)
+         |> put_flash(:error, "This shipment has already been submitted and can't be edited.")
+         |> load(shipment.id)}
+    end
+  end
+
+  defp edit_destination_check(shipment) do
+    if shipment.destination_gln,
+      do: {:matched, shipment.destination_company, shipment.destination_address},
+      else: :idle
+  end
+
+  defp put_locked_edit_origin(
+         %{assigns: %{edit_origin_locked?: true, shipment: shipment}},
+         attrs
+       ),
+       do: Map.put(attrs, "origin_gln", shipment.origin_gln)
+
+  defp put_locked_edit_origin(_socket, attrs), do: attrs
+
+  defp put_selected_edit_destination(attrs, socket) do
+    case socket.assigns.edit_destination_check do
+      {:matched, _company, _address} ->
+        Map.put(attrs, "destination_gln", socket.assigns.edit_form[:destination_gln].value)
+
+      _idle ->
+        attrs
+    end
+  end
+
+  defp blank_destination?(gln) when is_binary(gln), do: String.trim(gln) == ""
+  defp blank_destination?(nil), do: true
+  defp blank_destination?(_value), do: false
+
   defp gs1_reason(reason) when is_atom(reason),
     do: reason |> to_string() |> String.replace("_", " ")
 
@@ -587,7 +759,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               id="edit-distributor-shipment"
               glyph="pencil-simple"
               label="Edit details"
-              navigate={~p"/distributor/shipments/#{@shipment.id}/edit"}
+              phx-click="open_edit"
             />
             <.td_button
               :if={@unit_count > 0}
@@ -703,42 +875,55 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             />
           </div>
 
-          <div class="td-card">
-            <dl class="td-kv-grid is-pad is-6">
-              <div class="td-kv">
-                <dt class="td-kv-label">
-                  {if @shipment.is_return, do: "Supplier", else: "Customer"}
-                </dt>
-                <dd class="td-kv-value">{@shipment.destination_company || "—"}</dd>
+          <section class="td-card" id="shipment-route-card">
+            <div class="td-receive-route is-flush" id="shipment-route">
+              <div class="td-receive-party">
+                <span class="td-receive-party-icon is-destination"><.td_icon name="warehouse" /></span>
+                <div>
+                  <span>Ship from</span>
+                  <strong>{@shipment.origin_company || "—"}</strong>
+                  <small :if={@shipment.origin_gln} class="td-mono">GLN {@shipment.origin_gln}</small>
+                  <small :if={@shipment.origin_address not in [nil, ""]}>{@shipment.origin_address}</small>
+                </div>
               </div>
-              <div class="td-kv">
-                <dt class="td-kv-label">Ship to GLN</dt>
-                <dd class="td-kv-value is-mono">{@shipment.destination_gln || "—"}</dd>
+              <span class="td-receive-route-arrow" aria-hidden="true"><.td_icon name="arrow-right" /></span>
+              <div class="td-receive-party">
+                <span class="td-receive-party-icon">
+                  <.td_icon name={if @shipment.is_return, do: "factory", else: "storefront"} />
+                </span>
+                <div>
+                  <span>
+                    Ship to · {if @shipment.is_return, do: "Supplier", else: "Customer"}
+                  </span>
+                  <strong>{@shipment.destination_company || "—"}</strong>
+                  <small :if={@shipment.destination_gln} class="td-mono">
+                    GLN {@shipment.destination_gln}
+                  </small>
+                  <small :if={!@shipment.destination_gln and destination_place(@shipment) != ""}>
+                    {destination_place(@shipment)}
+                  </small>
+                </div>
               </div>
-              <div class="td-kv">
-                <dt class="td-kv-label">Ship from</dt>
-                <dd class="td-kv-value">{@shipment.origin_company || "—"}</dd>
+            </div>
+            <div class="td-receive-glance is-3" id="shipment-glance">
+              <div :if={@order?}>
+                <span>Packed by</span>
+                <strong class="is-text">{packed_by(@shipment)}</strong>
               </div>
-              <div class="td-kv">
-                <dt class="td-kv-label">From GLN</dt>
-                <dd class="td-kv-value is-mono">{@shipment.origin_gln || "—"}</dd>
+              <div :if={!@order?}>
+                <span>Order</span>
+                <strong class="is-text">{@shipment.order_number}</strong>
               </div>
-              <div :if={@order?} class="td-kv">
-                <dt class="td-kv-label">Packed by</dt>
-                <dd class="td-kv-value">{packed_by(@shipment)}</dd>
+              <div>
+                <span>{if @order?, do: "Shippers", else: "SSCCs"}</span>
+                <strong>{@shipper_count}</strong>
               </div>
-              <div :if={!@order?} class="td-kv">
-                <dt class="td-kv-label">Order</dt>
-                <dd class="td-kv-value">{@shipment.order_number}</dd>
+              <div>
+                <span>Units</span>
+                <strong>{@unit_count}</strong>
               </div>
-              <div class="td-kv">
-                <dt class="td-kv-label">
-                  {if @order?, do: "Shippers / units", else: "SSCCs / units"}
-                </dt>
-                <dd class="td-kv-value">{@shipper_count} / {@unit_count}</dd>
-              </div>
-            </dl>
-          </div>
+            </div>
+          </section>
 
           <div class="td-detail-row">
             <div class="td-card" id="distributor-shippers">
@@ -751,13 +936,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                     else: "Hover an SSCC to preview it. Labels print in this order."
                 }
               />
-              <div :if={@shipment.shippers == []} id="shippers-empty" class="td-empty-inline">
-                <p class="td-empty-title">Nothing packed yet</p>
-                <p class="td-note">
-                  Shippers appear here as they are scanned on the mobile app. A mobile user finds this
-                  order by {@shipment.order_number}.
-                </p>
-              </div>
+              <.td_empty
+                :if={@shipment.shippers == []}
+                id="shippers-empty"
+                icon="package"
+                title="Ready for the first scan"
+                hint={
+                  "Open order #{@shipment.order_number} in the mobile app and scan a shipper. Packed shippers will appear here."
+                }
+              />
               <table
                 :if={@shipment.shippers != []}
                 class="td-rows is-tight"
@@ -1156,6 +1343,100 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       </section>
 
       <.modal
+        :if={@editing?}
+        id="edit-distributor-shipment-modal"
+        show
+        size="wide"
+        title={"Edit order #{@shipment.order_number}"}
+        subtitle="Update the order number or destination without leaving this shipment."
+        on_cancel={JS.push("close_edit")}
+      >
+        <.form
+          for={@edit_form}
+          id="edit-distributor-shipment-form"
+          phx-change="validate_edit"
+          phx-submit="save_edit"
+          class="td-modal-form"
+        >
+          <div class={[
+            "grid gap-4",
+            not @edit_origin_locked? && "sm:grid-cols-2"
+          ]}>
+            <.input
+              field={@edit_form[:order_number]}
+              label="Order number"
+              placeholder="e.g. PO-2026-0142"
+              required
+            />
+            <input
+              :if={@edit_origin_locked?}
+              type="hidden"
+              id="edit-shipment-origin-gln"
+              name="shipment[origin_gln]"
+              value={@edit_form[:origin_gln].value}
+            />
+            <.input
+              :if={not @edit_origin_locked?}
+              field={@edit_form[:origin_gln]}
+              type="select"
+              label="Ship from"
+              prompt="Choose one of your sites"
+              options={Enum.map(@edit_origins, &{"#{&1.name} · #{&1.gln}", &1.gln})}
+              required
+            />
+          </div>
+
+          <div class="mt-5 border-t border-thamani-stone pt-5">
+            <.live_component
+              :if={!@edit_address_mode?}
+              module={GlnField}
+              id="edit-destination-gln"
+              name="shipment[destination_gln]"
+              label="Ship to"
+              organization_id={@current_scope.organization_id}
+              api_token={@edit_gs1_api_key}
+              exclude_gln={@edit_form[:origin_gln].value}
+              selected={
+                edit_destination_selection(
+                  @edit_destination_check,
+                  @edit_form[:destination_gln].value
+                )
+              }
+              placeholder="Search by GLN, company, or address"
+              readonly_selected
+              required
+            />
+
+            <DestinationAddress.address_fields
+              :if={@edit_address_mode?}
+              id="edit-shipment-destination-address"
+              form={@edit_form}
+              fields={@edit_address_field_map}
+            />
+            <DestinationAddress.address_toggle
+              id="edit-shipment-address-toggle"
+              address_mode={@edit_address_mode?}
+              event="toggle_edit_address_destination"
+            />
+            <p :if={@edit_address_mode?} class="td-note" id="edit-address-destination-note">
+              PPB needs a destination GLN, so the shipping event is recorded as blocked.
+            </p>
+          </div>
+        </.form>
+        <:footer>
+          <.td_button type="button" label="Cancel" phx-click="close_edit" />
+          <.td_button
+            id="save-edit-distributor-shipment"
+            type="submit"
+            form="edit-distributor-shipment-form"
+            variant="primary"
+            label="Save changes"
+            phx-disable-with="Saving…"
+          />
+        </:footer>
+      </.modal>
+
+      <.modal
         :if={@rejecting?}
         id="distributor-reject-modal"
         show
@@ -1306,4 +1587,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     </Layouts.distributor_shell>
     """
   end
+
+  defp destination_place(shipment) do
+    [shipment.destination_address, shipment.destination_city]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(", ")
+  end
+
+  defp edit_destination_selection({:matched, company, address}, gln) when is_binary(gln),
+    do: %{gln: gln, company: company, address: address}
+
+  defp edit_destination_selection(_check, _gln), do: nil
 end

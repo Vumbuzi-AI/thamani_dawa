@@ -146,33 +146,50 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   defp combined_request_specs(operation, batch, product) do
     total_serials = operation.serial_quantity || batch.pack_quantity || 0
     per_shipper = operation.shipper_quantity || batch.packs_per_shipper
-    total_shippers = operation.sscc_quantity || batch.expected_shipper_count || 0
-    chunk_size = serial_chunk_size()
-    shipper_chunk = max(div(chunk_size, per_shipper), 1)
-    shipper_chunk = (shipper_chunk * per_shipper) |> div(per_shipper)
+    full_shippers = div(total_serials, per_shipper)
+    remainder = total_serials - full_shippers * per_shipper
+    shipper_chunk = max(div(serial_chunk_size(), per_shipper), 1)
 
-    0
-    |> Stream.iterate(&(&1 + 1))
-    |> Enum.reduce_while({0, 0, []}, fn chunk_index, {serial_offset, shipper_offset, acc} ->
-      if serial_offset >= total_serials do
-        {:halt, acc}
-      else
-        remaining_shippers = total_shippers - shipper_offset
-        shippers = min(shipper_chunk, remaining_shippers)
-        count = shippers * per_shipper
+    together =
+      0
+      |> Stream.iterate(&(&1 + 1))
+      |> Enum.reduce_while({0, []}, fn chunk_index, {shipper_offset, acc} ->
+        if shipper_offset >= full_shippers do
+          {:halt, acc}
+        else
+          shippers = min(shipper_chunk, full_shippers - shipper_offset)
+          count = shippers * per_shipper
 
-        spec = %{
-          kind: "together",
-          chunk_index: chunk_index,
-          serial_count: count,
-          shipper_count: shippers,
-          request_payload: together_chunk_payload(operation, batch, product, count)
-        }
+          spec = %{
+            kind: "together",
+            chunk_index: chunk_index,
+            serial_count: count,
+            shipper_count: shippers,
+            request_payload: together_chunk_payload(operation, batch, product, count),
+            request_key: request_key(operation, "together", chunk_index)
+          }
 
-        spec = Map.put(spec, :request_key, request_key(operation, "together", chunk_index))
-        {:cont, {serial_offset + count, shipper_offset + shippers, acc ++ [spec]}}
-      end
-    end)
+          {:cont, {shipper_offset + shippers, acc ++ [spec]}}
+        end
+      end)
+
+    if remainder > 0 do
+      chunk_index = length(together)
+
+      together ++
+        [
+          %{
+            kind: "serials_only",
+            chunk_index: chunk_index,
+            serial_count: remainder,
+            shipper_count: 0,
+            request_payload: serial_chunk_payload(batch, product, remainder, false),
+            request_key: request_key(operation, "serials_only", chunk_index)
+          }
+        ]
+    else
+      together
+    end
   end
 
   defp serial_chunk_payload(batch, product, count, create_shippers) do
@@ -1042,8 +1059,8 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   defp broadcast_request_result(error), do: error
 
   defp shippers_still_needed?(op) do
-    op.create_shippers and not combined_shipper_creation?() and serials_confirmed?(op) and
-      not shippers_confirmed?(op) and not shipper_requests_exist?(op)
+    op.create_shippers and serials_confirmed?(op) and not shippers_confirmed?(op) and
+      not shipper_requests_exist?(op)
   end
 
   defp serials_confirmed?(op), do: (op.serials_confirmed_count || 0) >= (op.serial_quantity || 0)
@@ -1673,9 +1690,15 @@ defmodule ThamaniDawa.Manufacturing.Generation do
     batch = Batch |> Repo.get!(op.manufacturer_batch_id) |> Repo.preload(:product)
     per = op.shipper_quantity || batch.packs_per_shipper
 
+    first_index =
+      Repo.aggregate(
+        from(s in ShipperSscc, where: s.generation_operation_id == ^op.id),
+        :count
+      ) + 1
+
     serials
     |> Enum.chunk_every(per)
-    |> Enum.with_index(1)
+    |> Enum.with_index(first_index)
     |> Enum.each(fn {chunk, idx} ->
       request_key = "genop:#{op.operation_key}:shipper_pack:#{idx}:#{:erlang.phash2(chunk)}"
 

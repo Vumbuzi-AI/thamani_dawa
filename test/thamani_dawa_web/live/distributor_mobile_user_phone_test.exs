@@ -61,6 +61,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users")
 
     assert has_element?(view, "#distributor-mobile-user-table-search")
+    assert has_element?(view, "#distributor-mobile-user-table-search-form.is-full")
     refute has_element?(view, "#td-global-search")
     assert has_element?(view, "#mobile-user-actions-#{searchable.id}")
     assert has_element?(view, "#mobile-user-actions-#{other.id}")

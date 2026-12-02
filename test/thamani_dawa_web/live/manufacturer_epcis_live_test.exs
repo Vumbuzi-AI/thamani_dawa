@@ -135,7 +135,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLiveTest do
     conn = conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
     {:ok, view, _html} = live(conn, ~p"/manufacturer/epcis")
 
-    assert has_element?(view, "#epcis-batch-search-form")
+    assert has_element?(view, ".td-card #epcis-batch-search-form.td-table-search.is-full")
 
     assert has_element?(
              view,
@@ -160,6 +160,31 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLiveTest do
 
     assert has_element?(view, "#epcis-batch-#{first_batch.id}")
     assert has_element?(view, "#epcis-batch-#{second_batch.id}")
+  end
+
+  test "batch event groups are paginated ten at a time", %{conn: conn} do
+    organization = manufacturer_organization_fixture()
+    user = manufacturer_user_fixture(%{organization_id: organization.id})
+
+    for _index <- 1..11 do
+      batch_event_fixture(organization, "pending")
+    end
+
+    conn = conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/epcis")
+
+    assert has_element?(view, "#epcis-batches-pagination", "1 to 10 of 11 batches")
+
+    view
+    |> element("#epcis-batches-pagination button[aria-label='Next page']")
+    |> render_click()
+
+    assert has_element?(view, "#epcis-batches-pagination", "11 to 11 of 11 batches")
+
+    assert has_element?(
+             view,
+             "#epcis-batches-pagination button[aria-label='Next page'][disabled]"
+           )
   end
 
   test "admins do not see a reporting policy control", %{conn: conn} do

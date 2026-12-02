@@ -109,6 +109,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
         <:filters>
           <.td_table_search
             id="inventory-search"
+            class="is-grow"
             value={@search}
             placeholder={search_placeholder(@tab)}
             debounce="300"

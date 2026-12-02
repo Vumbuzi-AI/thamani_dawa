@@ -8,107 +8,79 @@ defmodule ThamaniDawaWeb.DistributorBatchLiveTest do
 
   alias ThamaniDawa.Batches
 
-  test "adds and removes carton rows", %{conn: conn} do
-    session = visit_batch(conn)
-
+  test "the split previews equal cartons with the leftover in a part carton", %{conn: conn} do
+    session = visit_batch(conn, %{"quantity" => 60, "remaining_quantity" => 60, "serials" => []})
     {:ok, lv, _html} = open_batch(session)
 
-    refute has_element?(lv, "#mini-sscc-form")
+    refute has_element?(lv, "#split-case-modal")
     lv |> element("#break-bulk-button") |> render_click()
-    assert has_element?(lv, "#split-group-1")
-    assert has_element?(lv, "#split-quantity-1")
+    assert has_element?(lv, "#split-size-step")
 
-    lv |> element("#add-split-group") |> render_click()
-    assert has_element?(lv, "#split-group-2")
+    lv |> form("#split-size-form", %{"size" => "25"}) |> render_change()
+    assert has_element?(lv, "#split-preview", "3 cartons · 2 × 25 + 1 × 10")
+    assert has_element?(lv, "#split-carton-3.is-part")
 
-    lv |> element("#remove-split-group-2") |> render_click()
-    refute has_element?(lv, "#split-group-2")
-    assert has_element?(lv, "#split-group-1")
+    lv |> element("#split-preset-12") |> render_click()
+    assert has_element?(lv, "#split-preview", "5 cartons · 5 × 12")
+    refute has_element?(lv, ".td-split-carton.is-part")
+
+    lv |> element("#split-continue") |> render_click()
+    assert has_element?(lv, "#split-confirm-step")
+    lv |> element("#split-back") |> render_click()
+    assert has_element?(lv, "#split-size-step")
   end
 
-  test "a successful split shows the new SSCCs and the remaining quantity", %{conn: conn} do
+  test "confirming the split creates the cartons and offers their labels", %{conn: conn} do
     %{batch: batch, organization: organization} =
       session =
       visit_batch(conn, %{"quantity" => 60, "remaining_quantity" => 60, "serials" => []})
 
     {:ok, lv, _html} = open_batch(session)
     lv |> element("#break-bulk-button") |> render_click()
-    lv |> element("#add-split-group") |> render_click()
+    lv |> form("#split-size-form", %{"size" => "25"}) |> render_change()
+    lv |> element("#split-continue") |> render_click()
+    lv |> element("#confirm-split") |> render_click()
 
-    html =
-      lv
-      |> form("#mini-sscc-form", %{
-        "groups" => %{
-          "1" => %{"quantity" => "25"},
-          "2" => %{"quantity" => "15"}
-        }
-      })
-      |> render_submit()
+    assert has_element?(lv, "#split-done-step")
+    assert has_element?(lv, "#split-print-labels", "Print 3 labels")
 
-    assert html =~ "New mini-SSCCs"
-    assert has_element?(lv, "#minted-mini-ssccs")
-
-    # Full disaggregation: parent retired, leftover swept into a remainder carton.
     parent = Batches.get_batch!(organization.id, batch.id)
     assert parent.remaining_quantity == 0
     assert parent.status == :disaggregated
 
-    batches = Batches.list_batches(organization.id)
-
     children =
-      batches
+      organization.id
+      |> Batches.list_batches()
       |> Enum.filter(&(&1.source_batch_id == batch.id))
-      |> Enum.sort_by(& &1.batch_no)
 
-    assert length(children) == 3
-    assert Enum.map(children, & &1.quantity) == [25, 15, 20]
-
-    assert Enum.all?(children, fn child ->
-             has_element?(lv, "#minted-mini-ssccs", child.sscc)
-           end)
+    assert children |> Enum.map(& &1.quantity) |> Enum.sort() == [10, 25, 25]
+    assert Enum.all?(children, &has_element?(lv, "#split-new-cartons", &1.sscc))
+    assert Enum.all?(children, &has_element?(lv, "#minted-mini-ssccs", &1.sscc))
   end
 
-  test "an over-quantity split shows the error and leaves the batch unchanged", %{conn: conn} do
-    %{batch: batch, organization: organization} = session = visit_batch(conn)
-
-    {:ok, lv, _html} = open_batch(session)
-    lv |> element("#break-bulk-button") |> render_click()
-
-    html =
-      lv
-      |> form("#mini-sscc-form", %{"groups" => %{"1" => %{"quantity" => "999"}}})
-      |> render_submit()
-
-    assert html =~ "exceeds the stock on hand"
-    refute has_element?(lv, "#minted-mini-ssccs")
-    assert Batches.get_batch!(organization.id, batch.id).remaining_quantity == 60
-  end
-
-  test "an invalid serial selection shows the error and leaves the batch unchanged", %{conn: conn} do
+  test "a serialized batch splits its serials in order", %{conn: conn} do
     %{batch: batch, organization: organization} =
       session =
       visit_batch(conn, %{
-        "quantity" => 2,
-        "remaining_quantity" => 2,
-        "serials" => ["SN1", "SN2"]
+        "quantity" => 4,
+        "remaining_quantity" => 4,
+        "serials" => ["SN1", "SN2", "SN3", "SN4"]
       })
 
     {:ok, lv, _html} = open_batch(session)
     lv |> element("#break-bulk-button") |> render_click()
+    lv |> element("#split-preset-2") |> render_click()
+    lv |> element("#split-continue") |> render_click()
+    lv |> element("#confirm-split") |> render_click()
 
-    html =
-      lv
-      |> form("#mini-sscc-form", %{
-        "groups" => %{"1" => %{"quantity" => "2", "serials" => ["SN1"]}}
-      })
-      |> render_submit()
+    serials =
+      organization.id
+      |> Batches.list_batches()
+      |> Enum.filter(&(&1.source_batch_id == batch.id))
+      |> Enum.map(& &1.serials)
+      |> Enum.sort()
 
-    assert html =~ "remaining serials"
-    refute has_element?(lv, "#minted-mini-ssccs")
-
-    parent = Batches.get_batch!(organization.id, batch.id)
-    assert parent.remaining_quantity == 2
-    assert parent.serials == ["SN1", "SN2"]
+    assert serials == [["SN1", "SN2"], ["SN3", "SN4"]]
   end
 
   test "a minted mini-SSCC is itself a case, broken from the case page, not the batch page", %{
@@ -141,7 +113,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLiveTest do
     {:ok, lv, _html} = live(conn, ~p"/distributor/batches/#{batch.id}")
 
     assert has_element?(lv, "#batch-trail", "This batch hasn't been shipped onward.")
-    assert has_element?(lv, "#batch-status", "Active")
+    refute has_element?(lv, "#batch-status")
   end
 
   test "a depleted batch does not offer the split", %{conn: conn} do

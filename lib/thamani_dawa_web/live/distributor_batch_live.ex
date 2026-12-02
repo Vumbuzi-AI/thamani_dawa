@@ -15,7 +15,9 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
      |> assign(:batch, batch)
      |> assign(:serials_expanded, false)
      |> assign(:split_open, false)
-     |> assign(:split_groups, [])
+     |> assign(:split_step, :size)
+     |> assign(:split_size, 1)
+     |> assign(:split_cartons, [])
      |> assign(:minted_mini_ssccs, [])
      |> assign_case_lines(batch)
      |> load_trail(batch)}
@@ -26,86 +28,57 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   end
 
   def handle_event("open_split", _params, socket) do
-    socket =
-      if socket.assigns.split_open do
-        assign(socket, :split_open, false)
-      else
-        socket
-        |> assign(:split_open, true)
-        |> assign(:split_groups, [%{key: 1, quantity: "", serials: []}])
-      end
-
-    {:noreply, socket}
-  end
-
-  def handle_event("add_group", _params, socket) do
-    groups = socket.assigns.split_groups
-
-    next_key =
-      case Enum.map(groups, & &1.key) do
-        [] -> 1
-        keys -> Enum.max(keys) + 1
-      end
+    remaining = socket.assigns.batch.remaining_quantity
 
     {:noreply,
-     assign(socket, :split_groups, groups ++ [%{key: next_key, quantity: "", serials: []}])}
+     socket
+     |> assign(:split_open, true)
+     |> assign(:split_step, :size)
+     |> assign(:split_cartons, [])
+     |> assign(:split_size, default_carton_size(remaining))}
   end
 
-  def handle_event("remove_group", %{"key" => key}, socket) do
-    key = parse_key(key)
-    groups = Enum.reject(socket.assigns.split_groups, &(&1.key == key))
-    {:noreply, assign(socket, :split_groups, groups)}
+  def handle_event("close_split", _params, socket) do
+    {:noreply, socket |> assign(:split_open, false) |> assign(:split_cartons, [])}
   end
 
-  def handle_event("sync_split_groups", %{"groups" => groups}, socket) do
-    {:noreply, assign(socket, :split_groups, form_groups(groups))}
+  def handle_event("set_split_size", %{"size" => size}, socket) do
+    remaining = socket.assigns.batch.remaining_quantity
+    size = size |> parse_quantity() |> max(1) |> min(max(remaining, 1))
+    {:noreply, assign(socket, :split_size, size)}
   end
 
-  def handle_event("sync_split_groups", _params, socket), do: {:noreply, socket}
-
-  def handle_event("split_evenly", params, socket) do
-    batch = socket.assigns.batch
-    size = parse_quantity(Map.get(params, "carton_size", ""))
-
-    cond do
-      size <= 0 ->
-        {:noreply, put_flash(socket, :error, "Enter a carton size greater than zero.")}
-
-      batch.remaining_quantity <= 0 ->
-        {:noreply, put_flash(socket, :error, "This batch has no stock left to break.")}
-
-      true ->
-        {:noreply, assign(socket, :split_groups, even_groups(batch, size))}
-    end
+  def handle_event("split_step", %{"step" => step}, socket) when step in ["size", "confirm"] do
+    {:noreply, assign(socket, :split_step, String.to_existing_atom(step))}
   end
 
-  def handle_event("break_into_mini_ssccs", params, socket) do
+  def handle_event("confirm_split", _params, socket) do
     scope = socket.assigns.current_scope
     batch = socket.assigns.batch
-    form_groups = form_groups(Map.get(params, "groups", %{}))
-    groups = context_groups(form_groups, batch)
-    user_id = scope.user.id
+    groups = batch |> even_groups(socket.assigns.split_size) |> context_groups(batch)
 
-    socket = assign(socket, :split_groups, form_groups)
-
-    case break_batch(scope, batch, groups, user_id) do
+    case break_batch(scope, batch, groups, scope.user.id) do
       {:ok, children} ->
         reloaded = load_batch(socket, batch.id)
+        minted = Enum.map(children, &minted_summary/1)
 
         {:noreply,
          socket
          |> assign(:batch, reloaded)
          |> assign_case_lines(reloaded)
-         |> assign(:split_open, false)
-         |> assign(:split_groups, [])
-         |> assign(:minted_mini_ssccs, Enum.map(children, &minted_summary/1))
+         |> assign(:split_step, :done)
+         |> assign(:split_cartons, minted)
+         |> assign(:minted_mini_ssccs, minted)
          |> put_flash(:info, minted_flash(length(children)))}
 
       {:error, :forbidden} ->
         LiveAuthorization.deny(socket)
 
       {:error, reason} ->
-        {:noreply, put_flash(socket, :error, split_error_message(reason))}
+        {:noreply,
+         socket
+         |> assign(:split_step, :size)
+         |> put_flash(:error, split_error_message(reason))}
     end
   end
 
@@ -153,10 +126,6 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
     |> assign(:trail_events, Outbox.list_events_for_source(organization_id, "batch", batch.id))
   end
 
-  defp status_label(:inactive), do: "Lost"
-  defp status_label(:non_sellable_other), do: "Exported"
-  defp status_label(status), do: Phoenix.Naming.humanize(status)
-
   defp count_phrase(1, word), do: "1 #{word}"
   defp count_phrase(count, word), do: "#{count} #{word}s"
 
@@ -182,26 +151,59 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
     }
   end
 
-  defp minted_flash(1), do: "Broke out 1 mini-SSCC. Print its SSCC on the carton."
-  defp minted_flash(count), do: "Broke out #{count} mini-SSCCs. Print each SSCC on its carton."
+  defp minted_flash(1), do: "Split into 1 carton. Print its label."
+  defp minted_flash(count), do: "Split into #{count} cartons. Print a label for each."
 
-  defp form_groups(params) when params == %{}, do: []
+  @split_presets [2, 4, 6, 12]
 
-  defp form_groups(params) when is_map(params) do
-    params
-    |> Enum.map(fn {key, row} ->
-      row = if is_map(row), do: row, else: %{}
+  defp default_carton_size(remaining) when remaining <= 1, do: 1
 
-      %{
-        key: parse_key(key),
-        quantity: Map.get(row, "quantity", ""),
-        serials: normalize_serials(Map.get(row, "serials", []))
-      }
-    end)
-    |> Enum.sort_by(& &1.key)
+  defp default_carton_size(remaining) do
+    @split_presets |> Enum.filter(&(&1 < remaining)) |> List.last() || remaining
   end
 
-  defp form_groups(_params), do: []
+  defp split_step_state(current, step) do
+    order = [:size, :confirm, :done]
+    ci = Enum.find_index(order, &(&1 == current))
+    si = Enum.find_index(order, &(&1 == step))
+
+    cond do
+      si < ci -> "done"
+      si == ci -> "current"
+      true -> "upcoming"
+    end
+  end
+
+  defp split_title(:size), do: "Split into cartons"
+  defp split_title(:confirm), do: "Confirm the split"
+  defp split_title(:done), do: "Split done"
+
+  defp split_subtitle(:size), do: "Each carton gets its own SSCC label so it can ship on its own."
+  defp split_subtitle(:confirm), do: "This can't be undone."
+  defp split_subtitle(:done), do: "Print the labels and stick one on each carton."
+
+  defp split_presets(remaining), do: Enum.filter(@split_presets, &(&1 < remaining))
+
+  defp carton_plan(remaining, size), do: chunk_counts(remaining, max(size, 1))
+
+  defp plan_summary(plan) do
+    groups =
+      plan
+      |> Enum.frequencies()
+      |> Enum.sort_by(fn {quantity, _count} -> -quantity end)
+      |> Enum.map_join(" + ", fn {quantity, count} -> "#{count} × #{quantity}" end)
+
+    "#{count_phrase(length(plan), "carton")} · #{groups}"
+  end
+
+  defp split_source_title(%{logistic_unit: %{sscc: sscc}}) when is_binary(sscc),
+    do: "Case #{sscc}"
+
+  defp split_source_title(%{sscc: sscc}) when is_binary(sscc), do: "Case #{sscc}"
+  defp split_source_title(batch), do: "Batch #{batch.batch_no}"
+
+  defp source_sscc(%{logistic_unit: %{sscc: sscc}}) when is_binary(sscc), do: sscc
+  defp source_sscc(%{sscc: sscc}), do: sscc
 
   # Pre-fills the split form with cartons of `size`. A serialized batch chunks
   # its serials so each carton's count matches; a quantity-only batch chunks
@@ -237,12 +239,6 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
     end)
   end
 
-  defp normalize_serials(serials) when is_list(serials),
-    do: Enum.reject(serials, &(&1 in [nil, ""]))
-
-  defp normalize_serials(serial) when is_binary(serial) and serial != "", do: [serial]
-  defp normalize_serials(_serials), do: []
-
   defp parse_quantity(quantity) when is_integer(quantity), do: quantity
 
   defp parse_quantity(quantity) when is_binary(quantity) do
@@ -253,17 +249,6 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   end
 
   defp parse_quantity(_quantity), do: 0
-
-  defp claimed_units(groups) do
-    Enum.reduce(groups, 0, fn group, sum -> sum + parse_quantity(group.quantity) end)
-  end
-
-  defp parse_key(key) do
-    case Integer.parse(to_string(key)) do
-      {number, _rest} -> number
-      :error -> 0
-    end
-  end
 
   defp split_error_message(:not_found), do: "That batch could not be found."
   defp split_error_message(:no_groups), do: "Add at least one mini-SSCC group."
@@ -319,81 +304,6 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   defp date_or_dash(nil), do: "—"
   defp date_or_dash(date), do: ThamaniDawaWeb.TimeFormat.date(date)
 
-  attr :group, :map, required: true
-  attr :groups, :list, required: true
-  attr :batch, :map, required: true
-
-  def split_group(assigns) do
-    taken_elsewhere =
-      assigns.groups
-      |> Enum.reject(&(&1.key == assigns.group.key))
-      |> Enum.flat_map(& &1.serials)
-      |> MapSet.new()
-
-    assigns = assign(assigns, :taken_elsewhere, taken_elsewhere)
-
-    ~H"""
-    <div
-      id={"split-group-#{@group.key}"}
-      class="rounded-xl border border-thamani-stone bg-thamani-canvas p-4"
-    >
-      <div class="mb-3 flex items-center justify-between gap-3">
-        <p class="text-sm font-semibold text-thamani-forest">Carton {@group.key}</p>
-        <button
-          type="button"
-          id={"remove-split-group-#{@group.key}"}
-          phx-click="remove_group"
-          phx-value-key={@group.key}
-          class="inline-flex items-center gap-1 text-sm font-medium text-thamani-pewter transition hover:text-thamani-error"
-        >
-          <.icon name="hero-x-mark" class="size-4" /> Remove
-        </button>
-      </div>
-      <.input
-        type="number"
-        name={"groups[#{@group.key}][quantity]"}
-        id={"split-quantity-#{@group.key}"}
-        label="Units in this carton"
-        value={@group.quantity}
-        min="1"
-        required
-      />
-      <fieldset :if={@batch.serials != []} class="mt-1">
-        <legend class="text-sm font-medium text-thamani-forest">
-          Serials in this carton
-          <span class="font-normal text-thamani-pewter">
-            — select exactly as many as the quantity
-          </span>
-        </legend>
-        <div class="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-          <label
-            :for={serial <- @batch.serials}
-            class={[
-              "flex items-center gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs transition",
-              serial in @group.serials && "border-thamani-forest bg-td-surface text-thamani-forest",
-              serial not in @group.serials && serial not in @taken_elsewhere &&
-                "border-thamani-stone bg-td-surface text-thamani-ink hover:border-thamani-forest/40",
-              serial in @taken_elsewhere &&
-                "cursor-not-allowed border-thamani-stone bg-td-surface/40 text-thamani-subtle"
-            ]}
-          >
-            <input
-              type="checkbox"
-              id={"split-serial-#{@group.key}-#{serial}"}
-              name={"groups[#{@group.key}][serials][]"}
-              value={serial}
-              checked={serial in @group.serials}
-              disabled={serial in @taken_elsewhere}
-              class="size-3.5 rounded border-thamani-stone text-thamani-forest focus:ring-thamani-forest/30"
-            />
-            <span class="truncate" title={serial}>{serial}</span>
-          </label>
-        </div>
-      </fieldset>
-    </div>
-    """
-  end
-
   attr :icon, :string, required: true
   attr :title, :string, required: true
   attr :last?, :boolean, default: false
@@ -437,12 +347,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
             type="button"
             phx-click="open_split"
           >
-            <.icon name="hero-square-2-stack" class="size-4" />
-            <%= if @split_open do %>
-              Close split
-            <% else %>
-              Break into mini-SSCCs
-            <% end %>
+            <.icon name="hero-square-2-stack" class="size-4" /> Break bulk
           </.button>
           <.button variant="ghost" navigate={~p"/distributor/products?view=batches"}>
             <.icon name="hero-arrow-left" class="size-4" /> All batches
@@ -521,105 +426,222 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
             </ul>
           </section>
 
-          <section
+          <.td_modal
             :if={@split_open}
-            id="mini-sscc-panel"
-            class="mt-5 overflow-hidden rounded-2xl border border-thamani-stone bg-td-surface"
+            id="split-case-modal"
+            show
+            width={560}
+            title={split_title(@split_step)}
+            subtitle={split_subtitle(@split_step)}
+            on_cancel={JS.push("close_split")}
           >
-            <% claimed = claimed_units(@split_groups) %>
-            <div class="border-b border-thamani-stone px-5 py-5 sm:px-6">
-              <h2 class="text-base font-semibold text-thamani-forest">
-                Break this case into mini-SSCCs
-              </h2>
-              <p class="mt-2 max-w-2xl text-sm leading-6 text-thamani-pewter">
-                Choose how many units go in each carton.
-                <%= if @batch.serials != [] do %>
-                  Then pick that many serials for the carton.
-                <% end %>
-                Units you do not place become their own remainder carton.
-              </p>
-              <p class="mt-1 max-w-2xl text-sm leading-6 text-thamani-pewter">
-                This retires
-                <span class="font-semibold tracking-tight text-thamani-forest tabular-nums">{@batch.batch_no}</span>
-                and its inbound SSCC. The case can no longer ship as one carton.
-              </p>
-              <p
-                id="split-tally"
-                class="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-thamani-pewter"
-              >
-                <span>
-                  <span class="font-semibold tabular-nums text-thamani-forest">{@batch.remaining_quantity}</span>
-                  on hand
-                </span>
-                <span>
-                  <span class="font-semibold tabular-nums text-thamani-forest">{claimed}</span>
-                  in cartons
-                </span>
-                <%= if claimed > @batch.remaining_quantity do %>
-                  <span class="font-semibold text-thamani-error">
-                    {claimed - @batch.remaining_quantity} over the case
-                  </span>
-                <% else %>
-                  <span>
-                    <span class="font-semibold tabular-nums text-thamani-forest">
-                      {@batch.remaining_quantity - claimed}
+            <:body>
+              <% plan = carton_plan(@batch.remaining_quantity, @split_size) %>
+              <div class="td-steps td-split-steps" id="split-steps">
+                <.td_step number={1} label="Split" state={split_step_state(@split_step, :size)} />
+                <.td_step number={2} label="Confirm" state={split_step_state(@split_step, :confirm)} />
+                <.td_step number={3} label="Labels" state={split_step_state(@split_step, :done)} />
+              </div>
+
+              <div :if={@split_step == :size} class="td-split-body" id="split-size-step">
+                <div class="td-split-source">
+                  <span class="td-receive-party-icon"><.td_icon name="package" /></span>
+                  <div class="td-split-source-text">
+                    <strong>{split_source_title(@batch)}</strong>
+                    <span>
+                      {product_name(@batch.product)} · batch {@batch.batch_no} · exp {date_or_dash(
+                        @batch.expiry_date
+                      )}
                     </span>
-                    left over
+                  </div>
+                  <div class="td-split-source-total">
+                    <strong>{@batch.remaining_quantity}</strong>
+                    <span>units</span>
+                  </div>
+                </div>
+
+                <div>
+                  <p class="td-field-label">Units per carton</p>
+                  <div class="td-split-size-row">
+                    <div :if={split_presets(@batch.remaining_quantity) != []} class="td-segmented">
+                      <button
+                        :for={preset <- split_presets(@batch.remaining_quantity)}
+                        type="button"
+                        id={"split-preset-#{preset}"}
+                        class={["td-segment", preset == @split_size && "is-active"]}
+                        phx-click="set_split_size"
+                        phx-value-size={preset}
+                      >
+                        {preset}
+                      </button>
+                    </div>
+                    <div class="td-split-stepper">
+                      <button
+                        type="button"
+                        id="split-size-down"
+                        aria-label="Fewer units per carton"
+                        phx-click="set_split_size"
+                        phx-value-size={@split_size - 1}
+                      >
+                        <.td_icon name="minus" />
+                      </button>
+                      <form
+                        id="split-size-form"
+                        phx-change="set_split_size"
+                        phx-submit="set_split_size"
+                      >
+                        <input
+                          id="split-size"
+                          name="size"
+                          type="number"
+                          inputmode="numeric"
+                          min="1"
+                          max={@batch.remaining_quantity}
+                          value={@split_size}
+                          aria-label="Units per carton"
+                          phx-debounce="250"
+                        />
+                      </form>
+                      <button
+                        type="button"
+                        id="split-size-up"
+                        aria-label="More units per carton"
+                        phx-click="set_split_size"
+                        phx-value-size={@split_size + 1}
+                      >
+                        <.td_icon name="plus" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="td-split-preview" id="split-preview">
+                  <p class="td-split-preview-head">{plan_summary(plan)}</p>
+                  <div class="td-split-cartons">
+                    <div
+                      :for={{quantity, index} <- Enum.with_index(plan, 1)}
+                      id={"split-carton-#{index}"}
+                      class={["td-split-carton", quantity < @split_size && "is-part"]}
+                    >
+                      <span>Carton {index}{if quantity < @split_size, do: " · part"}</span>
+                      <strong>{quantity} {if quantity == 1, do: "unit", else: "units"}</strong>
+                      <span :if={quantity <= 48} class="td-split-dots" aria-hidden="true">
+                        <i :for={_ <- 1..quantity}></i>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <p class="td-split-note">
+                  <.td_icon name="info" />
+                  <span>
+                    {if List.last(plan) < @split_size,
+                      do:
+                        "The last carton holds the #{List.last(plan)} left over, so nothing is lost.",
+                      else: "Every carton is full."}
                   </span>
-                <% end %>
-              </p>
-            </div>
-            <.form
-              for={to_form(%{}, as: :even)}
-              id="even-split-form"
-              phx-submit="split_evenly"
-              class="flex flex-col gap-3 border-b border-thamani-stone bg-thamani-canvas/50 px-5 py-4 sm:flex-row sm:items-end sm:px-6"
-            >
-              <div class="min-w-0 sm:w-56">
-                <.input
-                  type="number"
-                  name="carton_size"
-                  id="even-carton-size"
-                  label="Units per carton"
-                  value=""
-                  min="1"
-                />
+                </p>
               </div>
-              <.button id="even-split-apply" variant="ghost" type="submit">
-                <.icon name="hero-squares-plus" class="size-4" /> Fill cartons evenly
-              </.button>
-            </.form>
-            <.form
-              for={to_form(%{}, as: :split)}
-              id="mini-sscc-form"
-              phx-change="sync_split_groups"
-              phx-submit="break_into_mini_ssccs"
-              class="space-y-3 px-5 py-4 sm:px-6"
-            >
-              <.split_group
-                :for={group <- @split_groups}
-                group={group}
-                groups={@split_groups}
-                batch={@batch}
-              />
-              <p :if={@split_groups == []} id="split-groups-empty" class="text-sm text-thamani-pewter">
-                Add a carton to start the split.
-              </p>
-              <div class="flex flex-wrap items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  id="add-split-group"
-                  phx-click="add_group"
-                  class="td-btn is-secondary is-md"
-                >
-                  <.icon name="hero-plus" class="size-4" /> Add carton
-                </button>
-                <.button id="confirm-mini-sscc-split" variant="primary" type="submit">
-                  Mint mini-SSCCs
-                </.button>
+
+              <div :if={@split_step == :confirm} class="td-split-body" id="split-confirm-step">
+                <dl class="td-kv-list">
+                  <div>
+                    <dt>From</dt>
+                    <dd>{split_source_title(@batch)} · {@batch.remaining_quantity} units</dd>
+                  </div>
+                  <div>
+                    <dt>Into</dt>
+                    <dd>{plan_summary(plan)}</dd>
+                  </div>
+                  <div>
+                    <dt>New SSCC labels</dt>
+                    <dd>{length(plan)}</dd>
+                  </div>
+                </dl>
+                <div class="td-ban is-warning" id="split-warning">
+                  <.td_icon name="warning" />
+                  <span :if={source_sscc(@batch)}>
+                    The case SSCC <span class="td-mono">{source_sscc(@batch)}</span>
+                    stops being valid. Remove or cover its label.
+                  </span>
+                  <span :if={!source_sscc(@batch)}>
+                    Batch {@batch.batch_no} will only ship as these cartons from now on.
+                  </span>
+                </div>
               </div>
-            </.form>
-          </section>
+
+              <div :if={@split_step == :done} class="td-split-body" id="split-done-step">
+                <ul class="td-split-done" id="split-new-cartons">
+                  <li :for={{carton, index} <- Enum.with_index(@split_cartons, 1)}>
+                    <span>
+                      <span class="td-mono">{carton.sscc}</span>
+                      <span class="td-split-muted">· carton {index}</span>
+                    </span>
+                    <span>{Products.format_unit_count(carton.quantity)}</span>
+                  </li>
+                </ul>
+                <div id="split-labels" class="td-split-labels" aria-hidden="true">
+                  <div
+                    :for={carton <- @split_cartons}
+                    id={"split-label-#{carton.id}"}
+                    class="printable-sscc-label td-split-label"
+                  >
+                    <canvas
+                      id={"split-label-dm-#{carton.id}"}
+                      phx-hook="DataMatrix"
+                      phx-update="ignore"
+                      data-gs1-text={"(00)#{carton.sscc}"}
+                    ></canvas>
+                    <div>
+                      <strong>{product_name(@batch.product)}</strong>
+                      <span>SSCC {carton.sscc}</span>
+                      <span>GTIN {@batch.gtin} · Batch {carton.batch_no}</span>
+                      <span>Exp {date_or_dash(@batch.expiry_date)} · {carton.quantity} units</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </:body>
+            <:footer>
+              <%= case @split_step do %>
+                <% :size -> %>
+                  <.td_button id="split-cancel" label="Cancel" phx-click="close_split" />
+                  <.td_button
+                    id="split-continue"
+                    variant="primary"
+                    label="Continue"
+                    phx-click="split_step"
+                    phx-value-step="confirm"
+                  />
+                <% :confirm -> %>
+                  <.td_button
+                    id="split-back"
+                    label="Back"
+                    glyph="arrow-left"
+                    phx-click="split_step"
+                    phx-value-step="size"
+                  />
+                  <.td_button
+                    id="confirm-split"
+                    variant="primary"
+                    label="Split and create labels"
+                    phx-click="confirm_split"
+                    phx-disable-with="Splitting…"
+                  />
+                <% :done -> %>
+                  <.td_button id="split-done" label="Done" phx-click="close_split" />
+                  <.td_button
+                    id="split-print-labels"
+                    variant="primary"
+                    glyph="printer"
+                    label={"Print #{length(@split_cartons)} #{if length(@split_cartons) == 1, do: "label", else: "labels"}"}
+                    phx-hook="PrintAllLabels"
+                    data-print-container="#split-labels"
+                    data-label-size="100mm auto"
+                  />
+              <% end %>
+            </:footer>
+          </.td_modal>
 
           <section class="mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6">
             <dl class="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -700,7 +722,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                     class="flex items-center gap-1 text-sm font-semibold text-thamani-forest disabled:cursor-default"
                     aria-expanded={to_string(@serials_expanded)}
                   >
-                    {if @batch.serials == [], do: "—", else: length(@batch.serials)}
+                    {if @batch.serials == [], do: "Not serialised", else: length(@batch.serials)}
                     <.icon
                       :if={@batch.serials != []}
                       name="hero-chevron-down"
@@ -713,13 +735,6 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                 </dd>
               </div>
             </dl>
-
-            <div id="batch-status" class="mt-5 border-t border-thamani-stone pt-4">
-              <div class="flex flex-wrap items-center gap-3">
-                <span class="text-xs font-medium text-thamani-pewter">Status</span>
-                <.status_badge status={@batch.status} label={status_label(@batch.status)} />
-              </div>
-            </div>
 
             <div
               :if={@batch.serials != [] and @serials_expanded}

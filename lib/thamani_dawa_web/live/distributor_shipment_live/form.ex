@@ -1,9 +1,10 @@
 defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
   @moduledoc """
-  Creates or edits a draft shipment: order number, origin GLN (one of the
-  organization's own sites) and destination GLN (resolved live — another
-  organization's site on this platform, or any GS1-registered company).
-  Editing is blocked once the shipment has left draft.
+  Creates or edits a draft shipment: order number, origin GLN (the current
+  site when one is selected, otherwise one of the organization's own sites)
+  and destination GLN (resolved live — another of this organization's sites,
+  another organization's site on this platform, or any GS1-registered
+  company). Editing is blocked once the shipment has left draft.
   """
 
   use ThamaniDawaWeb, :live_view
@@ -11,6 +12,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
   alias ThamaniDawaWeb.DestinationAddress
+  alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
 
@@ -25,23 +27,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   def mount(params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
+    origins = GlnLookup.search_origin(organization_id, "", 500)
+    origin_gln = default_origin_gln(origins, socket.assigns.current_scope)
 
     socket =
       socket
-      |> assign(:origins, GlnLookup.search_origin(organization_id, "", 500))
+      |> assign(:origins, origins)
+      |> assign(:origin_locked?, origin_gln != nil)
       |> assign(:referenceable_shipments, Distributor.list_approved_shipments(organization_id))
       |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))
       |> assign(:address_field_map, @address_fields)
 
     case socket.assigns.live_action do
       :new ->
-        shipment = %Shipment{origin_gln: default_origin_gln(socket)}
+        shipment = %Shipment{origin_gln: origin_gln}
 
         {:ok,
          socket
          |> assign(:destination_check, :idle)
          |> assign(:address_mode?, false)
-         |> assign(:transfer_mode, false)
          |> assign_form(shipment, "New shipment")}
 
       :edit ->
@@ -53,7 +57,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
              socket
              |> assign(:destination_check, destination_check)
              |> assign(:address_mode?, Shipment.address_destination?(shipment))
-             |> assign(:transfer_mode, false)
              |> assign_form(shipment, "Edit #{shipment.order_number}")}
 
           {:error, :not_editable} ->
@@ -87,22 +90,10 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
   def handle_event("validate", %{"shipment" => attrs}, socket) do
     changeset =
       socket.assigns.shipment
-      |> Distributor.change_shipment(attrs)
+      |> Distributor.change_shipment(put_locked_origin(socket, attrs))
       |> Map.put(:action, :validate)
 
-    socket =
-      socket
-      |> assign(:form, to_form(changeset, as: :shipment))
-
-    {:noreply, socket}
-  end
-
-  def handle_event("toggle_transfer_mode", _params, socket) do
-    {:noreply,
-     socket
-     |> update(:transfer_mode, &(!&1))
-     |> assign(:address_mode?, false)
-     |> assign(:destination_check, :idle)}
+    {:noreply, assign(socket, :form, to_form(changeset, as: :shipment))}
   end
 
   def handle_event("toggle_address_destination", _params, socket) do
@@ -120,38 +111,29 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     changeset =
       Distributor.change_shipment(
         socket.assigns.shipment,
-        Map.merge(socket.assigns.form.params || %{}, attrs)
+        put_locked_origin(socket, Map.merge(socket.assigns.form.params || %{}, attrs))
       )
 
     {:noreply,
      socket
      |> assign(:address_mode?, address_mode?)
-     |> assign(:transfer_mode, false)
      |> assign(:destination_check, :idle)
      |> assign(:form, to_form(changeset, as: :shipment))}
   end
 
   def handle_event("save", %{"shipment" => attrs}, socket) do
+    attrs =
+      socket
+      |> put_locked_origin(attrs)
+      |> then(&put_selected_destination(socket, &1))
+
     cond do
       socket.assigns.address_mode? ->
         save_shipment(socket, Map.put(attrs, "destination_gln", nil))
 
-      socket.assigns.transfer_mode ->
-        if selected(
-             other_origins(socket.assigns.origins, attrs["origin_gln"]),
-             attrs["destination_gln"]
-           ),
-           do: save_shipment(socket, attrs),
-           else: {:noreply, put_flash(socket, :error, "Choose a destination site before saving.")}
-
       not match?({:matched, _, _}, socket.assigns.destination_check) and
           blank_destination?(attrs["destination_gln"]) ->
-        {:noreply,
-         put_flash(
-           socket,
-           :error,
-           "Search the GS1 directory and pick a destination GLN before saving."
-         )}
+        {:noreply, put_flash(socket, :error, "Pick a destination before saving.")}
 
       true ->
         save_shipment(socket, attrs)
@@ -203,16 +185,30 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   defp selected(records, gln), do: Enum.find(records, &(&1.gln == gln))
 
-  defp other_origins(origins, origin_gln), do: Enum.reject(origins, &(&1.gln == origin_gln))
-
   defp destination_record({:matched, company, address}, gln),
     do: %{name: company, address: address, po_box: nil, gln: gln}
 
   defp destination_record(_check, _gln), do: nil
 
-  defp default_origin_gln(socket) do
-    site_id = SiteScoping.default_site_id(socket.assigns.current_scope)
-    Enum.find_value(socket.assigns.origins, fn site -> site.id == site_id && site.gln end)
+  defp default_origin_gln(origins, scope) do
+    site_id = SiteScoping.default_site_id(scope)
+    Enum.find_value(origins, fn site -> site.id == site_id && site.gln end)
+  end
+
+  defp put_locked_origin(%{assigns: %{origin_locked?: true, shipment: shipment}}, attrs) do
+    Map.put(attrs, "origin_gln", shipment.origin_gln)
+  end
+
+  defp put_locked_origin(_socket, attrs), do: attrs
+
+  defp put_selected_destination(socket, attrs) do
+    case socket.assigns.destination_check do
+      {:matched, _company, _address} ->
+        Map.put(attrs, "destination_gln", socket.assigns.form[:destination_gln].value)
+
+      _idle ->
+        attrs
+    end
   end
 
   defp destination_selection({:matched, company, address}, gln) when is_binary(gln),
@@ -220,13 +216,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   defp destination_selection(_check, _gln), do: nil
 
-  def handle_info({:gln_selected, "destination-gln-search", party}, socket) do
+  def handle_info({:gln_selected, "destination-gln", party}, socket) do
     check = if party, do: {:matched, party.company, party.address}, else: :idle
     gln = party && party.gln
 
     form =
       socket.assigns.shipment
-      |> Distributor.change_shipment(Map.put(socket.assigns.form.params, "destination_gln", gln))
+      |> Distributor.change_shipment(
+        put_locked_origin(socket, Map.put(socket.assigns.form.params, "destination_gln", gln))
+      )
       |> to_form(as: :shipment)
 
     {:noreply, assign(socket, destination_check: check, form: form)}
@@ -260,23 +258,32 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
               >
                 <div class="p-5 sm:p-6">
                   <div class="mb-5 flex items-start gap-3">
-                    <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">1</span>
+                    <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">
+                      1
+                    </span>
                     <div>
                       <h2 class="text-sm font-semibold text-thamani-ink">Shipment details</h2>
                       <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
-                        Give the mobile team an order to find and choose where stock leaves from.
+                        Give the mobile team an order number to find this shipment.
                       </p>
                     </div>
                   </div>
 
-                  <div class="grid gap-5 md:grid-cols-2">
+                  <div class={["grid gap-5 pl-0 sm:pl-10", not @origin_locked? && "md:grid-cols-2"]}>
                     <.input
                       field={@form[:order_number]}
                       label="Order number"
                       placeholder="e.g. PO-2026-0142"
                       required
                     />
-                    <div>
+                    <input
+                      :if={@origin_locked?}
+                      type="hidden"
+                      id="shipment-origin-gln"
+                      name="shipment[origin_gln]"
+                      value={@form[:origin_gln].value}
+                    />
+                    <div :if={not @origin_locked?}>
                       <.input
                         field={@form[:origin_gln]}
                         type="select"
@@ -289,74 +296,52 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                         No sites with a GLN yet. <.link
                           navigate={~p"/org/sites/new"}
                           class="font-semibold text-thamani-forest hover:underline"
-                        >Add a warehouse</.link>.
+                        >
+                          Add a warehouse
+                        </.link>.
                       </p>
                     </div>
                   </div>
                 </div>
 
                 <div class="p-5 sm:p-6">
-                  <div class="mb-5 flex items-start justify-between gap-4">
-                    <div class="flex items-start gap-3">
-                      <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">2</span>
-                      <div>
-                        <h2 class="text-sm font-semibold text-thamani-ink">Destination</h2>
-                        <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
-                          Find a customer in the GS1 directory or choose one of your sites.
-                        </p>
-                      </div>
+                  <div class="mb-5 flex items-start gap-3">
+                    <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">
+                      2
+                    </span>
+                    <div>
+                      <h2 class="text-sm font-semibold text-thamani-ink">Destination</h2>
+                      <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
+                        Search your sites or the GS1 directory, or enter an address.
+                      </p>
                     </div>
-                    <label class="flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-thamani-stone px-3 text-xs font-medium text-thamani-ink transition-colors hover:bg-td-hover">
-                      <input
-                        type="checkbox"
-                        checked={@transfer_mode}
-                        phx-click="toggle_transfer_mode"
-                        class="size-4 rounded border-thamani-stone accent-thamani-forest"
-                      /> My site
-                    </label>
                   </div>
 
                   <div class="space-y-3 pl-0 sm:pl-10">
-                    <.input
-                      :if={@transfer_mode}
-                      field={@form[:destination_gln]}
-                      type="select"
-                      label="Destination site"
-                      prompt="Choose one of your sites"
-                      options={
-                        Enum.map(
-                          other_origins(@origins, @form[:origin_gln].value),
-                          &{"#{&1.name} · #{&1.gln}", &1.gln}
-                        )
-                      }
-                      phx-debounce="0"
-                      required
-                    />
-                    <p
-                      :if={@transfer_mode and other_origins(@origins, @form[:origin_gln].value) == []}
-                      class="text-xs leading-5 text-thamani-pewter"
-                    >
-                      No other sites with a GLN yet.
-                    </p>
                     <.live_component
-                      :if={!@transfer_mode and !@address_mode?}
-                      module={ThamaniDawaWeb.GlnSearchField}
-                      id="destination-gln-search"
+                      :if={!@address_mode?}
+                      module={GlnField}
+                      id="destination-gln"
                       name="shipment[destination_gln]"
                       label="Ship to"
+                      organization_id={@current_scope.organization_id}
                       api_token={@gs1_api_key}
-                      selected={destination_selection(@destination_check, @shipment.destination_gln)}
+                      exclude_gln={@form[:origin_gln].value}
+                      selected={
+                        destination_selection(@destination_check, @form[:destination_gln].value)
+                      }
+                      placeholder="Search by GLN, company, or address"
+                      readonly_selected
                       required
                     />
 
                     <DestinationAddress.address_fields
-                      :if={@address_mode? and !@transfer_mode}
+                      :if={@address_mode?}
                       id="shipment-destination-address"
                       form={@form}
                       fields={@address_field_map}
                     />
                     <DestinationAddress.address_toggle
-                      :if={!@transfer_mode}
                       id="shipment-address-toggle"
                       address_mode={@address_mode?}
                     />
@@ -406,10 +391,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                 <.gln_card
                   title="Ship to"
                   icon="hero-building-storefront"
-                  record={
-                    destination_record(@destination_check, @form[:destination_gln].value) ||
-                      (@transfer_mode && selected(@origins, @form[:destination_gln].value))
-                  }
+                  record={destination_record(@destination_check, @form[:destination_gln].value)}
                 />
               </div>
               <p class="mt-4 border-t border-thamani-stone pt-4 text-xs leading-5 text-thamani-pewter">

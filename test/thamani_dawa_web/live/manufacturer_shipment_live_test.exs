@@ -98,6 +98,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     refute has_element?(view, "#filter-dates")
     assert has_element?(view, "#manufacturer-shipments-date-chip .td-chip-value", "Any time")
     refute has_element?(view, ".td-data thead th", "Packed by")
+    refute has_element?(view, ".td-data thead th", "EPCIS")
     assert has_element?(view, ".td-data thead th", "Last updated")
 
     view |> element("#manufacturer-shipments-date-preset-7d") |> render_click()
@@ -215,6 +216,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     assert {:ok, pallet_epc} = Urn.sscc(pallet.code, 7)
     assert event.payload["epcList"] == [pallet_epc]
+
+    {:ok, show, _html} =
+      live(log_in_user(conn, user), ~p"/manufacturer/shipments/#{shipment.id}")
+
+    refute has_element?(show, "#shipment-status", "EPCIS")
+    assert has_element?(show, "#packed-shipment-epcis", "EPCIS shipping event")
+    assert has_element?(show, "#packed-shipment-epcis", "Pending")
   end
 
   test "scanning a pallet SSCC adds the whole pallet", %{conn: conn} do
@@ -363,6 +371,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/#{shipment.id}")
 
     assert has_element?(view, "#shipment-status", "Draft")
+    refute has_element?(view, "#packed-shipment-epcis")
     view |> element("#cancel-shipment") |> render_click()
     assert has_element?(view, "#shipment-status", "Cancelled")
     refute has_element?(view, "#dispatch-shipment")

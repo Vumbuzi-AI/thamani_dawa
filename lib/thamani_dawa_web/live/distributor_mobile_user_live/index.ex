@@ -255,6 +255,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
         <:filters>
           <.td_table_search
             id="distributor-mobile-user-table-search"
+            class="is-full"
             value={@search}
             placeholder="Search name, username or email"
           />
@@ -374,14 +375,10 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           </:col>
 
           <:action :let={{_id, mobile_user}}>
-            <div
-              id={"mobile-user-actions-#{mobile_user.id}"}
-              class="flex min-w-0 flex-wrap justify-start gap-2 sm:min-w-[19rem] sm:justify-end"
-            >
+            <div id={"mobile-user-actions-#{mobile_user.id}"} class="td-mobile-user-actions">
               <.button
                 id={"edit-mobile-user-#{mobile_user.id}"}
                 variant="ghost-edit"
-                class="shrink-0 whitespace-nowrap"
                 patch={~p"/distributor/mobile-users/#{mobile_user.id}/edit"}
               >
                 Edit
@@ -390,7 +387,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               <.button
                 id={"resend-pin-#{mobile_user.id}"}
                 variant="ghost"
-                class="shrink-0 whitespace-nowrap"
                 phx-click="resend_pin"
                 phx-value-id={mobile_user.id}
                 data-confirm={"Email #{mobile_user.name} a new PIN? Their current PIN stops working and they'll be signed out."}
@@ -402,7 +398,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
                 :if={mobile_user.active}
                 id={"deactivate-mobile-user-#{mobile_user.id}"}
                 variant="ghost-delete"
-                class="shrink-0 whitespace-nowrap"
                 phx-click="ask_deactivate"
                 phx-value-id={mobile_user.id}
               >
@@ -413,7 +408,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
                 :if={!mobile_user.active}
                 id={"activate-mobile-user-#{mobile_user.id}"}
                 variant="ghost"
-                class="shrink-0 whitespace-nowrap"
                 phx-click="activate"
                 phx-value-id={mobile_user.id}
               >
