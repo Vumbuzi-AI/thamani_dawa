@@ -5,10 +5,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawaWeb.ManufacturerSsccLive.Label
 
-  def mount(%{"id" => id}, _session, socket) do
+  def mount(%{"id" => id} = params, _session, socket) do
     {:ok,
      socket
      |> assign(:sscc_id, id)
+     |> assign(:return_param, params["return_to"])
      |> assign(:page_title, "Shipper SSCC")
      |> assign(:mode, nil)
      |> assign(:label?, false)
@@ -293,23 +294,34 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
   end
 
   def render(assigns) do
+    default_back =
+      if assigns.sscc.pallet,
+        do: ~p"/manufacturer/aggregations/pallets/#{assigns.sscc.pallet.id}",
+        else: ~p"/manufacturer/aggregations"
+
+    assigns =
+      assign(
+        assigns,
+        :back_path,
+        ThamaniDawaWeb.ReturnTo.safe(assigns.return_param, default_back)
+      )
+
     ~H"""
     <Layouts.manufacturer_shell
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/aggregations"}
     >
-      <.link
-        navigate={
-          if(@sscc.pallet,
-            do: ~p"/manufacturer/aggregations/pallets/#{@sscc.pallet.id}",
-            else: ~p"/manufacturer/aggregations"
+      <.td_back_link
+        id="sscc-back"
+        to={@back_path}
+        label={
+          ThamaniDawaWeb.ReturnTo.label(
+            @back_path,
+            if(@sscc.pallet, do: "Back to Pallet", else: "Back to Aggregation")
           )
         }
-        class="td-back-link"
-      >
-        <.td_icon name="arrow-left" /> {if @sscc.pallet, do: "Pallet", else: "Aggregation"}
-      </.link>
+      />
       <.td_page_header
         title={"Shipper #{@sscc.code}"}
         subtitle="The GTINs, batches, and serials packed in this shipper."
@@ -322,62 +334,20 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
             glyph="printer"
             phx-click="print_label"
           />
-          <.td_button
-            id="upload-sscc-gtins"
-            variant="secondary"
-            label="Upload GTINs"
-            glyph="upload-simple"
-            phx-click="open"
-            phx-value-mode="bulk_gtins"
-          />
-          <.td_button
-            id="add-sscc-gtin"
-            variant="primary"
-            label="Add GTIN"
-            glyph="plus"
-            phx-click="open"
-            phx-value-mode="gtin"
-          />
         </:actions>
       </.td_page_header>
 
-      <div class="grid gap-4 md:grid-cols-2" style="margin-bottom:16px">
-        <section class="td-card td-party-card">
-          <span class="td-k"><.td_icon name="factory" /> From</span>
-          <span class="td-v">{@sscc.from_company_name}</span>
-          <span class="td-mono">{@sscc.from_gln}</span>
-          <span class="td-a">{@sscc.from_address}</span>
-        </section>
-        <section class="td-card td-party-card">
-          <span class="td-k"><.td_icon name="warehouse" /> To</span>
-          <span class="td-v">{@sscc.to_company_name}</span>
-          <span class="td-mono">{@sscc.to_gln}</span>
-          <span class="td-a">{@sscc.to_address}</span>
-        </section>
-      </div>
+      <.td_route
+        id="sscc-route"
+        from_name={@sscc.from_company_name}
+        from_gln={@sscc.from_gln}
+        to_name={@sscc.to_company_name}
+        to_gln={@sscc.to_gln}
+        compact={false}
+      />
 
       <section id="sscc-contents" class="td-card">
-        <.td_card_header
-          title="Contents"
-          subtitle="Add several batches and enter serials one at a time or in bulk."
-        >
-          <:actions>
-            <.td_button
-              id="add-sscc-batch"
-              variant="secondary"
-              label="Add batch"
-              phx-click="open"
-              phx-value-mode="batch"
-            />
-            <.td_button
-              id="add-sscc-serials"
-              variant="secondary"
-              label="Add serials"
-              phx-click="open"
-              phx-value-mode="serials"
-            />
-          </:actions>
-        </.td_card_header>
+        <.td_card_header title="Contents" subtitle="Batches and serials packed in this shipper." />
         <div :if={@sscc.batches == []} class="td-empty-card">
           <p class="td-empty-title">No GTINs or batches on this SSCC yet</p>
         </div>

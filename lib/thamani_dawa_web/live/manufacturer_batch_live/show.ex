@@ -12,7 +12,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   @tabs ~w(overview serials shippers pallets reporting)
   @serial_filters ~w(all not_packed packed damaged unused)
   @sealed_shipper_statuses ~w(completed in_transit)
-  @serials_per_page 50
+  @serials_per_page 10
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -712,122 +712,129 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     >
       <.td_back_link id="batch-back" to={@return_to} label={back_label(@return_to)} />
 
-      <.td_page_header
-        title={"#{@product.name} · #{@batch.batch_no}"}
-        subtitle={"GTIN #{@product.gtin} · produced #{ThamaniDawaWeb.TimeFormat.date(@batch.production_date)} · expires #{ThamaniDawaWeb.TimeFormat.date(@batch.expiry_date)}"}
-      >
-        <:status>
-          <span id="batch-lifecycle">
-            <.td_badge
-              tone={lifecycle_tone(@status.stage)}
-              label={lifecycle_label(@status.stage)}
-            />
-          </span>
-          <span :if={@status.needs_attention?} id="batch-attention">
-            <.td_badge tone="warning" label="Needs attention" />
-          </span>
-        </:status>
-        <:actions>
-          <div
-            id="batch-more-wrap"
-            class="td-chip-wrap"
-            phx-click-away={JS.push("close_more")}
-          >
-            <.td_button
-              id="batch-more"
-              variant="secondary"
-              label="Actions"
-              glyph="caret-down"
-              phx-click="toggle_more"
-              aria-haspopup="menu"
-            />
+      <section id="batch-detail" class="td-recipe td-list-page td-detail-page">
+        <.td_page_header
+          title={"#{@product.name} · #{@batch.batch_no}"}
+          subtitle={"GTIN #{@product.gtin} · produced #{ThamaniDawaWeb.TimeFormat.date(@batch.production_date)} · expires #{ThamaniDawaWeb.TimeFormat.date(@batch.expiry_date)}"}
+        >
+          <:status>
+            <span id="batch-lifecycle">
+              <.td_badge
+                tone={lifecycle_tone(@status.stage)}
+                label={lifecycle_label(@status.stage)}
+              />
+            </span>
+            <span :if={@status.needs_attention?} id="batch-attention">
+              <.td_badge tone="warning" label="Needs attention" />
+            </span>
+          </:status>
+          <:actions>
             <div
-              id="batch-more-menu"
-              class={["td-popover td-filter-menu", !@more_open? && "hidden"]}
-              role="menu"
+              id="batch-more-wrap"
+              class="td-chip-wrap"
+              phx-click-away={JS.push("close_more")}
             >
-              <.td_menu_item
-                :if={@status.lifecycle != :completed}
-                id="batch-declare-damaged"
-                label="Declare damaged"
-                icon="warning-circle"
-                navigate={~p"/manufacturer/batches/#{@batch.id}/declare/damaged"}
+              <.td_button
+                id="batch-more"
+                variant="secondary"
+                label="Actions"
+                glyph="caret-down"
+                phx-click="toggle_more"
+                aria-haspopup="menu"
               />
-              <.td_menu_item
-                :if={@status.lifecycle != :completed}
-                id="batch-declare-unused"
-                label="Declare unused"
-                icon="package"
-                navigate={~p"/manufacturer/batches/#{@batch.id}/declare/unused"}
-              />
-              <.td_menu_item
-                :if={@status.stage == :ready_to_confirm_packing}
-                id="batch-mark-packing-done"
-                label="Mark packing done without scanning"
-                icon="check-circle"
-                phx-click="open_packing"
-              />
-              <.td_menu_item
-                id="batch-print-labels"
-                label="Print labels"
-                icon="printer"
-                navigate={batch_label_path(@batch.id, @return_to)}
-              />
+              <div
+                id="batch-more-menu"
+                class={["td-popover td-filter-menu", !@more_open? && "hidden"]}
+                role="menu"
+              >
+                <.td_menu_item
+                  :if={@status.lifecycle != :completed}
+                  id="batch-declare-damaged"
+                  label="Declare damaged"
+                  icon="warning-circle"
+                  navigate={~p"/manufacturer/batches/#{@batch.id}/declare/damaged"}
+                />
+                <.td_menu_item
+                  :if={@status.lifecycle != :completed}
+                  id="batch-declare-unused"
+                  label="Declare unused"
+                  icon="package"
+                  navigate={~p"/manufacturer/batches/#{@batch.id}/declare/unused"}
+                />
+                <.td_menu_item
+                  :if={@status.stage == :ready_to_confirm_packing}
+                  id="batch-mark-packing-done"
+                  label="Mark packing done without scanning"
+                  icon="check-circle"
+                  phx-click="open_packing"
+                />
+                <.td_menu_item
+                  id="batch-print-labels"
+                  label="Print labels"
+                  icon="printer"
+                  navigate={batch_label_path(@batch.id, @return_to)}
+                />
+              </div>
             </div>
-          </div>
-        </:actions>
-      </.td_page_header>
+          </:actions>
+        </.td_page_header>
 
-      <nav id="batch-tabs" class="td-tabs" aria-label="Batch sections">
-        <.td_tab
-          id="batch-tab-overview"
-          label="Overview"
-          active={@tab == "overview"}
-          patch={batch_tab_path(@batch.id, "overview", @return_to)}
-        />
-        <.td_tab
-          id="batch-tab-serials"
-          label="Serials"
-          count={@serial_counts["all"]}
-          active={@tab == "serials"}
-          patch={batch_tab_path(@batch.id, "serials", @return_to)}
-        />
-        <.td_tab
-          id="batch-tab-shippers"
-          label="Shippers"
-          count={length(@shippers)}
-          active={@tab == "shippers"}
-          patch={batch_tab_path(@batch.id, "shippers", @return_to)}
-        />
-        <.td_tab
-          id="batch-tab-pallets"
-          label="Pallets"
-          count={length(@pallets)}
-          active={@tab == "pallets"}
-          patch={batch_tab_path(@batch.id, "pallets", @return_to)}
-        />
-        <.td_tab
-          id="batch-tab-reporting"
-          label="TNT reporting"
-          active={@tab == "reporting"}
-          patch={batch_tab_path(@batch.id, "reporting", @return_to)}
-        />
-      </nav>
+        <nav id="batch-tabs" class="td-tabs" aria-label="Batch sections">
+          <.td_tab
+            id="batch-tab-overview"
+            label="Overview"
+            active={@tab == "overview"}
+            aria-current={@tab == "overview" && "page"}
+            patch={batch_tab_path(@batch.id, "overview", @return_to)}
+          />
+          <.td_tab
+            id="batch-tab-serials"
+            label="Serials"
+            count={@serial_counts["all"]}
+            active={@tab == "serials"}
+            aria-current={@tab == "serials" && "page"}
+            patch={batch_tab_path(@batch.id, "serials", @return_to)}
+          />
+          <.td_tab
+            id="batch-tab-shippers"
+            label="Shippers"
+            count={length(@shippers)}
+            active={@tab == "shippers"}
+            aria-current={@tab == "shippers" && "page"}
+            patch={batch_tab_path(@batch.id, "shippers", @return_to)}
+          />
+          <.td_tab
+            id="batch-tab-pallets"
+            label="Pallets"
+            count={length(@pallets)}
+            active={@tab == "pallets"}
+            aria-current={@tab == "pallets" && "page"}
+            patch={batch_tab_path(@batch.id, "pallets", @return_to)}
+          />
+          <.td_tab
+            id="batch-tab-reporting"
+            label="TNT reporting"
+            active={@tab == "reporting"}
+            aria-current={@tab == "reporting" && "page"}
+            patch={batch_tab_path(@batch.id, "reporting", @return_to)}
+          />
+        </nav>
 
-      <div id="batch-body" class="td-batch-body">
-        <%= case @tab do %>
-          <% "overview" -> %>
-            {render_overview(assigns)}
-          <% "serials" -> %>
-            {render_serials(assigns)}
-          <% "shippers" -> %>
-            {render_shippers(assigns)}
-          <% "pallets" -> %>
-            {render_pallets(assigns)}
-          <% "reporting" -> %>
-            {render_reporting(assigns)}
-        <% end %>
-      </div>
+        <div id="batch-body" class="td-batch-body">
+          <%= case @tab do %>
+            <% "overview" -> %>
+              {render_overview(assigns)}
+            <% "serials" -> %>
+              {render_serials(assigns)}
+            <% "shippers" -> %>
+              {render_shippers(assigns)}
+            <% "pallets" -> %>
+              {render_pallets(assigns)}
+            <% "reporting" -> %>
+              {render_reporting(assigns)}
+          <% end %>
+        </div>
+      </section>
 
       <.td_drawer
         :if={@preview_serial}
@@ -1105,20 +1112,19 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     ~H"""
     <section id="batch-serials" class="td-batch-section">
       <div class="td-batch-toolbar">
-        <div id="batch-serial-filters" class="td-batch-pills" role="group" aria-label="Filter serials">
-          <button
-            :for={filter <- ~w(all not_packed packed damaged unused)}
-            :if={filter in ~w(all not_packed packed) or Map.get(@serial_counts, filter, 0) > 0}
-            type="button"
-            id={"batch-serial-filter-#{filter}"}
-            class={["td-batch-pill", @serial_filter == filter && "is-active"]}
-            aria-pressed={to_string(@serial_filter == filter)}
-            phx-click="filter_serials"
-            phx-value-mode={filter}
-          >
-            {serial_filter_label(filter)}
-            <span class="td-batch-pill-count">{Map.get(@serial_counts, filter, 0)}</span>
-          </button>
+        <div id="batch-serial-filters" aria-label="Filter serials">
+          <.td_segmented>
+            <.td_segment
+              :for={filter <- ~w(all not_packed packed damaged unused)}
+              :if={filter in ~w(all not_packed packed) or Map.get(@serial_counts, filter, 0) > 0}
+              id={"batch-serial-filter-#{filter}"}
+              label={"#{serial_filter_label(filter)} #{Map.get(@serial_counts, filter, 0)}"}
+              active={@serial_filter == filter}
+              aria-pressed={to_string(@serial_filter == filter)}
+              phx-click="filter_serials"
+              phx-value-mode={filter}
+            />
+          </.td_segmented>
         </div>
         <form id="batch-serial-search" phx-change="search_serials" phx-submit="search_serials">
           <.td_search

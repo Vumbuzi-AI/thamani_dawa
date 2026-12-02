@@ -4165,6 +4165,8 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-label-preview-title { font-size: 14px; font-weight: var(--weight-td-medium); color: var(--color-td-ink); }
 .td-pack { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
 .td-pack-side { display: flex; flex-direction: column; gap: 12px; }
+.td-pack.is-wide-side { grid-template-columns: minmax(0, 1fr) 440px; }
+@media (max-width: 1180px) { .td-pack.is-wide-side { grid-template-columns: 1fr; } }
 @media (max-width: 960px) { .td-pack { grid-template-columns: 1fr; } }
 .td-shipper-stage { display: flex; justify-content: center; }
 .td-shipper-label {
@@ -4996,7 +4998,8 @@ td.td-row-actions > * + * { margin-left: 8px; }
 }
 .td-qs-page { flex: 1; min-height: 0; display: flex; padding: 16px; }
 
-.td-batch-body { display: flex; flex-direction: column; padding: 24px 16px 48px; }
+.td-batch-body { display: flex; flex-direction: column; padding: var(--spacing-td-5) var(--spacing-td-5) var(--spacing-td-8); }
+@media (max-width: 640px) { .td-batch-body { padding: var(--spacing-td-4); } }
 .td-batch-section { display: flex; flex-direction: column; gap: 24px; }
 .td-batch-next { display: flex; flex-direction: column; gap: 16px; padding: 20px; border: 1px solid var(--color-td-border-strong); border-radius: 12px; background: var(--color-td-raised); }
 .td-batch-next-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
@@ -5424,3 +5427,15 @@ canvas.is-invalid { background: repeating-linear-gradient(45deg, var(--color-td-
 #manufacturer-serial-wizard .td-auth-form { gap: 20px; }
 #manufacturer-serial-wizard #serial-generation-order-details { gap: 20px; }
 #manufacturer-serial-wizard .td-header-actions { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--color-td-hairline); }
+
+#serial-wizard-route.td-receive-route.is-compact { width: 100%; }
+
+#registry-setup-route.td-receive-route.is-compact { width: 100%; }
+
+#prepare-shipment-parties.td-receive-route { padding: 16px 24px; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); border-top: 0; border-bottom: 1px solid var(--color-td-hairline); }
+
+#batch-tabs { padding-inline: 0; }
+.td-batch-body { padding-inline: 0; gap: 32px; }
+.td-batch-section-title { margin-bottom: 12px; }
+.td-batch-ppb-line { padding-inline: 0; border-color: transparent; border-radius: 0; }
+.td-batch-ppb-line:hover { background: transparent; }

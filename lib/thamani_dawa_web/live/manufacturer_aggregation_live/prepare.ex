@@ -11,8 +11,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
 
-  import ThamaniDawaWeb.SerialLabelComponents, only: [print_labels_modal: 1]
-
   @refresh_ms 2_000
   @serials_per_page 50
   @destination_field_id "prepare-destination-gln"
@@ -65,12 +63,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      |> put_flash(:error, "Choose a batch to create shippers for.")
      |> push_navigate(to: ~p"/manufacturer/aggregations")}
   end
-
-  def handle_event("open_print", _params, socket),
-    do: {:noreply, assign(socket, :print_open, true)}
-
-  def handle_event("close_print", _params, socket),
-    do: {:noreply, assign(socket, :print_open, false)}
 
   def handle_event("toggle_serial", %{"serial" => serial}, socket) do
     selected = socket.assigns.selected_serials
@@ -281,7 +273,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:label_shipper, nil)
     |> assign(:print_serials_shipper, nil)
     |> assign(:print_serials, [])
-    |> assign(:print_open, false)
     |> assign(:selected_serials, MapSet.new())
     |> assign(:section, nil)
     |> assign(:serial_page, 1)
@@ -313,6 +304,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> load_page_data(organization_id)
   end
 
+  defp show_shippers_when_all_packed(%{assigns: %{unpacked_serials: []}} = socket),
+    do: assign(socket, :section, "shippers")
+
+  defp show_shippers_when_all_packed(socket), do: socket
+
   defp current_site(socket) do
     scope = socket.assigns.current_scope
 
@@ -324,15 +320,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp batch_fields(batch, site, organization) do
     %{
-      from_gln: first_present([batch_value(batch, :from_gln), site_value(site, :gln)]),
+      from_gln: first_present([site_value(site, :gln), batch_value(batch, :from_gln)]),
       from_company_name:
         first_present([
+          site_value(site, :name),
           batch_value(batch, :from_company_name),
-          organization.name,
-          site_value(site, :name)
+          organization.name
         ]),
       from_address:
-        first_present([batch_value(batch, :from_address), site_value(site, :address)]),
+        first_present([site_value(site, :address), batch_value(batch, :from_address)]),
       to_gln: first_present([batch_value(batch, :to_gln)]),
       to_company_name: first_present([batch_value(batch, :to_company_name)]),
       to_address: first_present([batch_value(batch, :to_address)])
@@ -374,13 +370,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   end
 
   defp destination_party(_party), do: nil
-
-  defp party_name(name, gln, fallback) do
-    case present_string(name) do
-      nil -> present_string(gln) || fallback
-      value -> value
-    end
-  end
 
   defp present_string(value) when is_binary(value) do
     case String.trim(value) do
@@ -597,9 +586,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
       assign(socket, :batch, batch)
     else
-      socket
+      assign(socket, :batch, Map.merge(socket.assigns.batch, destination_attrs(party)))
     end
   end
+
+  defp destination_attrs(%{gln: gln} = party) do
+    %{to_gln: gln, to_company_name: party.company || "", to_address: party.address || ""}
+  end
+
+  defp destination_attrs(_party), do: %{to_gln: "", to_company_name: "", to_address: ""}
 
   defp persist_address_destination(socket, params) do
     attrs =
@@ -609,9 +604,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       |> Map.merge(%{to_gln: nil, to_name: nil})
 
     batch =
-      socket.assigns.batch
-      |> Ecto.Changeset.change(attrs)
-      |> Repo.update!()
+      if socket.assigns.local_batch? do
+        socket.assigns.batch |> Ecto.Changeset.change(attrs) |> Repo.update!()
+      else
+        Map.merge(socket.assigns.batch, attrs)
+      end
 
     socket
     |> assign(:batch, batch)
@@ -650,7 +647,23 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       |> ThamaniDawa.Manufacturing.Batch.changeset(%{packs_per_shipper: quantity})
       |> Repo.update()
     else
-      {:ok, Map.put(socket.assigns.batch, :packs_per_shipper, quantity)}
+      batch = socket.assigns.batch
+
+      destination =
+        batch
+        |> Map.take(Destination.fields())
+        |> Map.new(fn {key, value} -> {key, value} end)
+
+      with {:ok, _saved} <-
+             Manufacturing.save_listed_batch_setup(
+               socket.assigns.current_scope.organization_id,
+               socket.assigns.product,
+               batch,
+               quantity,
+               destination
+             ) do
+        {:ok, Map.put(batch, :packs_per_shipper, quantity)}
+      end
     end
   end
 
@@ -742,9 +755,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      |> assign(:creating_shipper, nil)
      |> assign(:selected_serials, MapSet.new())
      |> assign(:new_shipper_id, shipper.id)
-     |> assign(:section, "shippers")
      |> put_flash(:info, "Shipper #{shipper.code} created from #{count} serial(s).")
-     |> load_page_data()}
+     |> load_page_data()
+     |> show_shippers_when_all_packed()}
   end
 
   def handle_async(:create_shipper, {:ok, {:error, :forbidden}}, socket),
@@ -868,54 +881,16 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         <.td_page_header
           title="Create shippers"
           subtitle={"#{@product.name} · Batch #{@batch.batch_no} · select serials or scan to create shippers."}
-        >
-          <:actions>
-            <.td_button
-              :if={@unpacked_serials != []}
-              id="open-print-labels"
-              glyph="printer"
-              label="Print serial labels"
-              phx-click="open_print"
-              tip="Print a DataMatrix label for each unpacked serial, to scan while packing."
-              tip_align="end"
-            />
-            <div id="prepare-shipment-parties" class="td-receive-route is-compact">
-              <div class="td-receive-party">
-                <span class="td-receive-party-icon is-destination">
-                  <.td_icon name="factory" />
-                </span>
-                <div>
-                  <span>Ship from</span>
-                  <strong
-                    id="prepare-ship-from-name"
-                    title={party_name(@from_company_name, @from_gln, "Manufacturing site")}
-                  >
-                    {party_name(@from_company_name, @from_gln, "Manufacturing site")}
-                  </strong>
-                  <small :if={@from_gln} class="td-mono">GLN {@from_gln}</small>
-                </div>
-              </div>
+        />
 
-              <span class="td-receive-route-arrow" aria-hidden="true">
-                <.td_icon name="arrow-right" />
-              </span>
-
-              <div class="td-receive-party">
-                <span class="td-receive-party-icon"><.td_icon name="storefront" /></span>
-                <div>
-                  <span>Ship to</span>
-                  <strong
-                    id="prepare-ship-to-name"
-                    title={party_name(@to_company_name, @to_gln, "Destination not selected")}
-                  >
-                    {party_name(@to_company_name, @to_gln, "Destination not selected")}
-                  </strong>
-                  <small :if={@to_gln} class="td-mono">GLN {@to_gln}</small>
-                </div>
-              </div>
-            </div>
-          </:actions>
-        </.td_page_header>
+        <.td_route
+          id="prepare-shipment-parties"
+          compact={false}
+          from_name={@from_company_name}
+          from_gln={@from_gln}
+          to_name={@to_company_name}
+          to_gln={@to_gln}
+        />
 
         <div
           :if={@local_batch? and not @completed? and gln_issue(assigns)}
@@ -1229,19 +1204,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                       phx-value-id={shipper.id}
                       tip="Print the 100 × 150 mm shipper label with the GS1 DataMatrix for this SSCC."
                     />
-                    <.td_button
-                      id={"print-shipper-set-#{shipper.id}"}
-                      variant="primary"
-                      glyph="printer"
-                      label="Print set"
-                      phx-hook="PrintShipperSet"
-                      data-shipper-target={"#batch-shipper-label-content-#{shipper.id}"}
-                      data-serial-container={"#print-set-serials-#{shipper.id}"}
-                      data-serial-target=".printable-serial-label"
-                      data-shipper-size="100mm auto"
-                      data-serial-size="50mm 25mm"
-                      tip="Print this shipper label and all of its serial labels in one click."
-                    />
                   </td>
                 </tr>
               </tbody>
@@ -1260,26 +1222,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               id_prefix="batch-shipper-label"
             />
           </div>
-          <div
-            :if={@shippers != []}
-            id="prepare-printable-serial-sets"
-            class="td-print-sheet"
-            aria-hidden="true"
-          >
-            <div
-              :for={shipper <- @shippers}
-              id={"print-set-serials-#{shipper.id}"}
-              class="td-print-sheet"
-            >
-              <.shipper_serial_label
-                :for={serial <- shipper_print_serials(shipper)}
-                id={"print-set-serial-#{shipper.id}-#{dom_key(serial.serial)}"}
-                class="printable-serial-label"
-                product={@product}
-                serial={serial}
-              />
-            </div>
-          </div>
         </section>
 
         <.td_modal
@@ -1292,18 +1234,19 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         >
           <:body>
             <div class="space-y-5 p-5">
-              <div class="td-kv-grid is-2">
-                <div class="td-kv">
-                  <span class="td-kv-label">Ship from</span>
-                  <span class="td-kv-value">{@from_company_name}</span>
-                  <span class="td-mono text-xs">{@from_gln}</span>
-                </div>
-                <div class="td-kv">
-                  <span class="td-kv-label">Batch</span>
-                  <span class="td-kv-value is-mono">{@batch.batch_no}</span>
-                  <span class="td-note">{length(@unpacked_serials)} unpacked serials</span>
-                </div>
-              </div>
+              <.td_route
+                id="registry-setup-route"
+                from_name={@from_company_name}
+                from_gln={@from_gln}
+                to_name={@to_company_name}
+                to_gln={@to_gln}
+                to_fallback="Choose a destination below"
+              />
+
+              <p class="td-note">
+                Batch <span class="td-mono">{@batch.batch_no}</span>
+                · {length(@unpacked_serials)} unpacked serials
+              </p>
 
               <div :if={not @address_mode?}>
                 <.live_component
@@ -1435,12 +1378,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           on_cancel={JS.push("close_label")}
         />
       </div>
-      <.print_labels_modal
-        :if={@print_open}
-        product={@product}
-        batch={@batch}
-        serials={Enum.reject(@serials, & &1.manufacturer_shipper_sscc_id)}
-      />
     </Layouts.manufacturer_shell>
     """
   end

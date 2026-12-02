@@ -980,6 +980,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
         />
 
         <div id="serial-generation-order-details" class="td-stack">
+          <.td_route
+            id="serial-wizard-route"
+            from_name={@form.params["from_company_name"]}
+            from_gln={@form.params["from_gln"]}
+            to_name={@destination && @destination.company}
+            to_gln={@destination && @destination.gln}
+            to_fallback="Choose a destination below"
+          />
+
           <.td_input
             field={@form[:order_number]}
             id="serial-generation-order-number"

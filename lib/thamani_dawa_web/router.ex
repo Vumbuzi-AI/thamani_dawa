@@ -621,8 +621,6 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/products", ManufacturerProductLive.Index, :index
       live "/manufacturer/products/:gtin/serials", ManufacturerProductLive.Serials, :index
 
-      live "/manufacturer/products/:gtin/serials/pack", ManufacturerProductLive.Pack, :pack
-
       live "/manufacturer/products/:gtin/serials/new",
            ManufacturerProductLive.Index,
            :new_serial

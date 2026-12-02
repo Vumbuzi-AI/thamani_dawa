@@ -894,6 +894,62 @@ defmodule ThamaniDawaWeb.TDComponents do
     """
   end
 
+  attr :id, :string, required: true
+  attr :from_name, :string, default: nil
+  attr :from_gln, :string, default: nil
+  attr :from_fallback, :string, default: "Manufacturing site"
+  attr :to_name, :string, default: nil
+  attr :to_gln, :string, default: nil
+  attr :to_fallback, :string, default: "Destination not selected"
+  attr :compact, :boolean, default: true
+  attr :rest, :global
+
+  def td_route(assigns) do
+    assigns =
+      assigns
+      |> assign(
+        :from_label,
+        route_party_name(assigns.from_name, assigns.from_gln, assigns.from_fallback)
+      )
+      |> assign(:to_label, route_party_name(assigns.to_name, assigns.to_gln, assigns.to_fallback))
+
+    ~H"""
+    <div id={@id} class={["td-receive-route", @compact && "is-compact"]} {@rest}>
+      <div class="td-receive-party">
+        <span class="td-receive-party-icon is-destination"><.td_icon name="factory" /></span>
+        <div>
+          <span>Ship from</span>
+          <strong id={"#{@id}-from"} title={@from_label}>{@from_label}</strong>
+          <small :if={route_present(@from_gln)} class="td-mono">GLN {@from_gln}</small>
+        </div>
+      </div>
+
+      <span class="td-receive-route-arrow" aria-hidden="true"><.td_icon name="arrow-right" /></span>
+
+      <div class="td-receive-party">
+        <span class="td-receive-party-icon"><.td_icon name="storefront" /></span>
+        <div>
+          <span>Ship to</span>
+          <strong id={"#{@id}-to"} title={@to_label}>{@to_label}</strong>
+          <small :if={route_present(@to_gln)} class="td-mono">GLN {@to_gln}</small>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  defp route_party_name(name, gln, fallback),
+    do: route_present(name) || route_present(gln) || fallback
+
+  defp route_present(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp route_present(_value), do: nil
+
   attr :id, :string, default: nil
   attr :shown, :integer, required: true
   attr :total, :integer, required: true
