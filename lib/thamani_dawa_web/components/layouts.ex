@@ -1022,16 +1022,16 @@ defmodule ThamaniDawaWeb.Layouts do
 
   defp manufacturer_item_groups do
     [
-      {"Manufacturer", [{"Dashboard", "squares-four", ~p"/manufacturer"}]},
-      {"Operations",
+      {nil, [{"Dashboard", "squares-four", ~p"/manufacturer"}]},
+      {"Production",
        [
-         {"Aggregation", "squares-plus", ~p"/manufacturer/aggregations"},
-         {"Shipments", "truck", ~p"/manufacturer/shipments"}
+         {"Products", "package", ~p"/manufacturer/products"},
+         {"Aggregation", "squares-plus", ~p"/manufacturer/aggregations"}
        ]},
-      {"Stock",
+      {"Logistics",
        [
          {"Inventory", "stack-simple", ~p"/manufacturer/inventory"},
-         {"Products", "package", ~p"/manufacturer/products"}
+         {"Shipments", "truck", ~p"/manufacturer/shipments"}
        ]},
       {"Team", [{"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}]},
       {"Account",

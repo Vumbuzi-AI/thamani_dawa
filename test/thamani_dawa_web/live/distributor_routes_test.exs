@@ -103,7 +103,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       conn: conn,
       distributor: distributor
     } do
-      {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations")
+      {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations&section=tnt")
 
       assert has_element?(view, ~s(#settings-epcis-mode-automatic[aria-pressed="true"]))
 
@@ -114,12 +114,10 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
                :manual
     end
 
-    test "product tabs sit above the search toolbar", %{conn: conn} do
+    test "products page has no batches tab", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/distributor/products")
 
-      assert has_element?(view, ".td-tabs #distributor-products-tab", "Products")
-      assert has_element?(view, ".td-tabs #distributor-batches-tab", "Batches")
-      refute has_element?(view, "#distributor-product-search #distributor-products-tab")
+      refute has_element?(view, "#distributor-batches-tab")
       assert has_element?(view, "#distributor-product-search")
       assert has_element?(view, "#distributor-product-search-form.is-full")
     end

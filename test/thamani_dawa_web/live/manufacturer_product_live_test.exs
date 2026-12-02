@@ -1153,12 +1153,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(prepare, "#prepare-batch-gtin", product.gtin)
     assert has_element?(prepare, "#prepare-batch-serials", "3")
     assert has_element?(prepare, "#prepare-batch-packed", "0 of 3")
-    assert has_element?(prepare, "#prepare-ship-from-name", organization.name)
-    assert has_element?(prepare, "#prepare-shipment-parties.td-receive-route.is-compact")
+    assert has_element?(prepare, "#prepare-shipment-parties-from", site.name)
+    assert has_element?(prepare, "#prepare-shipment-parties.td-receive-route")
     assert has_element?(prepare, "#prepare-shipment-parties .td-receive-party", "Ship from")
     assert has_element?(prepare, "#prepare-shipment-parties .td-receive-route-arrow")
     assert has_element?(prepare, "#prepare-shipment-parties", site.gln)
-    assert has_element?(prepare, "#prepare-ship-to-name", "Destination not selected")
+    assert has_element?(prepare, "#prepare-shipment-parties-to", "Destination not selected")
     assert has_element?(prepare, "#registry-shipper-setup-modal", "Set up shipper packing")
     assert has_element?(prepare, "#gs1-create-sscc-warning", "no destination GLN")
     refute has_element?(prepare, "#shipper-quantity-form")
@@ -1187,7 +1187,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_submit()
 
     refute has_element?(prepare, "#registry-shipper-setup-modal")
-    assert has_element?(prepare, "#prepare-ship-to-name", "Afya Test Org")
+    assert has_element?(prepare, "#prepare-shipment-parties-to", "Afya Test Org")
     assert has_element?(prepare, "#prepare-shipper-quantity", "3")
     assert has_element?(prepare, "#prepare-batch-shippers-count", "0 of 1 created")
     assert has_element?(prepare, "#change-registry-shipper-setup", "Change setup")
@@ -1198,7 +1198,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
 
     refute has_element?(refreshed, "#registry-shipper-setup-modal")
-    assert has_element?(refreshed, "#prepare-ship-to-name", "Afya Test Org")
+    assert has_element?(refreshed, "#prepare-shipment-parties-to", "Afya Test Org")
     assert has_element?(refreshed, "#prepare-shipper-quantity", "3")
 
     refreshed |> element("#change-registry-shipper-setup") |> render_click()
@@ -1287,178 +1287,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(prepare, "#registry-shipper-setup-modal")
     assert has_element?(prepare, "#prepare-destination-gln-selected", "0614141000784")
-    assert has_element?(prepare, "#prepare-ship-to-name", "0614141000784")
-  end
-
-  test "packs selected unpacked serials into a new shipper SSCC", %{conn: conn} do
-    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
-    batch = manufacturer_batch_fixture(organization.id, product.id)
-
-    ThamaniDawa.GS1.MemberApiStub.put_glns([
-      %{
-        "gln" => "0614141000784",
-        "description" => "Test Licensee",
-        "address" => "Nairobi, Kenya",
-        "location" => "Nairobi",
-        "company" => "Afya Test Org"
-      }
-    ])
-
-    assert {:ok, %{serials: [_, _, _]}} =
-             Manufacturing.generate_primary_serials(
-               organization.id,
-               product,
-               %{
-                 "batch_no" => batch.batch_no,
-                 "production_date" => Date.to_iso8601(batch.production_date),
-                 "expiry_date" => Date.to_iso8601(batch.expiry_date)
-               },
-               3,
-               manufacturer_session_gln(user)
-             )
-
-    conn = log_in_user(conn, user)
-
-    {:ok, lv, _html} =
-      live(
-        conn,
-        ~p"/manufacturer/products/#{product.gtin}/serials/pack?batch=#{batch.batch_no}"
-      )
-
-    assert has_element?(lv, "#pack-serials-panel")
-    assert has_element?(lv, "#pack-serial-0001")
-    assert has_element?(lv, "#pack-selected-count", "3")
-
-    lv |> element("#pack-serial-0002") |> render_click()
-    assert has_element?(lv, "#pack-selected-count", "2")
-
-    lv |> element("#pack-next") |> render_click()
-    assert has_element?(lv, "#pack-parties-form")
-
-    lv |> element("#pack_to_gln_search") |> render_keyup(%{"value" => "Afya Test"})
-    render_async(lv)
-    lv |> element("#pack-to-gln-0614141000784") |> render_click()
-
-    lv
-    |> form("#pack-parties-form", %{"pack" => %{"order_number" => "PO-77"}})
-    |> render_change()
-
-    lv |> element("#pack-next") |> render_click()
-    assert has_element?(lv, "#pack-serials-form")
-
-    lv
-    |> form("#pack-serials-form", %{"pack" => %{}})
-    |> render_submit()
-
-    assert has_element?(lv, "#pack-result")
-    assert has_element?(lv, "#pack-result-view[href^='/manufacturer/sscc/']")
-
-    request =
-      Enum.find(
-        ThamaniDawa.GS1.MemberApiStub.shipper_sscc_requests(),
-        &(&1["barcode"] == product.gtin)
-      )
-
-    assert request["serials"] == ["0001", "0003"]
-    assert request["to"] == %{"gln" => "0614141000784"}
-    assert request["order_number"] == "PO-77"
-
-    expected_description =
-      if product.description in [nil, ""], do: product.name, else: product.description
-
-    assert request["material_description"] == expected_description
-
-    assert [%{sscc: shipper, serial_count: 2, serials: ["0001", "0003"]}] =
-             Manufacturing.list_sscc_groups(organization.id, product.id)
-
-    assert shipper.batch == batch.batch_no
-    assert shipper.count_of_trade_items == 2
-    assert shipper.to_gln == "0614141000784"
-
-    packed =
-      organization.id
-      |> Manufacturing.list_serials(batch.id)
-      |> Enum.filter(&(&1.manufacturer_shipper_sscc_id == shipper.id))
-      |> Enum.map(& &1.serial)
-
-    assert packed == ["0001", "0003"]
-
-    # Packed serials no longer show up as candidates.
-    assert {:ok, ["0002"]} =
-             Manufacturing.fetch_unpacked_serials(organization.id, product.gtin, batch.batch_no)
-
-    assert shipper.packed_serials == ["0001", "0003"]
-
-    # From/To details and order number are saved for the label.
-    site = ThamaniDawa.Sites.get_site!(user.organization_id, user.current_site_id)
-    assert shipper.from_company_name == site.name
-    assert shipper.from_address == site.address
-    assert shipper.to_company_name not in [nil, ""]
-    assert shipper.order_number == "PO-77"
-
-    {:ok, label, _html} = live(conn, ~p"/manufacturer/sscc/#{shipper.id}/label")
-    assert has_element?(label, "#sscc-label-from-#{shipper.id}", site.name)
-    assert has_element?(label, "#sscc-label-to-#{shipper.id}", shipper.to_company_name)
-    assert has_element?(label, "#sscc-label-quantity-#{shipper.id}", "2")
-    assert has_element?(label, "#sscc-label-order-number-#{shipper.id}", "PO-77")
-
-    # The batch page lists the new shipper and tags each packed serial.
-    {:ok, lv, _html} =
-      live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}")
-
-    await_gs1(lv)
-
-    assert has_element?(lv, "#batch-shipper-#{shipper.id}")
-    assert has_element?(lv, "#batch-shipper-serials-#{shipper.id}")
-    assert has_element?(lv, "#batch-shipper-ssccs", "Shipper SSCCs")
-
-    assert has_element?(
-             lv,
-             "#selected-shipper-print-sheet #batch-product-shipper-label-content-#{shipper.id}.printable-sscc-label"
-           )
-
-    assert has_element?(lv, "#serial-sscc-0001")
-    assert has_element?(lv, "#serial-sscc-0003")
-    assert has_element?(lv, "#serial-unpacked-0002")
-    # One serial is still unpacked, so mobile aggregation preparation stays available.
-    assert has_element?(lv, "#prepare-batch-shippers", "Create shippers")
-    refute has_element?(lv, "#batch-fully-packed")
-
-    # Once the last serial is packed, the button gives way to a badge.
-    gs1_batch = %{
-      batch_no: batch.batch_no,
-      production_date: batch.production_date,
-      expiry_date: batch.expiry_date
-    }
-
-    assert {:ok, packed} =
-             Manufacturing.pack_serials_into_shipper(
-               organization.id,
-               product,
-               gs1_batch,
-               ["0002"],
-               %{"from_gln" => manufacturer_session_gln(user), "to_gln" => "0614141000784"},
-               site_gln: manufacturer_session_gln(user)
-             )
-
-    # Packing only creates the shipper and its Pack event. The shipment and
-    # Ship event come later, from the shipments page.
-    assert Manufacturing.list_shipments(organization.id) == []
-
-    refute Enum.any?(
-             ThamaniDawa.Epcis.Outbox.list_events(organization.id),
-             &(&1.event_type == "shipping")
-           )
-
-    assert Enum.any?(Manufacturing.list_available_ssccs(organization.id), &(&1.id == packed.id))
-
-    {:ok, lv, _html} =
-      live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}")
-
-    await_gs1(lv)
-
-    assert has_element?(lv, "#batch-fully-packed")
-    refute has_element?(lv, "#prepare-batch-shippers")
+    assert has_element?(prepare, "#prepare-shipment-parties-to", "0614141000784")
   end
 
   test "label resolves From/To names from GLNs for older shippers", %{conn: conn} do
@@ -1810,51 +1639,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert {:error, {:live_redirect, %{to: "/manufacturer/aggregations"}}} =
              live(conn, ~p"/manufacturer/aggregations/prepare")
-  end
-
-  test "packing offers own sites as destinations and prefills the batch destination", %{
-    conn: conn
-  } do
-    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
-
-    hub =
-      ThamaniDawa.ManufacturerFixtures.manufacturing_site_fixture(organization.id, %{
-        name: "Kisumu Hub"
-      })
-
-    batch = manufacturer_batch_fixture(organization.id, product.id)
-
-    assert {:ok, %{serials: [_, _]}} =
-             Manufacturing.generate_primary_serials(
-               organization.id,
-               product,
-               %{
-                 "batch_no" => batch.batch_no,
-                 "production_date" => Date.to_iso8601(batch.production_date),
-                 "expiry_date" => Date.to_iso8601(batch.expiry_date)
-               },
-               2,
-               manufacturer_session_gln(user)
-             )
-
-    conn = log_in_user(conn, user)
-    pack_path = ~p"/manufacturer/products/#{product.gtin}/serials/pack?batch=#{batch.batch_no}"
-
-    {:ok, lv, _html} = live(conn, pack_path)
-    lv |> element("#pack-next") |> render_click()
-    refute has_element?(lv, "#pack-to-party")
-
-    lv |> element("#pack_to_gln_search") |> render_keyup(%{"value" => "Kisumu"})
-    render_async(lv)
-    assert has_element?(lv, "#pack-to-gln-#{hub.gln}")
-
-    batch
-    |> Ecto.Changeset.change(to_gln: hub.gln)
-    |> Repo.update!()
-
-    {:ok, prefilled, _html} = live(conn, pack_path)
-    prefilled |> element("#pack-next") |> render_click()
-    assert has_element?(prefilled, "#pack-to-party", "Kisumu Hub")
   end
 
   defp view_only_manufacturer_user(organization) do

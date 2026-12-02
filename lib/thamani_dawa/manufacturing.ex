@@ -1839,7 +1839,16 @@ defmodule ThamaniDawa.Manufacturing do
                  local_id: b.id,
                  pack_quantity: b.pack_quantity,
                  packs_per_shipper: b.packs_per_shipper,
-                 expected_shipper_count: b.expected_shipper_count
+                 expected_shipper_count: b.expected_shipper_count,
+                 destination: %{
+                   to_gln: b.to_gln,
+                   to_company_name: b.to_company_name,
+                   to_address: b.to_address,
+                   to_city: b.to_city,
+                   to_country: b.to_country,
+                   to_contact_name: b.to_contact_name,
+                   to_contact_phone: b.to_contact_phone
+                 }
                }}
         )
       )
@@ -1856,7 +1865,8 @@ defmodule ThamaniDawa.Manufacturing do
               local_id: nil,
               pack_quantity: nil,
               packs_per_shipper: nil,
-              expected_shipper_count: nil
+              expected_shipper_count: nil,
+              destination: %{}
             })
 
           %{
@@ -1870,6 +1880,7 @@ defmodule ThamaniDawa.Manufacturing do
             expected_shipper_count: local.expected_shipper_count,
             serial_count: batch_serial_count(batch_rows)
           }
+          |> Map.merge(local.destination)
         end)
         |> Enum.sort_by(
           &{
@@ -1912,9 +1923,45 @@ defmodule ThamaniDawa.Manufacturing do
           serial_count: c.count,
           pack_quantity: b.pack_quantity,
           packs_per_shipper: b.packs_per_shipper,
-          expected_shipper_count: b.expected_shipper_count
+          expected_shipper_count: b.expected_shipper_count,
+          to_gln: b.to_gln,
+          to_company_name: b.to_company_name,
+          to_address: b.to_address,
+          to_city: b.to_city,
+          to_country: b.to_country,
+          to_contact_name: b.to_contact_name,
+          to_contact_phone: b.to_contact_phone
         }
     )
+  end
+
+  @doc """
+  Saves the shipper setup (units per shipper and destination) of a batch GS1
+  lists, so it survives a refresh. Creates the local batch record on first use.
+  """
+  def save_listed_batch_setup(organization_id, product, listed, packs_per_shipper, destination)
+      when is_map(destination) do
+    attrs =
+      Map.merge(destination, %{
+        batch_no: listed.batch_no,
+        production_date: listed.production_date,
+        expiry_date: listed.expiry_date,
+        pack_quantity: Map.get(listed, :pack_quantity) || Map.get(listed, :serial_count),
+        packs_per_shipper: packs_per_shipper
+      })
+
+    result =
+      case Repo.get_by(Batch,
+             organization_id: organization_id,
+             manufacturer_product_id: product.id,
+             batch_no: listed.batch_no
+           ) do
+        nil -> create_batch(organization_id, product.id, attrs)
+        batch -> batch |> Batch.changeset(attrs) |> Repo.update()
+      end
+
+    RegistryCache.delete({:gs1_product_batches, organization_id, product.gtin})
+    result
   end
 
   # GS1 now sends one row per batch with `serial_count`. Older responses sent
@@ -2471,6 +2518,128 @@ defmodule ThamaniDawa.Manufacturing do
         }
     )
   end
+
+  @doc "True when this batch already has serial rows stored locally."
+  def issued_serials?(organization_id, batch_id) do
+    Repo.exists?(
+      from s in Serial,
+        where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id
+    )
+  end
+
+  @doc """
+  Header counts for a batch. Uses the stored counters once serials have
+  been written through, and counts rows when those counters are still 0.
+  """
+  def batch_serial_stats(organization_id, batch_id) do
+    case Repo.get_by(Batch, id: batch_id, organization_id: organization_id) do
+      %Batch{issued_count: issued, packed_count: packed} when is_integer(issued) and issued > 0 ->
+        %{total: issued, packed: packed || 0}
+
+      _ ->
+        Repo.one(
+          from s in Serial,
+            where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id,
+            select: %{
+              total: count(s.id),
+              packed: filter(count(s.id), not is_nil(s.manufacturer_shipper_sscc_id))
+            }
+        ) || %{total: 0, packed: 0}
+    end
+  end
+
+  @doc """
+  One page of a batch's local serials, oldest serial first, with the
+  shipper for each row on the page. Options: `:page`, `:per_page`,
+  `:search` (serials containing it) and `:state` (`"packed"` or `"unpacked"`).
+  """
+  def page_issued_serials(organization_id, batch_id, opts \\ []) do
+    per_page = Keyword.get(opts, :per_page, 50)
+    requested = max(Keyword.get(opts, :page, 1), 1)
+
+    filtered =
+      from(s in Serial,
+        where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id
+      )
+      |> filter_issued_search(Keyword.get(opts, :search, ""))
+      |> filter_issued_state(Keyword.get(opts, :state, ""))
+
+    total = Repo.aggregate(filtered, :count)
+    pages = if(total == 0, do: 1, else: div(total + per_page - 1, per_page))
+    page = min(requested, pages)
+
+    entries =
+      filtered
+      |> join(:left, [s], sscc in ShipperSscc, on: sscc.id == s.manufacturer_shipper_sscc_id)
+      |> order_by([s, _sscc], asc: s.serial, asc: s.id)
+      |> limit(^per_page)
+      |> offset(^((page - 1) * per_page))
+      |> select([s, sscc], %{serial: s.serial, shipper_id: sscc.id, shipper_code: sscc.code})
+      |> Repo.all()
+      |> Enum.map(&issued_serial_entry/1)
+
+    %{
+      entries: entries,
+      page_number: page,
+      page_size: per_page,
+      total_entries: total,
+      total_pages: pages
+    }
+  end
+
+  @doc "The first serial code in a batch, for the label sample."
+  def first_issued_serial(organization_id, batch_id) do
+    Repo.one(
+      from s in Serial,
+        where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id,
+        order_by: [asc: s.serial, asc: s.id],
+        limit: 1,
+        select: %{serial: s.serial}
+    )
+  end
+
+  @doc "Every serial code in a batch, in serial order. For print, not for the table."
+  def list_issued_serial_codes(organization_id, batch_id) do
+    Repo.all(
+      from s in Serial,
+        where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id,
+        order_by: [asc: s.serial, asc: s.id],
+        select: %{serial: s.serial}
+    )
+  end
+
+  defp filter_issued_search(query, term) when is_binary(term) do
+    term = String.trim(term)
+
+    if term == "" do
+      query
+    else
+      like = "%#{escape_like(term)}%"
+      where(query, [s], fragment("? ILIKE ? ESCAPE '\\'", s.serial, ^like))
+    end
+  end
+
+  defp filter_issued_search(query, _), do: query
+
+  defp escape_like(term) do
+    term
+    |> String.replace("\\", "\\\\")
+    |> String.replace("%", "\\%")
+    |> String.replace("_", "\\_")
+  end
+
+  defp filter_issued_state(query, "packed"),
+    do: where(query, [s], not is_nil(s.manufacturer_shipper_sscc_id))
+
+  defp filter_issued_state(query, "unpacked"),
+    do: where(query, [s], is_nil(s.manufacturer_shipper_sscc_id))
+
+  defp filter_issued_state(query, _), do: query
+
+  defp issued_serial_entry(%{shipper_id: nil, serial: serial}), do: %{serial: serial, shipper: nil}
+
+  defp issued_serial_entry(%{serial: serial, shipper_id: id, shipper_code: code}),
+    do: %{serial: serial, shipper: %{id: id, code: code}}
 
   def generate_primary_serials(
         organization_id,
@@ -3266,6 +3435,79 @@ defmodule ThamaniDawa.Manufacturing do
           do: {serial, shipper}
 
     {shippers, by_serial}
+  end
+
+  @doc """
+  Shipper rows for a batch table: identity and counts only, without each
+  shipper's serial list.
+  """
+  def list_batch_shipper_cards(organization_id, gtin, batch_no) do
+    Repo.all(
+      from s in ShipperSscc,
+        where:
+          s.organization_id == ^organization_id and s.gtin == ^gtin and s.batch == ^batch_no,
+        order_by: [desc: s.inserted_at, desc: s.id],
+        select: %{
+          id: s.id,
+          code: s.code,
+          to_gln: s.to_gln,
+          count_of_trade_items: s.count_of_trade_items,
+          inserted_at: s.inserted_at
+        }
+    )
+  end
+
+  @doc "The earliest generated shipper for a batch, if one was minted with its serials."
+  def first_generated_shipper(organization_id, batch_id) do
+    Repo.one(
+      from s in ShipperSscc,
+        join: sb in SsccBatch,
+        on: sb.manufacturer_shipper_sscc_id == s.id,
+        where:
+          s.organization_id == ^organization_id and sb.manufacturer_batch_id == ^batch_id and
+            not is_nil(s.generation_operation_id),
+        order_by: [asc: s.shipper_index, asc: s.id],
+        limit: 1
+    )
+  end
+
+  @doc "Serial codes printed under one shipper label."
+  def shipper_label_serials(organization_id, %ShipperSscc{} = shipper) do
+    codes =
+      case shipper.packed_serials do
+        values when is_list(values) and values != [] ->
+          values
+
+        _ ->
+          Repo.all(
+            from s in Serial,
+              where:
+                s.organization_id == ^organization_id and
+                  s.manufacturer_shipper_sscc_id == ^shipper.id,
+              order_by: [asc: s.id],
+              select: s.serial
+          )
+      end
+
+    Enum.map(codes, &%{serial: &1})
+  end
+
+  @doc """
+  `serial => %{id, code}` for serials recorded on a batch's shippers.
+  Used when the serial list itself is not stored locally.
+  """
+  def packed_serial_index(organization_id, gtin, batch_no) do
+    from(s in ShipperSscc,
+      where:
+        s.organization_id == ^organization_id and s.gtin == ^gtin and s.batch == ^batch_no and
+          s.packed_serials != [],
+      select: %{id: s.id, code: s.code, packed_serials: s.packed_serials}
+    )
+    |> Repo.all()
+    |> Enum.reduce(%{}, fn shipper, acc ->
+      ref = %{id: shipper.id, code: shipper.code}
+      Enum.reduce(shipper.packed_serials, acc, &Map.put(&2, &1, ref))
+    end)
   end
 
   @doc """

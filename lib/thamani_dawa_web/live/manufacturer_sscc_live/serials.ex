@@ -283,7 +283,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
         </div>
       </div>
 
-      <div class="td-pack">
+      <div class="td-pack is-wide-side">
         <div>
           <div class="td-card">
             <div class="td-kv-grid is-pad">

@@ -22,6 +22,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
      socket
      |> assign(:page_title, "Product serials")
      |> assign(:label_shipper, nil)
+     |> assign(:preview_serial, nil)
      |> assign(:product, product)
      |> assign(:search, "")
      |> assign(:batches, nil)
@@ -603,6 +604,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   def handle_event("open_print", _params, socket),
     do: {:noreply, assign(socket, :print_open, true)}
 
+  def handle_event("preview_serial", %{"serial" => serial}, socket) do
+    entries =
+      case socket.assigns.serial_page do
+        %{entries: entries} -> entries
+        _ -> []
+      end
+
+    {:noreply, assign(socket, :preview_serial, Enum.find(entries, &(&1.serial == serial)))}
+  end
+
+  def handle_event("close_preview_serial", _params, socket),
+    do: {:noreply, assign(socket, :preview_serial, nil)}
+
   def handle_event("close_print", _params, socket),
     do: {:noreply, assign(socket, :print_open, false)}
 
@@ -931,12 +945,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               }
             />
             <.td_button
-              :if={@selected_batch && !@batch_fully_packed}
-              id="prepare-batch-shippers"
-              variant="primary"
-              label="Create shippers"
-              navigate={prepare_shippers_path(assigns)}
-              tip="Prepare this batch for physical aggregation in the mobile app."
+              :if={@label_serial && @selected_batch}
+              id="export-serial-labels-svg"
+              glyph="download-simple"
+              label="Export SVG"
+              phx-hook="SerialLabelsSvg"
+              data-labels={svg_labels_json(assigns)}
+              data-filename={"#{@product.gtin}-#{@selected_batch.batch_no}-labels.svg"}
+              tip="Download every serial label in this batch as one SVG sheet."
               tip_align="end"
             />
             <.td_button
@@ -946,6 +962,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               label="Print serial labels"
               phx-click="open_print"
               tip="Print a 50 × 25 mm DataMatrix label for every serial in this batch."
+              tip_align="end"
+            />
+            <.td_button
+              :if={@selected_batch && !@batch_fully_packed}
+              id="prepare-batch-shippers"
+              variant="primary"
+              label="Create shippers"
+              navigate={prepare_shippers_path(assigns)}
+              tip="Prepare this batch for physical aggregation in the mobile app."
               tip_align="end"
             />
             <span :if={@batch_fully_packed} id="batch-fully-packed">
@@ -1282,6 +1307,28 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         </div>
       </div>
 
+      <.modal
+        :if={@preview_serial && @selected_batch}
+        id="serial-preview-modal"
+        show
+        size="form"
+        title="Serial label"
+        subtitle={"Serial #{@preview_serial.serial} · 50 × 25 mm"}
+        on_cancel={JS.push("close_preview_serial")}
+      >
+        <div class="flex justify-center py-2">
+          <.serial_label
+            id="serial-preview-label"
+            product={@product}
+            batch={@selected_batch}
+            serial={@preview_serial}
+          />
+        </div>
+        <:footer>
+          <.td_button id="close-serial-preview" label="Close" phx-click="close_preview_serial" />
+        </:footer>
+      </.modal>
+
       <ThamaniDawaWeb.ManufacturerSsccLive.Label.modal
         :if={@label_shipper}
         sscc={@label_shipper}
@@ -1291,6 +1338,30 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     </Layouts.manufacturer_shell>
     """
   end
+
+  defp svg_labels_json(assigns) do
+    %{product: product, selected_batch: batch} = assigns
+
+    assigns.serials_cache
+    |> Map.get(batch.batch_no, [])
+    |> Enum.map(fn serial ->
+      %{
+        gs1: ThamaniDawaWeb.SerialLabelComponents.gs1_text(product, batch, serial),
+        lines: [
+          product.name,
+          "GTIN #{product.gtin}",
+          "BATCH #{batch.batch_no}",
+          "MFD #{svg_date(batch.production_date)}",
+          "EXP #{svg_date(batch.expiry_date)}",
+          "SN #{serial.serial}"
+        ]
+      }
+    end)
+    |> Jason.encode!()
+  end
+
+  defp svg_date(nil), do: ""
+  defp svg_date(date), do: Calendar.strftime(date, "%d.%m.%Y")
 
   defp new_batch?(batch) do
     case created_at(batch.created_at) do
@@ -1355,8 +1426,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     assigns = assign(assigns, :shipper, Map.get(assigns.serial_shippers, assigns.serial.serial))
 
     ~H"""
-    <tr id={"manufacturer-serial-#{dom_key(@serial.serial)}"}>
-      <td>
+    <tr
+      id={"manufacturer-serial-#{dom_key(@serial.serial)}"}
+      class="cursor-pointer"
+      title="Preview label"
+    >
+      <td phx-click="preview_serial" phx-value-serial={@serial.serial}>
         <canvas
           id={"serial-dm-#{dom_key(@serial.serial)}"}
           phx-hook="DataMatrix"
@@ -1365,7 +1440,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           class="td-serial-dm"
         ></canvas>
       </td>
-      <td class="font-mono">{@serial.serial}</td>
+      <td class="font-mono" phx-click="preview_serial" phx-value-serial={@serial.serial}>
+        {@serial.serial}
+      </td>
       <td :if={@full} class="font-mono">{@batch.batch_no}</td>
       <td :if={@full}>{long_date(@batch.expiry_date)}</td>
       <td>
@@ -1426,12 +1503,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           }
         />
         <.td_button
-          :if={!@batch_fully_packed}
-          id="prepare-batch-shippers"
-          variant="primary"
-          label="Create shippers"
-          navigate={prepare_shippers_path(assigns)}
-          tip="Prepare this batch for physical aggregation in the mobile app."
+          :if={@label_serial}
+          id="export-serial-labels-svg"
+          glyph="download-simple"
+          label="Export SVG"
+          phx-hook="SerialLabelsSvg"
+          data-labels={svg_labels_json(assigns)}
+          data-filename={"#{@product.gtin}-#{@selected_batch.batch_no}-labels.svg"}
+          tip="Download every serial label in this batch as one SVG sheet."
           tip_align="end"
         />
         <.td_button
@@ -1441,6 +1520,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           label="Print serial labels"
           phx-click="open_print"
           tip="Print a 50 × 25 mm DataMatrix label for every serial in this batch."
+          tip_align="end"
+        />
+        <.td_button
+          :if={!@batch_fully_packed}
+          id="prepare-batch-shippers"
+          variant="primary"
+          label="Create shippers"
+          navigate={prepare_shippers_path(assigns)}
+          tip="Prepare this batch for physical aggregation in the mobile app."
           tip_align="end"
         />
         <.td_button

@@ -26,6 +26,18 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
   end
 
+  test "hides events from other tiers", %{conn: conn, distributor: distributor} do
+    own = insert_event(distributor.organization_id, "accepted")
+
+    other_tier =
+      distributor.organization_id |> insert_event("accepted") |> tier!("manufacturer")
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
+
+    assert has_element?(view, "#epcis-events-#{own.id}")
+    refute has_element?(view, "#epcis-events-#{other_tier.id}")
+  end
+
   test "filters events by status and can return to all events", %{
     conn: conn,
     distributor: distributor
@@ -189,6 +201,16 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     assert has_element?(view, "#epcis-payload-modal", "Location is not registered")
   end
 
+  defp tier!(event, tier) do
+    event |> Ecto.Changeset.change(participant_tier: tier) |> ThamaniDawa.Repo.update!()
+  end
+
+  defp site_urn(organization_id) do
+    [site | _] = ThamaniDawa.Sites.list_sites(organization_id)
+    {:ok, urn} = ThamaniDawa.Epcis.Urn.sgln(site.gln, 7)
+    urn
+  end
+
   defp insert_event(organization_id, status) do
     response =
       case status do
@@ -215,7 +237,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
       event_id: Ecto.UUID.generate(),
       event_type: "receiving",
       participant_tier: "distributor",
-      payload: %{"bizStep" => "receiving"},
+      payload: %{"bizStep" => "receiving", "bizLocation" => %{"id" => site_urn(organization_id)}},
       occurred_at: DateTime.utc_now() |> DateTime.truncate(:second),
       status: status,
       blocked_reason: if(status == "blocked", do: "Missing partner GLN"),
