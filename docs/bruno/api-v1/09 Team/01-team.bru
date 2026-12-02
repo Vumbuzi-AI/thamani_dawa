@@ -1,0 +1,19 @@
+meta {
+  name: Team
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/api/v1/org/team
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  Everyone in the organization. Each member carries `capabilities` and `org_role_ids`. Needs `org.team.view` or admin.
+}

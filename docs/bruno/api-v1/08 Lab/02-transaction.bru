@@ -1,0 +1,19 @@
+meta {
+  name: Lab transaction
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{base_url}}/api/v1/lab/transactions/{{lab_payment_id}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  Transaction detail and receipt: `payment`, `lab_order` (with its `LO-YYYY-NNNN` reference), `patient`, one `items` line per test, and `time`. Another site's payment is 404.
+}

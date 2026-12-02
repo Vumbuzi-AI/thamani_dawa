@@ -44,7 +44,11 @@ defmodule ThamaniDawaWeb.Api.SerializerResponseTest do
       site = site_fixture(%{organization_id: organization.id, activities: [:laboratory]})
 
       staff =
-        staff_fixture(%{organization_id: organization.id, role: :lab_technician, site_id: site.id})
+        staff_fixture(%{
+          organization_id: organization.id,
+          role: :lab_technician,
+          site_id: site.id
+        })
 
       staff = Repo.preload(staff, :organization)
 
@@ -60,7 +64,10 @@ defmodule ThamaniDawaWeb.Api.SerializerResponseTest do
                  is_active: true
                },
                current_site: nil,
-               portals: ["lab"]
+               portals: ["lab"],
+               # From the "Operator (legacy)" role staff_fixture assigns; a
+               # lab-only organization has no manufacturer or distributor ones.
+               capabilities: ["integrations.retry", "integrations.view"]
              }
 
       with_site = %{staff | current_site: site}
@@ -124,9 +131,14 @@ defmodule ThamaniDawaWeb.Api.SerializerResponseTest do
                id: product.id,
                generic_name: product.generic_name,
                brand_name: "Panadol",
+               strength: product.strength,
                category: "Analgesic",
                manufacturer: "GSK",
                uom: "U2",
+               pack_uom: product.pack_uom,
+               units_per_pack: product.units_per_pack,
+               net_content_quantity: product.net_content_quantity,
+               net_content_uom: product.net_content_uom,
                gtin: product.gtin,
                inventory_type: "lab_consumable",
                is_otc: true,
@@ -185,7 +197,13 @@ defmodule ThamaniDawaWeb.Api.SerializerResponseTest do
                site_id: site.id,
                gtin: batch.gtin,
                batch_no: batch.batch_no,
+               status: Atom.to_string(batch.status),
                serial: "SER-0001",
+               serials: batch.serials,
+               sscc: batch.sscc,
+               logistic_unit_id: batch.logistic_unit_id,
+               zone: Atom.to_string(batch.zone),
+               bin: batch.bin,
                manufacturer: "Acme",
                manufacture_date: "2025-06-15",
                expiry_date: "2027-06-15",
@@ -384,8 +402,10 @@ defmodule ThamaniDawaWeb.Api.SerializerResponseTest do
                provider_reference: "PAY-REF-1",
                paid_at: "2026-01-02T03:04:05Z",
                site_id: payment.site_id,
+               order_type: Atom.to_string(payment.order_type),
                prescription_id: nil,
                lab_order_id: payment.lab_order_id,
+               sale_id: nil,
                inserted_at: DateTime.to_iso8601(payment.inserted_at)
              }
     end
@@ -446,6 +466,7 @@ defmodule ThamaniDawaWeb.Api.SerializerResponseTest do
 
       assert Serializer.lab_order(order) == %{
                id: order.id,
+               reference: ThamaniDawa.LabOrders.reference(order),
                status: "pending",
                site_id: order.site_id,
                payment_type: nil,
@@ -860,7 +881,18 @@ defmodule ThamaniDawaWeb.Api.SerializerResponseTest do
         is_active: true
       },
       current_site: nil,
-      portals: ["org", "manufacturer", "pharmacy", "lab"]
+      portals: ["org", "manufacturer", "pharmacy", "lab"],
+      # An admin holds every org and integrations capability; a pharmacy-only
+      # organization has no manufacturer or distributor ones.
+      capabilities: [
+        "integrations.manage",
+        "integrations.retry",
+        "integrations.view",
+        "org.roles.manage",
+        "org.settings",
+        "org.team.manage",
+        "org.team.view"
+      ]
     }
   end
 

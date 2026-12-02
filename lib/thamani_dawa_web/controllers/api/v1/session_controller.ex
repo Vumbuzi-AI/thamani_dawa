@@ -75,6 +75,16 @@ defmodule ThamaniDawaWeb.Api.V1.SessionController do
     Response.data(conn, Serializer.user(Helpers.scope(conn).user))
   end
 
+  # Account settings, like the web's account settings modal: the signed-in
+  # user changes their own name and email. Roles and sites are untouched.
+  def update_me(conn, params) do
+    user = Helpers.scope(conn).user
+
+    with {:ok, updated} <- Accounts.update_profile(user, Map.take(params, ["name", "email"])) do
+      Response.data(conn, Serializer.user(updated))
+    end
+  end
+
   def sites(conn, _params) do
     sites = Accounts.list_sites_for_user(Helpers.scope(conn))
     Response.data(conn, Enum.map(sites, &Serializer.site/1))

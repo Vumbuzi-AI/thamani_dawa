@@ -1,0 +1,29 @@
+meta {
+  name: Assign roles
+  type: http
+  seq: 3
+}
+
+patch {
+  url: {{base_url}}/api/v1/org/team/{{member_id}}
+  body: json
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{$guid}}
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+body:json {
+  {
+    "org_role_ids": [{{role_id}}]
+  }
+}
+
+docs {
+  Replaces a member's org roles. Sending only `org_role_ids` leaves name, portals and sites alone. You can't change your own roles (403 `cannot_edit_self`) or grant capabilities you don't hold (403 `cannot_grant_unheld_capability`); unknown ids are 422 `invalid_role`. `org_role_ids` is also accepted on invite (POST /org/team). Needs `org.roles.manage` or admin.
+}

@@ -1,0 +1,19 @@
+meta {
+  name: Customers
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{base_url}}/api/v1/distributor/customers?search=
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  Each customer has `orders`: `open_orders`, `order_count`, `last_order_at` and `last_shipment` (`id`, `reference`, `approved_at`), matched by GLN. `orders` is null for a customer with no GLN. `search` matches name, GLN or address.
+}

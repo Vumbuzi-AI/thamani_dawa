@@ -1,0 +1,19 @@
+meta {
+  name: Incoming consignments
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{base_url}}/api/v1/distributor/consignments
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  Approved own-site shipments from the organization's plants, addressed to your current distribution site and not yet received (the web's Receive list). Needs `dist.receive`; each carries its `shippers` (SSCC, GTIN, batch, expiry, count).
+}

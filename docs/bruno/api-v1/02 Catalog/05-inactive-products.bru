@@ -1,0 +1,19 @@
+meta {
+  name: Inactive products
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{base_url}}/api/v1/products?status=inactive
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  `status` is `active` or `inactive`, like the web's Status filter. Leave it out for every product.
+}

@@ -7,6 +7,10 @@ defmodule ThamaniDawaWeb.Api.FallbackController do
     Response.changeset(conn, changeset)
   end
 
+  def call(conn, {:error, {:stock_changed, _item_id} = reason}) do
+    Response.reason(conn, reason)
+  end
+
   def call(conn, {:error, {:account_locked, _} = reason}) do
     Response.reason(conn, reason)
   end
@@ -27,7 +31,15 @@ defmodule ThamaniDawaWeb.Api.FallbackController do
     Response.reason(conn, reason)
   end
 
+  def call(conn, {:error, {:source_party_gln, :missing} = reason}) do
+    Response.reason(conn, reason)
+  end
+
   def call(conn, {:error, {:gs1_rejected, _} = reason}) do
+    Response.reason(conn, reason)
+  end
+
+  def call(conn, {:error, {:epcis, _} = reason}) do
     Response.reason(conn, reason)
   end
 

@@ -6,6 +6,8 @@ defmodule ThamaniDawaWeb.Api.V1.LabController do
   alias ThamaniDawa.Dashboards
   alias ThamaniDawa.LabOrders
   alias ThamaniDawa.LabTests
+  alias ThamaniDawa.Patients
+  alias ThamaniDawa.PatientVisits
   alias ThamaniDawa.Payments
   alias ThamaniDawaWeb.Api.Access
   alias ThamaniDawaWeb.Api.FallbackController
@@ -69,6 +71,62 @@ defmodule ThamaniDawaWeb.Api.V1.LabController do
 
     {entries, meta} = Params.slice(orders, page, per_page)
     Response.page(conn, Enum.map(entries, &Serializer.lab_order/1), meta)
+  end
+
+  # Lab payments at the current site, newest first, as on the web's
+  # /lab/transactions (pharmacy and sale payments are left out).
+  def transactions(conn, params) do
+    {page, per_page} = Params.page(params)
+    {entries, meta} = Params.slice(lab_payments(conn), page, per_page)
+    Response.page(conn, Enum.map(entries, &Serializer.payment/1), meta)
+  end
+
+  # The web's lab transaction detail and receipt: the payment, its lab order,
+  # the patient and one line per test. A payment from another site or portal
+  # is not found, like on the web.
+  def transaction(conn, %{"id" => id}) do
+    with {:ok, id} <- parse_id(id),
+         %{} = payment <- Enum.find(lab_payments(conn), &(&1.id == id)) || {:error, :not_found},
+         {:ok, detail} <- fetch(fn -> transaction_detail(conn, payment) end) do
+      Response.data(conn, detail)
+    end
+  end
+
+  defp lab_payments(conn) do
+    site = site_id(conn)
+
+    conn
+    |> org_id()
+    |> Payments.list_transactions()
+    |> Enum.filter(&(&1.site_id == site and &1.order_type == :lab_order))
+  end
+
+  defp transaction_detail(conn, payment) do
+    org = org_id(conn)
+    order = payment.lab_order_id && LabOrders.get_lab_order!(org, payment.lab_order_id)
+
+    patient =
+      order &&
+        org
+        |> PatientVisits.get_patient_visit!(order.patient_visit_id)
+        |> then(&Patients.get_patient!(org, &1.patient_id))
+
+    items =
+      if order do
+        org
+        |> LabOrders.list_lab_order_results_for_order(order.id)
+        |> Enum.map(&Serializer.lab_transaction_item/1)
+      else
+        []
+      end
+
+    %{
+      payment: Serializer.payment(payment),
+      lab_order: order && Serializer.lab_order(order),
+      patient: patient && Serializer.patient(patient),
+      items: items,
+      time: payment.paid_at || payment.inserted_at
+    }
   end
 
   def show_order(conn, %{"id" => id}) do
@@ -162,7 +220,12 @@ defmodule ThamaniDawaWeb.Api.V1.LabController do
   def stock(conn, params) do
     {page, per_page} = Params.page(params)
 
-    batches = Batches.list_active_lab_consumable_batches_for_site(org_id(conn), site_id(conn))
+    batches =
+      conn
+      |> org_id()
+      |> Batches.list_active_lab_consumable_batches_for_site(site_id(conn))
+      |> Enum.filter(&Batches.usable?/1)
+
     {entries, meta} = Params.slice(batches, page, per_page)
     Response.page(conn, Enum.map(entries, &Serializer.batch/1), meta)
   end

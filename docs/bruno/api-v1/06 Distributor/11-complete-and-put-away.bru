@@ -1,0 +1,27 @@
+meta {
+  name: Complete and put away
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{base_url}}/api/v1/distributor/customer-returns/{{return_id}}/complete
+  body: json
+  auth: bearer
+}
+
+headers {
+  Idempotency-Key: {{$guid}}
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+body:json {
+  {}
+}
+
+docs {
+  Puts inspected packs away and reports the return to EPCIS. Master currently builds that EPCIS event with no SSCCs, so this answers 422 `epcis_unbuildable` (the web refuses too) until that is fixed.
+}

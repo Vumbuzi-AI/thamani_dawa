@@ -229,7 +229,20 @@ defmodule ThamaniDawaWeb.Api.V1.ApiSurfaceTest do
         422
       )
 
-    assert missing_site["error"]["code"] == "site_id_required"
+    # Like the web's add-batch flow, a single-site organization receives a
+    # batch without `site_id` at its only site, so the empty body is refused
+    # on its fields; an unreadable `site_id` is refused outright.
+    assert missing_site["error"]["code"] == "validation_failed"
+
+    bad_site =
+      json_response(
+        post(with_key(auth(admin)), ~p"/api/v1/products/#{product.id}/batches", %{
+          site_id: "abc"
+        }),
+        422
+      )
+
+    assert bad_site["error"]["code"] == "invalid_site_id"
 
     source = org_batch_fixture(%{organization_id: org_id, product_id: product.id, quantity: 20})
 
@@ -253,10 +266,11 @@ defmodule ThamaniDawaWeb.Api.V1.ApiSurfaceTest do
           ~p"/api/v1/batches/#{source.id}/dispatch",
           %{"site_id" => pharmacy.id, "quantity" => "abc"}
         ),
-        400
+        422
       )
 
-    assert bad_quantity["error"]["code"] == "bad_request"
+    # The sync branch names the bad field instead of a bare 400.
+    assert bad_quantity["error"]["code"] == "invalid_quantity"
   end
 
   test "catalogue suppliers and sites are managed through the API", %{
@@ -814,7 +828,11 @@ defmodule ThamaniDawaWeb.Api.V1.ApiSurfaceTest do
     product = product_fixture(%{organization_id: org_id})
 
     requisition =
-      requisition_fixture(%{organization_id: org_id, site_id: pharmacy.id, product_id: product.id})
+      requisition_fixture(%{
+        organization_id: org_id,
+        site_id: pharmacy.id,
+        product_id: product.id
+      })
 
     body = json_response(get(auth(pharmacy_admin), ~p"/api/v1/pharmacy/requisitions"), 200)
     assert Enum.any?(body["data"], &(&1["id"] == requisition.id))
@@ -898,7 +916,11 @@ defmodule ThamaniDawaWeb.Api.V1.ApiSurfaceTest do
     assert reviewed["status"] == "approved"
 
     rejected =
-      requisition_fixture(%{organization_id: org_id, site_id: pharmacy.id, product_id: product.id})
+      requisition_fixture(%{
+        organization_id: org_id,
+        site_id: pharmacy.id,
+        product_id: product.id
+      })
 
     rejected_body =
       json_response(

@@ -1,0 +1,19 @@
+meta {
+  name: Lab transactions
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/api/v1/lab/transactions
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{access_token}}
+}
+
+docs {
+  Lab payments at the current site, newest first. Pharmacy and sale payments are left out, as on the web.
+}
