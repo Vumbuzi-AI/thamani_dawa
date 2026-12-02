@@ -46,6 +46,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
           last_name: "Admin",
           email: "jane@example.com",
           password: "secretpass12",
+          password_confirmation: "secretpass12",
           accepted_legal_terms: "true"
         }
       )
@@ -142,6 +143,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
             last_name: "Else",
             email: existing.email,
             password: "hello world!",
+            password_confirmation: "hello world!",
             accepted_legal_terms: "true"
           }
         )
@@ -240,7 +242,13 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       html =
         view
         |> form("#signup-form",
-          user: %{first_name: "", last_name: "", email: "notanemail", password: ""}
+          user: %{
+            first_name: "",
+            last_name: "",
+            email: "notanemail",
+            password: "",
+            password_confirmation: ""
+          }
         )
         |> render_change()
 
@@ -328,6 +336,31 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
              )
     end
 
+    test "requires matching password confirmation on the administrator step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/signup")
+
+      view = complete_operating_model_step(view, ["pharmacy"])
+      view |> complete_site_step(%{gln: @site_gln})
+
+      assert has_element?(view, "#user_password_confirmation")
+
+      html =
+        view
+        |> form("#signup-form",
+          user: %{
+            first_name: "Jane",
+            last_name: "Admin",
+            email: "mismatch@example.com",
+            password: "secretpass12",
+            password_confirmation: "different123",
+            accepted_legal_terms: "true"
+          }
+        )
+        |> render_change()
+
+      assert html =~ "does not match"
+    end
+
     test "requires and records legal consent before completing signup", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/signup")
 
@@ -348,6 +381,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
             "last_name" => "Admin",
             "email" => "consent@example.com",
             "password" => "secretpass12",
+            "password_confirmation" => "secretpass12",
             "accepted_legal_terms" => "false"
           }
         })
@@ -362,6 +396,7 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
           last_name: "Admin",
           email: "consent@example.com",
           password: "secretpass12",
+          password_confirmation: "secretpass12",
           accepted_legal_terms: "true"
         }
       )

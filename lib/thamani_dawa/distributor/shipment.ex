@@ -55,6 +55,7 @@ defmodule ThamaniDawa.Distributor.Shipment do
     field :return_reason, :string
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    belongs_to :partner_shipment, ThamaniDawa.Partners.Shipment, type: :binary_id
     belongs_to :origin_site, ThamaniDawa.Sites.Site
     belongs_to :destination_site, ThamaniDawa.Sites.Site
     belongs_to :reference_shipment, __MODULE__

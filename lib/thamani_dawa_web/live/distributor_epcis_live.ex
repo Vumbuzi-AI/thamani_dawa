@@ -277,9 +277,6 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
        ),
        do: {:error, dependency_message(dependencies)}
 
-  defp submission_feedback({:blocked, updated}, _event),
-    do: {:error, updated.blocked_reason || "That event could not be sent yet."}
-
   defp submission_feedback({:paused, reason, _paused_event}, _event),
     do: {:error, "Reporting is paused. #{pause_message(reason)}"}
 

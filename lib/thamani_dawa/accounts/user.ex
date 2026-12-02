@@ -11,6 +11,7 @@ defmodule ThamaniDawa.Accounts.User do
     field :email, :string
     field :hashed_password, :string, redact: true
     field :password, :string, virtual: true, redact: true
+    field :password_confirmation, :string, virtual: true, redact: true
     field :accepted_legal_terms, :boolean, virtual: true, default: false
     field :legal_terms_accepted_at, :utc_datetime
     field :legal_policy_version, :string
@@ -60,12 +61,13 @@ defmodule ThamaniDawa.Accounts.User do
   """
   def registration_changeset(user, attrs, opts \\ []) do
     user
-    |> cast(attrs, [:name, :email, :password, :accepted_legal_terms])
+    |> cast(attrs, [:name, :email, :password, :password_confirmation, :accepted_legal_terms])
     |> trim_change(:name)
     |> trim_change(:email)
     |> validate_required([:name], message: "Please enter your name")
     |> validate_email()
     |> validate_password(opts)
+    |> validate_confirmation(:password, message: "does not match")
     |> validate_legal_consent(opts)
   end
 

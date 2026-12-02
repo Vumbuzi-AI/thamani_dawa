@@ -48,7 +48,7 @@ defmodule ThamaniDawa.Organizations do
   item completion from the same place rather than duplicating the done?
   logic.
 
-  Order: Branches/sites, Team, and Products — the last item only for
+  Order: Branches/sites and Products — the last item only for
   organizations that actually dispense or distribute stock.
   """
   def onboarding_checklist(%Organization{} = organization, _primary_site) do
@@ -60,14 +60,6 @@ defmodule ThamaniDawa.Organizations do
         cta: "Add a branch",
         done?: Sites.multi_site?(organization.id),
         path: "/org/sites/new"
-      },
-      %{
-        key: :invite_team,
-        label: "Build your team",
-        description: "Invite staff and assign the branches they can work from.",
-        cta: "Invite a teammate",
-        done?: length(Accounts.list_users(organization.id)) > 1,
-        path: "/org/team/new"
       }
     ]
     |> maybe_add_checklist_item(organization, :first_product, [:pharmacy, :distributor],
@@ -91,8 +83,7 @@ defmodule ThamaniDawa.Organizations do
 
   @doc """
   `{completed, total}` counts for `onboarding_checklist/2`, used by every
-  onboarding-step page (`OnboardingLive`, and each embedded step's own
-  progress bar via `.onboarding_task_shell`/`TeamLive.Index`) to render a
+  onboarding-step page (`OnboardingLive` and embedded task screens) to render a
   consistent progress bar without each one recomputing the checklist by
   hand.
   """

@@ -353,6 +353,34 @@ defmodule ThamaniDawa.Authorization.Catalog do
     Enum.reject(entries, &(&1.module in [:org, :integrations]))
   end
 
+  @doc """
+  Every mobile permission for one portal side. New accounts created from
+  Manufacturer or Distributor mobile-user screens get this full set
+  automatically (there is no capability picker in the UI).
+  """
+  def default_mobile_capabilities(module) when module in [:manufacturer, :distributor] do
+    module
+    |> List.wrap()
+    |> mobile_capability_entries()
+    |> Enum.map(&key_string(&1.key))
+    |> Enum.sort()
+  end
+
+  @doc """
+  True when a mobile user's stored capabilities include at least one
+  catalogue entry for the given operating module (`:manufacturer` or
+  `:distributor`).
+  """
+  def mobile_user_matches_module?(capabilities, module)
+      when module in [:manufacturer, :distributor] and is_list(capabilities) do
+    Enum.any?(capabilities, fn cap ->
+      case normalize(cap) do
+        nil -> false
+        key -> get(key).module == module
+      end
+    end)
+  end
+
   @doc "Groups an entry list for display, preserving catalogue order."
   def grouped(entries) when is_list(entries) do
     entries

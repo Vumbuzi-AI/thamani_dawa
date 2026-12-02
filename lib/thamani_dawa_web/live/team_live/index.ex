@@ -24,12 +24,13 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
      |> assign(:editing_user, nil)
      |> assign(:confirming_user, nil)
      |> assign(:selected_roles, [])
-     |> assign(:onboarding_invited, [])
-     |> assign(:onboarding_progress, {0, 0})
-     |> assign(:show_onboarding_invite_form?, false)
      |> assign(:page, 1)
      |> assign(:page_info, %{page_number: 1, total_pages: 1, total_entries: 0})
      |> assign_lists()}
+  end
+
+  def handle_params(%{"return_to" => "onboarding"}, _url, socket) do
+    {:noreply, push_navigate(socket, to: ~p"/onboarding")}
   end
 
   def handle_params(params, _url, socket) do
@@ -41,7 +42,6 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
       |> assign(:page, page)
       |> assign(:search, search)
       |> assign_lists()
-      |> maybe_restore_onboarding_invites(params)
 
     {form, user, checked_site_ids, selected_roles, selected_org_role_ids} =
       case socket.assigns.live_action do
@@ -68,27 +68,12 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
      |> assign(:checked_site_ids, checked_site_ids)
      |> assign(:selected_roles, selected_roles)
      |> assign(:selected_org_role_ids, selected_org_role_ids)
-     |> assign(:replay_next, params["replay_next"])
      |> assign(:back_path, back_path(params))}
   end
 
   def handle_event("save", %{"user" => attrs}, socket) do
     %{organization_id: organization_id, user: admin} = socket.assigns.current_scope
-    attrs = maybe_assign_onboarding_site(attrs, socket)
-
-    if missing_onboarding_site_selection?(attrs, socket) do
-      changeset =
-        %User{}
-        |> User.invite_changeset(attrs)
-        |> Ecto.Changeset.add_error(:sites, "select at least one branch")
-
-      {:noreply,
-       socket
-       |> assign(:form, to_form(changeset, as: :user))
-       |> put_flash(:error, "Select at least one branch.")}
-    else
-      invite_user(socket, organization_id, admin, attrs, org_role_ids_from(attrs))
-    end
+    invite_user(socket, organization_id, admin, attrs, org_role_ids_from(attrs))
   end
 
   def handle_event("save_edit", %{"user" => attrs}, socket) do
@@ -132,27 +117,6 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
      |> assign(:selected_roles, selected_roles)
      |> assign(:selected_org_role_ids, selected_org_role_ids)
      |> assign(:checked_site_ids, checked_site_ids)}
-  end
-
-  def handle_event("continue_onboarding", _params, socket) do
-    destination =
-      if socket.assigns.replay_next == "first_product",
-        do: ~p"/onboarding?replay=first_product",
-        else: ~p"/onboarding?complete=1"
-
-    {:noreply, push_navigate(socket, to: destination)}
-  end
-
-  def handle_event("open_onboarding_invite", _params, socket) do
-    {:noreply, assign(socket, :show_onboarding_invite_form?, true)}
-  end
-
-  def handle_event("close_onboarding_invite", _params, socket) do
-    {:noreply,
-     socket
-     |> assign(:show_onboarding_invite_form?, false)
-     |> assign(:form, to_form(User.invite_changeset(%User{}, %{}), as: :user))
-     |> assign(:selected_roles, [])}
   end
 
   def handle_event("search", %{"search" => search}, socket) do
@@ -251,68 +215,22 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
   end
 
   defp finish_invite(socket, user) do
-    socket =
-      socket
-      |> put_flash(:info, "Invite sent to #{user.email}.")
-      |> assign_lists()
-
-    if socket.assigns.back_path == ~p"/onboarding" do
-      socket
-      |> update(:onboarding_invited, &(&1 ++ [user]))
-      |> assign(:form, to_form(User.invite_changeset(%User{}, %{}), as: :user))
-      |> assign(:selected_roles, [])
-      |> assign(:checked_site_ids, [])
-      |> assign(:show_onboarding_invite_form?, false)
-    else
-      return_after_invite(socket)
-    end
+    socket
+    |> put_flash(:info, "Invite sent to #{user.email}.")
+    |> assign_lists()
+    |> return_after_invite()
   end
 
-  defp missing_onboarding_site_selection?(attrs, socket) do
-    roles = attrs |> Map.get("roles", []) |> Enum.reject(&(&1 == ""))
-    site_ids = attrs |> Map.get("site_ids", []) |> List.wrap() |> Enum.reject(&(&1 == ""))
-
-    socket.assigns.back_path == ~p"/onboarding" and length(socket.assigns.sites) > 1 and
-      "admin" not in roles and site_ids == []
-  end
-
-  defp onboarding_progress_pct({current, total}) when total > 0, do: current / total * 100
-  defp onboarding_progress_pct(_progress), do: 0
-
-  defp back_path(%{"return_to" => "onboarding"}), do: ~p"/onboarding"
   defp back_path(%{"return_to" => "dashboard"}), do: ~p"/org/dashboard"
   defp back_path(_params), do: ~p"/org/team"
 
   defp return_after_invite(socket) do
-    if socket.assigns.back_path in [~p"/org/dashboard", ~p"/onboarding"] do
+    if socket.assigns.back_path == ~p"/org/dashboard" do
       push_navigate(socket, to: socket.assigns.back_path)
     else
       assign(socket, :live_action, :index)
     end
   end
-
-  defp maybe_assign_onboarding_site(attrs, socket) do
-    roles = attrs |> Map.get("roles", []) |> Enum.reject(&(&1 == ""))
-
-    if socket.assigns.back_path == ~p"/onboarding" and "admin" not in roles and
-         match?([_], socket.assigns.sites) do
-      [site] = socket.assigns.sites
-      Map.put(attrs, "site_ids", [to_string(site.id)])
-    else
-      attrs
-    end
-  end
-
-  defp maybe_restore_onboarding_invites(socket, %{"return_to" => "onboarding"}) do
-    organization_id = socket.assigns.current_scope.organization_id
-    organization = Organizations.get_organization!(organization_id)
-
-    socket
-    |> assign(:onboarding_invited, Accounts.list_invited_users(organization_id))
-    |> assign(:onboarding_progress, Organizations.onboarding_progress(organization))
-  end
-
-  defp maybe_restore_onboarding_invites(socket, _params), do: socket
 
   defp assign_lists(socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -449,11 +367,16 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           />
           <span>
             <b>{role.name}</b>
-            <span>{length(role.capabilities || [])} permissions · {role.member_count}
-            {if role.member_count == 1, do: "member", else: "members"}</span>
+            <span>{length(role.capabilities || [])} permissions · {role.member_count} {if role.member_count ==
+                                                                                            1,
+                                                                                          do:
+                                                                                            "member",
+                                                                                          else:
+                                                                                            "members"}</span>
           </span>
         </label>
       </div>
+
       <div
         :if={@access_summary != []}
         id="access-summary"
@@ -462,6 +385,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
         <p class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
           Access summary
         </p>
+
         <div class="mt-2 flex flex-wrap gap-1.5">
           <span :for={label <- @access_summary} class="td-badge is-neutral">{label}</span>
         </div>
@@ -502,11 +426,11 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             class="size-4 shrink-0 rounded accent-[var(--color-td-accent)] cursor-pointer mt-0.5"
           />
           <span>
-            <b>{Phoenix.Naming.humanize(role)}</b>
-            <span>{role_copy(role)}</span>
+            <b>{Phoenix.Naming.humanize(role)}</b> <span>{role_copy(role)}</span>
           </span>
         </label>
       </div>
+
       <p :for={error <- @errors} class="mt-2 text-xs text-red-700">{translate_error(error)}</p>
     </div>
     """
@@ -524,9 +448,9 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     ~H"""
     <div id="user-site-checkboxes" class="mt-3">
       <label class="block text-sm font-medium mb-2 text-thamani-forest">Sites</label>
-
       <select name="user[site_ids][]" class="hidden" multiple>
         <option value="">None</option>
+
         <option
           :for={site <- if @all_sites != [], do: @all_sites, else: @sites}
           value={to_string(site.id)}
@@ -563,8 +487,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             value={site.id}
             checked
             class="size-4 shrink-0 rounded accent-thamani-forest cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent focus-visible:ring-offset-2"
-          />
-          <span class="font-medium truncate min-w-0">{site.name}</span>
+          /> <span class="font-medium truncate min-w-0">{site.name}</span>
         </label>
 
         <div :if={length(@sites) > 1}>
@@ -581,7 +504,6 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             class="thamani-input mb-2 h-9 w-full rounded-lg px-3 text-sm focus:border-thamani-forest focus:outline-none focus:ring-0 transition-colors"
             autocomplete="off"
           />
-
           <div
             id="site-checkbox-list"
             class="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto pr-1"
@@ -598,12 +520,12 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
                 value={site.id}
                 checked={site.id in @checked_site_ids}
                 class="size-4 shrink-0 rounded accent-thamani-forest cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent focus-visible:ring-offset-2"
-              />
-              <span class="font-medium truncate min-w-0">{site.name}</span>
+              /> <span class="font-medium truncate min-w-0">{site.name}</span>
             </label>
           </div>
         </div>
       </div>
+
       <p :for={error <- @errors} class="mt-2 text-xs text-red-700">{translate_error(error)}</p>
     </div>
     """
@@ -615,287 +537,113 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
 
   def render(assigns) do
     ~H"""
-    <%= if @live_action == :new and @back_path == ~p"/onboarding" do %>
-      <Layouts.app flash={@flash} current_scope={@current_scope} navigation={false}>
-        <div id="onboarding-invite-shell" class="flex min-h-svh flex-col bg-[var(--thamani-surface)]">
-          <header class="border-b border-[color-mix(in_srgb,var(--thamani-stone)_70%,transparent)]">
-            <div class="mx-auto flex h-20 w-full max-w-7xl items-center justify-between gap-6 px-5 sm:px-8 lg:px-12">
-              <.link
-                navigate={~p"/onboarding"}
-                aria-label="Back to onboarding"
-                class="w-36 sm:w-[148px]"
-              >
-                <img src="/images/logo-transparent.png" alt="" class="h-auto w-full" />
-              </.link>
+    <Layouts.org_shell
+      table_search
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={~p"/org/team"}
+    >
+      <.td_list_page title="Team" subtitle="Search, filter, and manage your team.">
+        <:actions>
+          <.td_button variant="primary" label="Invite staff" glyph="plus" patch={~p"/org/team/new"} />
+        </:actions>
 
-              <div id="onboarding-invite-user" class="flex min-w-0 items-center gap-3">
-                <.td_orb seed={@current_scope.user.email} size={36} />
-                <span class="max-w-44 truncate text-sm font-medium text-[var(--thamani-forest)]">
-                  {@current_scope.user.name}
-                </span>
-              </div>
-            </div>
-          </header>
+        <:filters>
+          <.td_table_search
+            id="team-table-search"
+            value={@search}
+            placeholder="Search name or email"
+          />
+          <.td_filter_menu
+            id="team"
+            field="role"
+            label="Role"
+            value={@filters.role}
+            options={[
+              {"", "Any"}
+              | Enum.map(User.assignable_roles(), &{to_string(&1), Phoenix.Naming.humanize(&1)})
+            ]}
+          />
+          <.td_filter_menu
+            id="team"
+            field="site_id"
+            label="Site"
+            value={to_string(@filters.site_id)}
+            options={[{"", "Any"} | Enum.map(@sites, &{to_string(&1.id), &1.name})]}
+          />
+          <.td_filter_menu
+            id="team"
+            field="status"
+            label="Status"
+            value={@filters.status}
+            options={[
+              {"", "Any"},
+              {"active", "Active"},
+              {"invited", "Invited"},
+              {"inactive", "Inactive"}
+            ]}
+          />
+        </:filters>
 
-          <div
-            class="h-1 w-full overflow-hidden bg-[var(--thamani-stone)]"
-            aria-label="Setup progress"
-          >
+        <.td_overlay_form
+          :if={@live_action == :new}
+          id="invite"
+          title="Invite a staff member"
+          submit="Send invite"
+          on_cancel={
+            if @back_path in [~p"/org/dashboard", ~p"/onboarding"],
+              do: JS.navigate(@back_path),
+              else: JS.patch(@back_path)
+          }
+        >
+          <form id="invite-form" phx-submit="save" phx-change="form_change">
+            <.input field={@form[:name]} label="Name" required />
+            <.input field={@form[:email]} type="email" label="Email" required />
+            <.role_checkboxes
+              selected_roles={@selected_roles}
+              errors={@form[:roles].errors}
+              organization={@organization}
+            />
+            <.org_role_selector
+              org_roles={@org_roles}
+              selected_org_role_ids={@selected_org_role_ids}
+            />
+            <.site_checkboxes
+              :if={@selected_roles != ["admin"]}
+              sites={compatible_sites(@sites, @selected_roles)}
+              all_sites={@sites}
+              checked_site_ids={@checked_site_ids}
+              selected_roles={@selected_roles}
+            />
             <div
-              class="h-full bg-[var(--thamani-forest)] transition-[width] duration-300 ease-out"
-              style={"width: #{onboarding_progress_pct(@onboarding_progress)}%"}
-            />
-          </div>
-
-          <main class="mx-auto grid w-full max-w-6xl flex-1 items-start gap-10 px-5 pb-16 pt-10 sm:px-8 sm:pt-12 md:grid-cols-[0.7fr_1.3fr] md:gap-10 md:pt-16 lg:gap-16 lg:pt-20">
-            <section class="thamani-step-enter flex flex-col items-center text-center md:block md:text-left">
-              <div class="mb-7 flex size-12 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,var(--color-td-accent-tint)_18%,white)] text-[var(--thamani-forest)]">
-                <.td_icon name="users-three" class="size-6" />
-              </div>
-              <h1 class="w-full max-w-md text-[30px] font-light leading-[1.08] tracking-[-0.7px] text-[var(--thamani-forest)] sm:text-[38px]">
-                Invite your team
-              </h1>
-              <p class="mt-6 w-full max-w-md text-base leading-7 text-[var(--thamani-pewter)] sm:text-[17px]">
-                Bring in the staff who will help run day-to-day operations at your locations.
-              </p>
-            </section>
-
-            <section class="thamani-step-enter rounded-3xl border border-[var(--thamani-stone)] bg-[var(--thamani-canvas)]/50 p-6 sm:p-8">
-              <div class="flex items-start justify-between gap-5">
-                <div>
-                  <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">
-                    Invited teammates
-                  </h2>
-                  <p class="mt-2 text-sm leading-6 text-thamani-pewter">
-                    Review invitations sent during setup.
-                  </p>
-                </div>
-                <button
-                  id="onboarding-open-invite"
-                  type="button"
-                  phx-click="open_onboarding_invite"
-                  class="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-thamani-forest px-5 py-2.5 text-sm font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
-                >
-                  <.icon name="hero-plus" class="mr-2 size-4" /> Invite teammate
-                </button>
-              </div>
-
-              <div
-                :if={@onboarding_invited == []}
-                id="onboarding-invited-empty"
-                class="mt-8 flex min-h-52 flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--thamani-stone)] bg-transparent px-6 text-center"
-              >
-                <span class="flex size-12 items-center justify-center rounded-2xl bg-td-surface text-[var(--thamani-forest)] shadow-sm ring-1 ring-black/[0.04]">
-                  <.icon name="hero-envelope" class="size-6" />
-                </span>
-                <h3 class="mt-4 text-base font-semibold text-thamani-forest">No invitations yet</h3>
-                <p class="mt-1 max-w-xs text-sm leading-6 text-thamani-pewter">
-                  Invite the first teammate who will help operate your locations.
-                </p>
-              </div>
-
-              <div :if={@onboarding_invited != []} id="onboarding-invited-list" class="mt-8">
-                <h3 class="mb-3 text-sm font-semibold text-thamani-forest">
-                  Invited ({length(@onboarding_invited)})
-                </h3>
-
-                <div class="overflow-hidden rounded-2xl border border-[var(--thamani-stone)]">
-                  <div class="grid grid-cols-[1fr_1fr_auto] gap-4 bg-[var(--thamani-stone)]/60 px-4 py-2.5 text-xs font-medium text-thamani-pewter">
-                    <span>Email</span>
-                    <span>Role</span>
-                    <span class="w-24 text-right">Status</span>
-                  </div>
-
-                  <div class="divide-y divide-[var(--thamani-stone)]">
-                    <div
-                      :for={user <- @onboarding_invited}
-                      id={"onboarding-invited-#{user.id}"}
-                      class="grid grid-cols-[1fr_1fr_auto] items-center gap-4 px-4 py-3"
-                    >
-                      <span class="min-w-0 truncate text-sm text-thamani-forest">
-                        {user.email}
-                      </span>
-                      <span class="min-w-0 truncate text-sm text-thamani-pewter">
-                        {User.humanize_roles(user)}
-                      </span>
-                      <span class="flex w-24 justify-end">
-                        <span
-                          :if={status(user) == :invited}
-                          class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900"
-                        >
-                          Invited
-                        </span>
-                        <span
-                          :if={status(user) == :active}
-                          class="inline-flex items-center gap-1 rounded-full bg-td-accent-tint px-2.5 py-1 text-xs font-semibold text-thamani-forest"
-                        >
-                          <.icon name="hero-check-circle" class="size-3.5" /> Accepted
-                        </span>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <div class="flex items-center justify-between gap-4 md:col-span-2">
-              <div class="flex items-center gap-4">
-                <.link
-                  id="onboarding-invite-back"
-                  navigate={~p"/onboarding"}
-                  class="inline-flex min-h-11 items-center rounded-full px-2 text-sm font-medium text-[var(--thamani-pewter)] transition-colors hover:text-[var(--thamani-forest)]"
-                >
-                  <.icon name="hero-arrow-left" class="mr-2 size-4" /> Back
-                </.link>
-                <.link
-                  id="onboarding-invite-skip"
-                  navigate={
-                    if @replay_next == "first_product",
-                      do: ~p"/onboarding?replay=first_product",
-                      else: ~p"/onboarding?skip=invite_team"
-                  }
-                  class="inline-flex min-h-11 items-center rounded-full px-2 text-sm font-medium text-[var(--thamani-pewter)] underline decoration-[color-mix(in_srgb,var(--thamani-pewter)_45%,transparent)] underline-offset-4 transition-colors hover:text-[var(--thamani-forest)]"
-                >
-                  Skip this step
-                </.link>
-              </div>
-              <button
-                id="onboarding-invite-continue"
-                type="button"
-                phx-click="continue_onboarding"
-                disabled={@onboarding_invited == []}
-                class="inline-flex min-h-12 items-center justify-center rounded-full bg-thamani-forest px-7 py-3 text-[15px] font-medium text-thamani-on-accent transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg disabled:pointer-events-none disabled:opacity-40"
-              >
-                Continue <.icon name="hero-arrow-right" class="ml-3 size-4" />
-              </button>
-            </div>
-          </main>
-
-          <.modal
-            :if={@show_onboarding_invite_form?}
-            id="onboarding-invite-modal"
-            show
-            on_cancel={JS.push("close_onboarding_invite")}
-            close_on_click_away={false}
-          >
-            <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">
-              Invite a teammate
-            </h2>
-            <p class="mt-2 text-sm leading-6 text-thamani-pewter">
-              We will email them a secure invitation to join your workspace.
-            </p>
-
-            <form
-              id="onboarding-invite-form"
-              phx-submit="save"
-              phx-change="form_change"
-              class="mt-6"
+              :if={"admin" in @selected_roles}
+              class="flex items-center gap-2.5 text-xs text-thamani-pewter bg-thamani-stone/40 border border-thamani-stone rounded-xl p-3 mt-3"
             >
-              <div class="grid gap-x-4 sm:grid-cols-2">
-                <.input field={@form[:name]} label="Name" required />
-                <.input field={@form[:email]} type="email" label="Email" required />
-              </div>
-              <.role_checkboxes
-                selected_roles={@selected_roles}
-                errors={@form[:roles].errors}
-                organization={@organization}
-              />
-              <.org_role_selector
-                org_roles={@org_roles}
-                selected_org_role_ids={@selected_org_role_ids}
-              />
-              <.site_checkboxes
-                :if={@selected_roles != ["admin"]}
-                sites={compatible_sites(@sites, @selected_roles)}
-                all_sites={@sites}
-                checked_site_ids={@checked_site_ids}
-                selected_roles={@selected_roles}
-                errors={@form[:sites].errors}
-              />
-              <div
-                :if={"admin" in @selected_roles}
-                class="mt-3 flex items-center gap-2.5 rounded-xl border border-thamani-stone bg-thamani-stone/40 p-3 text-xs text-thamani-pewter"
-              >
-                <.icon name="hero-information-circle" class="size-4 shrink-0 text-thamani-forest" />
-                Admins can access every branch in the organization.
-              </div>
-              <div class="mt-5 flex justify-end gap-3">
-                <button
-                  id="onboarding-invite-cancel"
-                  type="button"
-                  phx-click="close_onboarding_invite"
-                  class="inline-flex min-h-11 items-center justify-center rounded-full px-5 text-sm font-medium text-thamani-pewter transition-colors hover:bg-thamani-canvas hover:text-thamani-forest"
-                >
-                  Cancel
-                </button>
-                <.button variant="primary" class="min-w-40">Send invite</.button>
-              </div>
-            </form>
-          </.modal>
-        </div>
-      </Layouts.app>
-    <% else %>
-      <Layouts.org_shell
-        table_search
-        flash={@flash}
-        current_scope={@current_scope}
-        current_path={~p"/org/team"}
-      >
-        <.td_list_page title="Team" subtitle="Search, filter, and manage your team.">
-          <:actions>
-            <.td_button variant="primary" label="Invite staff" glyph="plus" patch={~p"/org/team/new"} />
-          </:actions>
-          <:filters>
-            <.td_table_search
-              id="team-table-search"
-              value={@search}
-              placeholder="Search name or email"
-            />
-            <.td_filter_menu
-              id="team"
-              field="role"
-              label="Role"
-              value={@filters.role}
-              options={[
-                {"", "Any"}
-                | Enum.map(User.assignable_roles(), &{to_string(&1), Phoenix.Naming.humanize(&1)})
-              ]}
-            />
-            <.td_filter_menu
-              id="team"
-              field="site_id"
-              label="Site"
-              value={to_string(@filters.site_id)}
-              options={[{"", "Any"} | Enum.map(@sites, &{to_string(&1.id), &1.name})]}
-            />
-            <.td_filter_menu
-              id="team"
-              field="status"
-              label="Status"
-              value={@filters.status}
-              options={[
-                {"", "Any"},
-                {"active", "Active"},
-                {"invited", "Invited"},
-                {"inactive", "Inactive"}
-              ]}
-            />
-          </:filters>
+              <.icon name="hero-information-circle" class="size-4 shrink-0 text-thamani-forest" />
+              <span>Admins automatically have organization-wide access across all sites.</span>
+            </div>
+          </form>
+        </.td_overlay_form>
 
-          <.td_overlay_form
-            :if={@live_action == :new}
-            id="invite"
-            title="Invite a staff member"
-            submit="Send invite"
-            on_cancel={
-              if @back_path in [~p"/org/dashboard", ~p"/onboarding"],
-                do: JS.navigate(@back_path),
-                else: JS.patch(@back_path)
-            }
-          >
-            <form id="invite-form" phx-submit="save" phx-change="form_change">
-              <.input field={@form[:name]} label="Name" required />
-              <.input field={@form[:email]} type="email" label="Email" required />
+        <.td_modal
+          :if={@live_action == :edit}
+          id="edit-modal"
+          show
+          title="Edit team member"
+          subtitle="Change roles and site access."
+          on_cancel={JS.patch(~p"/org/team")}
+        >
+          <:body>
+            <form id="edit-form" phx-submit="save_edit" phx-change="form_change">
+              <div class="td-member-hd">
+                <.td_orb seed={@editing_user.email} size={32} />
+                <div>
+                  <span class="td-am-name">{@editing_user.name}</span>
+                  <span class="td-am-role">{@editing_user.email}</span>
+                </div>
+                 <.status_badge status={status(@editing_user)} class="td-status" />
+              </div>
+
               <.role_checkboxes
                 selected_roles={@selected_roles}
                 errors={@form[:roles].errors}
@@ -914,192 +662,156 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
               />
               <div
                 :if={"admin" in @selected_roles}
-                class="flex items-center gap-2.5 text-xs text-thamani-pewter bg-thamani-stone/40 border border-thamani-stone rounded-xl p-3 mt-3"
+                class="flex items-center gap-2.5 text-xs text-thamani-pewter mt-3"
               >
-                <.icon name="hero-information-circle" class="size-4 shrink-0 text-thamani-forest" />
+                <.td_icon name="info" />
                 <span>Admins automatically have organization-wide access across all sites.</span>
               </div>
-            </form>
-          </.td_overlay_form>
 
-          <.td_modal
-            :if={@live_action == :edit}
-            id="edit-modal"
-            show
-            title="Edit team member"
-            subtitle="Change roles and site access."
-            on_cancel={JS.patch(~p"/org/team")}
-          >
-            <:body>
-              <form id="edit-form" phx-submit="save_edit" phx-change="form_change">
-                <div class="td-member-hd">
-                  <.td_orb seed={@editing_user.email} size={32} />
-                  <div>
-                    <span class="td-am-name">{@editing_user.name}</span>
-                    <span class="td-am-role">{@editing_user.email}</span>
-                  </div>
-                  <.status_badge status={status(@editing_user)} class="td-status" />
-                </div>
-                <.role_checkboxes
-                  selected_roles={@selected_roles}
-                  errors={@form[:roles].errors}
-                  organization={@organization}
-                />
-                <.org_role_selector
-                  org_roles={@org_roles}
-                  selected_org_role_ids={@selected_org_role_ids}
-                />
-                <.site_checkboxes
-                  :if={@selected_roles != ["admin"]}
-                  sites={compatible_sites(@sites, @selected_roles)}
-                  all_sites={@sites}
-                  checked_site_ids={@checked_site_ids}
-                  selected_roles={@selected_roles}
-                />
-                <div
-                  :if={"admin" in @selected_roles}
-                  class="flex items-center gap-2.5 text-xs text-thamani-pewter mt-3"
-                >
-                  <.td_icon name="info" />
-                  <span>Admins automatically have organization-wide access across all sites.</span>
-                </div>
-                <div class="td-access-row">
-                  <%= if @editing_user.id == @current_scope.user.id do %>
-                    <p>This is your account. You cannot deactivate your own account.</p>
+              <div class="td-access-row">
+                <%= if @editing_user.id == @current_scope.user.id do %>
+                  <p>This is your account. You cannot deactivate your own account.</p>
+                <% else %>
+                  <%= if status(@editing_user) == :inactive do %>
+                    <div>
+                      <b>Account deactivated</b>
+                      <p>Reactivate to restore access.</p>
+                    </div>
+
+                    <.td_button
+                      id={"btn-toggle-active-user-#{@editing_user.id}"}
+                      type="button"
+                      variant="secondary"
+                      label="Reactivate"
+                      phx-click="toggle_active"
+                      phx-value-id={@editing_user.id}
+                    />
                   <% else %>
-                    <%= if status(@editing_user) == :inactive do %>
-                      <div>
-                        <b>Account deactivated</b>
-                        <p>Reactivate to restore access.</p>
-                      </div>
-                      <.td_button
-                        id={"btn-toggle-active-user-#{@editing_user.id}"}
-                        type="button"
-                        variant="secondary"
-                        label="Reactivate"
-                        phx-click="toggle_active"
-                        phx-value-id={@editing_user.id}
-                      />
-                    <% else %>
-                      <div>
-                        <b>Deactivate account</b>
-                        <p>
-                          {if status(@editing_user) == :invited,
-                            do: "Not accepted yet. Deactivate to stop them joining.",
-                            else: "They lose access straight away. You can reactivate later."}
-                        </p>
-                      </div>
-                      <.td_button
-                        id={"btn-prompt-deactivate-#{@editing_user.id}"}
-                        type="button"
-                        variant="danger"
-                        label="Deactivate"
-                        phx-click="prompt_deactivate"
-                        phx-value-id={@editing_user.id}
-                      />
-                    <% end %>
+                    <div>
+                      <b>Deactivate account</b>
+                      <p>
+                        {if status(@editing_user) == :invited,
+                          do: "Not accepted yet. Deactivate to stop them joining.",
+                          else: "They lose access straight away. You can reactivate later."}
+                      </p>
+                    </div>
+
+                    <.td_button
+                      id={"btn-prompt-deactivate-#{@editing_user.id}"}
+                      type="button"
+                      variant="danger"
+                      label="Deactivate"
+                      phx-click="prompt_deactivate"
+                      phx-value-id={@editing_user.id}
+                    />
                   <% end %>
-                </div>
-              </form>
-            </:body>
-            <:footer>
-              <.td_button variant="secondary" label="Cancel" patch={~p"/org/team"} />
-              <.td_button
-                variant="primary"
-                label="Save changes"
-                glyph="check"
-                form="edit-form"
-                type="submit"
-              />
-            </:footer>
-          </.td_modal>
-
-          <.table
-            id="users"
-            rows={@users}
-            row_click={fn user -> JS.patch(~p"/org/team/#{user.id}/edit") end}
-          >
-            <:col :let={user} label="Name">{user.name}</:col>
-            <:col :let={user} label="Email">{user.email}</:col>
-            <:col :let={user} label="Role">
-              <span class="sm:line-clamp-2" title={User.humanize_roles(user)}>
-                {User.humanize_roles(user)}
-              </span>
-            </:col>
-            <:col :let={user} label="Sites">
-              <span class="sm:line-clamp-2" title={sites_summary(user.sites)}>
-                {sites_summary(user.sites)}
-              </span>
-            </:col>
-            <:col :let={user} label="Status">
-              <.status_badge status={status(user)} />
-            </:col>
-            <:action :let={user}>
-              <div class="td-row-menu">
-                <.td_icon_button
-                  id={"btn-row-menu-#{user.id}"}
-                  label="Row actions"
-                  phx-click={JS.toggle(to: "#team-row-menu-#{user.id}")}
-                >
-                  <:icon><.td_icon name="dots-three" /></:icon>
-                </.td_icon_button>
-                <div id={"team-row-menu-#{user.id}"} class="td-row-menu-list" hidden>
-                  <.td_menu_item
-                    id={"btn-edit-user-#{user.id}"}
-                    label="Edit"
-                    patch={~p"/org/team/#{user.id}/edit"}
-                  />
-                  <.td_menu_item
-                    :if={user.id != @current_scope.user.id and user.is_active}
-                    id={"btn-prompt-deactivate-row-#{user.id}"}
-                    label="Deactivate"
-                    tone="danger"
-                    phx-click="prompt_deactivate"
-                    phx-value-id={user.id}
-                  />
-                  <.td_menu_item
-                    :if={user.id != @current_scope.user.id and not user.is_active}
-                    id={"btn-toggle-active-user-#{user.id}"}
-                    label="Reactivate"
-                    phx-click="toggle_active"
-                    phx-value-id={user.id}
-                  />
-                </div>
+                <% end %>
               </div>
-            </:action>
-            <:empty_state>
-              <.blank_state
-                icon="users-three"
-                title={
-                  if @search != "" or active_filter_count(@filters) > 0,
-                    do: "No team members match your search or filters",
-                    else: "No team members yet"
-                }
+            </form>
+          </:body>
+
+          <:footer>
+            <.td_button variant="secondary" label="Cancel" patch={~p"/org/team"} />
+            <.td_button
+              variant="primary"
+              label="Save changes"
+              glyph="check"
+              form="edit-form"
+              type="submit"
+            />
+          </:footer>
+        </.td_modal>
+
+        <.table
+          id="users"
+          rows={@users}
+          row_click={fn user -> JS.patch(~p"/org/team/#{user.id}/edit") end}
+        >
+          <:col :let={user} label="Name">{user.name}</:col>
+
+          <:col :let={user} label="Email">{user.email}</:col>
+
+          <:col :let={user} label="Role">
+            <span class="sm:line-clamp-2" title={User.humanize_roles(user)}>
+              {User.humanize_roles(user)}
+            </span>
+          </:col>
+
+          <:col :let={user} label="Sites">
+            <span class="sm:line-clamp-2" title={sites_summary(user.sites)}>
+              {sites_summary(user.sites)}
+            </span>
+          </:col>
+
+          <:col :let={user} label="Status">
+            <.status_badge status={status(user)} />
+          </:col>
+
+          <:action :let={user}>
+            <div class="td-row-menu">
+              <.td_icon_button
+                id={"btn-row-menu-#{user.id}"}
+                label="Row actions"
+                phx-click={JS.toggle(to: "#team-row-menu-#{user.id}")}
               >
-                {if @search != "" or active_filter_count(@filters) > 0,
-                  do: "Try a different search term, or clear the applied filters.",
-                  else: "Invite teammates to get them access to your organization."}
-              </.blank_state>
-            </:empty_state>
-          </.table>
+                <:icon><.td_icon name="dots-three" /></:icon>
+              </.td_icon_button>
 
-          <.td_pagination page={@page_info} path={~p"/org/team?#{%{search: @search}}"} patch />
+              <div id={"team-row-menu-#{user.id}"} class="td-row-menu-list" hidden>
+                <.td_menu_item
+                  id={"btn-edit-user-#{user.id}"}
+                  label="Edit"
+                  patch={~p"/org/team/#{user.id}/edit"}
+                />
+                <.td_menu_item
+                  :if={user.id != @current_scope.user.id and user.is_active}
+                  id={"btn-prompt-deactivate-row-#{user.id}"}
+                  label="Deactivate"
+                  tone="danger"
+                  phx-click="prompt_deactivate"
+                  phx-value-id={user.id}
+                />
+                <.td_menu_item
+                  :if={user.id != @current_scope.user.id and not user.is_active}
+                  id={"btn-toggle-active-user-#{user.id}"}
+                  label="Reactivate"
+                  phx-click="toggle_active"
+                  phx-value-id={user.id}
+                />
+              </div>
+            </div>
+          </:action>
 
-          <.td_confirm
-            :if={@confirming_user}
-            id="deactivate-confirm"
-            title="Deactivate this account?"
-            subtitle={@confirming_user.name}
-            body="They lose access straight away. You can reactivate later."
-            confirm="Deactivate"
-            confirm_click="toggle_active"
-            confirm_id={"btn-toggle-active-user-#{@confirming_user.id}"}
-            confirm_value_id={@confirming_user.id}
-            on_cancel={JS.push("cancel_deactivate")}
-          />
-        </.td_list_page>
-      </Layouts.org_shell>
-    <% end %>
+          <:empty_state>
+            <.blank_state
+              icon="users-three"
+              title={
+                if @search != "" or active_filter_count(@filters) > 0,
+                  do: "No team members match your search or filters",
+                  else: "No team members yet"
+              }
+            >
+              {if @search != "" or active_filter_count(@filters) > 0,
+                do: "Try a different search term, or clear the applied filters.",
+                else: "Invite teammates to get them access to your organization."}
+            </.blank_state>
+          </:empty_state>
+        </.table>
+         <.td_pagination page={@page_info} path={~p"/org/team?#{%{search: @search}}"} patch />
+        <.td_confirm
+          :if={@confirming_user}
+          id="deactivate-confirm"
+          title="Deactivate this account?"
+          subtitle={@confirming_user.name}
+          body="They lose access straight away. You can reactivate later."
+          confirm="Deactivate"
+          confirm_click="toggle_active"
+          confirm_id={"btn-toggle-active-user-#{@confirming_user.id}"}
+          confirm_value_id={@confirming_user.id}
+          on_cancel={JS.push("cancel_deactivate")}
+        />
+      </.td_list_page>
+    </Layouts.org_shell>
     """
   end
 end

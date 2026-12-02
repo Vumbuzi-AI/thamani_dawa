@@ -367,7 +367,6 @@ defmodule ThamaniDawa.InventoryDisposals do
     case result do
       {:ok, _event} -> :ok
       {:error, reason} -> Repo.rollback(reason)
-      other -> Repo.rollback(other)
     end
   end
 

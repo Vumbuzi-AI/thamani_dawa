@@ -32,6 +32,7 @@ alias ThamaniDawa.Sites.Site
 alias ThamaniDawa.StockTakes
 alias ThamaniDawa.Suppliers
 alias ThamaniDawa.Suppliers.Supplier
+alias ThamaniDawa.Authorization.{OrgRole, Seed, UserOrgRole}
 
 import Ecto.Query, warn: false
 
@@ -1540,6 +1541,19 @@ mobile_user =
 
 mobile_user = mobile_user |> MobileUser.pin_changeset(mobile_pin) |> Repo.update!()
 
+distributor_demo_caps =
+  [:dist_view, :dist_receive, :dist_shipment_prepare, :dist_shipment_dispatch]
+  |> Enum.map(&ThamaniDawa.Authorization.Catalog.key_string/1)
+
+mobile_user =
+  if mobile_user.username == "packer.demo" do
+    mobile_user
+    |> Ecto.Changeset.change(capabilities: distributor_demo_caps)
+    |> Repo.update!()
+  else
+    mobile_user
+  end
+
 if is_nil(organization.serialisation_type) do
   {:ok, organization} = Billing.choose_prepay(organization)
 
@@ -2311,6 +2325,25 @@ if actual_account_roles != expected_account_roles do
   """
 end
 
+# Roles are seeded in a migration before demo users exist; re-run after accounts
+# so Operator (legacy) assignments apply, then grant org admin to trading demo
+# users so they can open Mobile users (same sidebar entry as manufacturer).
+Seed.seed_organization(organization)
+
+org_admin_role =
+  Repo.get_by!(OrgRole, organization_id: organization_id, preset_key: "organization_admin")
+
+for user <- [
+      primary_distributor,
+      Map.fetch!(accounts, "manufacturer@gmail.com"),
+      Map.fetch!(accounts, "manufacturer-distributor@gmail.com")
+    ] do
+  %UserOrgRole{}
+  |> UserOrgRole.changeset(%{user_id: user.id, org_role_id: org_admin_role.id})
+  |> Ecto.Changeset.put_change(:organization_id, organization_id)
+  |> Repo.insert(on_conflict: :nothing)
+end
+
 IO.puts("""
 
 Seed complete.
@@ -2343,6 +2376,7 @@ Platform superadmin account:
 
 Distributor account:
   distributor@gmail.com
+  Sidebar: Mobile users (manages packer.demo for the app)
   #{length(destination_sites)} destination sites (on #{counterpart_org.name}), a prepay bundle,
   one shipment in each status (draft, submitted, approved, rejected),
   warehouse stock across receiving/storage/quarantine zones with

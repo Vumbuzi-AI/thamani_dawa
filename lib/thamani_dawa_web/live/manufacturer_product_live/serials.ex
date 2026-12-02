@@ -113,8 +113,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       op.sscc_allocation_status in ["pending", "allocating"]
   end
 
-  defp shipper_generation_pending?(_), do: false
-
   defp generation_reconciliation?(op) do
     is_map(op) and
       (op.status in ["reconciliation_required", "needs_attention"] or
@@ -1047,9 +1045,23 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                   else: "Loading from GS1"
               }
             />
-            <p :if={is_nil(@batches)} id="serial-batches-loading" class="td-note td-pad">
-              Loading batches from GS1…
-            </p>
+            <div :if={is_nil(@batches)} id="serial-batches-loading" aria-busy="true">
+              <p class="sr-only">Loading batches from GS1</p>
+              <div
+                :for={i <- 1..4}
+                id={"serial-batch-skeleton-#{i}"}
+                class="td-batch-item"
+                aria-hidden="true"
+              >
+                <span class="td-batch-l1">
+                  <span class="td-skeleton-block td-skeleton-batch-l1" />
+                </span>
+                <span class="td-batch-l2">
+                  <span class="td-skeleton-block td-skeleton-batch-l2a" />
+                  <span class="td-skeleton-block td-skeleton-batch-l2b" />
+                </span>
+              </div>
+            </div>
             <div :if={@batches_error} id="serial-batches-error" class="td-ban is-danger m-3">
               <span>{error_message(@batches_error)}</span>
               <.td_button id="retry-serial-batches" label="Refresh" phx-click="retry" />
@@ -1154,7 +1166,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
             </div>
 
-            <.serials_loading_panel :if={@serials_loading} id="manufacturer-serials-loading" />
+            <.serials_loading_panel
+              :if={@serials_loading}
+              id="manufacturer-serials-loading"
+              full={false}
+            />
 
             <div :if={@serial_page} class="td-card" id="serial-preview-card">
               <.td_card_header
@@ -1296,17 +1312,34 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   defp created_at(_value), do: nil
 
   attr :id, :string, required: true
+  attr :full, :boolean, default: false
 
   defp serials_loading_panel(assigns) do
     ~H"""
-    <div id={@id} class="td-card td-pad">
-      <div class="td-empty-state">
-        <.td_icon name="circle-notch" class="td-empty-state-icon motion-safe:animate-spin" />
-        <p class="td-empty-state-title">Loading serials from GS1…</p>
-        <p class="td-empty-state-text">
-          Batches and shippers are ready. The serial list will fill in when GS1 returns it.
-        </p>
-      </div>
+    <div id={@id} class="td-card" aria-busy="true" aria-live="polite">
+      <p class="sr-only">Loading serials from GS1</p>
+      <table class="td-rows is-static">
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Serial</th>
+            <th :if={@full}>Batch</th>
+            <th :if={@full}>Expires</th>
+            <th>State</th>
+            <th>Shipper SSCC</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :for={i <- 1..5} id={"#{@id}-row-#{i}"} class="td-skeleton-row">
+            <td><span class="td-skeleton-block td-skeleton-dm" /></td>
+            <td><span class="td-skeleton-block td-skeleton-cell is-wide" /></td>
+            <td :if={@full}><span class="td-skeleton-block td-skeleton-cell is-mid" /></td>
+            <td :if={@full}><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
+            <td><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
+            <td><span class="td-skeleton-block td-skeleton-cell is-mid" /></td>
+          </tr>
+        </tbody>
+      </table>
     </div>
     """
   end
@@ -1450,7 +1483,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
     </div>
 
-    <.serials_loading_panel :if={@serials_loading} id="view-serials-loading" />
+    <.serials_loading_panel :if={@serials_loading} id="view-serials-loading" full />
 
     <div
       :if={@serial_page && @serial_page.total_entries == 0}

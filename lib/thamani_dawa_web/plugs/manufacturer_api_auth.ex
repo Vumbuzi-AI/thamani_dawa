@@ -6,9 +6,9 @@ defmodule ThamaniDawaWeb.Plugs.ManufacturerApiAuth do
 
   import Plug.Conn
 
+  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor.MobileAuth
   alias ThamaniDawa.Organizations.Organization
-  alias ThamaniDawa.Sites.Site
   alias ThamaniDawaWeb.Api.Response
 
   def init(opts), do: opts
@@ -20,6 +20,14 @@ defmodule ThamaniDawaWeb.Plugs.ManufacturerApiAuth do
          :ok <- manufacturer_packer(mobile_user) do
       assign(conn, :current_mobile_user, mobile_user)
     else
+      {:error, :wrong_mobile_module} ->
+        unauthorized(
+          conn,
+          "wrong_mobile_module",
+          "This account belongs to the distributor app.",
+          403
+        )
+
       {:error, :account_inactive} ->
         unauthorized(conn, "account_inactive", "This account is disabled.", 403)
 
@@ -55,17 +63,25 @@ defmodule ThamaniDawaWeb.Plugs.ManufacturerApiAuth do
     organization = mobile_user.organization || %{}
 
     cond do
-      not match?(%Organization{}, organization) -> {:error, :account_inactive}
-      not organization.is_active -> {:error, :account_inactive}
-      not Organization.manufacturer?(organization) -> {:error, :account_inactive}
-      not match?(%{active: true}, mobile_user) -> {:error, :account_inactive}
-      not manufacturer_site?(mobile_user.site) -> {:error, :account_inactive}
-      true -> :ok
+      not match?(%Organization{}, organization) ->
+        {:error, :account_inactive}
+
+      not organization.is_active ->
+        {:error, :account_inactive}
+
+      not Catalog.mobile_user_matches_module?(mobile_user.capabilities || [], :manufacturer) ->
+        {:error, :wrong_mobile_module}
+
+      not Organization.manufacturer?(organization) ->
+        {:error, :account_inactive}
+
+      not match?(%{active: true}, mobile_user) ->
+        {:error, :account_inactive}
+
+      true ->
+        :ok
     end
   end
-
-  defp manufacturer_site?(%Site{} = site), do: Site.manufacturer?(site) and site.is_active
-  defp manufacturer_site?(_site), do: false
 
   def client_ip(conn) do
     conn.remote_ip |> :inet.ntoa() |> to_string()

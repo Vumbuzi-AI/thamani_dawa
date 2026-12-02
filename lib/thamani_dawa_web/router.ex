@@ -32,6 +32,30 @@ defmodule ThamaniDawaWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :partner_api do
+    plug ThamaniDawaWeb.Plugs.PartnerApiAuth
+  end
+
+  scope "/partner/v1", ThamaniDawaWeb.Partner.V1 do
+    pipe_through :partner_api
+
+    get "/orders", OrderController, :index
+    post "/orders", OrderController, :create
+    get "/orders/:id", OrderController, :show
+    post "/orders/:order_id/shipments", ShipmentController, :create
+    get "/shipments", ShipmentController, :index
+    get "/shipments/:id", ShipmentController, :show
+    post "/shipments/:id/dispatch", ShipmentController, :dispatch
+    get "/jobs/:id", JobController, :show
+    get "/jobs/:id/results", JobController, :results
+    post "/imports", ImportController, :create
+    post "/serial-batches", SerialBatchController, :create
+    get "/serial-batches/:id", SerialBatchController, :show
+    get "/serial-batches/:id/serials", SerialBatchController, :serials
+    post "/logistic-units", LogisticUnitController, :create
+    get "/logistic-units/:id", LogisticUnitController, :show
+  end
+
   scope "/", ThamaniDawaWeb do
     pipe_through :browser
 
@@ -211,6 +235,42 @@ defmodule ThamaniDawaWeb.Router do
 
     post "/login", ManufacturerSessionController, :login
     post "/token/refresh", ManufacturerSessionController, :refresh
+  end
+
+  scope "/api/v1/distributor", ThamaniDawaWeb.Api.V1, as: :api_v1_distributor do
+    pipe_through :api
+
+    post "/login", DistributorSessionController, :login
+    post "/token/refresh", DistributorSessionController, :refresh
+  end
+
+  scope "/api/v1/distributor", ThamaniDawaWeb.Api.V1, as: :api_v1_distributor do
+    pipe_through [:api, ThamaniDawaWeb.Plugs.DistributorApiAuth]
+
+    post "/logout", DistributorSessionController, :logout
+    get "/me", DistributorSessionController, :me
+
+    get "/receiving/incoming", DistributorReceivingController, :incoming
+    post "/receiving/sscc/resolve", DistributorReceivingController, :resolve_sscc
+    post "/receiving/consignments/:id/receive", DistributorReceivingController, :receive_consignment
+    post "/receiving/sealed", DistributorReceivingController, :receive_sealed
+
+    get "/shipments", DistributorShipmentController, :index
+    get "/shipments/search", DistributorShipmentController, :search
+    get "/shipments/:id", DistributorShipmentController, :show
+    get "/shipments/:id/labels", DistributorShipmentController, :labels
+    post "/shipments/:id/select", DistributorShipmentController, :select
+    post "/shipments/:id/release", DistributorShipmentController, :release
+    post "/shipments/:id/submit", DistributorShipmentController, :submit
+    post "/shipments/:id/reopen", DistributorShipmentController, :reopen
+    post "/shipments/:id/shippers", DistributorShipmentController, :create_shipper
+    post "/shipments/:id/stock/import", DistributorShipmentController, :import_stock_sscc
+    post "/stock/resolve", DistributorShipmentController, :resolve_stock
+    patch "/shippers/:shipper_id", DistributorShipmentController, :update_shipper
+    delete "/shippers/:shipper_id", DistributorShipmentController, :delete_shipper
+    post "/shippers/:shipper_id/scans", DistributorShipmentController, :scan_item
+    delete "/items/:item_id", DistributorShipmentController, :delete_item
+    post "/items/:item_id/move", DistributorShipmentController, :move_item
   end
 
   scope "/api/v1/manufacturer", ThamaniDawaWeb.Api.V1, as: :api_v1_manufacturer do
@@ -515,6 +575,14 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/returns/new", DistributorReturnsLive.New, :new
       live "/distributor/returns/customer/new", DistributorCustomerReturnLive.Index, :new
       live "/distributor/returns/customer/:id", DistributorCustomerReturnLive.Index, :show
+    end
+
+    live_session :distributor_partner_import,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_shipment_prepare}}
+      ] do
+      live "/distributor/orders/import", DistributorPartnerImportLive, :index
     end
 
     live_session :distributor_team,
