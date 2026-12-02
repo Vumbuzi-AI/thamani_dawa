@@ -22,7 +22,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisModeSettingsTest do
     conn: conn,
     organization: organization
   } do
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/settings?tab=integrations")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/settings?tab=integrations&section=tnt")
 
     assert has_element?(view, "#manufacturer-epcis-mode-settings")
     refute has_element?(view, "#epcis-submission-settings")

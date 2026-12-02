@@ -58,7 +58,7 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLiveTest do
     MemberApiStub.put_balance({:error, :unconfigured})
     {:ok, view, _html} = live(log_in(conn, user_for(:manufacturer)), ~p"/manufacturer/billing")
     render_async(view)
-    assert has_element?(view, "#balance-api-keys[href='/manufacturer/api-keys']")
+    assert has_element?(view, "#balance-api-keys[href='/manufacturer/settings?tab=integrations']")
     assert has_element?(view, @manage)
 
     MemberApiStub.put_balance({:ok, MemberApiStub.balance()})
@@ -67,24 +67,13 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLiveTest do
     assert has_element?(view, "#serialisation-balance")
   end
 
-  test "the balance link is organization-wide, never in a site's menu", %{conn: conn} do
+  test "billing sits under Org settings, never as its own menu item", %{conn: conn} do
     user = user_for(:manufacturer)
-    link = "a.td-nav-item[href='/org/billing']"
 
-    {:ok, view, _html} = live(log_in(conn, user), ~p"/org/billing")
+    {:ok, view, _html} = live(log_in(conn, user), ~p"/org/settings?tab=billing")
     render_async(view)
-    assert has_element?(view, link)
-    assert has_element?(view, "#serialisation-balance")
-
-    site = warehouse_fixture(user.organization_id, %{activities: [:manufacturing]})
-
-    {:ok, user} =
-      user
-      |> ThamaniDawa.Accounts.Scope.for_user()
-      |> ThamaniDawa.Accounts.switch_current_site(site.id)
-
-    {:ok, view, _html} = live(log_in(conn, user), ~p"/manufacturer")
-    refute has_element?(view, link)
-    refute has_element?(view, "a.td-nav-item[href='/manufacturer/billing']")
+    assert has_element?(view, "#settings-tab-billing")
+    assert has_element?(view, "#billing-balance")
+    refute has_element?(view, "a.td-nav-item[href='/org/billing']")
   end
 end

@@ -5377,3 +5377,6 @@ canvas.is-invalid { background: repeating-linear-gradient(45deg, var(--color-td-
 
 .td-bnr a { color: var(--color-td-ink); font-weight: var(--weight-td-medium); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .td-bnr a:hover { text-decoration-thickness: 2px; }
+
+.td-subtabs { display: flex; align-items: center; gap: 4px; padding: 0 0 4px; }
+.td-subtabs .td-tab { padding-inline: 12px; }

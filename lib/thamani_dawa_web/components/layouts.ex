@@ -1124,14 +1124,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
   defp distributor_admin_groups, do: manufacturer_admin_groups()
 
-  # One GS1 balance per organization, so it sits here and in no site menu.
-  defp balance_items(scope) do
-    if Portals.distributor_organization?(scope) or Portals.manufacturer_organization?(scope),
-      do: [{"Serial balance", "credit-card", ~p"/org/billing"}],
-      else: []
-  end
-
-  defp org_management_groups(scope) do
+  defp org_management_groups(_scope) do
     [
       {"Organization",
        [
@@ -1143,12 +1136,10 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Mobile users", "hero-device-phone-mobile", ~p"/org/mobile-users"}
        ]},
       {"Account",
-       balance_items(scope) ++
-         [
-           {"API keys", "hero-key", ~p"/org/api-keys"},
-           {"TNT reporting", "broadcast", ~p"/org/epcis"},
-           {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
-         ]}
+       [
+         {"TNT reporting", "broadcast", ~p"/org/epcis"},
+         {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
+       ]}
     ]
   end
 

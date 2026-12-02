@@ -57,7 +57,9 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
         do: SerialisationBalance.load_async(socket),
         else: socket
 
-    {:noreply, assign(socket, :tab, tab)}
+    section = if params["section"] == "tnt", do: :tnt, else: :gs1
+
+    {:noreply, socket |> assign(:tab, tab) |> assign(:section, section)}
   end
 
   attr :balance, :any, required: true
@@ -70,60 +72,118 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
     ~H"""
     <div class="td-pad is-account" id="settings-billing">
-      <section class="td-card">
+      <section class="td-card td-billing-card">
         <.td_card_header
           title="Serialisation balance"
           subtitle="Read from GS1 Kenya. Plans and invoices are managed on the GS1 Kenya portal."
         />
-        <div class="td-card-body">
+        <div class="td-billing-card-body">
           <%= case @balance do %>
             <% nil -> %>
-              <p id="billing-loading" class="td-note" role="status">Loading your balance…</p>
+              <div id="billing-loading" class="td-billing-state" role="status">
+                <span class="td-billing-state-icon" aria-hidden="true">
+                  <.td_icon name="spinner-gap" />
+                </span>
+                <span>Loading your balance…</span>
+              </div>
             <% {:error, reason} -> %>
-              <p id="billing-error" class="td-note" role="alert">
-                {SerialisationBalance.error_message(reason)}
-              </p>
+              <div id="billing-error" class="td-billing-state is-error" role="alert">
+                <span class="td-billing-state-icon" aria-hidden="true">
+                  <.td_icon name="warning-circle" />
+                </span>
+                <span>{SerialisationBalance.error_message(reason)}</span>
+              </div>
             <% {:ok, balance} -> %>
-              <div class="td-kv-grid is-4" id="billing-balance">
-                <.td_key_value label="Plan" value={SerialisationBalance.plan_label(balance.plan)} />
-                <.td_key_value
-                  label="Status"
-                  value={SerialisationBalance.status_label(balance.status)}
-                />
-                <.td_key_value
-                  :if={balance.plan == "prepay"}
-                  label="Serials left"
-                  value={SerialisationBalance.format(balance.remaining)}
-                />
-                <.td_key_value
-                  label="Generated"
-                  value={SerialisationBalance.format(balance.generated)}
-                />
+              <div class="td-billing-summary" id="billing-balance">
+                <div class="td-billing-metric">
+                  <span class="td-billing-metric-icon" aria-hidden="true">
+                    <.td_icon name="receipt" />
+                  </span>
+                  <div class="td-kv">
+                    <span class="td-kv-label">Current plan</span>
+                    <span class="td-kv-value">
+                      {SerialisationBalance.plan_label(balance.plan)}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="td-billing-metric">
+                  <span class="td-billing-metric-icon" aria-hidden="true">
+                    <.td_icon name="pulse" />
+                  </span>
+                  <div class="td-kv">
+                    <span class="td-kv-label">Account status</span>
+                    <span class={[
+                      "td-billing-status",
+                      balance.status == "overdue" && "is-overdue"
+                    ]}>
+                      <span class="td-billing-status-dot" aria-hidden="true"></span>
+                      {SerialisationBalance.status_label(balance.status)}
+                    </span>
+                  </div>
+                </div>
+
+                <div :if={balance.plan == "prepay"} class="td-billing-metric">
+                  <span class="td-billing-metric-icon" aria-hidden="true">
+                    <.td_icon name="stack" />
+                  </span>
+                  <div class="td-kv">
+                    <span class="td-kv-label">Serials left</span>
+                    <span class="td-kv-value is-number">
+                      {SerialisationBalance.format(balance.remaining)}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="td-billing-metric">
+                  <span class="td-billing-metric-icon" aria-hidden="true">
+                    <.td_icon name="barcode" />
+                  </span>
+                  <div class="td-kv">
+                    <span class="td-kv-label">Serials generated</span>
+                    <span class="td-kv-value is-number">
+                      {SerialisationBalance.format(balance.generated)}
+                    </span>
+                  </div>
+                </div>
               </div>
           <% end %>
-          <div class="td-actions">
-            <.td_button id="billing-refresh" label="Refresh" phx-click="refresh_balance" />
-            <.td_button
-              :if={@invoices_url}
-              id="billing-invoices"
-              label="Invoices"
-              glyph="arrow-up-right"
-              href={@invoices_url}
-              target="_blank"
-              rel="noopener noreferrer"
-            />
-            <.td_button
-              :if={@plan_url}
-              id="billing-plan"
-              variant="primary"
-              label="Balance and plan"
-              glyph="arrow-up-right"
-              href={@plan_url}
-              target="_blank"
-              rel="noopener noreferrer"
-            />
+          <div class="td-billing-footer">
+            <p class="td-billing-portal-note">
+              <span class="td-billing-portal-icon" aria-hidden="true">
+                <.td_icon name="info" />
+              </span>
+              Sign in to the GS1 Kenya portal to view invoices or change your plan.
+            </p>
+
+            <div class="td-actions">
+              <.td_button
+                id="billing-refresh"
+                label="Refresh"
+                glyph="arrows-clockwise"
+                phx-click="refresh_balance"
+              />
+              <.td_button
+                :if={@invoices_url}
+                id="billing-invoices"
+                label="View invoices"
+                glyph="arrow-up-right"
+                href={@invoices_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              />
+              <.td_button
+                :if={@plan_url}
+                id="billing-plan"
+                variant="primary"
+                label="Manage balance"
+                glyph="arrow-up-right"
+                href={@plan_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              />
+            </div>
           </div>
-          <p class="td-note">You need to be signed in to the GS1 Kenya portal to open these.</p>
         </div>
       </section>
     </div>
@@ -137,6 +197,13 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     do: assign(socket, portal: :manufacturer, current_path: path)
 
   defp assign_portal_from_url(socket, _path), do: socket
+
+  defp billing_tab?(portal, _scope) when portal in [:distributor, :manufacturer], do: true
+
+  defp billing_tab?(:organization, scope),
+    do: Portals.distributor_organization?(scope) or Portals.manufacturer_organization?(scope)
+
+  defp billing_tab?(_portal, _scope), do: false
 
   defp resolve_portal(scope) do
     cond do
@@ -523,7 +590,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               patch={@current_path <> "?tab=integrations"}
             />
             <.td_tab
-              :if={@portal in [:distributor, :manufacturer]}
+              :if={billing_tab?(@portal, @current_scope)}
               id="settings-tab-billing"
               label="Billing"
               active={@tab == :billing}
@@ -612,14 +679,34 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               </div>
             </.form>
 
-            <IntegrationKeys.gs1_key_card
+            <nav
               :if={@tab == :integrations}
+              id="integrations-sections"
+              class="td-subtabs"
+              aria-label="Integrations"
+            >
+              <.td_tab
+                id="integrations-section-gs1"
+                label="GS1"
+                active={@section == :gs1}
+                patch={@current_path <> "?tab=integrations"}
+              />
+              <.td_tab
+                id="integrations-section-tnt"
+                label="TNT reporting"
+                active={@section == :tnt}
+                patch={@current_path <> "?tab=integrations&section=tnt"}
+              />
+            </nav>
+
+            <IntegrationKeys.gs1_key_card
+              :if={@tab == :integrations and @section == :gs1}
               organization={@organization}
               editing_gs1={@editing_gs1}
               gs1_check={@gs1_check}
             />
 
-            <section :if={@tab == :integrations} class="td-card">
+            <section :if={@tab == :integrations and @section == :gs1} class="td-card">
               <.td_card_header
                 title="GS1 company prefixes"
                 subtitle="Synced from your GS1 member account. The primary prefix is the one new identifiers are issued under."
@@ -684,14 +771,14 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
             </section>
 
             <IntegrationKeys.tnt_keys_card
-              :if={@tab == :integrations}
+              :if={@tab == :integrations and @section == :tnt}
               organization={@organization}
               editing_key_tier={@editing_key_tier}
               tnt_check={@tnt_check}
             />
 
             <section
-              :if={@tab == :integrations and @portal == :manufacturer}
+              :if={@tab == :integrations and @section == :tnt and @portal == :manufacturer}
               id="manufacturer-epcis-mode-settings"
               class="td-card"
             >
@@ -727,7 +814,10 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
             </section>
 
             <section
-              :if={@tab == :integrations and submission_mode_applies?(@portal, @organization)}
+              :if={
+                @tab == :integrations and @section == :tnt and
+                  submission_mode_applies?(@portal, @organization)
+              }
               id="epcis-submission-settings"
               class="td-card"
             >
