@@ -136,11 +136,17 @@ defmodule ThamaniDawa.Recalls do
       if search == "" do
         query
       else
-        escaped = search |> String.replace("\\", "\\\\") |> String.replace("%", "\\%") |> String.replace("_", "\\_")
+        escaped =
+          search
+          |> String.replace("\\", "\\\\")
+          |> String.replace("%", "\\%")
+          |> String.replace("_", "\\_")
+
         pattern = "%#{escaped}%"
 
         from r in query,
-          where: ilike(r.reference, ^pattern) or ilike(r.gtin, ^pattern) or ilike(r.batch_no, ^pattern)
+          where:
+            ilike(r.reference, ^pattern) or ilike(r.gtin, ^pattern) or ilike(r.batch_no, ^pattern)
       end
 
     Repo.paginate(query, page: page)

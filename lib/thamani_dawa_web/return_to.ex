@@ -31,12 +31,9 @@ defmodule ThamaniDawaWeb.ReturnTo do
   end
 
   defp distributor_label("", _default), do: "Back to Dashboard"
-  defp distributor_label("/orders", _default), do: "Back to Orders"
   defp distributor_label("/shipments", _default), do: "Back to Shipments"
   defp distributor_label("/receiving", _default), do: "Back to Receiving"
-  defp distributor_label("/returns", _default), do: "Back to Supplier returns"
-  defp distributor_label("/customer-returns", _default), do: "Back to Customer returns"
-  defp distributor_label("/customers", _default), do: "Back to Customers"
+  defp distributor_label("/returns", _default), do: "Back to Returns"
   defp distributor_label("/expiry-write-offs", _default), do: "Back to Expiry write-offs"
   defp distributor_label(_rest, default), do: default
 

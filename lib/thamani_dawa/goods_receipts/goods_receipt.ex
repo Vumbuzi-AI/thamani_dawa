@@ -14,13 +14,18 @@ defmodule ThamaniDawa.GoodsReceipts.GoodsReceipt do
     field :origin_company, :string
     field :origin_address, :string
     field :origin_po_box, :string
+    field :sscc, :string
+    field :sscc_kind, Ecto.Enum, values: [:case, :pallet]
     field :is_return, :boolean, default: false
+    field :needs_review, :boolean, default: false
+    field :reviewed_at, :utc_datetime
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :manufacturer_shipment, ThamaniDawa.Manufacturing.Shipment
     belongs_to :received_by, ThamaniDawa.Accounts.User
     belongs_to :origin_site, ThamaniDawa.Sites.Site
     belongs_to :reference_receipt, __MODULE__
+    belongs_to :reviewed_by, ThamaniDawa.Accounts.User
     has_many :items, ThamaniDawa.Batches.Batch, foreign_key: :goods_receipt_id
     has_many :attachments, ThamaniDawa.GoodsReceipts.Attachment
     has_many :discrepancies, ThamaniDawa.GoodsReceipts.ReceivingDiscrepancy

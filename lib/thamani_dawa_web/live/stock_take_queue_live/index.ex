@@ -47,9 +47,12 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
       |> StockTakes.filter_by_tab(filters["status"])
       |> Enum.filter(fn take ->
         query == "" or
-          Enum.any?([take.id, take.notes, site_name(socket.assigns.sites_by_id, take.site_id)], fn value ->
-            value |> to_string() |> String.downcase() |> String.contains?(query)
-          end)
+          Enum.any?(
+            [take.id, take.notes, site_name(socket.assigns.sites_by_id, take.site_id)],
+            fn value ->
+              value |> to_string() |> String.downcase() |> String.contains?(query)
+            end
+          )
       end)
 
     socket

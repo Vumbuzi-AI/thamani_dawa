@@ -549,8 +549,6 @@ defmodule ThamaniDawaWeb.Router do
       ] do
       live "/distributor", DistributorDashboardLive, :index
 
-      live "/distributor/orders", DistributorShipmentLive.Index, :orders
-      live "/distributor/orders/new", DistributorShipmentLive.Index, :new
       live "/distributor/shipments", DistributorShipmentLive.Index, :index
       live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
       live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
@@ -564,30 +562,21 @@ defmodule ThamaniDawaWeb.Router do
            :packing_list
 
       live "/distributor/shipments/:id", DistributorShipmentLive.Show, :show
-      live "/distributor/shipments/:id/edit-details", DistributorShipmentLive.Show, :edit
 
       live "/distributor/products", DistributorProductLive.Index, :index
       live "/distributor/products/new", DistributorProductLive.Index, :new
       live "/distributor/products/:id", DistributorProductLive.Show, :show
       live "/distributor/batches/:id", DistributorBatchLive, :show
       live "/distributor/cases/:id", DistributorCaseLive, :show
-      live "/distributor/stock", DistributorStockLive.Index, :index
-      live "/distributor/expiring", DistributorStockLive.Index, :expiry
-      live "/distributor/receiving", DistributorReceivingLive, :distributor_index
-      live "/distributor/receiving/new", DistributorReceivingLive, :distributor_new
+      live "/distributor/inventory", DistributorInventoryLive, :index
+      live "/distributor/receiving", DistributorReceiveLive.Index, :index
+      live "/distributor/receiving/new", DistributorReceiveLive.New, :new
       live "/distributor/receiving/:id", DistributorGoodsReceiptLive, :distributor_show
 
-      live "/distributor/returns", DistributorSupplierReturnLive.Index, :index
-      live "/distributor/returns/new", DistributorSupplierReturnLive.Index, :new
-      live "/distributor/returns/:id", DistributorDisposalLive.Show, :show
-
-      live "/distributor/customers", DistributorCustomerLive.Index, :index
-      live "/distributor/customers/new", DistributorCustomerLive.Index, :new
-      live "/distributor/customers/:id/edit", DistributorCustomerLive.Index, :edit
-
-      live "/distributor/customer-returns", DistributorCustomerReturnLive.Index, :index
-      live "/distributor/customer-returns/new", DistributorCustomerReturnLive.Index, :new
-      live "/distributor/customer-returns/:id", DistributorCustomerReturnLive.Index, :show
+      live "/distributor/returns", DistributorReturnsLive.Index, :index
+      live "/distributor/returns/new", DistributorReturnsLive.New, :new
+      live "/distributor/returns/customer/new", DistributorCustomerReturnLive.Index, :new
+      live "/distributor/returns/customer/:id", DistributorCustomerReturnLive.Index, :show
     end
 
     live_session :distributor_partner_import,
@@ -596,15 +585,6 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_shipment_prepare}}
       ] do
       live "/distributor/orders/import", DistributorPartnerImportLive, :index
-    end
-
-    live_session :distributor_billing,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_billing}}
-      ] do
-      live "/distributor/billing", SerialisationBalanceLive, :distributor
-      live "/distributor/billing/invoices/:id", DistributorBillingLive.Invoice, :show
     end
 
     live_session :distributor_team,
@@ -622,13 +602,12 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, :require_distributor_access},
         {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
       ] do
-      live "/distributor/api-keys", OnboardingKeysLive, :index
       live "/distributor/settings", OrganizationSettingsLive, :index
     end
 
     live_session :distributor_epcis,
       on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_admin_access},
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
         {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_view}}
       ] do
       live "/distributor/epcis", DistributorEpcisLive, :index
@@ -686,6 +665,10 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/aggregations/pallets/new",
            ManufacturerAggregationLive.PalletNew,
            :new
+
+      live "/manufacturer/aggregations/pallets/drafts/:id",
+           ManufacturerAggregationLive.PalletNew,
+           :edit
 
       live "/manufacturer/aggregations/pallets/:id",
            ManufacturerAggregationLive.PalletShow,

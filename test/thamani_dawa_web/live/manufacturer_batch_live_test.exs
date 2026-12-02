@@ -127,6 +127,56 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     refute has_element?(view, "#batch-serial-rows tr", "BATCH-A1")
   end
 
+  test "clicking a serial opens its label preview in a drawer", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    complete_operation(organization, product, batch)
+    create_serials(organization, product, batch, [{"BATCH-P1", "available"}])
+    serial = Repo.get_by!(Serial, serial: "BATCH-P1", manufacturer_batch_id: batch.id)
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
+
+    view |> element("#preview-serial-#{serial.id}") |> render_click()
+
+    assert has_element?(view, "#serial-preview-drawer")
+    assert has_element?(view, "#serial-preview-label-#{serial.id}", "SN BATCH-P1")
+    assert has_element?(view, "#serial-preview-shipper", "Not packed")
+
+    view |> element("#serial-preview-drawer-close") |> render_click()
+    refute has_element?(view, "#serial-preview-drawer")
+  end
+
+  test "serials tab pages through large batches", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    complete_operation(organization, product, batch)
+
+    entries =
+      for n <- 1..55,
+          do: {"PAGE-#{String.pad_leading(Integer.to_string(n), 2, "0")}", "available"}
+
+    create_serials(organization, product, batch, entries)
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
+
+    assert has_element?(view, "#batch-serials-pagination")
+    refute has_element?(view, "#batch-serial-rows tr", "PAGE-55")
+
+    view
+    |> element("#batch-serials-pagination button[phx-value-to='2']")
+    |> render_click()
+
+    assert has_element?(view, "#batch-serial-rows tr", "PAGE-55")
+  end
+
   test "an admin can review and complete a ready batch", %{
     conn: conn,
     organization: organization,

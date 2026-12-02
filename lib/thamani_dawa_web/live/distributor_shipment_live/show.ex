@@ -9,12 +9,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
   use ThamaniDawaWeb, :live_view
 
+  require Logger
+
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Customers.Customer
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.Reports
-  alias ThamaniDawaWeb.SerialisationBalance
+  alias ThamaniDawa.Distributor.Shipper
   alias ThamaniDawaWeb.LiveAuthorization
+  alias ThamaniDawaWeb.SerialisationBalance
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -70,14 +73,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       :back_label,
       ThamaniDawaWeb.ReturnTo.label(
         return_to,
-        if(list == "/distributor/orders", do: "Back to Orders", else: "Back to Shipments")
+        "Back to Shipments"
       )
     )
     |> assign(:self_path, "/distributor/shipments/#{shipment.id}")
   end
 
-  defp list_path(%{status: "approved"}), do: "/distributor/shipments"
-  defp list_path(_shipment), do: "/distributor/orders"
+  defp list_path(%{is_return: true}), do: "/distributor/returns"
+  defp list_path(_shipment), do: "/distributor/shipments"
+
+  defp title_for(%{is_return: true} = shipment, _order?),
+    do: "Return #{shipment.order_number || shipment.reference}"
+
+  defp title_for(shipment, true), do: "Order #{shipment.order_number}"
+  defp title_for(shipment, false), do: "Shipment #{shipment.reference}"
+
+  defp return_reason_label(nil), do: "no reason"
+
+  defp return_reason_label(reason),
+    do: reason |> String.replace("_", " ") |> String.capitalize()
 
   defp load(socket, id) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -89,17 +103,21 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     socket
     |> assign(:shipment, shipment)
     |> assign(:order?, order?)
-    |> assign(:nav_path, if(order?, do: "/distributor/orders", else: "/distributor/shipments"))
-    |> assign(:crumb_parent, if(order?, do: "Orders", else: "Shipments"))
+    |> assign(
+      :nav_path,
+      if(shipment.is_return, do: "/distributor/returns", else: "/distributor/shipments")
+    )
+    |> assign(:crumb_parent, if(shipment.is_return, do: "Returns", else: "Shipments"))
     |> assign(
       :page_title,
-      if(order?, do: "Order #{shipment.order_number}", else: "Shipment #{shipment.reference}")
+      title_for(shipment, order?)
     )
     |> assign(:warnings, Reports.shipment_warnings(shipment))
     |> assign(:item_groups, Reports.item_groups(shipment))
     |> assign(:labels, Reports.shipper_labels(shipment))
     |> assign(:unit_count, shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum())
     |> assign(:shipper_count, shipper_count)
+    |> assign(:new_sscc_count, Enum.count(shipment.shippers, &Shipper.needs_new_sscc?/1))
     |> assign_allowance()
   end
 
@@ -110,7 +128,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     |> assign(:remaining_allowance, available)
     |> assign(
       :insufficient_allowance?,
-      is_integer(available) and socket.assigns.shipper_count > available
+      is_integer(available) and socket.assigns.new_sscc_count > available
     )
   end
 
@@ -159,6 +177,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
        Distributor.approve_shipment(scope, scope.organization_id, scope.user, shipment.id)
      end)}
   end
+
+  def handle_event("open_reject", _params, %{assigns: %{approving?: true}} = socket),
+    do: {:noreply, socket}
 
   def handle_event("open_reject", _params, socket) do
     {:noreply,
@@ -282,16 +303,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         {:noreply,
          socket
          |> assign(:problems, [])
-         |> assign(
-           :back_label,
-           if(socket.assigns.return_to == "/distributor/orders",
-             do: "Back to Orders",
-             else: socket.assigns.back_label
-           )
-         )
          |> put_flash(
            :info,
-           "Approved. #{count_phrase(socket.assigns.shipper_count, "SSCC")} issued."
+           "Approved. #{count_phrase(socket.assigns.new_sscc_count, "new SSCC")} issued."
          )}
 
       {:ok, {:error, {:billing, :insufficient_allowance}}} ->
@@ -316,9 +330,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         LiveAuthorization.deny(socket)
 
       {:ok, {:error, reason}} ->
+        Logger.warning("Distributor approval #{shipment_id} failed: #{inspect(reason)}")
         {:noreply, socket |> put_flash(:error, error_message(reason)) |> load(shipment_id)}
 
-      {:exit, _reason} ->
+      {:exit, reason} ->
+        Logger.warning("Distributor approval #{shipment_id} crashed: #{inspect(reason)}")
+
         {:noreply, socket |> put_flash(:error, error_message(:unknown)) |> load(shipment_id)}
     end
   end
@@ -342,8 +359,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def error_message({:gs1, {:invalid, message}}) when is_binary(message),
     do: "GS1 rejected the SSCC: #{message}"
 
-  def error_message({:gs1, _reason}),
-    do: "GS1 could not issue an SSCC just now. Try again in a moment."
+  def error_message({:gs1, reason}),
+    do:
+      "GS1 could not issue an SSCC (#{gs1_reason(reason)}). Try again; SSCCs already issued are kept."
 
   def error_message({:billing, :no_active_plan}),
     do: "You have no active serialisation plan. Set one up at gs1kenya.org/healthcare."
@@ -366,9 +384,18 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def error_message({:invalid_state, status}),
     do: "This shipment is #{status} and can't be changed."
 
+  def error_message(:approval_in_progress),
+    do: "This shipment is being approved right now. Refresh in a moment."
+
   def error_message(:already_approved), do: "Approved shipments can't be changed."
   def error_message(:not_found), do: "That item no longer exists."
   def error_message(_reason), do: "Something went wrong. Please try again."
+
+  defp gs1_reason(reason) when is_atom(reason),
+    do: reason |> to_string() |> String.replace("_", " ")
+
+  defp gs1_reason({:http, status}) when is_integer(status), do: "HTTP #{status}"
+  defp gs1_reason(_reason), do: "unexpected response"
 
   attr :caption, :string, required: true
   attr :value, :any, required: true
@@ -544,10 +571,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         <header class="td-idh">
           <div class="td-idh-text">
             <h1 class="td-idh-title">
-              <span>{if @order?,
-                do: "Order #{@shipment.order_number}",
-                else: "Shipment #{@shipment.reference}"}</span>
+              <span>{title_for(@shipment, @order?)}</span>
               <.shipment_badge status={@shipment.status} />
+              <.td_badge
+                :if={@shipment.is_return}
+                tone="neutral"
+                label={"Return · #{return_reason_label(@shipment.return_reason)}"}
+              />
             </h1>
             <p class="td-idh-sub">{header_sub(@shipment)}</p>
           </div>
@@ -557,7 +587,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               id="edit-distributor-shipment"
               glyph="pencil-simple"
               label="Edit details"
-              patch={~p"/distributor/shipments/#{@shipment.id}/edit-details?#{@return_query}"}
+              navigate={~p"/distributor/shipments/#{@shipment.id}/edit"}
             />
             <.td_button
               :if={@unit_count > 0}
@@ -599,6 +629,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               variant="danger"
               label="Reject"
               phx-click="open_reject"
+              disabled={@approving?}
             />
             <.td_button
               :if={@shipment.status == "submitted"}
@@ -624,7 +655,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <div :if={@shipment.status == "approved"} id="approved-banner" class="td-ban is-success">
             <.td_icon name="check-circle" />
             <span>
-              {count_phrase(@shipper_count, "SSCC")} issued and the shipping event is queued for
+              {count_phrase(@new_sscc_count, "new SSCC")} issued and the shipping event is queued for
               TNT. Print the labels, then the delivery note for the driver.
             </span>
           </div>
@@ -675,7 +706,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <div class="td-card">
             <dl class="td-kv-grid is-pad is-6">
               <div class="td-kv">
-                <dt class="td-kv-label">Customer</dt>
+                <dt class="td-kv-label">
+                  {if @shipment.is_return, do: "Supplier", else: "Customer"}
+                </dt>
                 <dd class="td-kv-value">{@shipment.destination_company || "—"}</dd>
               </div>
               <div class="td-kv">
@@ -1181,12 +1214,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <div class="td-kv">
             <dt class="td-kv-label">SSCCs to issue</dt>
             <dd id="approval-sscc-count" class="td-kv-value">
-              <span id="approval-shipper-count">{@shipper_count}</span>, one per shipper
+              <span id="approval-shipper-count">{@new_sscc_count}</span>
+              <span :if={@new_sscc_count != @shipper_count} class="td-note">
+                {@shipper_count - @new_sscc_count} ship under their own SSCC
+              </span>
             </dd>
           </div>
           <div class="td-kv">
             <dt class="td-kv-label">Serials used</dt>
-            <dd id="approval-credit-count" class="td-kv-value">{@shipper_count}</dd>
+            <dd id="approval-credit-count" class="td-kv-value">{@new_sscc_count}</dd>
           </div>
           <div class="td-kv">
             <dt class="td-kv-label">Organization balance now</dt>
@@ -1202,7 +1238,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   "Not enough"
 
                 is_integer(@remaining_allowance) ->
-                  count_phrase(max(@remaining_allowance - @shipper_count, 0), "serial")
+                  count_phrase(max(@remaining_allowance - @new_sscc_count, 0), "serial")
 
                 true ->
                   SerialisationBalance.available_label(@balance)
@@ -1220,7 +1256,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <span>
             {if is_integer(@remaining_allowance),
               do:
-                "You have #{count_phrase(@remaining_allowance, "serial")} left and this order needs #{@shipper_count}.",
+                "You have #{count_phrase(@remaining_allowance, "serial")} left and this order needs #{@new_sscc_count}.",
               else: "There are not enough serials left for this order."} Buy more on GS1 Kenya, then approve again.
           </span>
         </div>
@@ -1232,7 +1268,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         >
           <.td_icon name="warning" />
           <span>
-            This order needs {@shipper_count} serials, but only {@remaining_allowance} remain in your
+            This order needs {@new_sscc_count} serials, but only {@remaining_allowance} remain in your
             GS1 Kenya balance, buffer included.
           </span>
         </div>
@@ -1267,17 +1303,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           />
         </:footer>
       </.modal>
-
-      <.live_component
-        :if={@live_action == :edit and @shipment.status == "draft"}
-        module={ThamaniDawaWeb.DistributorShipmentLive.OrderFormComponent}
-        id="edit-order"
-        action={:edit}
-        shipment={@shipment}
-        return_query={@return_query}
-        current_scope={@current_scope}
-        cancel={~p"/distributor/shipments/#{@shipment.id}?#{@return_query}"}
-      />
     </Layouts.distributor_shell>
     """
   end

@@ -36,6 +36,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     %{organization: organization, site: site, user: user, product: product}
   end
 
+  # Batches and serials are chained `start_async` calls. `render_async/1`
+  # only waits for tasks already running, so call it twice.
+  defp await_gs1(view) do
+    render_async(view)
+    render_async(view)
+    view
+  end
+
   test "a non-manufacturer user is redirected away from the manufacturer portal", %{conn: conn} do
     user = staff_fixture(%{role: :pharmacist})
     conn = log_in_user(conn, user)
@@ -468,6 +476,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     {:ok, view, _html} =
       live(log_in_user(conn, user), ~p"/manufacturer/products/#{product.gtin}/serials")
 
+    await_gs1(view)
+
     assert has_element?(view, "#selected-serial-batch", "NEWEST-BATCH")
 
     assert has_element?(
@@ -475,6 +485,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
              "#serial-batch-created-at-NEWEST-BATCH",
              ThamaniDawaWeb.TimeFormat.datetime(newest.created_at)
            )
+
+    # Remaining batches prefetch in the background after the latest one.
+    render_async(view)
+    view |> element("#serial-batch-OLDER-BATCH") |> render_click()
+    assert has_element?(view, "#selected-serial-batch", "OLDER-BATCH")
+    assert has_element?(view, "#manufacturer-serials")
   end
 
   test "serials page shows one full-width empty state when a product has no batches", %{
@@ -484,6 +500,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     conn = log_in_user(conn, user)
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/serials")
+    await_gs1(view)
 
     assert has_element?(view, "#manufacturer-serial-batches-empty #serial-batches-empty")
     refute has_element?(view, "#empty-generate-serials")
@@ -1071,7 +1088,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     conn = log_in_user(conn, user)
 
     {:ok, serials, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/serials")
+    await_gs1(serials)
     # Batches and serials come from the GS1 member API (stubbed here).
+    refute has_element?(serials, "#manufacturer-serials-loading")
     assert has_element?(serials, "#serial-batch-#{batch.batch_no}", "3")
     assert has_element?(serials, "#primary-serial-batch-details")
     assert has_element?(serials, "#primary-serial-gtin", product.gtin)
@@ -1107,8 +1126,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
            )
 
     assert has_element?(serials, "#export-batch-serials")
-    assert has_element?(serials, "#batch-shipper-ssccs", "Shipper SSCCs")
-    assert has_element?(serials, "#batch-shippers-empty", "No shippers yet")
+    refute has_element?(serials, "#batch-shipper-ssccs")
 
     assert has_element?(
              serials,
@@ -1198,6 +1216,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     {:ok, detailed, _html} =
       live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}")
 
+    await_gs1(detailed)
+
     assert has_element?(detailed, "#primary-serial-packs-per-shipper", "3")
 
     assert has_element?(serials, "#open-print-labels", "Print serial labels")
@@ -1223,13 +1243,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
         ~p"/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}&view=serials&return_to=/manufacturer/products"
       )
 
+    await_gs1(view)
+
     assert has_element?(view, "#view-serials-back[href*='batch=#{batch.batch_no}']")
     assert has_element?(view, "#view-serials-count", "3")
     assert has_element?(view, "#manufacturer-serial-0002", "0002")
     refute has_element?(view, "#manufacturer-serial-0002", "(01)")
     assert has_element?(view, "#manufacturer-serial-0002", batch.batch_no)
 
-    view |> form("#manufacturer-serial-search", search: "nope") |> render_change()
+    view |> form("#manufacturer-serial-search-form", search: "nope") |> render_change()
     assert has_element?(view, "#view-serials-empty")
 
     csv =
@@ -1381,15 +1403,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     {:ok, lv, _html} =
       live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}")
 
+    await_gs1(lv)
+
     assert has_element?(lv, "#batch-shipper-#{shipper.id}")
     assert has_element?(lv, "#batch-shipper-serials-#{shipper.id}")
-    refute has_element?(lv, "#batch-shippers-empty")
-
-    assert has_element?(
-             lv,
-             "#batch-shipper-download-#{shipper.id}[href='/manufacturer/sscc/#{shipper.id}/export']",
-             "Download CSV"
-           )
+    assert has_element?(lv, "#batch-shipper-ssccs", "Shipper SSCCs")
 
     assert has_element?(
              lv,
@@ -1433,6 +1451,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     {:ok, lv, _html} =
       live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}")
+
+    await_gs1(lv)
 
     assert has_element?(lv, "#batch-fully-packed")
     refute has_element?(lv, "#prepare-batch-shippers")
@@ -1545,7 +1565,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       )
 
     assert {:ok, _updated} = ThamaniDawa.Manufacturing.Operations.allocate_identifiers(op.id)
-    render_async(serials_lv)
+    await_gs1(serials_lv)
 
     assert has_element?(serials_lv, "#selected-serial-batch", "LOT-2026-GEN")
     refute has_element?(serials_lv, "#serial-allocation-pending")
@@ -1611,7 +1631,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     ThamaniDawa.GS1.MemberApiStub.fail_next(:unavailable)
     assert {:ok, _result} = ThamaniDawa.Manufacturing.Operations.allocate_identifiers(op.id)
-    render_async(serials_lv)
+    await_gs1(serials_lv)
 
     if has_element?(serials_lv, "#reconcile-serial-allocation") do
       assert has_element?(
@@ -1680,7 +1700,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     ThamaniDawa.GS1.MemberApiStub.fail_next({:invalid, "GTIN is not registered"})
 
     assert {:ok, _failed} = ThamaniDawa.Manufacturing.Operations.allocate_identifiers(op.id)
-    render_async(serials_lv)
+    await_gs1(serials_lv)
 
     assert has_element?(
              serials_lv,

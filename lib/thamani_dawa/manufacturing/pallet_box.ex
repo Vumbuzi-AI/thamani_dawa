@@ -41,7 +41,6 @@ defmodule ThamaniDawa.Manufacturing.PalletBox do
     |> unique_constraint([:mobile_user_id],
       name: :manufacturer_pallet_boxes_one_draft_per_mobile_user
     )
-    |> unique_constraint([:user_id], name: :manufacturer_pallet_boxes_one_draft_per_user)
     |> unique_constraint(:idempotency_key, name: :manufacturer_pallet_boxes_idempotency_key_index)
   end
 end

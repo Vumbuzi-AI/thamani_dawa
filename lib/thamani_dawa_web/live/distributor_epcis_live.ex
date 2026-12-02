@@ -3,6 +3,8 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
 
   import ThamaniDawaWeb.EpcisReporting, only: [epcis_body: 1]
 
+  alias ThamaniDawaWeb.EpcisReporting
+
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Epcis.Client
   alias ThamaniDawa.Epcis.Outbox
@@ -11,6 +13,22 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
   alias ThamaniDawaWeb.LiveAuthorization
+
+  def handle_params(_params, url, socket) do
+    socket =
+      case URI.parse(url).path do
+        "/distributor/epcis" ->
+          assign(socket, epcis_portal: :distributor, epcis_path: ~p"/distributor/epcis")
+
+        "/org/epcis" ->
+          assign(socket, epcis_portal: :organization, epcis_path: ~p"/org/epcis")
+
+        _path ->
+          socket
+      end
+
+    {:noreply, socket}
+  end
 
   def mount(_params, _session, socket) do
     epcis_portal =
@@ -37,9 +55,10 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     {:noreply, reload(socket)}
   end
 
-  def handle_event("filter_status", %{"status" => status}, socket)
-      when status in ["all", "pending", "warning", "rejected", "dead", "accepted"] do
-    {:noreply, socket |> assign(:selected_status, status) |> reload()}
+  def handle_event("filter_status", %{"status" => status}, socket) do
+    if EpcisReporting.status_group?(status),
+      do: {:noreply, socket |> assign(:selected_status, status) |> reload()},
+      else: {:noreply, socket}
   end
 
   def handle_event("filter_status", _params, socket), do: {:noreply, socket}
@@ -346,11 +365,12 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     counts = Outbox.count_by_status(organization_id)
 
     counts
-    |> Map.take(["pending", "accepted", "warning", "rejected", "dead"])
+    |> Map.take(["pending", "blocked", "accepted", "warning", "rejected", "dead"])
     |> then(
       &Map.merge(
         %{
           "pending" => 0,
+          "blocked" => 0,
           "accepted" => 0,
           "warning" => 0,
           "rejected" => 0,
@@ -361,8 +381,8 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     )
   end
 
-  defp filter_events(events, "all"), do: events
-  defp filter_events(events, status), do: Enum.filter(events, &(&1.status == status))
+  defp filter_events(events, group),
+    do: Enum.filter(events, &EpcisReporting.in_status_group?(&1.status, group))
 
   defp short_id(event_id), do: String.slice(event_id, -8, 8)
 

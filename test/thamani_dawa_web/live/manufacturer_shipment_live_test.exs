@@ -472,21 +472,17 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
         "PO-INCOMING"
       )
 
-    {:ok, view, _html} = live(log_in_user(conn, receiver), ~p"/distributor/receiving")
+    {:ok, view, _html} =
+      live(log_in_user(conn, receiver), ~p"/distributor/receiving?tab=incoming")
 
-    assert has_element?(view, "#incoming-manufacturer-shipments")
-    assert has_element?(view, "#incoming-shipment-count", "Incoming: 0")
-    refute has_element?(view, "#incoming-shipment-#{shipment.id}")
+    assert has_element?(view, "#incoming-empty")
+    refute has_element?(view, "#incoming-#{shipment.id}")
 
     {:ok, _approved} =
       Manufacturing.approve_shipment(organization.id, manufacturer, shipment.id)
 
-    assert has_element?(view, "#incoming-shipment-#{shipment.id}")
-    assert has_element?(view, "#incoming-shipment-count", "Incoming: 1")
-
-    view |> element("#refresh-incoming") |> render_click()
-
-    assert has_element?(view, "#incoming-shipment-#{shipment.id}", shipment.reference)
+    assert has_element?(view, "#incoming-#{shipment.id}", shipment.reference)
+    assert has_element?(view, "#tab-incoming", "1")
 
     {:ok, receipt_view, _html} =
       view
@@ -494,7 +490,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
       |> render_click()
       |> follow_redirect(
         log_in_user(conn, receiver),
-        ~p"/distributor/receiving/#{receipt_id(organization.id, shipment.id)}?return_to=%2Fdistributor%2Freceiving"
+        ~p"/distributor/receiving/#{receipt_id(organization.id, shipment.id)}"
       )
 
     assert has_element?(receipt_view, "#goods-receipt-items", "LOT-A")

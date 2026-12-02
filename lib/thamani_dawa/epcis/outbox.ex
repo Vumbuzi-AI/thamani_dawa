@@ -134,7 +134,13 @@ defmodule ThamaniDawa.Epcis.Outbox do
           select: %{id: b.id, identifier: b.batch_no}
       )
 
-    dependencies_for_sources(event, "commissioning", "manufacturer_batch", batches, "batch")
+    dependencies_for_sources(event, "commissioning", "manufacturer_batch", batches, "batch") ++
+      uncommissioned_serials(
+        event,
+        from(s in ThamaniDawa.Manufacturing.Serial,
+          where: s.manufacturer_shipper_sscc_id == ^event.source_id
+        )
+      )
   end
 
   def unsatisfied_dependencies(
@@ -158,9 +164,9 @@ defmodule ThamaniDawa.Epcis.Outbox do
   end
 
   def unsatisfied_dependencies(
-        %OutboxEvent{event_type: "damaged", source_type: "manufacturer_serial_declaration"} =
-          event
-      ) do
+        %OutboxEvent{event_type: type, source_type: "manufacturer_serial_declaration"} = event
+      )
+      when type in ["damaged", "decommissioning"] do
     case Repo.get_by(ThamaniDawa.Manufacturing.SerialDeclaration,
            id: event.source_id,
            organization_id: event.organization_id
@@ -181,7 +187,8 @@ defmodule ThamaniDawa.Epcis.Outbox do
             batch -> [%{id: batch.id, identifier: batch.batch_no}]
           end
 
-        dependencies_for_sources(event, "commissioning", "manufacturer_batch", sources, "batch")
+        dependencies_for_sources(event, "commissioning", "manufacturer_batch", sources, "batch") ++
+          declaration_uncommissioned(event, declaration)
     end
   end
 
@@ -272,6 +279,41 @@ defmodule ThamaniDawa.Epcis.Outbox do
 
   @doc "Whether a manufacturer aggregation event may be submitted to TrackIQ."
   def dependencies_satisfied?(event), do: unsatisfied_dependencies(event) == []
+
+  defp declaration_uncommissioned(%OutboxEvent{event_type: "damaged"} = event, declaration) do
+    uncommissioned_serials(
+      event,
+      from(s in ThamaniDawa.Manufacturing.Serial,
+        where: s.manufacturer_serial_declaration_id == ^declaration.id
+      )
+    )
+  end
+
+  defp declaration_uncommissioned(_event, _declaration), do: []
+
+  defp uncommissioned_serials(event, query) do
+    pending =
+      Repo.aggregate(
+        from(s in query,
+          where: s.organization_id == ^event.organization_id and is_nil(s.commissioned_at)
+        ),
+        :count
+      )
+
+    if pending == 0 do
+      []
+    else
+      [
+        %{
+          event_type: "commissioning",
+          event_id: nil,
+          source_label: "serials",
+          source_identifier: "#{pending} not yet commissioned",
+          status: "missing"
+        }
+      ]
+    end
+  end
 
   defp manufacturer_batch_ids_for_shipper(shipper_id) do
     serial_ids =

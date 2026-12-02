@@ -59,6 +59,25 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLiveTest do
     refute has_element?(view, "#discard-epcis-event-#{rejected.id}")
   end
 
+  test "status tabs filter each batch's events", %{conn: conn} do
+    organization = manufacturer_organization_fixture()
+    user = manufacturer_user_fixture(%{organization_id: organization.id})
+    {_product, batch, pending} = batch_event_fixture(organization, "pending")
+    rejected = insert_event(organization.id, "rejected", batch.id)
+
+    conn = conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/epcis")
+
+    view |> element("#epcis-status-tab-attention") |> render_click()
+
+    assert has_element?(view, "#epcis-status-tab-attention.is-active")
+    assert has_element?(view, "#epcis-batch-#{batch.id}-event-#{rejected.id}")
+    refute has_element?(view, "#epcis-batch-#{batch.id}-event-#{pending.id}")
+
+    view |> element("#epcis-status-tab-sent") |> render_click()
+    refute has_element?(view, "#epcis-batch-#{batch.id}")
+  end
+
   test "batch sending enqueues one forced batch-scoped job after confirmation", %{conn: conn} do
     organization = manufacturer_organization_fixture()
     user = manufacturer_user_fixture(%{organization_id: organization.id})

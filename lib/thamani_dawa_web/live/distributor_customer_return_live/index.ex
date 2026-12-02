@@ -100,7 +100,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     |> assign(:form, nil)
     |> assign(:detail_id, nil)
     |> assign(:customer_return, customer_return)
-    |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/distributor/customer-returns"))
+    |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/distributor/returns"))
   end
 
   defp apply_action(socket, :index, _params) do
@@ -111,7 +111,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   end
 
   def handle_event("search_returns", %{"search" => search}, socket) do
-    {:noreply, push_patch(socket, to: list_path(socket.assigns.cr_status, search), replace: true)}
+    {:noreply, push_navigate(socket, to: list_path(socket.assigns.cr_status, search))}
   end
 
   def handle_event("validate", %{"customer_return" => attrs}, socket) do
@@ -439,7 +439,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
           |> load_returns()
 
         if socket.assigns.live_action == :show do
-          {:noreply, push_navigate(socket, to: ~p"/distributor/customer-returns")}
+          {:noreply, push_navigate(socket, to: ~p"/distributor/returns")}
         else
           {:noreply, socket}
         end
@@ -452,12 +452,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     end
   end
 
-  defp list_path("", ""), do: ~p"/distributor/customer-returns"
-
-  defp list_path(status, search) do
-    query = Map.reject(%{status: status, search: search}, fn {_key, value} -> value == "" end)
-    ~p"/distributor/customer-returns?#{query}"
-  end
+  defp list_path(_status, _search), do: ~p"/distributor/returns?direction=customer"
 
   defp matches_return?(customer_return, query) do
     shipment = customer_return.shipment
@@ -545,7 +540,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
          socket
          |> put_flash(:info, "Draft return started.")
          |> assign(:customers, Customers.list_customers(scope.organization_id))
-         |> push_navigate(to: ~p"/distributor/customer-returns/#{customer_return.id}")}
+         |> push_navigate(to: ~p"/distributor/returns/customer/#{customer_return.id}")}
 
       {:error, %Ecto.Changeset{data: %ThamaniDawa.Customers.Customer{}} = changeset} ->
         {:noreply,
@@ -873,8 +868,8 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   defp open_return(customer_return) do
     JS.navigate(
       ThamaniDawaWeb.ReturnTo.with_query(
-        ~p"/distributor/customer-returns/#{customer_return.id}",
-        ~p"/distributor/customer-returns"
+        ~p"/distributor/returns/customer/#{customer_return.id}",
+        ~p"/distributor/returns"
       )
     )
   end
@@ -1206,7 +1201,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
       table_search={@live_action != :show}
       flash={@flash}
       current_scope={@current_scope}
-      current_path="/distributor/customer-returns"
+      current_path="/distributor/returns"
     >
       <%= if @live_action == :show do %>
         <div class="td-recipe td-detail-page" id="customer-return-page">
@@ -1246,7 +1241,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
                     navigate={
                       ThamaniDawaWeb.ReturnTo.with_query(
                         ~p"/distributor/shipments/#{@customer_return.shipment.id}",
-                        "/distributor/customer-returns/#{@customer_return.id}"
+                        "/distributor/returns/#{@customer_return.id}"
                       )
                     }
                   >
@@ -1287,7 +1282,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
                 id="new-customer-return"
                 variant="primary"
                 glyph="plus"
-                patch={~p"/distributor/customer-returns/new"}
+                patch={~p"/distributor/returns/customer/new"}
                 label="New customer return"
               />
             </:actions>
@@ -1298,7 +1293,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
           :if={@live_action == :new}
           id="customer-return-modal"
           show
-          on_cancel={JS.patch(~p"/distributor/customer-returns")}
+          on_cancel={JS.patch(~p"/distributor/returns")}
           title="New customer return"
           subtitle="Pick the customer and, if you can, the shipment it came from."
         >
@@ -1513,10 +1508,21 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               field={@form[:reason]}
               type="select"
               label="Reason"
-              options={Enum.map(CustomerReturn.reasons(), &{Phoenix.Naming.humanize(&1), &1})}
+              options={[
+                {"Other — describe in notes", :other},
+                {"Damaged", :damaged},
+                {"Wrong item", :wrong_item},
+                {"Overstock", :overstock}
+              ]}
               prompt="Choose a reason"
             />
-            <.input field={@form[:notes]} type="textarea" label="Notes" rows="3" />
+            <.input
+              field={@form[:notes]}
+              type="textarea"
+              label="Notes"
+              rows="3"
+              placeholder="Add details, especially when the reason is Other"
+            />
             <p
               :if={@return_source == "shipment" and is_nil(@selected_shipment)}
               id="return-needs-shipment"
@@ -1541,7 +1547,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               label="All"
               count={length(@returns)}
               active={@cr_status == ""}
-              patch={list_path("", @cr_search)}
+              navigate={list_path("", @cr_search)}
             />
             <.td_tab
               :for={
@@ -1556,7 +1562,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               label={label}
               count={Enum.count(@returns, &(Atom.to_string(&1.status) == status))}
               active={@cr_status == status}
-              patch={list_path(status, @cr_search)}
+              navigate={list_path(status, @cr_search)}
             />
           </nav>
 
@@ -1568,7 +1574,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               placeholder="Search return, customer, site, or order"
             />
           </div>
-           <% query = @cr_search |> String.trim() |> String.downcase()
+          <% query = @cr_search |> String.trim() |> String.downcase()
 
           shown =
             Enum.filter(@returns, fn customer_return ->
@@ -1585,14 +1591,14 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
                 <.td_button
                   id="customer-returns-empty-new"
                   variant="primary"
-                  patch={~p"/distributor/customer-returns/new"}
+                  patch={~p"/distributor/returns/customer/new"}
                   label="New customer return"
                 />
               <% else %>
                 <p class="td-empty-title">No matching returns</p>
 
                 <p class="td-note">Try a different search or status.</p>
-                 <.td_button patch={~p"/distributor/customer-returns"} label="Show all" />
+                <.td_button patch={~p"/distributor/returns"} label="Show all" />
               <% end %>
             </div>
           </div>

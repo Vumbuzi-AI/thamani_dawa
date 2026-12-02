@@ -61,7 +61,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       |> Repo.insert!()
 
     conn = log_in_user(conn, user)
-    {:ok, view, html} = live(conn, ~p"/distributor/customer-returns/new")
+    {:ok, view, html} = live(conn, ~p"/distributor/returns/customer/new")
 
     refute has_element?(view, "#customer-return-site")
     refute html =~ "Choose a warehouse"
@@ -83,9 +83,9 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
              })
              |> render_submit()
 
-    {:ok, list, _html} = live(conn, ~p"/distributor/customer-returns")
-    assert has_element?(list, "#customer-returns", "PO-RETURN-1")
-    assert has_element?(list, "#cr-tab-all")
+    {:ok, list, _html} = live(conn, ~p"/distributor/returns")
+    assert has_element?(list, "#returns-table")
+    assert has_element?(list, "#returns-customer")
 
     {:ok, view, _html} = live(conn, to)
 
@@ -93,8 +93,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
 
     assert has_element?(
              view,
-             "#customer-return-back[href='/distributor/customer-returns']",
-             "Back to Customer returns"
+             "#customer-return-back[href='/distributor/returns']"
            )
 
     assert has_element?(view, "#customer-return-summary", "PO-RETURN-1")
@@ -178,7 +177,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       end
 
     conn = log_in_user(conn, user)
-    {:ok, view, _html} = live(conn, ~p"/distributor/customer-returns/new")
+    {:ok, view, _html} = live(conn, ~p"/distributor/returns/customer/new")
 
     view
     |> form("#shipment-search-form", %{query: "PO-RETURN-2"})
@@ -252,7 +251,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
     {:ok, _received} = CustomerReturns.mark_received(customer_return, user.id)
 
     conn = log_in_user(conn, user)
-    {:ok, view, _html} = live(conn, ~p"/distributor/customer-returns/#{customer_return.id}")
+    {:ok, view, _html} = live(conn, ~p"/distributor/returns/customer/#{customer_return.id}")
 
     assert has_element?(view, "#mark-inspected-needs-conditions")
     assert has_element?(view, "button[disabled]", "Mark inspected")
@@ -278,7 +277,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       |> Enum.find(&(&1.batch_no == "LOT-B"))
       |> CustomerReturns.set_item_condition("damaged")
 
-    {:ok, view, _html} = live(conn, ~p"/distributor/customer-returns/#{customer_return.id}")
+    {:ok, view, _html} = live(conn, ~p"/distributor/returns/customer/#{customer_return.id}")
     refute has_element?(view, "#mark-inspected-needs-conditions")
     refute has_element?(view, "button[disabled]", "Mark inspected")
 
@@ -300,7 +299,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       })
 
     conn = log_in_user(conn, user)
-    {:ok, view, _html} = live(conn, ~p"/distributor/customer-returns/new")
+    {:ok, view, _html} = live(conn, ~p"/distributor/returns/customer/new")
 
     refute has_element?(view, "#return-customer-name")
 
@@ -330,7 +329,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
     user = distributor_user_fixture(%{organization_id: org.id, site_id: warehouse.id})
 
     conn = log_in_user(conn, user)
-    {:ok, view, _html} = live(conn, ~p"/distributor/customer-returns/new")
+    {:ok, view, _html} = live(conn, ~p"/distributor/returns/customer/new")
 
     view |> element("#return-source-customer") |> render_click()
 
@@ -356,7 +355,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
     user = distributor_user_fixture(%{organization_id: org.id, site_id: warehouse.id})
 
     conn = log_in_user(conn, user)
-    {:ok, view, _html} = live(conn, ~p"/distributor/customer-returns/new")
+    {:ok, view, _html} = live(conn, ~p"/distributor/returns/customer/new")
 
     view |> element("#return-source-customer") |> render_click()
 

@@ -33,6 +33,7 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @callback post_create_shipper_sscc(map()) :: {:ok, String.t()} | {:error, term()}
   @callback post_create_pallet_sscc(map()) :: {:ok, String.t()} | {:error, term()}
   @callback post_sscc_contents(String.t()) :: {:ok, map()} | {:error, term()}
+  @callback post_pallet_shippers(String.t()) :: {:ok, map()} | {:error, term()}
   @callback post_create_serials(map()) :: {:ok, map()} | {:error, term()}
   @callback post_list_products(map()) :: {:ok, [map()]} | {:error, term()}
   @callback post_get_company_prefixes(map()) :: {:ok, [String.t()]} | {:error, term()}
@@ -71,6 +72,11 @@ defmodule ThamaniDawa.GS1.MemberApi do
   """
   def create_pallet_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
     dispatch(:post_create_pallet_sscc, [params], opts)
+  end
+
+  @doc "The shipper SSCCs GS1 Kenya holds on pallet `sscc`. Only the pallet's owner can read it."
+  def pallet_shippers(sscc, opts \\ []) when is_binary(sscc) and is_list(opts) do
+    dispatch(:post_pallet_shippers, [sscc], opts)
   end
 
   @doc "Products, batches, and serials packed in `sscc`."
@@ -329,6 +335,12 @@ defmodule ThamaniDawa.GS1.MemberApi do
     |> decode_contents_response()
   end
 
+  def post_pallet_shippers(sscc, opts \\ []) when is_binary(sscc) and is_list(opts) do
+    %{"sscc" => sscc}
+    |> post("/get_pallet_shippers", opts)
+    |> decode_contents_response()
+  end
+
   def post_create_serials(params, opts \\ []) when is_map(params) and is_list(opts) do
     opts = create_opts(params, opts)
 
@@ -385,7 +397,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
     do: {:error, auth_error(status, body)}
 
   # 400 bad request; 402 plan/allocation exhausted; 404 GLN not found;
-  # 422 serials missing, already packed, or mixed batches.
+  # 422 serials missing or already packed. (GS1 now accepts mixed
+  # GTIN/batch shippers and flags them with `mixed_contents`.)
   def decode_create_response({:ok, status, %{"result" => message}})
       when status in [400, 402, 404, 422] and is_binary(message),
       do: {:error, {:invalid, message}}
@@ -688,6 +701,17 @@ defmodule ThamaniDawa.GS1.MemberApi do
   # `/activate` path itself, so it's requested against the host the
   # configured base URL points at, dropping whatever path (`/activate`) is
   # configured onto it.
+  @doc """
+  A page on the GS1 Kenya member portal, such as `"/company/invoices"`, on
+  the same host the member API uses. Nil when the API isn't configured.
+  """
+  def portal_url(path) when is_binary(path) do
+    case config() |> Keyword.get(:base_url) |> normalize_base() do
+      base when is_binary(base) -> origin(base) <> path
+      _ -> nil
+    end
+  end
+
   defp origin(base_url) do
     uri = URI.parse(base_url)
     URI.to_string(%{uri | path: nil, query: nil, fragment: nil})

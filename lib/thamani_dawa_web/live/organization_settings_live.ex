@@ -3,11 +3,13 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Grp
+  alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.OrganizationGs1Prefix
   alias ThamaniDawaWeb.IntegrationKeys
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.Portals
+  alias ThamaniDawaWeb.SerialisationBalance
 
   def mount(_params, _session, socket) do
     org_id = socket.assigns.current_scope.organization_id
@@ -31,6 +33,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign(:gln_check, :idle)
      |> assign(:gln_check_value, nil)
      |> assign(:syncing_prefixes?, false)
+     |> assign(:balance, nil)
      |> IntegrationKeys.assign_defaults()
      |> assign(
        :form,
@@ -39,10 +42,101 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign_gs1_prefixes()}
   end
 
-  def handle_params(params, _url, socket) do
-    tab = if params["tab"] == "integrations", do: :integrations, else: :general
+  def handle_params(params, url, socket) do
+    socket = assign_portal_from_url(socket, URI.parse(url).path)
+
+    tab =
+      case params["tab"] do
+        "integrations" -> :integrations
+        "billing" -> :billing
+        _ -> :general
+      end
+
+    socket =
+      if tab == :billing and is_nil(socket.assigns[:balance]),
+        do: SerialisationBalance.load_async(socket),
+        else: socket
+
     {:noreply, assign(socket, :tab, tab)}
   end
+
+  attr :balance, :any, required: true
+
+  defp billing_tab(assigns) do
+    assigns =
+      assigns
+      |> assign(:invoices_url, MemberApi.portal_url("/company/invoices"))
+      |> assign(:plan_url, MemberApi.portal_url("/company/api/portal/serialisation_balance"))
+
+    ~H"""
+    <div class="td-pad is-account" id="settings-billing">
+      <section class="td-card">
+        <.td_card_header
+          title="Serialisation balance"
+          subtitle="Read from GS1 Kenya. Plans and invoices are managed on the GS1 Kenya portal."
+        />
+        <div class="td-card-body">
+          <%= case @balance do %>
+            <% nil -> %>
+              <p id="billing-loading" class="td-note" role="status">Loading your balance…</p>
+            <% {:error, reason} -> %>
+              <p id="billing-error" class="td-note" role="alert">
+                {SerialisationBalance.error_message(reason)}
+              </p>
+            <% {:ok, balance} -> %>
+              <div class="td-kv-grid is-4" id="billing-balance">
+                <.td_key_value label="Plan" value={SerialisationBalance.plan_label(balance.plan)} />
+                <.td_key_value
+                  label="Status"
+                  value={SerialisationBalance.status_label(balance.status)}
+                />
+                <.td_key_value
+                  :if={balance.plan == "prepay"}
+                  label="Serials left"
+                  value={SerialisationBalance.format(balance.remaining)}
+                />
+                <.td_key_value
+                  label="Generated"
+                  value={SerialisationBalance.format(balance.generated)}
+                />
+              </div>
+          <% end %>
+          <div class="td-actions">
+            <.td_button id="billing-refresh" label="Refresh" phx-click="refresh_balance" />
+            <.td_button
+              :if={@invoices_url}
+              id="billing-invoices"
+              label="Invoices"
+              glyph="arrow-up-right"
+              href={@invoices_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            />
+            <.td_button
+              :if={@plan_url}
+              id="billing-plan"
+              variant="primary"
+              label="Balance and plan"
+              glyph="arrow-up-right"
+              href={@plan_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            />
+          </div>
+          <p class="td-note">You need to be signed in to the GS1 Kenya portal to open these.</p>
+        </div>
+      </section>
+    </div>
+    """
+  end
+
+  defp assign_portal_from_url(socket, "/distributor/settings" = path),
+    do: assign(socket, portal: :distributor, current_path: path)
+
+  defp assign_portal_from_url(socket, "/manufacturer/settings" = path),
+    do: assign(socket, portal: :manufacturer, current_path: path)
+
+  defp assign_portal_from_url(socket, _path), do: socket
 
   defp resolve_portal(scope) do
     cond do
@@ -56,6 +150,9 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
         :distributor
     end
   end
+
+  def handle_event("refresh_balance", _params, socket),
+    do: {:noreply, socket |> assign(:balance, nil) |> SerialisationBalance.load_async()}
 
   def handle_event("validate", %{"organization" => params} = raw_params, socket) do
     changeset =
@@ -86,6 +183,26 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset, as: :organization))}
+    end
+  end
+
+  def handle_event("set_manufacturer_epcis_mode", %{"mode" => mode}, socket)
+      when mode in ["automatic", "manual"] and socket.assigns.portal == :manufacturer do
+    case Organizations.update_manufacturer_epcis_mode(socket.assigns.organization, mode) do
+      {:ok, organization} ->
+        {:noreply,
+         socket
+         |> assign(:organization, organization)
+         |> put_flash(
+           :info,
+           if(mode == "automatic",
+             do: "Track & trace events will now be sent as each step happens.",
+             else: "Track & trace events will now be sent when a batch is completed."
+           )
+         )}
+
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "Couldn't change how events are reported.")}
     end
   end
 
@@ -143,6 +260,9 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
   def handle_event(event, params, socket),
     do: IntegrationKeys.handle_event(event, params, socket)
+
+  def handle_async(:serialisation_balance, result, socket),
+    do: {:noreply, SerialisationBalance.assign_result(socket, result)}
 
   def handle_async(name, result, socket) when name in [:gs1_key_check, :tnt_key_check],
     do: IntegrationKeys.handle_async(name, result, socket)
@@ -402,7 +522,15 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               active={@tab == :integrations}
               patch={@current_path <> "?tab=integrations"}
             />
+            <.td_tab
+              :if={@portal in [:distributor, :manufacturer]}
+              id="settings-tab-billing"
+              label="Billing"
+              active={@tab == :billing}
+              patch={@current_path <> "?tab=billing"}
+            />
           </nav>
+          <.billing_tab :if={@tab == :billing} balance={@balance} />
           <div class="td-pad is-account">
             <.form
               :if={@tab == :general}
@@ -561,6 +689,42 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               editing_key_tier={@editing_key_tier}
               tnt_check={@tnt_check}
             />
+
+            <section
+              :if={@tab == :integrations and @portal == :manufacturer}
+              id="manufacturer-epcis-mode-settings"
+              class="td-card"
+            >
+              <.td_card_header
+                title="When events are reported"
+                subtitle={
+                  if @organization.manufacturer_epcis_mode == :automatic,
+                    do:
+                      "Commissioning, shipper, pallet and shipping events are sent as each step happens.",
+                    else: "Events are sent once the batch is completed."
+                }
+              />
+              <div class="td-tnt-controls">
+                <.td_segmented>
+                  <.td_segment
+                    id="settings-manufacturer-epcis-mode-automatic"
+                    label="Automatic"
+                    active={@organization.manufacturer_epcis_mode == :automatic}
+                    phx-click="set_manufacturer_epcis_mode"
+                    phx-value-mode="automatic"
+                    aria-pressed={to_string(@organization.manufacturer_epcis_mode == :automatic)}
+                  />
+                  <.td_segment
+                    id="settings-manufacturer-epcis-mode-manual"
+                    label="Manual"
+                    active={@organization.manufacturer_epcis_mode == :manual}
+                    phx-click="set_manufacturer_epcis_mode"
+                    phx-value-mode="manual"
+                    aria-pressed={to_string(@organization.manufacturer_epcis_mode == :manual)}
+                  />
+                </.td_segmented>
+              </div>
+            </section>
 
             <section
               :if={@tab == :integrations and submission_mode_applies?(@portal, @organization)}

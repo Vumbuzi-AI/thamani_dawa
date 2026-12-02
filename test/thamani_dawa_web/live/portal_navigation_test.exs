@@ -135,7 +135,7 @@ defmodule ThamaniDawaWeb.PortalNavigationTest do
 
       assert has_element?(view, "span[id='nav-label-/distributor']")
       refute has_element?(view, "span[id='nav-label-/distributor/billing']")
-      refute has_element?(view, "span[id='nav-label-/distributor/mobile-users']")
+      assert has_element?(view, "span[id='nav-label-/distributor/mobile-users']")
       refute has_element?(view, "span[id='nav-label-/pharmacy']")
     end
   end

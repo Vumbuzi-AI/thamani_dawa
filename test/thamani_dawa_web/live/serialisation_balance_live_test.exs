@@ -2,7 +2,7 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLiveTest do
   use ThamaniDawaWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
-  import ThamaniDawa.DistributorFixtures
+  import ThamaniDawa.DistributorFixtures, only: [warehouse_fixture: 2]
 
   alias ThamaniDawa.AccountsFixtures
   alias ThamaniDawa.GS1.MemberApiStub
@@ -13,14 +13,12 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLiveTest do
 
   defp log_in(conn, user), do: conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
 
-  defp user_for(:distributor), do: distributor_user_fixture(%{roles: [:admin, :distributor]})
-
   defp user_for(:manufacturer) do
     org = OrganizationsFixtures.organization_fixture(%{operating_models: [:manufacturer]})
     AccountsFixtures.staff_fixture(%{organization_id: org.id, roles: [:admin, :manufacturer]})
   end
 
-  for portal <- [:distributor, :manufacturer] do
+  for portal <- [:manufacturer] do
     test "#{portal} sees the GS1 balance and can only change it on GS1 Kenya", %{conn: conn} do
       MemberApiStub.put_balance(
         {:ok,
@@ -48,7 +46,7 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLiveTest do
   end
 
   test "flex shows this cycle's usage", %{conn: conn} do
-    {:ok, view, _html} = live(log_in(conn, user_for(:distributor)), ~p"/distributor/billing")
+    {:ok, view, _html} = live(log_in(conn, user_for(:manufacturer)), ~p"/manufacturer/billing")
     render_async(view)
 
     assert has_element?(view, "#balance-generated", "7")
@@ -58,9 +56,9 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLiveTest do
 
   test "a missing key points to API keys and an outage can be retried", %{conn: conn} do
     MemberApiStub.put_balance({:error, :unconfigured})
-    {:ok, view, _html} = live(log_in(conn, user_for(:distributor)), ~p"/distributor/billing")
+    {:ok, view, _html} = live(log_in(conn, user_for(:manufacturer)), ~p"/manufacturer/billing")
     render_async(view)
-    assert has_element?(view, "#balance-api-keys[href='/distributor/api-keys']")
+    assert has_element?(view, "#balance-api-keys[href='/manufacturer/api-keys']")
     assert has_element?(view, @manage)
 
     MemberApiStub.put_balance({:ok, MemberApiStub.balance()})
@@ -88,12 +86,5 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLiveTest do
     {:ok, view, _html} = live(log_in(conn, user), ~p"/manufacturer")
     refute has_element?(view, link)
     refute has_element?(view, "a.td-nav-item[href='/manufacturer/billing']")
-  end
-
-  test "past invoices stay readable", %{conn: conn} do
-    user = user_for(:distributor)
-    payment = prepay_allowance_fixture(user.organization_id, user, 200)
-    {:ok, view, _html} = live(log_in(conn, user), ~p"/distributor/billing")
-    assert has_element?(view, "#view-invoice-#{payment.id}", payment.invoice_number)
   end
 end

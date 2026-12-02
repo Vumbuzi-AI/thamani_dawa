@@ -166,9 +166,16 @@ defmodule ThamaniDawaWeb.DisposalLive.Index do
     disposals =
       Enum.filter(disposals, fn disposal ->
         query == "" or
-          Enum.any?([disposal.id, disposal.notes, site_name(socket.assigns.sites_by_id, disposal.site_id)], fn value ->
-            value |> to_string() |> String.downcase() |> String.contains?(query)
-          end)
+          Enum.any?(
+            [
+              disposal.id,
+              disposal.notes,
+              site_name(socket.assigns.sites_by_id, disposal.site_id)
+            ],
+            fn value ->
+              value |> to_string() |> String.downcase() |> String.contains?(query)
+            end
+          )
       end)
 
     socket

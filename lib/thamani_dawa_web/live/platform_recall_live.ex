@@ -83,7 +83,13 @@ defmodule ThamaniDawaWeb.PlatformRecallLive do
            socket
            |> put_flash(:info, "Recall issued and cascaded across the network.")
            |> assign(:trace, Recalls.trace(socket.assigns.gtin, socket.assigns.batch_no))
-           |> assign(:recalls, Recalls.paginate_recalls(socket.assigns.recall_search, socket.assigns.recalls.page_number))}
+           |> assign(
+             :recalls,
+             Recalls.paginate_recalls(
+               socket.assigns.recall_search,
+               socket.assigns.recalls.page_number
+             )
+           )}
 
         {:error, _reason} ->
           {:noreply, put_flash(socket, :error, "Recall failed — no batches were changed.")}
@@ -239,7 +245,11 @@ defmodule ThamaniDawaWeb.PlatformRecallLive do
               {ThamaniDawaWeb.TimeFormat.datetime(recall.inserted_at)}
             </:col>
             <:empty_state>
-              <p>{if @recall_search == "", do: "No recalls issued yet.", else: "No recalls match this search."}</p>
+              <p>
+                {if @recall_search == "",
+                  do: "No recalls issued yet.",
+                  else: "No recalls match this search."}
+              </p>
             </:empty_state>
           </.table>
           <.td_pagination page={@recalls} path={recall_path(@recall_search)} patch noun="recalls" />

@@ -997,6 +997,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
             field={@form[:order_number]}
             id="serial-generation-order-number"
             label="Order number"
+            optional
             placeholder="e.g. PO-2026-0142"
             autocomplete="off"
           />
@@ -1014,6 +1015,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
               notify={{__MODULE__, @id}}
               readonly_selected
               required={false}
+              optional={not create_shippers?(@form.params)}
               hint=""
             />
             <span

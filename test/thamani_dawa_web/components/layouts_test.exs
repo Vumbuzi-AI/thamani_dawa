@@ -249,7 +249,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
       {:ok, lv, _html} = live(log_in_user(conn, staff), ~p"/distributor")
 
       for path <- ~w(/distributor/billing /distributor/mobile-users
-                     /distributor/settings /distributor/epcis /org/sites) do
+                     /distributor/settings /org/sites) do
         refute has_element?(lv, "a.td-nav-item[href='#{path}']")
       end
 

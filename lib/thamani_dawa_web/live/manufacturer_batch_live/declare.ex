@@ -330,11 +330,11 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Declare do
           phx-submit="confirm"
         >
           <div class="td-stack">
-            <.input
+            <.td_textarea
               field={@form[:note]}
-              type="textarea"
-              label="Add a note (optional)"
-              rows={3}
+              label="Add a note"
+              optional
+              rows="3"
               placeholder="Why are these serials being declared?"
               disabled={completed_batch?(@batch)}
             />

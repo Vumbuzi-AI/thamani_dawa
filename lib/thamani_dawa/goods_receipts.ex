@@ -8,6 +8,7 @@ defmodule ThamaniDawa.GoodsReceipts do
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Batches.LogisticUnit
+  alias ThamaniDawa.Batches.StockSerial
   alias ThamaniDawa.BusinessDate
   alias ThamaniDawa.GoodsReceipts.Attachment
   alias ThamaniDawa.GoodsReceipts.Consignment
@@ -15,6 +16,7 @@ defmodule ThamaniDawa.GoodsReceipts do
   alias ThamaniDawa.GoodsReceipts.ReceivingDiscrepancy
   alias ThamaniDawa.GoodsReceipts.ReceivingDraft
   alias ThamaniDawa.GoodsReceipts.ReceivingDraftAttachment
+  alias ThamaniDawa.GoodsReceipts.SsccContents
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Shipment
   alias ThamaniDawa.Organizations.Organization
@@ -184,7 +186,54 @@ defmodule ThamaniDawa.GoodsReceipts do
           ]
       )
 
-    with_consignment_lines(receipt)
+    receipt
+    |> with_consignment_lines()
+    |> with_unit_lines()
+  end
+
+  defp with_unit_lines(%GoodsReceipt{} = receipt) do
+    units =
+      Repo.all(
+        from u in LogisticUnit,
+          where:
+            u.organization_id == ^receipt.organization_id and u.goods_receipt_id == ^receipt.id,
+          order_by: [asc: u.id]
+      )
+
+    serials =
+      Repo.all(
+        from s in StockSerial,
+          where: s.logistic_unit_id in ^Enum.map(units, & &1.id),
+          order_by: [asc: s.id],
+          select: {s.logistic_unit_id, s.batch_id, s.serial}
+      )
+
+    batches =
+      Repo.all(
+        from b in Batch,
+          where: b.id in ^(serials |> Enum.map(&elem(&1, 1)) |> Enum.uniq()),
+          preload: [:site, :supplier, :product]
+      )
+      |> Map.new(&{&1.id, &1})
+
+    items =
+      for unit <- units,
+          {batch_id, unit_serials} <-
+            serials
+            |> Enum.filter(&(elem(&1, 0) == unit.id))
+            |> Enum.group_by(&elem(&1, 1), &elem(&1, 2)),
+          batch = Map.get(batches, batch_id),
+          batch != nil do
+        %{
+          batch
+          | quantity: length(unit_serials),
+            serials: unit_serials,
+            sscc: unit.sscc,
+            goods_receipt_id: receipt.id
+        }
+      end
+
+    if items == [], do: receipt, else: %{receipt | items: items}
   end
 
   @doc """
@@ -208,7 +257,13 @@ defmodule ThamaniDawa.GoodsReceipts do
     ensure_consignment_lines_valid(organization_id, shipment, lines)
 
     receipt = insert_consignment_receipt!(scope, shipment)
-    Enum.each(lines, &post_consignment_line!(scope, site, receipt, &1))
+
+    Enum.each(lines, fn line ->
+      batch = post_consignment_line!(scope, site, receipt, line)
+      unit_id = line.sscc && ensure_unit!(organization_id, site, receipt, line.sscc, :case, nil)
+      put_stock_serials!(organization_id, site, receipt, batch, unit_id, line)
+    end)
+
     record_consignment_receipt(receipt, site, shipment)
   end
 
@@ -334,8 +389,8 @@ defmodule ThamaniDawa.GoodsReceipts do
     }
 
     with {:ok, batch} <- Batches.create_batch(scope.organization_id, attrs),
-         {:ok, _batch} <- Batches.receive_batch(batch, scope.user.id) do
-      :ok
+         {:ok, received} <- Batches.receive_batch(batch, scope.user.id) do
+      received
     else
       {:error, changeset} -> Repo.rollback(changeset)
     end
@@ -424,13 +479,379 @@ defmodule ThamaniDawa.GoodsReceipts do
   end
 
   @doc """
+  Receives a scanned pallet or shipper into `site`. `contents` comes from
+  `ThamaniDawa.GoodsReceipts.SsccContents.resolve/2` (resolved before the
+  transaction, so no GS1 call holds a lock) and `origin` from
+  `ThamaniDawa.Distributor.GlnLookup.resolve_party/1`. The scanned unit and
+  its shippers are kept as logistic units under their original SSCCs, every
+  serial gets a `StockSerial` row, and the receiving event is queued. All or
+  nothing. No damage or shortage is recorded: what the SSCC holds is received.
+  """
+  def receive_sscc(%Scope{} = scope, %Site{} = site, contents, origin) when is_map(contents) do
+    with :ok <- Authorization.authorize(scope, :dist_receive),
+         :ok <- ensure_site(scope, site),
+         :ok <- ensure_origin(origin) do
+      fn -> post_sscc!(scope, site, contents, origin) end
+      |> Repo.transaction()
+      |> notify(scope.organization_id)
+    end
+  end
+
+  @doc """
+  Receives stock entered by hand because GS1 Kenya did not know its SSCC.
+  The receipt is flagged `needs_review`. `entry` holds `product_id`,
+  `batch_no`, `expiry_date`, optional `production_date`, `sscc` and
+  `serials`, and `quantity` (taken from the serials when they are given).
+  """
+  def receive_manual(%Scope{} = scope, %Site{} = site, entry, origin) when is_map(entry) do
+    with :ok <- Authorization.authorize(scope, :dist_receive),
+         :ok <- ensure_site(scope, site),
+         :ok <- ensure_origin(origin),
+         {:ok, line} <- manual_line(scope.organization_id, entry) do
+      fn -> post_manual!(scope, site, line, origin) end
+      |> Repo.transaction()
+      |> notify(scope.organization_id)
+    end
+  end
+
+  @doc "Marks a receipt flagged for review as reviewed."
+  def mark_reviewed(%Scope{} = scope, %GoodsReceipt{} = receipt) do
+    with :ok <- Authorization.authorize(scope, :dist_receive),
+         :ok <- same_org(scope, receipt),
+         :ok <- flagged(receipt) do
+      receipt
+      |> Ecto.Changeset.change(
+        needs_review: false,
+        reviewed_at: DateTime.utc_now(:second),
+        reviewed_by_id: scope.user.id
+      )
+      |> Repo.audited_update()
+      |> notify(scope.organization_id)
+    end
+  end
+
+  @doc "Subscribes to receipts posted or reviewed in an organization."
+  def subscribe(organization_id),
+    do: Phoenix.PubSub.subscribe(ThamaniDawa.PubSub, "goods_receipts:#{organization_id}")
+
+  defp notify({:ok, _value} = result, organization_id) do
+    Phoenix.PubSub.broadcast(
+      ThamaniDawa.PubSub,
+      "goods_receipts:#{organization_id}",
+      {:goods_receipt, :changed}
+    )
+
+    result
+  end
+
+  defp notify(result, _organization_id), do: result
+
+  defp same_org(%Scope{organization_id: id}, %GoodsReceipt{organization_id: id}), do: :ok
+  defp same_org(_scope, _receipt), do: {:error, :not_found}
+
+  defp flagged(%GoodsReceipt{needs_review: true}), do: :ok
+  defp flagged(_receipt), do: {:error, :not_flagged}
+
+  @doc "Receipts for the distributor list, newest first. `tab` is :all or :review."
+  def list_distributor_receipts(organization_id, tab \\ :all) do
+    organization_id |> distributor_receipts_query(tab) |> Repo.all()
+  end
+
+  @doc "One page of `list_distributor_receipts/2`."
+  def paginate_distributor_receipts(organization_id, tab, page) do
+    organization_id |> distributor_receipts_query(tab) |> Repo.paginate(page: page, page_size: 10)
+  end
+
+  defp distributor_receipts_query(organization_id, tab) do
+    query =
+      from receipt in GoodsReceipt,
+        where: receipt.organization_id == ^organization_id,
+        order_by: [desc: receipt.received_at, desc: receipt.id],
+        preload: [:received_by, :discrepancies, items: [:product, :site]]
+
+    if tab == :review, do: where(query, [r], r.needs_review), else: query
+  end
+
+  def count_distributor_receipts(organization_id) do
+    Repo.aggregate(from(r in GoodsReceipt, where: r.organization_id == ^organization_id), :count)
+  end
+
+  def count_receipts_to_review(organization_id) do
+    Repo.aggregate(
+      from(r in GoodsReceipt, where: r.organization_id == ^organization_id and r.needs_review),
+      :count
+    )
+  end
+
+  defp ensure_site(%Scope{organization_id: id}, %Site{organization_id: id}), do: :ok
+  defp ensure_site(_scope, _site), do: {:error, :not_found}
+
+  defp ensure_origin(%{gln: gln}) when is_binary(gln) and gln != "", do: :ok
+  defp ensure_origin(_origin), do: {:error, :origin_required}
+
+  defp post_sscc!(%Scope{organization_id: organization_id} = scope, site, contents, origin) do
+    ssccs = [contents.sscc | Enum.map(contents.cases, & &1.sscc)]
+    lines = SsccContents.all_lines(contents)
+
+    if lines == [], do: Repo.rollback(:empty_delivery)
+    ensure_not_received!(organization_id, ssccs, lines)
+    ensure_not_expired!(lines)
+
+    top_kind = if contents.kind == :pallet, do: :pallet, else: :case
+    receipt = insert_receipt!(scope, origin, false, %{sscc: contents.sscc, sscc_kind: top_kind})
+    top_id = ensure_unit!(organization_id, site, receipt, contents.sscc, top_kind, nil)
+
+    Enum.each(contents.lines, &post_line!(scope, site, receipt, top_id, &1, contents.sscc))
+
+    Enum.each(contents.cases, fn %{sscc: sscc, lines: case_lines} ->
+      case_id = ensure_unit!(organization_id, site, receipt, sscc, :case, top_id)
+      Enum.each(case_lines, &post_line!(scope, site, receipt, case_id, &1, sscc))
+    end)
+
+    record_receipt_event!(receipt, site, [contents.sscc])
+  end
+
+  defp post_manual!(%Scope{organization_id: organization_id} = scope, site, line, origin) do
+    ssccs = Enum.reject([line.sscc], &is_nil/1)
+    ensure_not_received!(organization_id, ssccs, [line])
+    ensure_not_expired!([line])
+
+    receipt =
+      insert_receipt!(scope, origin, true, %{sscc: line.sscc, sscc_kind: line.sscc && :case})
+
+    unit_id = line.sscc && ensure_unit!(organization_id, site, receipt, line.sscc, :case, nil)
+
+    post_line!(scope, site, receipt, unit_id, line, line.sscc)
+    record_receipt_event!(receipt, site, ssccs)
+  end
+
+  defp record_receipt_event!(receipt, _site, []), do: preload_receipt(receipt)
+
+  defp record_receipt_event!(receipt, site, ssccs) do
+    case ThamaniDawa.Epcis.record_consignment_receipt(receipt, site, ssccs) do
+      {:ok, _event} -> preload_receipt(receipt)
+      {:error, reason} -> Repo.rollback({:epcis, reason})
+    end
+  end
+
+  defp insert_receipt!(
+         %Scope{organization_id: organization_id} = scope,
+         origin,
+         needs_review,
+         unit
+       ) do
+    %GoodsReceipt{}
+    |> GoodsReceipt.changeset(%{
+      number: next_number!(organization_id),
+      posting_key: Ecto.UUID.generate(),
+      received_at: DateTime.utc_now(:second),
+      received_by_id: scope.user.id
+    })
+    |> Ecto.Changeset.change(%{
+      organization_id: organization_id,
+      needs_review: needs_review,
+      sscc: unit.sscc,
+      sscc_kind: unit.sscc_kind,
+      origin_gln: origin.gln,
+      origin_company: Map.get(origin, :company),
+      origin_address: Map.get(origin, :address),
+      origin_po_box: Map.get(origin, :po_box),
+      origin_site_id: own_site_id(organization_id, Map.get(origin, :site_id))
+    })
+    |> Repo.audited_insert!()
+  end
+
+  defp own_site_id(_organization_id, nil), do: nil
+
+  defp own_site_id(organization_id, site_id) do
+    if Repo.exists?(
+         from s in Site, where: s.id == ^site_id and s.organization_id == ^organization_id
+       ),
+       do: site_id
+  end
+
+  @doc """
+  True when the scanned unit, one of its shippers, or a serial in it is
+  already received into `organization_id`, so receiving it would be refused.
+  """
+  def already_received?(organization_id, %{sscc: sscc, cases: cases} = contents) do
+    ssccs = [sscc | Enum.map(cases, & &1.sscc)]
+    received?(organization_id, ssccs, SsccContents.all_lines(contents))
+  end
+
+  defp ensure_not_received!(organization_id, ssccs, lines) do
+    if received?(organization_id, ssccs, lines), do: Repo.rollback(:already_received)
+  end
+
+  defp received?(organization_id, ssccs, lines) do
+    (ssccs != [] and
+       Repo.exists?(
+         from u in LogisticUnit,
+           where: u.organization_id == ^organization_id and u.sscc in ^ssccs
+       )) or
+      Enum.any?(lines, fn line ->
+        line.serials != [] and
+          Repo.exists?(
+            from s in StockSerial,
+              where:
+                s.organization_id == ^organization_id and s.gtin == ^line.gtin and
+                  s.serial in ^line.serials and s.status in [:in_stock, :reserved]
+          )
+      end)
+  end
+
+  defp ensure_not_expired!(lines) do
+    today = BusinessDate.today()
+
+    if Enum.any?(lines, &(is_nil(&1.expiry_date) or Date.compare(&1.expiry_date, today) != :gt)),
+      do: Repo.rollback(:expired_stock)
+  end
+
+  defp ensure_unit!(organization_id, site, receipt, sscc, kind, parent_id) do
+    {:ok, _} =
+      %LogisticUnit{}
+      |> LogisticUnit.changeset(%{
+        organization_id: organization_id,
+        sscc: sscc,
+        kind: kind,
+        source: :inbound,
+        site_id: site.id,
+        goods_receipt_id: receipt.id,
+        parent_logistic_unit_id: parent_id
+      })
+      |> Repo.insert(on_conflict: :nothing, conflict_target: [:organization_id, :sscc])
+
+    Repo.get_by!(LogisticUnit, organization_id: organization_id, sscc: sscc).id
+  end
+
+  defp post_line!(scope, site, receipt, unit_id, line, sscc) do
+    quantity = if line.serials == [], do: Map.get(line, :quantity, 0), else: length(line.serials)
+    if quantity <= 0, do: Repo.rollback(:empty_delivery)
+
+    posting = %{
+      gtin: line.gtin,
+      batch_no: line.batch_no,
+      production_date: line.production_date,
+      expiry_date: line.expiry_date,
+      quantity: quantity,
+      serials: line.serials,
+      sscc: sscc
+    }
+
+    batch =
+      case Map.get(line, :product_id) do
+        nil -> post_consignment_line!(scope, site, receipt, posting)
+        product_id -> post_product_line!(scope, site, receipt, product_id, posting)
+      end
+
+    put_stock_serials!(scope.organization_id, site, receipt, batch, unit_id, line)
+  end
+
+  defp post_product_line!(scope, site, receipt, product_id, line) do
+    organization_id = scope.organization_id
+    product = Repo.get_by!(Product, id: product_id, organization_id: organization_id)
+
+    existing =
+      Repo.one(
+        from b in Batch,
+          where:
+            b.organization_id == ^organization_id and b.product_id == ^product.id and
+              b.site_id == ^site.id and b.batch_no == ^line.batch_no and b.status == :active,
+          lock: "FOR UPDATE"
+      )
+
+    case existing do
+      nil -> create_consignment_batch!(scope, site, receipt, product, line)
+      batch -> add_to_batch!(scope, batch, line)
+    end
+  end
+
+  defp put_stock_serials!(_organization_id, _site, _receipt, _batch, _unit_id, %{serials: []}),
+    do: :ok
+
+  defp put_stock_serials!(organization_id, site, receipt, %Batch{} = batch, unit_id, line) do
+    now = DateTime.utc_now(:second)
+
+    rows =
+      Enum.map(line.serials, fn serial ->
+        %{
+          organization_id: organization_id,
+          site_id: site.id,
+          batch_id: batch.id,
+          logistic_unit_id: unit_id,
+          goods_receipt_id: receipt.id,
+          gtin: line.gtin,
+          serial: serial,
+          status: :in_stock,
+          inserted_at: now,
+          updated_at: now
+        }
+      end)
+
+    Repo.insert_all(StockSerial, rows,
+      on_conflict:
+        {:replace,
+         [:site_id, :batch_id, :logistic_unit_id, :goods_receipt_id, :status, :updated_at]},
+      conflict_target: [:organization_id, :gtin, :serial]
+    )
+
+    :ok
+  end
+
+  defp manual_line(organization_id, entry) do
+    serials = manual_serials(Map.get(entry, :serials, []))
+    sscc = blank_to_nil(Map.get(entry, :sscc))
+    product = manual_product(organization_id, entry[:product_id])
+    quantity = entry[:quantity] || 0
+
+    with :ok <- manual_check(is_nil(product), :product_required),
+         :ok <- manual_check(sscc && not ThamaniDawa.GS1.Sscc.valid?(sscc), :invalid_sscc),
+         :ok <- manual_check(blank?(entry[:batch_no]), :batch_required),
+         :ok <- manual_check(is_nil(entry[:expiry_date]), :expiry_required),
+         :ok <- manual_check(serials == [] and quantity <= 0, :quantity_required) do
+      {:ok,
+       %{
+         product_id: product.id,
+         gtin: product.gtin,
+         batch_no: String.trim(entry[:batch_no]),
+         production_date: entry[:production_date],
+         expiry_date: entry[:expiry_date],
+         quantity: if(serials == [], do: quantity, else: length(serials)),
+         serials: serials,
+         sscc: sscc
+       }}
+    end
+  end
+
+  defp manual_check(true, reason), do: {:error, reason}
+  defp manual_check(_failed, _reason), do: :ok
+
+  defp manual_serials(serials) do
+    serials |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) |> Enum.uniq()
+  end
+
+  defp manual_product(_organization_id, nil), do: nil
+
+  defp manual_product(organization_id, product_id),
+    do: Repo.get_by(Product, id: product_id, organization_id: organization_id)
+
+  defp blank_to_nil(value) do
+    case value |> to_string() |> String.trim() do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp blank?(value), do: is_nil(value) or (is_binary(value) and String.trim(value) == "")
+
+  @doc """
   Copies a consumed upload entry's temp file to
   `priv/static/uploads/goods_receipts/<receipt_id>/` and records it as an
   `Attachment`. Called once the `GoodsReceipt` row exists (its id names the
   storage directory).
   """
   def store_attachment!(%GoodsReceipt{} = receipt, doc_type, tmp_path, entry, uploaded_by_id)
-      when doc_type in [:delivery_note, :invoice, :po, :other] do
+      when doc_type in [:delivery_note, :invoice, :coa, :po, :other] do
     dir = Path.join(@uploads_dir, to_string(receipt.id))
     File.mkdir_p!(dir)
 

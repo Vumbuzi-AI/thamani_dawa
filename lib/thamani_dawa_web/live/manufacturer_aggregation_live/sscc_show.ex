@@ -439,7 +439,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
               type="text"
               label="Product name"
               required
-            /><.input field={@product_form[:description]} type="textarea" label="Description" /><div class="flex justify-end">
+            /><.td_textarea field={@product_form[:description]} label="Description" optional /><div class="flex justify-end">
               <.button variant="primary">Save GTIN</.button>
             </div>
           </.form>

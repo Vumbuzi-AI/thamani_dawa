@@ -376,6 +376,30 @@ defmodule ThamaniDawa.Organizations do
     end
   end
 
+  @doc "Whether manufacturer EPCIS events are reported as each step happens or when the batch is completed."
+  def update_manufacturer_epcis_mode(%Organization{} = organization, mode)
+      when mode in ["automatic", "manual", :automatic, :manual] do
+    organization
+    |> Organization.manufacturer_epcis_mode_changeset(%{manufacturer_epcis_mode: mode})
+    |> Repo.update()
+    |> case do
+      {:ok, %Organization{manufacturer_epcis_mode: :automatic} = updated} ->
+        ThamaniDawa.Manufacturing.release_open_batches(updated.id)
+        {:ok, updated}
+
+      other ->
+        other
+    end
+  end
+
+  @doc "Whether this organization reports manufacturer EPCIS events as each step happens."
+  def manufacturer_epcis_automatic?(organization_id) when is_integer(organization_id) do
+    Repo.exists?(
+      from o in Organization,
+        where: o.id == ^organization_id and o.manufacturer_epcis_mode == :automatic
+    )
+  end
+
   @doc """
   Sets (or, given `""`/`nil`, clears) this org's own PPB API key for one
   tier. There is no platform-wide fallback: a missing or refused key pauses

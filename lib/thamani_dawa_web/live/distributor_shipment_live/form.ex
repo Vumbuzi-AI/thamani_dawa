@@ -10,8 +10,18 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
+  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
+
+  @address_fields %{
+    company: :destination_company,
+    address: :destination_address,
+    city: :destination_city,
+    country: :destination_country,
+    contact_name: :destination_contact_name,
+    contact_phone: :destination_contact_phone
+  }
 
   def mount(params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -21,6 +31,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
       |> assign(:origins, GlnLookup.search_origin(organization_id, "", 500))
       |> assign(:referenceable_shipments, Distributor.list_approved_shipments(organization_id))
       |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))
+      |> assign(:address_field_map, @address_fields)
 
     case socket.assigns.live_action do
       :new ->
@@ -29,6 +40,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
         {:ok,
          socket
          |> assign(:destination_check, :idle)
+         |> assign(:address_mode?, false)
          |> assign(:transfer_mode, false)
          |> assign_form(shipment, "New shipment")}
 
@@ -40,6 +52,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
             {:ok,
              socket
              |> assign(:destination_check, destination_check)
+             |> assign(:address_mode?, Shipment.address_destination?(shipment))
              |> assign(:transfer_mode, false)
              |> assign_form(shipment, "Edit #{shipment.order_number}")}
 
@@ -85,11 +98,44 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
   end
 
   def handle_event("toggle_transfer_mode", _params, socket) do
-    {:noreply, socket |> update(:transfer_mode, &(!&1)) |> assign(:destination_check, :idle)}
+    {:noreply,
+     socket
+     |> update(:transfer_mode, &(!&1))
+     |> assign(:address_mode?, false)
+     |> assign(:destination_check, :idle)}
+  end
+
+  def handle_event("toggle_address_destination", _params, socket) do
+    address_mode? = not socket.assigns.address_mode?
+
+    attrs =
+      @address_fields
+      |> Map.values()
+      |> Map.new(&{Atom.to_string(&1), nil})
+      |> Map.merge(%{
+        "destination_gln" => nil,
+        "destination_country" => if(address_mode?, do: "KE")
+      })
+
+    changeset =
+      Distributor.change_shipment(
+        socket.assigns.shipment,
+        Map.merge(socket.assigns.form.params || %{}, attrs)
+      )
+
+    {:noreply,
+     socket
+     |> assign(:address_mode?, address_mode?)
+     |> assign(:transfer_mode, false)
+     |> assign(:destination_check, :idle)
+     |> assign(:form, to_form(changeset, as: :shipment))}
   end
 
   def handle_event("save", %{"shipment" => attrs}, socket) do
     cond do
+      socket.assigns.address_mode? ->
+        save_shipment(socket, Map.put(attrs, "destination_gln", nil))
+
       socket.assigns.transfer_mode ->
         if selected(
              other_origins(socket.assigns.origins, attrs["origin_gln"]),
@@ -203,109 +249,124 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
         }
       >
         <:body>
-          <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-            <section class="rounded-2xl ff-surface-card p-5 sm:p-6">
+          <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
+            <section class="overflow-hidden rounded-2xl border border-thamani-stone bg-td-surface">
               <.form
                 for={@form}
                 id="distributor-shipment-form"
                 phx-change="validate"
                 phx-submit="save"
-                class="space-y-6"
+                class="divide-y divide-thamani-stone"
               >
-                <div>
-                  <.input
-                    field={@form[:order_number]}
-                    label="Order number"
-                    placeholder="e.g. PO-2026-0142"
-                    required
-                  />
+                <div class="p-5 sm:p-6">
+                  <div class="mb-5 flex items-start gap-3">
+                    <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">1</span>
+                    <div>
+                      <h2 class="text-sm font-semibold text-thamani-ink">Shipment details</h2>
+                      <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
+                        Give the mobile team an order to find and choose where stock leaves from.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="grid gap-5 md:grid-cols-2">
+                    <.input
+                      field={@form[:order_number]}
+                      label="Order number"
+                      placeholder="e.g. PO-2026-0142"
+                      required
+                    />
+                    <div>
+                      <.input
+                        field={@form[:origin_gln]}
+                        type="select"
+                        label="Ship from"
+                        prompt="Choose one of your sites"
+                        options={Enum.map(@origins, &{"#{&1.name} · #{&1.gln}", &1.gln})}
+                        required
+                      />
+                      <p :if={@origins == []} class="mt-2 text-xs leading-5 text-thamani-pewter">
+                        No sites with a GLN yet. <.link
+                          navigate={~p"/org/sites/new"}
+                          class="font-semibold text-thamani-forest hover:underline"
+                        >Add a warehouse</.link>.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
-                <div class="space-y-3 border-t border-thamani-stone pt-5">
-                  <.input
-                    field={@form[:origin_gln]}
-                    type="select"
-                    label="Origin (ship from)"
-                    prompt="Choose one of your sites"
-                    options={Enum.map(@origins, &{"#{&1.name} · #{&1.gln}", &1.gln})}
-                    required
-                  />
-                  <p :if={@origins == []} class="text-xs leading-5 text-thamani-pewter">
-                    No sites with a GLN yet. <.link
-                      navigate={~p"/org/sites/new"}
-                      class="font-semibold text-thamani-forest hover:underline"
-                    >
-                  Add a warehouse
-                </.link>.
-                  </p>
-                </div>
-
-                <div class="space-y-3 border-t border-thamani-stone pt-5">
-                  <div>
-                    <p class="text-sm font-medium text-thamani-forest">Destination</p>
-                    <label class="mt-2 flex min-h-8 w-fit cursor-pointer items-center gap-2.5 text-sm font-medium text-thamani-forest">
+                <div class="p-5 sm:p-6">
+                  <div class="mb-5 flex items-start justify-between gap-4">
+                    <div class="flex items-start gap-3">
+                      <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">2</span>
+                      <div>
+                        <h2 class="text-sm font-semibold text-thamani-ink">Destination</h2>
+                        <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
+                          Find a customer in the GS1 directory or choose one of your sites.
+                        </p>
+                      </div>
+                    </div>
+                    <label class="flex min-h-8 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-thamani-stone px-3 text-xs font-medium text-thamani-ink transition-colors hover:bg-td-hover">
                       <input
                         type="checkbox"
                         checked={@transfer_mode}
                         phx-click="toggle_transfer_mode"
                         class="size-4 rounded border-thamani-stone accent-thamani-forest"
-                      /> Destination is one of your sites
+                      /> My site
                     </label>
                   </div>
 
-                  <.input
-                    :if={@transfer_mode}
-                    field={@form[:destination_gln]}
-                    type="select"
-                    label="Destination site"
-                    prompt="Choose one of your sites"
-                    options={
-                      Enum.map(
-                        other_origins(@origins, @form[:origin_gln].value),
-                        &{"#{&1.name} · #{&1.gln}", &1.gln}
-                      )
-                    }
-                    phx-debounce="0"
-                    required
-                  />
-                  <p
-                    :if={@transfer_mode and other_origins(@origins, @form[:origin_gln].value) == []}
-                    class="text-xs leading-5 text-thamani-pewter"
-                  >
-                    No other sites with a GLN yet.
-                  </p>
-                  <.live_component
-                    :if={!@transfer_mode}
-                    module={ThamaniDawaWeb.GlnSearchField}
-                    id="destination-gln-search"
-                    name="shipment[destination_gln]"
-                    label="Destination GLN (ship to)"
-                    api_token={@gs1_api_key}
-                    selected={destination_selection(@destination_check, @shipment.destination_gln)}
-                    required
-                  />
+                  <div class="space-y-3 pl-0 sm:pl-10">
+                    <.input
+                      :if={@transfer_mode}
+                      field={@form[:destination_gln]}
+                      type="select"
+                      label="Destination site"
+                      prompt="Choose one of your sites"
+                      options={
+                        Enum.map(
+                          other_origins(@origins, @form[:origin_gln].value),
+                          &{"#{&1.name} · #{&1.gln}", &1.gln}
+                        )
+                      }
+                      phx-debounce="0"
+                      required
+                    />
+                    <p
+                      :if={@transfer_mode and other_origins(@origins, @form[:origin_gln].value) == []}
+                      class="text-xs leading-5 text-thamani-pewter"
+                    >
+                      No other sites with a GLN yet.
+                    </p>
+                    <.live_component
+                      :if={!@transfer_mode and !@address_mode?}
+                      module={ThamaniDawaWeb.GlnSearchField}
+                      id="destination-gln-search"
+                      name="shipment[destination_gln]"
+                      label="Ship to"
+                      api_token={@gs1_api_key}
+                      selected={destination_selection(@destination_check, @shipment.destination_gln)}
+                      required
+                    />
 
-                  <label class="flex min-h-8 w-fit cursor-pointer items-center gap-2.5 pt-2 text-sm font-medium text-thamani-forest">
-                    <input
-                      type="checkbox"
-                      name="shipment[is_return]"
-                      value="true"
-                      checked={@form[:is_return].value in [true, "true"]}
-                      class="size-4 rounded border-thamani-stone accent-thamani-forest"
-                    /> This is a return
-                  </label>
-
-                  <.input
-                    :if={@form[:is_return].value in [true, "true"]}
-                    field={@form[:reference_shipment_id]}
-                    type="select"
-                    label="Returning against shipment"
-                    prompt="Choose the original shipment (optional)"
-                    options={Enum.map(@referenceable_shipments, &{&1.order_number, &1.id})}
-                  />
+                    <DestinationAddress.address_fields
+                      :if={@address_mode? and !@transfer_mode}
+                      id="shipment-destination-address"
+                      form={@form}
+                      fields={@address_field_map}
+                    />
+                    <DestinationAddress.address_toggle
+                      :if={!@transfer_mode}
+                      id="shipment-address-toggle"
+                      address_mode={@address_mode?}
+                    />
+                    <p :if={@address_mode?} class="td-note" id="address-destination-note">
+                      PPB needs a destination GLN, so the shipping event is recorded as blocked.
+                    </p>
+                  </div>
                 </div>
 
-                <div class="flex flex-col-reverse gap-3 border-t border-thamani-stone pt-6 sm:flex-row sm:justify-end">
+                <div class="flex flex-col-reverse gap-3 bg-thamani-canvas px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-6">
                   <.button
                     id="cancel-distributor-shipment"
                     variant="ghost"
@@ -328,23 +389,31 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
               </.form>
             </section>
 
-            <aside class="space-y-4">
-              <.gln_card
-                title="Ship from"
-                icon="hero-building-office-2"
-                record={selected(@origins, @form[:origin_gln].value)}
-              />
-              <.gln_card
-                title="Ship to"
-                icon="hero-building-storefront"
-                record={
-                  destination_record(@destination_check, @form[:destination_gln].value) ||
-                    (@transfer_mode && selected(@origins, @form[:destination_gln].value))
-                }
-              />
-              <p class="px-1 text-xs leading-5 text-thamani-pewter">
-                The company name, address and P.O. box are copied onto the shipment when you save, so
-                labels keep the details as they were at the time of shipping.
+            <aside class="rounded-2xl border border-thamani-stone bg-td-surface p-4 lg:sticky lg:top-6">
+              <div class="mb-4">
+                <h2 class="text-sm font-semibold text-thamani-ink">Route summary</h2>
+                <p class="mt-1 text-xs leading-5 text-thamani-pewter">
+                  Updates as you complete the form.
+                </p>
+              </div>
+              <div class="space-y-3">
+                <.gln_card
+                  title="Ship from"
+                  icon="hero-building-office-2"
+                  record={selected(@origins, @form[:origin_gln].value)}
+                />
+                <div class="ml-5 h-4 border-l border-dashed border-thamani-stone"></div>
+                <.gln_card
+                  title="Ship to"
+                  icon="hero-building-storefront"
+                  record={
+                    destination_record(@destination_check, @form[:destination_gln].value) ||
+                      (@transfer_mode && selected(@origins, @form[:destination_gln].value))
+                  }
+                />
+              </div>
+              <p class="mt-4 border-t border-thamani-stone pt-4 text-xs leading-5 text-thamani-pewter">
+                Destination details are saved as a snapshot for labels and shipment records.
               </p>
             </aside>
           </div>
@@ -361,7 +430,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
   defp gln_card(assigns) do
     ~H"""
     <div class={[
-      "rounded-2xl border p-4 transition-colors duration-200",
+      "rounded-xl border p-4 transition-colors duration-200",
       if(@record,
         do: "border-thamani-forest/30 bg-td-accent-tint",
         else: "border-dashed border-thamani-stone bg-thamani-canvas"

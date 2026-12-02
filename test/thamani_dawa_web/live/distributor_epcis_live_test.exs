@@ -35,17 +35,35 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    view |> element("#epcis-filter-pending") |> render_click()
+    view |> element("#epcis-status-tab-pending") |> render_click()
 
-    assert has_element?(view, "#epcis-filter-pending[aria-pressed='true']")
+    assert has_element?(view, "#epcis-status-tab-pending.is-active")
     assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
     refute has_element?(view, "#epcis-events-#{accepted.id}")
 
-    view |> element("#epcis-filter-all") |> render_click()
+    view |> element("#epcis-status-tab-all") |> render_click()
 
-    assert has_element?(view, "#epcis-filter-all[aria-pressed='true']")
+    assert has_element?(view, "#epcis-status-tab-all.is-active")
     assert has_element?(view, "#epcis-events-#{accepted.id}", "Sent")
     assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
+  end
+
+  test "groups rejected and blocked events under needs attention", %{
+    conn: conn,
+    distributor: distributor
+  } do
+    rejected = insert_event(distributor.organization_id, "rejected")
+    accepted = insert_event(distributor.organization_id, "accepted")
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
+
+    view |> element("#epcis-status-tab-attention") |> render_click()
+    assert has_element?(view, "#epcis-events-#{rejected.id}")
+    refute has_element?(view, "#epcis-events-#{accepted.id}")
+
+    view |> element("#epcis-status-tab-sent") |> render_click()
+    assert has_element?(view, "#epcis-events-#{accepted.id}")
+    refute has_element?(view, "#epcis-events-#{rejected.id}")
   end
 
   test "warns when hub submission is disabled", %{conn: conn} do

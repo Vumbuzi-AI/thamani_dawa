@@ -43,6 +43,7 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
 
     owned_reset([
       :contents,
+      :pallets,
       :lookups,
       :products,
       :serial_creates,
@@ -185,6 +186,30 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   def clear_serial_creates do
     ensure_started()
     owned_update(:serial_creates, [], fn _ -> [] end)
+  end
+
+  def put_pallet(sscc, shipper_ssccs) when is_binary(sscc) and is_list(shipper_ssccs) do
+    ensure_started()
+    owned_update(:pallets, %{}, fn pallets -> Map.put(pallets, sscc, shipper_ssccs) end)
+  end
+
+  @impl true
+  def post_pallet_shippers(sscc) when is_binary(sscc) do
+    ensure_started()
+
+    case Map.get(owned_get(:pallets, %{}), sscc) do
+      nil ->
+        {:error, :not_found}
+
+      shippers ->
+        {:ok,
+         %{
+           "result" => "success",
+           "sscc" => sscc,
+           "shipper_count" => length(shippers),
+           "shipper_ssccs" => shippers
+         }}
+    end
   end
 
   def put_contents(sscc, products) when is_binary(sscc) and is_list(products) do

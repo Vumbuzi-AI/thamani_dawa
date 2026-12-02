@@ -74,6 +74,51 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
     end
   end
 
+  @doc "Starts a new draft pallet for a web user, leaving any other draft untouched."
+  def start_pallet(organization_id, {:user, %User{}} = owner) do
+    with {:ok, site} <- PalletSite.resolve(organization_id, owner) do
+      insert_draft(organization_id, owner, site)
+    end
+  end
+
+  @doc "A web user's unfinished pallets at their current site, most recently touched first."
+  def list_drafts(organization_id, owner) do
+    case PalletSite.resolve(organization_id, owner) do
+      {:ok, site} ->
+        query = owned_query(PalletBox, organization_id, owner, site)
+
+        Repo.all(
+          from b in query,
+            where: b.status == "draft",
+            left_join: s in assoc(b, :scans),
+            group_by: b.id,
+            order_by: [desc: b.updated_at, desc: b.inserted_at],
+            select: %{
+              id: b.id,
+              to_gln: b.to_gln,
+              shipper_count: count(s.id),
+              updated_at: b.updated_at
+            }
+        )
+        |> Enum.map(&Map.put(&1, :to_name, destination_name(&1.to_gln)))
+
+      {:error, _reason} ->
+        []
+    end
+  end
+
+  @doc "Deletes an unfinished pallet and releases its shippers."
+  def discard_draft(organization_id, box_id, owner) do
+    edit_draft(organization_id, box_id, owner, fn box, _site ->
+      Repo.delete_all(
+        from s in PalletBoxScan,
+          where: s.box_id == ^box.id and s.organization_id == ^organization_id
+      )
+
+      Repo.delete!(box)
+    end)
+  end
+
   def get_pallet_box(organization_id, box_id, owner) do
     with {:ok, site} <- PalletSite.resolve(organization_id, owner),
          {:ok, box} <- fetch_owned_box(organization_id, owner, site, box_id) do
@@ -473,7 +518,13 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
 
   defp existing_draft(organization_id, owner, site) do
     query = owned_query(PalletBox, organization_id, owner, site)
-    Repo.one(from b in query, where: b.status == "draft")
+
+    Repo.one(
+      from b in query,
+        where: b.status == "draft",
+        order_by: [desc: b.updated_at, desc: b.inserted_at],
+        limit: 1
+    )
   end
 
   defp fetch_owned_box(organization_id, owner, site, box_id) do

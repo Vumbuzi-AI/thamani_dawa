@@ -1,0 +1,250 @@
+defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
+  use ThamaniDawa.DataCase, async: true
+
+  import ThamaniDawa.DistributorFixtures
+  import ThamaniDawa.ManufacturerFixtures
+
+  alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Batches.Batch
+  alias ThamaniDawa.Batches.LogisticUnit
+  alias ThamaniDawa.Batches.StockSerial
+  alias ThamaniDawa.BatchesFixtures
+  alias ThamaniDawa.Gln
+  alias ThamaniDawa.GoodsReceipts
+  alias ThamaniDawa.GoodsReceipts.SsccContents
+  alias ThamaniDawa.GS1.MemberApiStub
+  alias ThamaniDawa.GS1.Sscc
+  alias ThamaniDawa.Manufacturing.Pallet
+  alias ThamaniDawa.ProductsFixtures
+  alias ThamaniDawa.Repo
+
+  setup do
+    organization = distributor_organization_fixture()
+    site = warehouse_fixture(organization.id)
+    user = distributor_user_fixture(%{organization_id: organization.id, site_id: site.id})
+    origin = %{gln: Gln.generate!(), company: "Factory", address: "12 Industrial Road"}
+
+    %{
+      organization: organization,
+      site: site,
+      scope: Authorization.scope_for_user(user),
+      origin: origin
+    }
+  end
+
+  defp sscc do
+    body =
+      "0616" <> String.pad_leading(Integer.to_string(System.unique_integer([:positive])), 13, "0")
+
+    body <> Integer.to_string(Sscc.mod10_check_digit(body))
+  end
+
+  defp platform_pallet(serials_per_shipper) do
+    maker = manufacturer_organization_fixture()
+
+    pallet =
+      Repo.insert!(%Pallet{
+        organization_id: maker.id,
+        code: sscc(),
+        from_gln: Gln.generate!(),
+        from_company_name: "Factory",
+        from_address: "12 Industrial Road"
+      })
+
+    shippers =
+      Enum.map(serials_per_shipper, fn serials ->
+        maker.id
+        |> pallet_ready_shipper_fixture()
+        |> Ecto.Changeset.change(packed_serials: serials, manufacturer_pallet_id: pallet.id)
+        |> Repo.update!()
+      end)
+
+    {pallet, shippers}
+  end
+
+  describe "SsccContents.resolve/2" do
+    test "reads a platform pallet with its shippers and serials" do
+      {pallet, shippers} = platform_pallet([["A1", "A2"], ["B1", "B2", "B3"]])
+
+      assert {:ok, contents} = SsccContents.resolve(pallet.code)
+      assert contents.kind == :pallet
+      assert contents.source == :platform
+      assert Enum.map(contents.cases, & &1.sscc) == Enum.map(shippers, & &1.code)
+      assert SsccContents.unit_count(contents) == 5
+    end
+
+    test "falls back to GS1 contents, with no shipper level" do
+      code = sscc()
+      gtin = BatchesFixtures.unique_gtin()
+
+      MemberApiStub.put_contents(code, [
+        %{
+          "gtin" => gtin,
+          "name" => "Amoxil",
+          "batches" => [
+            %{
+              "batch" => "LOT-G",
+              "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 400)),
+              "serials" => [%{"serial" => "S1"}, %{"serial" => "S2"}]
+            }
+          ]
+        }
+      ])
+
+      assert {:ok, contents} = SsccContents.resolve(code)
+      assert contents.kind == :unit
+      assert contents.source == :gs1
+      assert contents.cases == []
+      assert [%{batch_no: "LOT-G", serials: ["S1", "S2"]}] = contents.lines
+    end
+
+    test "reads a GS1 pallet's shippers, then each shipper's serials" do
+      pallet = sscc()
+      [first, second] = [sscc(), sscc()]
+      gtin = BatchesFixtures.unique_gtin()
+
+      products = fn serial ->
+        [
+          %{
+            "gtin" => gtin,
+            "name" => "Amoxil",
+            "batches" => [
+              %{
+                "batch" => "LOT-P",
+                "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 400)),
+                "serials" => [%{"serial" => serial}]
+              }
+            ]
+          }
+        ]
+      end
+
+      MemberApiStub.put_pallet(pallet, [first, second])
+      MemberApiStub.put_contents(first, products.("P1"))
+      MemberApiStub.put_contents(second, products.("P2"))
+
+      assert {:ok, contents} = SsccContents.resolve(pallet)
+      assert contents.kind == :pallet
+      assert contents.source == :gs1
+      assert Enum.map(contents.cases, & &1.sscc) == [first, second]
+      assert SsccContents.unit_count(contents) == 2
+    end
+
+    test "reports unknown and malformed SSCCs" do
+      assert {:error, :not_found} = SsccContents.resolve(sscc())
+      assert {:error, :invalid} = SsccContents.resolve("123")
+    end
+  end
+
+  describe "receive_sscc/4" do
+    test "keeps the pallet and its shippers and records every serial", ctx do
+      {pallet, [first, second]} = platform_pallet([["A1", "A2"], ["B1", "B2", "B3"]])
+      {:ok, contents} = SsccContents.resolve(pallet.code)
+
+      assert {:ok, receipt} =
+               GoodsReceipts.receive_sscc(ctx.scope, ctx.site, contents, ctx.origin)
+
+      refute receipt.needs_review
+
+      top = Repo.get_by!(LogisticUnit, organization_id: ctx.organization.id, sscc: pallet.code)
+      assert top.kind == :pallet
+
+      cases =
+        Repo.all(from u in LogisticUnit, where: u.parent_logistic_unit_id == ^top.id)
+
+      assert cases |> Enum.map(& &1.sscc) |> Enum.sort() == Enum.sort([first.code, second.code])
+
+      serials = Repo.all(from s in StockSerial, where: s.goods_receipt_id == ^receipt.id)
+      assert length(serials) == 5
+      assert Enum.all?(serials, &(&1.status == :in_stock and &1.site_id == ctx.site.id))
+
+      second_case = Enum.find(cases, &(&1.sscc == second.code))
+
+      assert serials |> Enum.filter(&(&1.logistic_unit_id == second_case.id)) |> length() == 3
+
+      batches = Repo.all(from b in Batch, where: b.goods_receipt_id == ^receipt.id)
+      assert batches |> Enum.map(& &1.quantity) |> Enum.sum() == 5
+    end
+
+    test "refuses the same SSCC twice", ctx do
+      {pallet, _shippers} = platform_pallet([["A1"]])
+      {:ok, contents} = SsccContents.resolve(pallet.code)
+
+      assert {:ok, _receipt} =
+               GoodsReceipts.receive_sscc(ctx.scope, ctx.site, contents, ctx.origin)
+
+      assert {:error, :already_received} =
+               GoodsReceipts.receive_sscc(ctx.scope, ctx.site, contents, ctx.origin)
+    end
+
+    test "needs an origin GLN", ctx do
+      {pallet, _shippers} = platform_pallet([["A1"]])
+      {:ok, contents} = SsccContents.resolve(pallet.code)
+
+      assert {:error, :origin_required} =
+               GoodsReceipts.receive_sscc(ctx.scope, ctx.site, contents, %{gln: nil})
+    end
+
+    test "refuses expired stock and posts nothing", ctx do
+      contents = %{
+        sscc: sscc(),
+        kind: :unit,
+        source: :gs1,
+        origin: nil,
+        cases: [],
+        lines: [
+          %{
+            gtin: BatchesFixtures.unique_gtin(),
+            product_name: "Old",
+            batch_no: "OLD",
+            production_date: nil,
+            expiry_date: Date.add(Date.utc_today(), -1),
+            serials: ["X1"]
+          }
+        ]
+      }
+
+      assert {:error, :expired_stock} =
+               GoodsReceipts.receive_sscc(ctx.scope, ctx.site, contents, ctx.origin)
+
+      refute Repo.exists?(from s in StockSerial, where: s.organization_id == ^ctx.organization.id)
+    end
+  end
+
+  describe "receive_manual/4 and review" do
+    test "flags the receipt for review until it is marked reviewed", ctx do
+      product = ProductsFixtures.product_fixture(%{organization_id: ctx.organization.id})
+
+      entry = %{
+        product_id: product.id,
+        batch_no: "MAN-1",
+        expiry_date: Date.add(Date.utc_today(), 300),
+        sscc: sscc(),
+        serials: ["M1", "M2", ""]
+      }
+
+      assert {:ok, receipt} = GoodsReceipts.receive_manual(ctx.scope, ctx.site, entry, ctx.origin)
+      assert receipt.needs_review
+      assert GoodsReceipts.count_receipts_to_review(ctx.organization.id) == 1
+
+      assert [%{id: id}] = GoodsReceipts.list_distributor_receipts(ctx.organization.id, :review)
+      assert id == receipt.id
+
+      assert {:ok, reviewed} = GoodsReceipts.mark_reviewed(ctx.scope, receipt)
+      refute reviewed.needs_review
+      assert GoodsReceipts.count_receipts_to_review(ctx.organization.id) == 0
+
+      assert Repo.aggregate(
+               from(s in StockSerial, where: s.goods_receipt_id == ^receipt.id),
+               :count
+             ) == 2
+    end
+
+    test "requires a catalogue product", ctx do
+      entry = %{batch_no: "MAN-1", expiry_date: Date.add(Date.utc_today(), 300), quantity: 5}
+
+      assert {:error, :product_required} =
+               GoodsReceipts.receive_manual(ctx.scope, ctx.site, entry, ctx.origin)
+    end
+  end
+end

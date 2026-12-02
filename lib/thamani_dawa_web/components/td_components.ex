@@ -315,6 +315,12 @@ defmodule ThamaniDawaWeb.TDComponents do
     """
   end
 
+  def td_optional_tag(assigns) do
+    ~H"""
+    <span class="td-optional-tag">Optional</span>
+    """
+  end
+
   attr :label, :string, default: nil
   attr :name, :string, default: nil
   attr :id, :string, default: nil
@@ -324,6 +330,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :type, :string, default: "text"
   attr :field, Phoenix.HTML.FormField, default: nil
   attr :errors, :list, default: []
+  attr :optional, :boolean, default: false
 
   attr :rest, :global,
     include:
@@ -331,7 +338,9 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   def td_input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     errors =
-      if Phoenix.Component.used_input?(field), do: Enum.map(field.errors, &error_text/1), else: []
+      if Phoenix.Component.used_input?(field),
+        do: Enum.map(field.errors, &error_text/1) ++ assigns.errors,
+        else: assigns.errors
 
     assigns
     |> assign(:field, nil)
@@ -357,6 +366,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
     ~H"""
     <div class="td-field">
+      <span :if={@optional} class="td-field-label"><.td_optional_tag /></span>
       <ThamaniDawaWeb.CoreComponents.date_picker
         id={@id}
         name={@name}
@@ -376,7 +386,9 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_input(assigns) do
     ~H"""
     <label class="td-field" for={@id}>
-      <span :if={@label} class="td-field-label">{@label}</span>
+      <span :if={@label} class="td-field-label">
+        {@label}<.td_optional_tag :if={@optional} />
+      </span>
       <input
         id={@id}
         name={@name}
@@ -400,6 +412,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :state, :string, values: ~w(default error), default: "default"
   attr :field, Phoenix.HTML.FormField, default: nil
   attr :errors, :list, default: []
+  attr :optional, :boolean, default: false
   attr :rest, :global, include: ~w(required disabled)
 
   def td_select(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
@@ -441,7 +454,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <div class="td-field">
       <label :if={@label} class="td-field-label" id={"#{@id}-label"} for={"#{@id}-trigger"}>
-        {@label}
+        {@label}<.td_optional_tag :if={@optional} />
       </label>
 
       <div
@@ -566,7 +579,8 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :id, :string, default: nil
   attr :value, :string, default: nil
   attr :field, Phoenix.HTML.FormField, default: nil
-  attr :rest, :global, include: ~w(required placeholder rows)
+  attr :optional, :boolean, default: false
+  attr :rest, :global, include: ~w(required placeholder rows disabled)
 
   def td_textarea(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     assigns
@@ -580,12 +594,10 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_textarea(assigns) do
     ~H"""
     <label class="td-field" for={@id}>
-      <span :if={@label} class="td-field-label">{@label}</span> <textarea
-        id={@id}
-        name={@name}
-        class="td-field-control td-textarea"
-        {@rest}
-      >{@value}</textarea>
+      <span :if={@label} class="td-field-label">
+        {@label}<.td_optional_tag :if={@optional} />
+      </span>
+      <textarea id={@id} name={@name} class="td-field-control td-textarea" {@rest}>{@value}</textarea>
     </label>
     """
   end
@@ -873,7 +885,9 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :active, :boolean, default: false
   attr :label, :string, required: true
   attr :count, :integer, default: 0
-  attr :rest, :global, include: ~w(href navigate patch type phx-click)
+
+  attr :rest, :global,
+    include: ~w(href navigate patch type phx-click phx-value-status phx-value-section)
 
   def td_tab(assigns) do
     ~H"""
@@ -1813,6 +1827,48 @@ defmodule ThamaniDawaWeb.TDComponents do
           <div :if={@footer != []} class="td-modal-ft">{render_slot(@footer)}</div>
         </.focus_wrap>
       </div>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :subtitle, :string, default: nil
+  attr :on_close, :any, required: true
+  slot :inner_block, required: true
+  slot :footer
+
+  def td_drawer(assigns) do
+    ~H"""
+    <div id={@id} class="td-drawer-root">
+      <div class="td-drawer-scrim" aria-hidden="true" phx-click={@on_close}></div>
+      <.focus_wrap
+        id={"#{@id}-panel"}
+        class="td-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={"#{@id}-title"}
+        phx-window-keydown={@on_close}
+        phx-key="escape"
+      >
+        <div class="td-drawer-hd">
+          <div class="td-modal-tt">
+            <h2 id={"#{@id}-title"}>{@title}</h2>
+            <p :if={@subtitle}>{@subtitle}</p>
+          </div>
+          <button
+            id={"#{@id}-close"}
+            type="button"
+            class="td-icon-btn"
+            phx-click={@on_close}
+            aria-label="Close"
+          >
+            <.td_icon name="x" />
+          </button>
+        </div>
+        <div class="td-drawer-bd">{render_slot(@inner_block)}</div>
+        <div :if={@footer != []} class="td-drawer-ft">{render_slot(@footer)}</div>
+      </.focus_wrap>
     </div>
     """
   end
@@ -2760,5 +2816,139 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <span class="td-person"><.td_orb seed={to_string(@seed || @name)} size={20} /><span>{@name}</span></span>
     """
+  end
+
+  @doc """
+  The contents of a scanned SSCC as an expandable tree: pallet → shippers →
+  serials, or one unit → serials. `contents` is the map returned by
+  `ThamaniDawa.GoodsReceipts.SsccContents.resolve/2`; `open` holds the SSCCs
+  whose rows are expanded, and `toggle` is the event that flips one.
+  """
+  attr :id, :string, required: true
+  attr :contents, :map, required: true
+  attr :open, :any, default: MapSet.new()
+  attr :toggle, :string, default: "toggle_unit"
+
+  def td_sscc_tree(assigns) do
+    ~H"""
+    <div class="td-list-table td-sscc-tree" id={@id}>
+      <table class="td-rows">
+        <thead>
+          <tr>
+            <th>Unit</th>
+            <th>Product</th>
+            <th>Batch</th>
+            <th>Expiry</th>
+            <th class="is-num">Qty</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr :if={@contents.cases != []} class="td-sscc-group" id={"sscc-row-#{@contents.sscc}"}>
+            <td>
+              <span class="td-sscc-unit">
+                <.td_badge label={unit_label(@contents.kind)} />
+                <span class="td-mono">{@contents.sscc}</span>
+              </span>
+            </td>
+            <td class="td-sscc-sub">{length(@contents.cases)} shippers</td>
+            <td></td>
+            <td></td>
+            <td class="is-num">{unit_total(@contents.lines, @contents.cases)}</td>
+          </tr>
+          <%= for {line, i} <- Enum.with_index(@contents.lines) do %>
+            <.td_sscc_row
+              key={"#{@contents.sscc}:#{i}"}
+              sscc={@contents.sscc}
+              lines={[line]}
+              open={MapSet.member?(@open, "#{@contents.sscc}:#{i}")}
+              toggle={@toggle}
+              nested={@contents.cases != []}
+            />
+          <% end %>
+          <%= for shipper <- @contents.cases do %>
+            <.td_sscc_row
+              key={shipper.sscc}
+              sscc={shipper.sscc}
+              lines={shipper.lines}
+              open={MapSet.member?(@open, shipper.sscc)}
+              toggle={@toggle}
+              nested={true}
+            />
+          <% end %>
+        </tbody>
+      </table>
+    </div>
+    """
+  end
+
+  attr :key, :string, required: true
+  attr :sscc, :string, required: true
+  attr :lines, :list, required: true
+  attr :open, :boolean, required: true
+  attr :toggle, :string, required: true
+  attr :nested, :boolean, default: false
+
+  defp td_sscc_row(assigns) do
+    ~H"""
+    <tr id={"sscc-row-#{@key}"} class={["td-sscc-row", @open && "is-open"]}>
+      <td>
+        <span class={["td-sscc-unit", @nested && "is-nested"]}>
+          <button
+            type="button"
+            class="td-sscc-caret"
+            aria-expanded={to_string(@open)}
+            aria-label="Show serial numbers"
+            phx-click={@toggle}
+            phx-value-sscc={@key}
+          >
+            <.td_icon name="caret-right" />
+          </button>
+          <span class="td-mono">{@sscc}</span>
+        </span>
+      </td>
+      <%= case @lines do %>
+        <% [line] -> %>
+          <td>
+            <span class="td-sscc-product">{line.product_name || line.gtin}</span>
+            <span :if={line.product_name} class="td-sscc-sub td-mono">GTIN {line.gtin}</span>
+          </td>
+          <td class="td-mono">{line.batch_no}</td>
+          <td>{format_expiry(line.expiry_date)}</td>
+        <% lines -> %>
+          <td class="td-sscc-sub">{length(lines)} lots</td>
+          <td></td>
+          <td>{lines |> earliest_expiry() |> format_expiry()}</td>
+      <% end %>
+      <td class="is-num">{unit_total(@lines, [])}</td>
+    </tr>
+    <tr :if={@open} id={"sscc-serials-#{@key}"} class="td-sscc-serials">
+      <td colspan="5">
+        <div :for={line <- @lines} class="td-sscc-serial-group">
+          <p :if={length(@lines) > 1} class="td-note">
+            {line.product_name || line.gtin} · batch {line.batch_no}
+          </p>
+          <div class="td-sscc-chips">
+            <span :for={serial <- line.serials} class="td-sscc-chip">{serial}</span>
+          </div>
+        </div>
+      </td>
+    </tr>
+    """
+  end
+
+  defp earliest_expiry(lines) do
+    lines |> Enum.map(& &1.expiry_date) |> Enum.reject(&is_nil/1) |> Enum.min(Date, fn -> nil end)
+  end
+
+  defp format_expiry(nil), do: "—"
+  defp format_expiry(date), do: Calendar.strftime(date, "%b %Y")
+
+  defp unit_label(:pallet), do: "Pallet"
+  defp unit_label(:case), do: "Shipper"
+  defp unit_label(_kind), do: "SSCC"
+
+  defp unit_total(lines, cases) do
+    Enum.sum(Enum.map(lines, &length(&1.serials))) +
+      Enum.sum(Enum.map(cases, &unit_total(&1.lines, [])))
   end
 end

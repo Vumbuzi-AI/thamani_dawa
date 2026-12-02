@@ -703,6 +703,159 @@ defmodule ThamaniDawa.Manufacturing.BatchLifecycleTest do
     assert args["forced"] == true
   end
 
+  test "manual mode leaves commissioning for batch completion", ctx do
+    serials = serial_fixture(ctx, 2)
+    operation = operation_fixture(ctx, serials, @allocated_at)
+
+    assert :ok = Manufacturing.commission_after_generation(operation)
+
+    assert commissioning_events(ctx) == []
+    assert Enum.all?(serials, &is_nil(Repo.reload!(&1).commissioned_at))
+  end
+
+  test "automatic mode commissions after generation and completion adds nothing", ctx do
+    automatic!(ctx)
+    [packed, other] = serial_fixture(ctx, 2)
+    operation = operation_fixture(ctx, [packed, other], @allocated_at)
+
+    assert :ok = Manufacturing.commission_after_generation(operation)
+    assert [_commissioning] = commissioning_events(ctx)
+    assert Repo.reload!(packed).commissioned_at
+
+    shipper = shipper_fixture(ctx, "completed")
+    pack!(packed, shipper)
+    pack!(other, shipper)
+
+    assert {:ok, _completed} =
+             Manufacturing.complete_batch(
+               Authorization.scope_for_user(ctx.admin),
+               ctx.organization.id,
+               ctx.batch.id
+             )
+
+    assert [_commissioning] = commissioning_events(ctx)
+  end
+
+  test "serials declared unused after commissioning are decommissioned", ctx do
+    automatic!(ctx)
+    [commissioned, _other] = serials = serial_fixture(ctx, 2)
+    operation = operation_fixture(ctx, serials, @allocated_at)
+    :ok = Manufacturing.commission_after_generation(operation)
+
+    declaration = declare!(ctx, "unused", [commissioned.serial], note: "spare label")
+
+    assert [event] = events_of_type(ctx, "decommissioning")
+    assert event.source_id == declaration.id
+    assert event.payload["action"] == "DELETE"
+    assert event.payload["bizStep"] == "decommissioning"
+  end
+
+  test "serials declared unused before commissioning send nothing", ctx do
+    [unused | _] = serial_fixture(ctx, 2)
+
+    declare!(ctx, "unused", [unused.serial], note: "spare label")
+
+    assert events_of_type(ctx, "decommissioning") == []
+  end
+
+  test "switching to manual mid-batch commissions only the remaining serials at completion",
+       ctx do
+    automatic!(ctx)
+    [early] = serial_fixture(ctx, 1)
+    first = operation_fixture(ctx, [early], @allocated_at)
+    :ok = Manufacturing.commission_after_generation(first)
+
+    {:ok, _organization} =
+      Organizations.update_manufacturer_epcis_mode(
+        Repo.reload!(ctx.organization),
+        "manual"
+      )
+
+    late =
+      %Serial{
+        organization_id: ctx.organization.id,
+        manufacturer_product_id: ctx.product.id,
+        manufacturer_batch_id: ctx.batch.id
+      }
+      |> Serial.changeset(%{serial: "LATE#{ctx.batch.id}"})
+      |> Repo.insert!()
+
+    _second = operation_fixture(ctx, [late], DateTime.add(@allocated_at, 60))
+    shipper = shipper_fixture(ctx, "completed")
+    pack!(early, shipper)
+    pack!(late, shipper)
+
+    assert {:ok, _completed} =
+             Manufacturing.complete_batch(
+               Authorization.scope_for_user(ctx.admin),
+               ctx.organization.id,
+               ctx.batch.id
+             )
+
+    epcs =
+      ctx
+      |> commissioning_events()
+      |> Enum.map(&length(&1.payload["epcList"]))
+
+    assert Enum.sort(epcs) == [1, 1]
+    assert Repo.reload!(late).commissioned_at
+  end
+
+  test "commissioning without an allocation time is dated when its serials were created",
+       ctx do
+    [serial] = serial_fixture(ctx, 1)
+    created_at = ~U[2026-01-01 08:00:00Z]
+    serial = serial |> Ecto.Changeset.change(inserted_at: created_at) |> Repo.update!()
+
+    ctx
+    |> operation_fixture([serial], @allocated_at)
+    |> Ecto.Changeset.change(serials_allocated_at: nil)
+    |> Repo.update!()
+
+    shipper = shipper_fixture(ctx, "completed")
+    pack!(serial, shipper)
+
+    assert {:ok, _completed} =
+             Manufacturing.complete_batch(
+               Authorization.scope_for_user(ctx.admin),
+               ctx.organization.id,
+               ctx.batch.id
+             )
+
+    assert [commissioning] = commissioning_events(ctx)
+    assert commissioning.occurred_at == created_at
+  end
+
+  test "switching to automatic commissions open batches and queues their events", ctx do
+    serials = serial_fixture(ctx, 2)
+    _operation = operation_fixture(ctx, serials, @allocated_at)
+
+    assert commissioning_events(ctx) == []
+
+    automatic!(ctx)
+
+    assert [_commissioning] = commissioning_events(ctx)
+    assert Enum.all?(serials, &Repo.reload!(&1).commissioned_at)
+
+    assert Enum.any?(
+             Repo.all(Oban.Job),
+             &(&1.args["batch_id"] == ctx.batch.id and &1.args["forced"] == true)
+           )
+  end
+
+  defp automatic!(ctx) do
+    {:ok, _organization} =
+      Organizations.update_manufacturer_epcis_mode(ctx.organization, "automatic")
+  end
+
+  defp commissioning_events(ctx), do: events_of_type(ctx, "commissioning")
+
+  defp events_of_type(ctx, type) do
+    ctx.organization.id
+    |> Outbox.list_events_for_batch(ctx.batch.id)
+    |> Enum.filter(&(&1.event_type == type))
+  end
+
   defp prepare_generation(product, overrides) do
     attrs = %{
       "batch_no" => "B#{System.unique_integer([:positive])}",
