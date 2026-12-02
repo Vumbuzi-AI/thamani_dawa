@@ -147,6 +147,17 @@ defmodule ThamaniDawa.Epcis do
     end
   end
 
+  @doc false
+  def record_partner_distributor_dispatch(%Shipment{} = shipment, event_time) do
+    shipment = Repo.preload(shipment, [shippers: [:items]], force: true)
+
+    with {:ok, prefix} <- org_prefix(shipment.organization_id) do
+      packing = Enum.map(shipment.shippers, &enqueue_packing(shipment, prefix, &1))
+      shipping = enqueue_shipping_at(shipment, prefix, DateTime.truncate(event_time, :second))
+      collect_events([shipping | packing])
+    end
+  end
+
   defp shipment_tier(%Shipment{participant_tier: "manufacturer"}), do: @manufacturer
   defp shipment_tier(%Shipment{}), do: @distributor
 
@@ -507,7 +518,7 @@ defmodule ThamaniDawa.Epcis do
   def record_facility_receipt(%ThamaniDawa.Batches.Batch{} = batch) do
     site = batch.site_id && Repo.get(Site, batch.site_id)
 
-    if is_nil(batch.goods_receipt_id) and site && Site.pharmacy?(site) do
+    if (is_nil(batch.goods_receipt_id) and site) && Site.pharmacy?(site) do
       received = Repo.preload(batch, :supplier)
 
       record_facility_event(
@@ -1021,6 +1032,10 @@ defmodule ThamaniDawa.Epcis do
       |> Enum.max(DateTime, fn -> now() end)
       |> DateTime.add(1)
 
+    enqueue_shipping_at(shipment, prefix, occurred_at)
+  end
+
+  defp enqueue_shipping_at(shipment, prefix, occurred_at) do
     args = %{
       event_id: Ecto.UUID.generate(),
       event_time: occurred_at,

@@ -1,5 +1,16 @@
 import Config
 
+partner_limit = fn name, default, maximum ->
+  case Integer.parse(System.get_env(name, Integer.to_string(default))) do
+    {value, ""} when value >= 1 and value <= maximum -> value
+    _ -> raise "#{name} must be an integer between 1 and #{maximum}"
+  end
+end
+
+config :thamani_dawa,
+  partner_write_limit: partner_limit.("TD_PARTNER_WRITE_LIMIT", 600, 60_000),
+  partner_request_bytes: partner_limit.("TD_PARTNER_REQUEST_BYTES", 1_048_576, 10_485_760)
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

@@ -1220,6 +1220,73 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
   # Shipper sessions --------------------------------------------------------
 
+  @doc false
+  def prepare_partner_shipper(integration, batch_id, origin_gln, destination_gln, requested) do
+    organization_id = integration.organization_id
+
+    unwrap_transaction(
+      Repo.transaction(fn ->
+        batch =
+          Repo.one!(
+            from b in Batch,
+              where:
+                b.id == ^batch_id and b.organization_id == ^organization_id and
+                  b.from_gln == ^origin_gln,
+              lock: "FOR UPDATE"
+          )
+
+        ensure_batch_not_completed!(batch)
+        ensure_batch_ready!(batch)
+        ensure_no_active_session!(organization_id, "shipper", batch.id)
+
+        if batch.to_gln not in [nil, destination_gln],
+          do: Repo.rollback({:error, :destination_changed})
+
+        batch
+        |> Ecto.Changeset.change(
+          to_gln: destination_gln,
+          shipper_preparation_method: "during_packing",
+          status: "aggregating",
+          aggregation_started_at: batch.aggregation_started_at || DateTime.utc_now(:second)
+        )
+        |> Repo.update!()
+
+        session =
+          %AggregationSession{
+            organization_id: organization_id,
+            partner_integration_id: integration.id,
+            manufacturer_batch_id: batch.id
+          }
+          |> AggregationSession.changeset(%{
+            session_type: "shipper",
+            status: "awaiting_sscc",
+            preparation_method: "during_packing",
+            expected_item_count: length(requested)
+          })
+          |> Repo.insert!()
+
+        serials =
+          Repo.all(
+            from s in Serial,
+              where:
+                s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch.id,
+              where: s.serial in ^requested,
+              order_by: s.id,
+              lock: "FOR UPDATE"
+          )
+
+        if length(serials) != length(requested), do: Repo.rollback({:error, :unknown_serial})
+
+        Enum.each(serials, fn serial ->
+          ensure_serial_not_reserved!(organization_id, serial)
+          insert_scan!(session, serial, serial.serial)
+        end)
+
+        session
+      end)
+    )
+  end
+
   def start_shipper_session(organization_id, user_id, batch_id) do
     unwrap_transaction(
       Repo.transaction(fn ->
@@ -1239,8 +1306,14 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
   defp resume_or_create_shipper_session(organization_id, user_id, batch) do
     case active_session(organization_id, "shipper", batch.id, nil, "during_packing") do
-      %AggregationSession{} = session -> session
-      nil -> create_shipper_session!(organization_id, user_id, batch)
+      %AggregationSession{partner_integration_id: id} when not is_nil(id) ->
+        Repo.rollback({:error, :active_session_exists})
+
+      %AggregationSession{} = session ->
+        session
+
+      nil ->
+        create_shipper_session!(organization_id, user_id, batch)
     end
   end
 
@@ -1339,7 +1412,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
         ensure_status!(session, "awaiting_sscc")
         batch = Repo.preload(session, :batch).batch
 
-        shipper = available_shipper!(organization_id, batch.id)
+        shipper = eligible_session_shipper!(organization_id, batch.id, session)
 
         now = DateTime.utc_now() |> DateTime.truncate(:second)
 
@@ -1414,11 +1487,50 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   end
 
   defp arm_next_shipper_sscc(organization_id, session, batch) do
-    if available_shipper_count(organization_id, batch.id) > 0 do
+    if eligible_session_shipper?(organization_id, batch.id, session) do
       %{session: session, allocation: :available}
     else
       arm_missing_shipper_sscc(organization_id, session, batch)
     end
+  end
+
+  defp eligible_session_shipper?(organization_id, batch_id, %{partner_integration_id: nil}),
+    do: available_shipper_count(organization_id, batch_id) > 0
+
+  defp eligible_session_shipper?(organization_id, batch_id, session),
+    do: Repo.exists?(partner_session_shippers(organization_id, batch_id, session))
+
+  defp eligible_session_shipper!(organization_id, batch_id, %{partner_integration_id: nil}),
+    do: available_shipper!(organization_id, batch_id)
+
+  defp eligible_session_shipper!(organization_id, batch_id, session) do
+    query = partner_session_shippers(organization_id, batch_id, session)
+    Repo.one!(from s in query, order_by: s.id, limit: 1, lock: "FOR UPDATE")
+  end
+
+  defp partner_session_shippers(organization_id, batch_id, session) do
+    requested =
+      Repo.all(
+        from i in AggregationSessionItem,
+          join: s in Serial,
+          on: s.id == i.manufacturer_serial_id,
+          where: i.manufacturer_aggregation_session_id == ^session.id,
+          select: s.serial
+      )
+
+    from s in ShipperSscc,
+      join: sb in SsccBatch,
+      on: sb.manufacturer_shipper_sscc_id == s.id,
+      where: s.organization_id == ^organization_id and sb.manufacturer_batch_id == ^batch_id,
+      where: s.status == "available" and not is_nil(s.code),
+      where:
+        fragment(
+          "? @> ? AND ? <@ ?",
+          s.packed_serials,
+          type(^requested, {:array, :string}),
+          s.packed_serials,
+          type(^requested, {:array, :string})
+        )
   end
 
   defp arm_missing_shipper_sscc(organization_id, session, batch) do
@@ -1707,6 +1819,43 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   end
 
   # Pallet sessions ---------------------------------------------------------
+
+  @doc false
+  def prepare_partner_pallet(integration, origin_gln, ssccs) do
+    organization_id = integration.organization_id
+
+    unwrap_transaction(
+      Repo.transaction(fn ->
+        Repo.one!(
+          from o in ThamaniDawa.Organizations.Organization,
+            where: o.id == ^organization_id,
+            lock: "FOR UPDATE"
+        )
+
+        ensure_no_active_session!(organization_id, "pallet", nil)
+
+        session =
+          %AggregationSession{
+            organization_id: organization_id,
+            partner_integration_id: integration.id
+          }
+          |> AggregationSession.changeset(%{session_type: "pallet", status: "scanning"})
+          |> Repo.insert!()
+
+        Enum.each(Enum.sort(ssccs), fn code ->
+          case capture_shipper_scan(organization_id, session.id, code, origin_gln: origin_gln) do
+            {:ok, _summary} -> :ok
+            {:error, reason} -> Repo.rollback({:error, reason})
+          end
+        end)
+
+        case finish_pallet_loading(organization_id, session.id) do
+          {:ok, finished} -> finished
+          {:error, reason} -> Repo.rollback({:error, reason})
+        end
+      end)
+    )
+  end
 
   def start_pallet_session(organization_id, user_id) do
     unwrap_transaction(

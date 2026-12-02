@@ -248,6 +248,26 @@ defmodule ThamaniDawa.Epcis.Outbox do
     packing_dependencies ++ pallet_dependencies
   end
 
+  def unsatisfied_dependencies(
+        %OutboxEvent{
+          event_type: "shipping",
+          source_type: "shipment",
+          participant_tier: "distributor"
+        } = event
+      ) do
+    partner_shippers =
+      Repo.all(
+        from shipment in ThamaniDawa.Distributor.Shipment,
+          join: shipper in assoc(shipment, :shippers),
+          where:
+            shipment.id == ^event.source_id and shipment.organization_id == ^event.organization_id,
+          where: not is_nil(shipment.partner_shipment_id),
+          select: %{id: shipper.id, identifier: shipper.sscc}
+      )
+
+    dependencies_for_sources(event, "packing", "shipper", partner_shippers, "parcel SSCC")
+  end
+
   def unsatisfied_dependencies(_event), do: []
 
   @doc "Whether a manufacturer aggregation event may be submitted to TrackIQ."
@@ -282,7 +302,9 @@ defmodule ThamaniDawa.Epcis.Outbox do
     event_rows =
       Repo.all(
         from e in OutboxEvent,
-          where: e.organization_id == ^event.organization_id,
+          where:
+            e.organization_id == ^event.organization_id and
+              e.participant_tier == ^event.participant_tier,
           where: e.event_type == ^event_type and e.source_type == ^source_type,
           where: e.source_id in ^source_ids,
           order_by: [desc: e.occurred_at, desc: e.id]

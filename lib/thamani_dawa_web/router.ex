@@ -32,6 +32,30 @@ defmodule ThamaniDawaWeb.Router do
     plug :accepts, ["json"]
   end
 
+  pipeline :partner_api do
+    plug ThamaniDawaWeb.Plugs.PartnerApiAuth
+  end
+
+  scope "/partner/v1", ThamaniDawaWeb.Partner.V1 do
+    pipe_through :partner_api
+
+    get "/orders", OrderController, :index
+    post "/orders", OrderController, :create
+    get "/orders/:id", OrderController, :show
+    post "/orders/:order_id/shipments", ShipmentController, :create
+    get "/shipments", ShipmentController, :index
+    get "/shipments/:id", ShipmentController, :show
+    post "/shipments/:id/dispatch", ShipmentController, :dispatch
+    get "/jobs/:id", JobController, :show
+    get "/jobs/:id/results", JobController, :results
+    post "/imports", ImportController, :create
+    post "/serial-batches", SerialBatchController, :create
+    get "/serial-batches/:id", SerialBatchController, :show
+    get "/serial-batches/:id/serials", SerialBatchController, :serials
+    post "/logistic-units", LogisticUnitController, :create
+    get "/logistic-units/:id", LogisticUnitController, :show
+  end
+
   scope "/", ThamaniDawaWeb do
     pipe_through :browser
 
@@ -528,6 +552,14 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/customer-returns", DistributorCustomerReturnLive.Index, :index
       live "/distributor/customer-returns/new", DistributorCustomerReturnLive.Index, :new
       live "/distributor/customer-returns/:id", DistributorCustomerReturnLive.Index, :show
+    end
+
+    live_session :distributor_partner_import,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_shipment_prepare}}
+      ] do
+      live "/distributor/orders/import", DistributorPartnerImportLive, :index
     end
 
     live_session :distributor_billing,

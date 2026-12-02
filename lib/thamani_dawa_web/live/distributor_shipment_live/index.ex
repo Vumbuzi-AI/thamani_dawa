@@ -279,6 +279,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
     >
       <:tools>
         <.td_button
+          :if={
+            @mode == :orders && ThamaniDawa.Authorization.can?(@current_scope, :dist_shipment_prepare)
+          }
+          id="import-distributor-orders"
+          label="Import orders"
+          navigate={~p"/distributor/orders/import"}
+        />
+        <.td_button
           id="new-distributor-shipment"
           variant="primary"
           label="New order"
@@ -298,7 +306,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                 "Approved orders with SSCCs issued. Print the shipper labels and dispatch documents from here."
           }
         />
-
         <nav class="td-tabs" aria-label={"#{@page_title} status"}>
           <%= if @mode == :orders do %>
             <.td_tab
@@ -372,8 +379,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
             preset={@filters["date"]}
             date_from={@filters["date_from"]}
             date_to={@filters["date_to"]}
-          />
-          <span class="flex-1"></span>
+          /> <span class="flex-1"></span>
         </div>
 
         <div :if={@page_info.total_entries == 0} id={"#{@mode}-empty"} class="td-pad td-empty-wrap">
@@ -383,19 +389,23 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                 <p class="td-empty-title" id="list-load-error">
                   {if @mode == :orders, do: "Orders didn't load", else: "Shipments didn't load"}
                 </p>
+
                 <p class="td-note">
                   Thamani couldn't reach the server. Check your connection, then try again.
                 </p>
                 <.td_button id="retry-load" phx-click="retry_load" label="Try again" />
               <% filtered?(@filters) -> %>
                 <p class="td-empty-title">Nothing matches</p>
+
                 <p class="td-note">Try a different search, or clear the filters.</p>
                 <.td_button id="clear-filters" phx-click="clear_filters" label="Clear filters" />
               <% @mode == :orders -> %>
                 <p class="td-empty-title">No orders yet</p>
+
                 <p class="td-note">
                   Record a customer order and your mobile team can start packing it.
                 </p>
+
                 <.td_button
                   id="empty-new-order"
                   patch={~p"/distributor/orders/new"}
@@ -403,9 +413,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                 />
               <% true -> %>
                 <p class="td-empty-title">Nothing ready to dispatch</p>
+
                 <p class="td-note">
                   Approved orders appear here with their SSCCs, labels and dispatch documents.
                 </p>
+
                 <.td_button
                   id="empty-open-orders"
                   navigate={~p"/distributor/orders"}
@@ -420,22 +432,35 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
             <thead>
               <tr :if={@mode == :orders}>
                 <th>Order</th>
+
                 <th>Customer</th>
+
                 <th>Status</th>
+
                 <th class="is-num">Shippers / units</th>
+
                 <th>Packed by</th>
+
                 <th>Updated (EAT)</th>
               </tr>
+
               <tr :if={@mode == :shipments}>
                 <th>Shipment</th>
+
                 <th>Order</th>
+
                 <th>Customer</th>
+
                 <th class="is-num">SSCCs</th>
+
                 <th class="is-num">Units</th>
+
                 <th>Approved (EAT)</th>
+
                 <th>Approved by</th>
               </tr>
             </thead>
+
             <tbody id="distributor-shipments" phx-update="stream">
               <tr
                 :for={{dom_id, shipment} <- @streams.shipments}
@@ -461,18 +486,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                           }
                         >
                           <:badge><.order_badge status={shipment.status} /></:badge>
+
                           <:row label="Shipment">{shipment.reference}</:row>
+
                           <:row label="Status">{status_long(shipment.status)}</:row>
+
                           <:row label="Shippers / units">
                             {length(shipment.shippers)} / {unit_count(shipment)}
                           </:row>
+
                           <:row label="Products">{products(shipment)}</:row>
+
                           <:row label="Packed by">
                             {(holder(shipment) && holder(shipment).name) || "Not started"}
                           </:row>
+
                           <:row :if={shipment.submitted_at} label="Submitted">
                             {TimeFormat.datetime(shipment.submitted_at)} EAT
                           </:row>
+
                           <:action>
                             <.td_button
                               navigate={detail_path(shipment, @mode)}
@@ -485,6 +517,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                     </.td_pid>
                     <span class="td-sub td-s12">{shipment.reference}</span>
                   </td>
+
                   <td>
                     <.td_pid id={"#{dom_id}-customer"} label={shipment.destination_company || "—"}>
                       <:peek>
@@ -497,16 +530,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                     </.td_pid>
                     <span class="td-sub td-s12">{shipment.destination_address}</span>
                   </td>
+
                   <td><.order_badge status={shipment.status} /></td>
+
                   <td class="is-num">{length(shipment.shippers)} / {unit_count(shipment)}</td>
+
                   <td>
                     <.td_person_cell
                       :if={holder(shipment)}
                       name={holder(shipment).name}
                       seed={holder(shipment).id}
-                    />
-                    <span :if={!holder(shipment)} class="td-muted">Not started</span>
+                    /> <span :if={!holder(shipment)} class="td-muted">Not started</span>
                   </td>
+
                   <td>{short_time(shipment.updated_at)}</td>
                 <% else %>
                   <td>
@@ -527,15 +563,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                           }
                         >
                           <:badge><.order_badge status={shipment.status} /></:badge>
+
                           <:row label="Order">{shipment.order_number}</:row>
+
                           <:row label="SSCCs / units">
                             {length(shipment.shippers)} / {unit_count(shipment)}
                           </:row>
+
                           <:row label="Approved">
                             {if shipment.approved_at,
                               do: "#{TimeFormat.datetime(shipment.approved_at)} EAT",
                               else: "Not yet"}
                           </:row>
+
                           <:action>
                             <.td_button
                               navigate={detail_path(shipment, @mode)}
@@ -546,30 +586,37 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                         </.td_peek>
                       </:peek>
                     </.td_pid>
+
                     <span :if={shipment.status != "approved"} class="td-sub"><.order_badge status={
                       shipment.status
                     } /></span>
                   </td>
+
                   <td>{shipment.order_number}</td>
+
                   <td>
                     {shipment.destination_company}
                     <span class="td-sub td-mono">{shipment.destination_gln}</span>
                   </td>
+
                   <td class="is-num">{length(shipment.shippers)}</td>
+
                   <td class="is-num">{unit_count(shipment)}</td>
+
                   <td>{short_time(shipment.approved_at)}</td>
+
                   <td>
                     <.td_person_cell
                       :if={shipment.approved_by}
                       name={shipment.approved_by.name || shipment.approved_by.email}
                       seed={shipment.approved_by.id}
-                    />
-                    <span :if={!shipment.approved_by} class="td-muted">—</span>
+                    /> <span :if={!shipment.approved_by} class="td-muted">—</span>
                   </td>
                 <% end %>
               </tr>
             </tbody>
           </table>
+
           <.td_pagination
             page={@page_info}
             path={pagination_path(@base_path, Map.delete(@filters, "page"))}
@@ -607,17 +654,22 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
         <.td_badge :if={@customer} tone="success" label="Saved" />
         <.td_badge :if={!@customer} tone="neutral" label="Not saved" />
       </:badge>
+
       <:row label="GLN" mono>{@shipment.destination_gln}</:row>
+
       <:row label="Open orders">{(@summary && @summary.open_orders) || 0}</:row>
+
       <:row label="Last shipment">
         {if @summary && @summary.last_shipment,
           do:
             "#{@summary.last_shipment.reference}, #{TimeFormat.date(@summary.last_shipment.approved_at)}",
           else: "None yet"}
       </:row>
+
       <:row :if={@customer && @customer.contact_phone} label="Contact">
         {@customer.contact_phone}
       </:row>
+
       <:action>
         <.td_button
           :if={@customer}
