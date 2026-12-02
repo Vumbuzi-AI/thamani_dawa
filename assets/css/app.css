@@ -4595,7 +4595,6 @@ label.td-option > input { position: absolute; opacity: 0; pointer-events: none; 
 .td-tnt-controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px; }
 .td-tnt-waiting { margin: 0 0 0 auto; font-size: 14px; color: var(--color-td-ink-2); }
 .td-tnt-waiting b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--color-td-ink); }
-.td-tnt-toolbar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--color-td-hairline); }
 .td-tnt-batch-heading { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; }
 .td-tnt-batch-row { border-top: 0; flex-wrap: wrap; column-gap: 24px; row-gap: 12px; }
 .td-tnt-batch-facts { display: grid; grid-template-columns: 160px 72px 72px; gap: 24px; margin: 0; }

@@ -90,6 +90,18 @@ defmodule ThamaniDawa.Manufacturing.GenerationTest do
     )
   end
 
+  defp packed_counts(batch) do
+    batch
+    |> shippers()
+    |> Enum.map(fn shipper ->
+      Repo.aggregate(
+        from(s in Serial, where: s.manufacturer_shipper_sscc_id == ^shipper.id),
+        :count
+      )
+    end)
+    |> Enum.sort(:desc)
+  end
+
   defp reconcile_unknown(operation) do
     for request <- requests(operation), request.status in ["unknown", "reconciling"] do
       Generation.reconcile_request_by_id(request.id)
@@ -162,6 +174,18 @@ defmodule ThamaniDawa.Manufacturing.GenerationTest do
       assert packing_event_shipper_ids(batch) == Enum.sort(Enum.map(shippers(batch), & &1.id))
     end
 
+    test "an uneven batch puts the remainder in a partial last shipper", ctx do
+      %{batch: batch, operation: operation} =
+        prepare(ctx, with_shippers(%{"pack_quantity" => "5"}))
+
+      assert batch.expected_shipper_count == 3
+      assert {:ok, _} = Operations.allocate_identifiers(operation.id)
+
+      assert serial_count(batch) == 5
+      assert packed_counts(batch) == [2, 2, 1]
+      assert Repo.reload!(operation).status == "completed"
+    end
+
     test "a lost shipper response is recovered from GS1's serial-to-shipper data", ctx do
       MemberApiStub.report_shipper_ssccs()
       %{batch: batch, operation: operation} = prepare(ctx, with_shippers())
@@ -210,6 +234,26 @@ defmodule ThamaniDawa.Manufacturing.GenerationTest do
       end
 
       assert packing_event_shipper_ids(batch) == Enum.sort(Enum.map(batch_shippers, & &1.id))
+    end
+
+    test "an uneven batch sends full shippers combined and packs the remainder separately",
+         ctx do
+      %{batch: batch, operation: operation} =
+        prepare(ctx, with_shippers(%{"pack_quantity" => "5"}))
+
+      assert {:ok, _} = Operations.allocate_identifiers(operation.id)
+
+      assert [combined, remainder] =
+               Enum.sort_by(MemberApiStub.serial_requests(), & &1["create_shippers"], :desc)
+
+      assert combined["trade_item_qty"] == "4"
+      assert remainder["trade_item_qty"] == "1"
+      assert remainder["create_shippers"] == false
+      assert length(MemberApiStub.shipper_sscc_requests()) == 1
+
+      assert serial_count(batch) == 5
+      assert packed_counts(batch) == [2, 2, 1]
+      assert Repo.reload!(operation).status == "completed"
     end
   end
 

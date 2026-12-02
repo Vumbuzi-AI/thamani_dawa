@@ -638,14 +638,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
       |> date_order_error(params)
 
     base
-    |> label_validation_errors(params, stage)
     |> order_details_errors(params, stage)
   end
-
-  defp label_validation_errors(errors, params, :labels),
-    do: shipper_divides_primary_error(errors, params)
-
-  defp label_validation_errors(errors, _params, _stage), do: errors
 
   defp order_details_errors(errors, _params, :batch), do: errors
 
@@ -681,30 +675,23 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
     end
   end
 
-  defp shipper_divides_primary_error(errors, params) do
-    if create_shippers?(params) do
-      with {primary, ""} <- Integer.parse(Map.get(params, "primary_quantity", "")),
-           {shipper, ""} <- Integer.parse(Map.get(params, "shipper_quantity", "")),
-           true <- shipper > 0,
-           false <- rem(primary, shipper) == 0 do
-        [
-          {:shipper_quantity,
-           {"#{format_count(primary)} isn't divisible by #{format_count(shipper)}", []}}
-          | errors
-        ]
-      else
-        _other -> errors
-      end
-    else
-      errors
-    end
-  end
-
   defp shipper_summary(params) do
     with {primary, ""} <- Integer.parse(params["primary_quantity"] || ""),
          {shipper, ""} <- Integer.parse(params["shipper_quantity"] || ""),
-         true <- shipper > 0 and rem(primary, shipper) == 0 do
-      "#{format_count(div(primary, shipper))} shippers of #{format_count(shipper)} units"
+         true <- shipper > 0 do
+      full = div(primary, shipper)
+      remainder = rem(primary, shipper)
+
+      cond do
+        remainder == 0 ->
+          "#{format_count(full)} shippers of #{format_count(shipper)} units"
+
+        full == 0 ->
+          "1 shipper of #{format_count(remainder)} units"
+
+        true ->
+          "#{format_count(full)} shippers of #{format_count(shipper)} + 1 of #{format_count(remainder)} units"
+      end
     else
       _ -> nil
     end
@@ -735,8 +722,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
   defp expected_shippers(params) do
     with {primary, ""} <- Integer.parse(params["primary_quantity"] || ""),
          {shipper, ""} <- Integer.parse(params["shipper_quantity"] || ""),
-         true <- shipper > 0 and rem(primary, shipper) == 0 do
-      div(primary, shipper)
+         true <- shipper > 0 do
+      div(primary + shipper - 1, shipper)
     else
       _ -> "—"
     end

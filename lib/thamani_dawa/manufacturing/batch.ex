@@ -185,18 +185,8 @@ defmodule ThamaniDawa.Manufacturing.Batch do
   end
 
   defp validate_packaging(changeset) do
-    quantity = get_field(changeset, :pack_quantity)
-    per_shipper = get_field(changeset, :packs_per_shipper)
-
     changeset
     |> validate_number(:pack_quantity, greater_than: 0)
     |> validate_number(:packs_per_shipper, greater_than: 0)
-    |> validate_change(:packs_per_shipper, fn :packs_per_shipper, _value ->
-      if is_integer(quantity) and is_integer(per_shipper) and rem(quantity, per_shipper) != 0 do
-        [packs_per_shipper: "must divide the batch size evenly"]
-      else
-        []
-      end
-    end)
   end
 end

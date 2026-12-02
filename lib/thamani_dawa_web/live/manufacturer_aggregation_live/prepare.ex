@@ -654,13 +654,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
-  defp validate_shipper_quantity(quantity, batch, local_batch?)
+  defp validate_shipper_quantity(quantity, batch, _local_batch?)
        when is_integer(quantity) and quantity > 0 do
     total = Map.get(batch, :pack_quantity) || Map.get(batch, :serial_count)
 
     cond do
       is_integer(total) and quantity > total -> :error
-      local_batch? and is_integer(total) and rem(total, quantity) != 0 -> :error
       true -> :ok
     end
   end

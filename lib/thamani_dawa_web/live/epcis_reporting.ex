@@ -9,15 +9,14 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
   def manufacturer_batch_search(assigns) do
     ~H"""
-    <form id="epcis-batch-search-form" phx-change="search">
-      <.td_search
-        name="search"
-        value={@search_query}
-        placeholder="Search by batch number"
-        shortcut="⌘K"
-        phx-debounce="300"
-      />
-    </form>
+    <.td_table_search
+      id="epcis-batch-search"
+      form_id="epcis-batch-search-form"
+      value={@search_query}
+      placeholder="Search by batch number"
+      debounce="300"
+      class="is-full"
+    />
     """
   end
 
@@ -30,6 +29,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :queue_halted?, :boolean, required: true
   attr :paused_tiers, :list, default: []
   attr :tnt_keys_missing?, :boolean, required: true
+  attr :missing_tiers, :list, default: []
   attr :api_keys_path, :string, required: true
   attr :streams, :map, required: true
   attr :pagination, :map, required: true
@@ -87,7 +87,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
         </div>
 
         <p :if={@tnt_keys_missing?} id="epcis-api-keys-link" class="td-hint">
-          <.td_icon name="key" /> Add your TNT API key on
+          <.td_icon name="key" /> Add your {missing_keys_label(@missing_tiers)} on
           <.link navigate={@api_keys_path} class="td-hint-link">Integrations</.link>
           before you send events.
         </p>
@@ -230,12 +230,15 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :selected_status, :string, default: "all"
   attr :automatic?, :boolean, default: false
   attr :tnt_keys_missing?, :boolean, required: true
+  attr :missing_tiers, :list, default: []
   attr :api_keys_path, :string, required: true
   attr :batches, :map, required: true
   attr :site_names, :map, required: true
   attr :inspecting_event, :any, default: nil
   attr :inspection_tab, :atom, default: :request
   attr :confirm_action, :any, default: nil
+  attr :search_query, :string, required: true
+  attr :pagination, :map, required: true
 
   def manufacturer_epcis_body(assigns) do
     assigns = assign(assigns, :pending_count, assigns.status_counts["pending"] || 0)
@@ -273,7 +276,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
         </div>
 
         <p :if={@tnt_keys_missing?} id="epcis-api-keys-link" class="td-hint">
-          <.td_icon name="key" /> Add your TNT API key on
+          <.td_icon name="key" /> Add your {missing_keys_label(@missing_tiers)} on
           <.link navigate={@api_keys_path} class="td-hint-link">Integrations</.link>
           before you send events.
         </p>
@@ -305,9 +308,11 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             </:actions>
           </.td_card_header>
 
-          <div class="td-tnt-toolbar">
-            <.status_group_tabs status_counts={@status_counts} selected_status={@selected_status} />
+          <div class="td-toolbar">
+            <.manufacturer_batch_search search_query={@search_query} />
           </div>
+
+          <.status_group_tabs status_counts={@status_counts} selected_status={@selected_status} />
 
           <div class="td-card-body" id="epcis-batches" phx-update="stream">
             <div id="epcis-batches-empty" class="hidden only:block">
@@ -323,6 +328,17 @@ defmodule ThamaniDawaWeb.EpcisReporting do
               keys_missing?={@tnt_keys_missing?}
             />
           </div>
+
+          <.td_pagination
+            id="epcis-batches-pagination"
+            from={@pagination.from}
+            to={@pagination.to}
+            total={@pagination.total}
+            current={@pagination.current}
+            pages={@pagination.pages}
+            noun="batches"
+            event="page"
+          />
         </section>
 
         <.details_modal
@@ -883,6 +899,12 @@ defmodule ThamaniDawaWeb.EpcisReporting do
     do: disp
 
   defp disposition_of(_), do: nil
+
+  defp missing_keys_label([]), do: "TNT API key"
+
+  defp missing_keys_label(tiers),
+    do:
+      Enum.map_join(tiers, ", ", &String.downcase(Phoenix.Naming.humanize(&1))) <> " TNT API key"
 
   defp paused_tiers_label(tiers),
     do: Enum.map_join(tiers, ", ", &Phoenix.Naming.humanize/1)

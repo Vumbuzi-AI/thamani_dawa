@@ -2,7 +2,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Authorization
-  alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.Manufacturing.PalletPacking
   alias ThamaniDawa.Manufacturing.PalletSite
@@ -19,7 +18,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
      |> assign(:page_title, "Aggregation")
      |> assign(:pallet_site, PalletSite.current(socket.assigns.current_scope))
      |> assign(:tab, "shippers")
-     |> assign(:pallets, Manufacturing.list_pallets(organization_id))
      |> assign(:batches, active_batches)
      |> assign(:packed_batch_count, length(packed_batches))
      |> assign(:picker_open?, false)
@@ -98,14 +96,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
     query = assigns.search |> String.trim() |> String.downcase()
 
     assigns =
-      assign(assigns,
-        matching_batches:
-          Enum.filter(assigns.batches, &matches?([&1.batch.batch_no, &1.product.name], query)),
-        matching_pallets:
-          Enum.filter(
-            assigns.pallets,
-            &matches?([&1.code, &1.from_company_name, &1.to_company_name], query)
-          )
+      assign(
+        assigns,
+        :matching_batches,
+        Enum.filter(assigns.batches, &matches?([&1.batch.batch_no, &1.product.name], query))
       )
 
     ~H"""
@@ -177,7 +171,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
         <.td_tab
           id="aggregation-pallets-tab"
           label="Pallets"
-          count={length(@pallets) + length(@drafts)}
+          count={length(@drafts)}
           active={@tab == "pallets"}
           patch={list_path("pallets", @search)}
         />
@@ -194,6 +188,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
               id="aggregation-batch-search"
               value={@search}
               placeholder="Search by batch or product"
+              class="is-full"
             />
           </div>
 
@@ -231,49 +226,53 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
             <% end %>
           </div>
 
-          <.td_data_table
-            :if={@matching_batches != []}
-            id="aggregation-active-batches-table"
-            rows={@matching_batches}
-            row_id={fn row -> "aggregation-batch-#{row.batch.id}" end}
-          >
-            <:col :let={row} label="Batch">
-              <.link
-                id={"aggregation-batch-link-#{row.batch.id}"}
-                class="td-mono td-table-link"
-                navigate={~p"/manufacturer/batches/#{row.batch.id}"}
-              >
-                {row.batch.batch_no}
-              </.link>
-            </:col>
-
-            <:col :let={row} label="Product">{row.product.name}</:col>
-
-            <:col :let={row} label="Status">
-              <.td_badge tone={batch_tone(row)} label={batch_status(row)} />
-            </:col>
-
-            <:col :let={row} label="Action">
-              <.td_button
-                id={"prepare-shippers-#{row.batch.id}"}
-                variant="primary"
-                label={batch_action_label(row)}
-                navigate={
-                  ~p"/manufacturer/aggregations/batches/#{row.batch.id}/prepare?#{%{return_to: ~p"/manufacturer/aggregations?tab=shippers"}}"
-                }
-              />
-            </:col>
-          </.td_data_table>
+          <div :if={@matching_batches != []} id="aggregation-active-batches-table" class="td-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Batch</th>
+                  <th>Product</th>
+                  <th>Status</th>
+                  <th class="td-num"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={row <- @matching_batches} id={"aggregation-batch-#{row.batch.id}"}>
+                  <td>
+                    <.link
+                      id={"aggregation-batch-link-#{row.batch.id}"}
+                      class="td-mono td-table-link"
+                      navigate={~p"/manufacturer/batches/#{row.batch.id}"}
+                    >
+                      {row.batch.batch_no}
+                    </.link>
+                  </td>
+                  <td>{row.product.name}</td>
+                  <td><.td_badge tone={batch_tone(row)} label={batch_status(row)} /></td>
+                  <td class="td-row-actions">
+                    <.td_button
+                      id={"prepare-shippers-#{row.batch.id}"}
+                      variant="primary"
+                      label={batch_action_label(row)}
+                      navigate={
+                        ~p"/manufacturer/aggregations/batches/#{row.batch.id}/prepare?#{%{return_to: ~p"/manufacturer/aggregations?tab=shippers"}}"
+                      }
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
       </div>
 
       <div :if={@tab == "pallets"} id="aggregation-pallets-panel" class="space-y-4 pt-4">
-        <section :if={@drafts != []} id="aggregation-pallet-drafts" class="td-card">
+        <section id="aggregation-pallet-drafts" class="td-card">
           <.td_card_header
             title="Unfinished pallets"
             subtitle="Pallets you started but haven't saved. Resume one to keep adding shippers."
           />
-          <div class="td-table">
+          <div :if={@drafts != []} class="td-table">
             <table>
               <thead>
                 <tr>
@@ -309,85 +308,17 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
               </tbody>
             </table>
           </div>
-        </section>
-
-        <section id="aggregation-pallets" class="td-card">
-          <.td_card_header
-            title="Pallet SSCCs"
-            subtitle="Completed shippers grouped for a shared destination."
-          />
-          <div class="td-toolbar">
-            <.td_table_search
-              id="aggregation-pallet-search"
-              value={@search}
-              placeholder="Search pallet SSCC or route"
-            />
-          </div>
-
-          <p :if={@pallets != [] and @matching_pallets == []} class="td-empty-card">
-            No pallets match this search.
-          </p>
-
-          <div :if={@pallets == []} id="aggregation-pallets-empty" class="td-empty-card">
-            <p class="td-empty-title">No pallets yet</p>
-
-            <p :if={@pallet_site} class="td-note">
-              Build a pallet by scanning completed shipper SSCCs that share a destination.
+          <div :if={@drafts == []} id="aggregation-pallet-drafts-empty" class="td-empty-card">
+            <p class="td-empty-title">No unfinished pallets</p>
+            <p class="td-note">
+              Completed pallet SSCCs are available in Inventory.
             </p>
-
-            <p :if={!@pallet_site} id="aggregation-pallets-site-hint" class="td-note">
-              To build a pallet, choose a manufacturing site.
-            </p>
-
             <.td_button
-              :if={@pallet_site}
-              id="create-pallet"
-              variant="primary"
-              label="Build a pallet"
-              navigate={~p"/manufacturer/aggregations/pallets/new"}
+              id="view-pallet-inventory"
+              variant="secondary"
+              label="View pallet inventory"
+              navigate={~p"/manufacturer/inventory?tab=pallets"}
             />
-          </div>
-
-          <div :if={@matching_pallets != []} class="td-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Pallet SSCC</th>
-
-                  <th>Route</th>
-
-                  <th class="td-num">Shippers</th>
-
-                  <th>Status</th>
-
-                  <th></th>
-                </tr>
-              </thead>
-
-              <tbody>
-                <tr
-                  :for={pallet <- @matching_pallets}
-                  id={"aggregation-pallet-#{pallet.id}"}
-                  class="is-link"
-                  phx-click={JS.navigate(~p"/manufacturer/aggregations/pallets/#{pallet.id}")}
-                >
-                  <td class="td-mono">{pallet.code}</td>
-
-                  <td>
-                    <span class="td-party-cell">
-                      {pallet.from_company_name}
-                      <.td_icon name="arrow-right" /> {pallet.to_company_name}
-                    </span>
-                  </td>
-
-                  <td class="td-num">{length(pallet.shipper_ssccs)}</td>
-
-                  <td><.td_badge tone="success" label="Built" /></td>
-
-                  <td><span class="td-chev"><.td_icon name="caret-right" /></span></td>
-                </tr>
-              </tbody>
-            </table>
           </div>
         </section>
       </div>
