@@ -433,7 +433,8 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
     do: invalid("units", "Provide one or more eligible shippers or pallets.")
 
   defp unit_ref?(%{"kind" => kind, "sscc" => sscc} = unit)
-       when kind in ["shipper", "pallet"] and map_size(unit) == 2, do: Sscc.valid?(sscc)
+       when kind in ["shipper", "pallet"] and map_size(unit) == 2,
+       do: Sscc.valid?(sscc)
 
   defp unit_ref?(%{"kind" => kind, "id" => id} = unit)
        when kind in ["shipper", "pallet"] and map_size(unit) == 2,

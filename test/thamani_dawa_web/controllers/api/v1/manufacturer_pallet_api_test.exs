@@ -86,7 +86,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
     assert shown["to_gln"] == shipper.to_gln
   end
 
-  test "save requires an idempotency key and a PO, then mints once", %{
+  test "save requires an idempotency key, then mints once", %{
     organization: organization,
     token: token,
     shipper: shipper
@@ -104,14 +104,6 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
       |> post(~p"/api/v1/manufacturer/pallets/#{box_id}/save", %{order_number: "PO-1"})
 
     assert json_response(conn, 400)["error"]["code"] == "bad_request"
-
-    conn =
-      build_conn()
-      |> authed(token)
-      |> put_req_header("idempotency-key", Ecto.UUID.generate())
-      |> post(~p"/api/v1/manufacturer/pallets/#{box_id}/save", %{order_number: "  "})
-
-    assert json_response(conn, 422)["error"]["code"] == "po_required"
 
     key = Ecto.UUID.generate()
 

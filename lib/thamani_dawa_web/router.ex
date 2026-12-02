@@ -252,7 +252,11 @@ defmodule ThamaniDawaWeb.Router do
 
     get "/receiving/incoming", DistributorReceivingController, :incoming
     post "/receiving/sscc/resolve", DistributorReceivingController, :resolve_sscc
-    post "/receiving/consignments/:id/receive", DistributorReceivingController, :receive_consignment
+
+    post "/receiving/consignments/:id/receive",
+         DistributorReceivingController,
+         :receive_consignment
+
     post "/receiving/sealed", DistributorReceivingController, :receive_sealed
 
     get "/shipments", DistributorShipmentController, :index
@@ -722,6 +726,10 @@ defmodule ThamaniDawaWeb.Router do
     get "/manufacturer/products/:gtin/batches/:batch_id/serials/export",
         ManufacturerSerialExportController,
         :show
+
+    get "/manufacturer/products/:gtin/batches/:batch_id/serials/labels",
+        ManufacturerSerialExportController,
+        :labels
   end
 
   scope "/", ThamaniDawaWeb do

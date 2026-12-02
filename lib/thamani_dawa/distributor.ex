@@ -184,8 +184,12 @@ defmodule ThamaniDawa.Distributor do
 
   defp filter_mobile_users_by_module(users, nil), do: users
 
-  defp filter_mobile_users_by_module(users, module) when module in [:manufacturer, :distributor] do
-    Enum.filter(users, &Authorization.Catalog.mobile_user_matches_module?(&1.capabilities, module))
+  defp filter_mobile_users_by_module(users, module)
+       when module in [:manufacturer, :distributor] do
+    Enum.filter(
+      users,
+      &Authorization.Catalog.mobile_user_matches_module?(&1.capabilities, module)
+    )
   end
 
   def get_mobile_user!(organization_id, id),

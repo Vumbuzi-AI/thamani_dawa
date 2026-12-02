@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawaWeb.DistributorPagination
 
   @batch_sorts ~w(newest oldest expiry_soonest expiry_latest)
   @pallet_sorts ~w(newest oldest)
@@ -30,6 +31,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
      |> assign(:search, "")
      |> assign(:status_filter, "all")
      |> assign(:sort, "newest")
+     |> assign(:page_info, empty_page(1))
      |> assign(:visible_rows, [])}
   end
 
@@ -46,7 +48,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
       |> assign(:status_filter, if(tab == "batches", do: status_filter, else: "all"))
       |> assign(:sort, sort)
 
-    {:noreply, assign(socket, :visible_rows, visible_rows(socket.assigns))}
+    {:noreply, paginate(socket, DistributorPagination.page_number(params))}
   end
 
   def handle_event("search", %{"search" => search}, socket) do
@@ -161,6 +163,13 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
           <.pallets_table :if={@tab == "pallets"} rows={@visible_rows} search={@search} />
         </div>
       </.td_list_page>
+      <.pagination
+        :if={@page_info.total_entries > 0}
+        id="inventory-pagination"
+        page={@page_info}
+        path={inventory_path(assigns, %{})}
+        patch
+      />
     </Layouts.manufacturer_shell>
     """
   end
@@ -266,7 +275,9 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
         <:col :let={row} label="SSCC">
           <.link
             id={"inventory-shipper-detail-#{row.shipper.id}"}
-            navigate={~p"/manufacturer/aggregations/ssccs/#{row.shipper.id}"}
+            navigate={
+              ~p"/manufacturer/aggregations/ssccs/#{row.shipper.id}?#{%{return_to: ~p"/manufacturer/inventory"}}"
+            }
             class="td-mono"
           >
             {row.shipper.code}
@@ -366,6 +377,18 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
     assigns.pallet_rows
     |> Enum.filter(&matches_pallet?(&1, assigns.search))
     |> sort_rows(assigns.sort)
+  end
+
+  defp paginate(socket, page_number) do
+    page = DistributorPagination.page(visible_rows(socket.assigns), page_number)
+
+    socket
+    |> assign(:page_info, Map.delete(page, :entries))
+    |> assign(:visible_rows, page.entries)
+  end
+
+  defp empty_page(page_number) do
+    %{page_number: page_number, page_size: 10, total_entries: 0, total_pages: 1}
   end
 
   defp matches_batch?(row, search, status_filter) do

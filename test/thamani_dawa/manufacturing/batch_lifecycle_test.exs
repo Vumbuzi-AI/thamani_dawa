@@ -645,6 +645,23 @@ defmodule ThamaniDawa.Manufacturing.BatchLifecycleTest do
              Manufacturing.Mobile.open_box(ctx.organization.id, ctx.batch.id, packer)
   end
 
+  test "the mobile app neither lists nor packs a prepacked batch", ctx do
+    batch =
+      ctx.batch
+      |> Ecto.Changeset.change(shipper_labels_requested: true)
+      |> Repo.update!()
+
+    {packer, _pin} = manufacturer_packer_fixture(ctx.organization.id, site_id: ctx.site.id)
+
+    refute Enum.any?(
+             Manufacturing.Mobile.list_batches(ctx.organization.id, packer),
+             &(&1.id == to_string(batch.id))
+           )
+
+    assert {:error, :prepacked_batch} =
+             Manufacturing.Mobile.open_box(ctx.organization.id, batch.id, packer)
+  end
+
   test "unused serials are refused by the shipper scan path", ctx do
     [serial | _] = serial_fixture(ctx, 2)
     set_status(serial, "unused")

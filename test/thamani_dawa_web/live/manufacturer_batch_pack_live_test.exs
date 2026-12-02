@@ -1,6 +1,7 @@
 defmodule ThamaniDawaWeb.ManufacturerBatchPackLiveTest do
   use ThamaniDawaWeb.ConnCase, async: false
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
   import ThamaniDawa.ManufacturerFixtures
 
@@ -120,6 +121,53 @@ defmodule ThamaniDawaWeb.ManufacturerBatchPackLiveTest do
              Manufacturing.mark_shipper_packed(scope, organization.id, batch.id, first.id, ["S1"])
 
     refute Repo.get!(ShipperSscc, first.id).packed_at
+  end
+
+  test "the aggregation page sends a prepacked batch to the packing check", %{
+    conn: conn,
+    batch: batch
+  } do
+    assert {:error, {:live_redirect, %{to: to}}} =
+             live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
+
+    assert to == ~p"/manufacturer/batches/#{batch.id}/pack"
+    assert Repo.reload!(batch).shipper_preparation_method == nil
+  end
+
+  test "aggregation operations refuse a prepacked batch", %{
+    user: user,
+    organization: organization,
+    batch: batch
+  } do
+    assert {:error, :prepacked_batch} =
+             ThamaniDawa.Manufacturing.Operations.prepare_shippers(
+               organization.id,
+               batch.id,
+               "during_packing"
+             )
+
+    assert {:error, :prepacked_batch} =
+             ThamaniDawa.Manufacturing.Operations.start_shipper_session(
+               organization.id,
+               user.id,
+               batch.id
+             )
+  end
+
+  test "a prepacked batch stays generating until its shippers are confirmed", %{
+    conn: conn,
+    organization: organization,
+    batch: batch
+  } do
+    Repo.update_all(
+      from(o in GenerationOperation, where: o.manufacturer_batch_id == ^batch.id),
+      set: [sscc_allocation_status: "allocating"]
+    )
+
+    assert Manufacturing.batch_lifecycle(organization.id, batch.id) == :generating
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+    refute has_element?(view, "#batch-primary-action", "Create shippers")
   end
 
   defp scan(view, code),

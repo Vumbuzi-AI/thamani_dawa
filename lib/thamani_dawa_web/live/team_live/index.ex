@@ -641,7 +641,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
                   <span class="td-am-name">{@editing_user.name}</span>
                   <span class="td-am-role">{@editing_user.email}</span>
                 </div>
-                 <.status_badge status={status(@editing_user)} class="td-status" />
+                <.status_badge status={status(@editing_user)} class="td-status" />
               </div>
 
               <.role_checkboxes
@@ -797,7 +797,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             </.blank_state>
           </:empty_state>
         </.table>
-         <.td_pagination page={@page_info} path={~p"/org/team?#{%{search: @search}}"} patch />
+        <.td_pagination page={@page_info} path={~p"/org/team?#{%{search: @search}}"} patch />
         <.td_confirm
           :if={@confirming_user}
           id="deactivate-confirm"

@@ -91,6 +91,8 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserRefreshTest do
       |> Enum.find(&(&1.username == "full.caps"))
 
     assert mobile_user
-    assert Enum.sort(mobile_user.capabilities) == Catalog.default_mobile_capabilities(:manufacturer)
+
+    assert Enum.sort(mobile_user.capabilities) ==
+             Catalog.default_mobile_capabilities(:manufacturer)
   end
 end

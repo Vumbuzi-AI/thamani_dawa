@@ -312,15 +312,6 @@ defmodule ThamaniDawa.ManufacturingAggregationTest do
       {:ok, :created, _scan} =
         PalletPacking.claim_shipper(organization.id, box.id, shipper.code, owner)
 
-      assert {:error, :po_required} =
-               PalletPacking.save_pallet(
-                 organization.id,
-                 box.id,
-                 Ecto.UUID.generate(),
-                 "",
-                 owner
-               )
-
       {:ok, saved} =
         PalletPacking.save_pallet(
           organization.id,

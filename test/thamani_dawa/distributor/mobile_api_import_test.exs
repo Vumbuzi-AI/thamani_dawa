@@ -121,6 +121,7 @@ defmodule ThamaniDawa.Distributor.MobileApiImportTest do
         "site_id" => ctx.warehouse.id,
         "capabilities" => dist_caps
       })
+
     {:ok, _} = Distributor.select_shipment(mobile_user, shipment.id)
 
     assert {:ok, json} = MobileApi.import_stock_sscc(mobile_user, shipment.id, sscc)

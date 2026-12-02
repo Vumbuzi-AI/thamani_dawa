@@ -28,7 +28,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     assert has_element?(
              view,
              "#start-shipper-aggregation.td-menu-item-rich",
-             "Prepare shipper aggregation"
+             "Build shippers"
            )
 
     assert has_element?(view, "#start-pallet-aggregation.td-menu-item-rich", "Build a pallet")

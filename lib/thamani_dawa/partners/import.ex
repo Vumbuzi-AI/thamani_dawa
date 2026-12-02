@@ -154,7 +154,8 @@ defmodule ThamaniDawa.Partners.Import do
     do: invalid("dispatch", "Provide an explicit event_time.")
 
   defp check_shipment(_integration, _site, entry, _order)
-       when not is_map_key(entry, "shipment") and not is_map_key(entry, "dispatch"), do: :ok
+       when not is_map_key(entry, "shipment") and not is_map_key(entry, "dispatch"),
+       do: :ok
 
   defp check_shipment(integration, site, entry, order) do
     with {:ok, reference, parcels} <- DistributorFulfilment.validate(entry["shipment"]),

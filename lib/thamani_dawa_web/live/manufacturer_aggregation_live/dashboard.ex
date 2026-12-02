@@ -63,7 +63,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
     assign(socket, :drafts, drafts)
   end
 
+  @picker_limit 50
+
   defp picker_batches(batches, query) do
+    batches |> picker_matches(query) |> Enum.take(@picker_limit)
+  end
+
+  defp picker_total(batches, query), do: batches |> picker_matches(query) |> length()
+
+  defp picker_matches(batches, query) do
     query = query |> to_string() |> String.trim() |> String.downcase()
 
     batches
@@ -138,8 +146,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
               >
                 <span><.td_icon name="package" /></span>
                 <span>
-                  <strong>Prepare shipper aggregation</strong>
-                  <span class="td-note">Choose a serialized batch and prepare it for packing.</span>
+                  <strong>Build shippers</strong>
+                  <span class="td-note">Pack a serialized batch into shippers.</span>
                 </span>
               </button>
               <.link
@@ -326,8 +334,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
         :if={@picker_open?}
         id="batch-picker-modal"
         show
-        title="Prepare shipper aggregation"
-        subtitle="Choose a batch that is ready to pack or still being packed."
+        title="Build shippers"
+        subtitle="Choose a batch that is ready to pack or still being packed into shippers."
         on_cancel={JS.push("close_batch_picker")}
       >
         <:body>
@@ -366,6 +374,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
             class="td-note"
           >
             No batches match. Batches appear here once their serials are generated.
+          </p>
+          <p
+            :if={
+              picker_total(@batches, @picker_query) > length(picker_batches(@batches, @picker_query))
+            }
+            id="batch-picker-truncated"
+            class="td-note"
+          >
+            Showing {length(picker_batches(@batches, @picker_query))} of {picker_total(
+              @batches,
+              @picker_query
+            )} batches. Type a batch number or product name to find others.
           </p>
         </:body>
       </.td_modal>
