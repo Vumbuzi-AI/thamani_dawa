@@ -143,9 +143,9 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     do: not Organizations.epcis_api_key_configured?(organization, "manufacturer")
 
   defp api_keys_path(%{assigns: %{epcis_portal: :organization}}),
-    do: ~p"/org/settings?tab=integrations"
+    do: ~p"/org/settings?tab=integrations&section=tnt"
 
-  defp api_keys_path(_socket), do: ~p"/manufacturer/settings?tab=integrations"
+  defp api_keys_path(_socket), do: ~p"/manufacturer/settings?tab=integrations&section=tnt"
 
   defp reload(socket) do
     organization_id = socket.assigns.current_scope.organization_id

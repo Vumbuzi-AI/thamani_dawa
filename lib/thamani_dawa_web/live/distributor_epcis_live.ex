@@ -27,7 +27,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
           socket
       end
 
-    {:noreply, socket}
+    {:noreply, reload(socket)}
   end
 
   @page_size 10
@@ -49,9 +49,10 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
      |> assign(:selected_status, "all")
      |> assign(:search_query, "")
      |> assign(:page, 1)
+     |> assign(:site_filter, "")
      |> assign(:confirm_action, nil)
      |> stream_configure(:events, dom_id: fn event -> "epcis-events-#{event.id}" end)
-     |> reload()}
+     |> stream(:events, [])}
   end
 
   def handle_event("refresh", _params, socket) do
@@ -68,6 +69,10 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
 
   def handle_event("search", %{"search" => query}, socket) do
     {:noreply, socket |> assign(:search_query, query) |> assign(:page, 1) |> reload()}
+  end
+
+  def handle_event("set_site", %{"value" => gln}, socket) do
+    {:noreply, socket |> assign(:site_filter, gln) |> assign(:page, 1) |> reload()}
   end
 
   def handle_event("page", %{"to" => page}, socket) do
@@ -304,25 +309,34 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
   defp key_last4(organization, "facility"), do: organization.epcis_facility_api_key_last4
   defp key_last4(organization, "manufacturer"), do: organization.epcis_manufacturer_api_key_last4
 
-  defp tnt_keys_missing?(organization) do
+  defp missing_key_tiers(organization, portal) do
     organization
-    |> relevant_tiers()
-    |> Enum.any?(&(key_last4(organization, &1) in [nil, ""]))
+    |> relevant_tiers(portal)
+    |> Enum.filter(&(key_last4(organization, &1) in [nil, ""]))
   end
 
-  defp api_keys_path(%{assigns: %{epcis_portal: :organization}}),
-    do: ~p"/org/settings?tab=integrations"
+  defp tnt_keys_missing?(organization, portal), do: missing_key_tiers(organization, portal) != []
 
-  defp api_keys_path(_socket), do: ~p"/distributor/settings?tab=integrations"
+  defp api_keys_path(%{assigns: %{epcis_portal: :organization}}),
+    do: ~p"/org/settings?tab=integrations&section=tnt"
+
+  defp api_keys_path(_socket), do: ~p"/distributor/settings?tab=integrations&section=tnt"
 
   defp reload(socket) do
     organization_id = socket.assigns.current_scope.organization_id
     organization = Organizations.get_organization!(organization_id)
 
-    events =
+    site_names = site_names_by_gln(organization_id)
+
+    scoped =
       organization_id
-      |> Outbox.list_events(limit: 200)
+      |> Outbox.list_events(limit: 1000)
       |> Enum.reject(&(&1.status == "blocked"))
+      |> filter_tier(socket.assigns.epcis_portal)
+      |> filter_site(scope_gln(socket))
+
+    events =
+      scoped
       |> filter_events(socket.assigns.selected_status)
       |> filter_by_search(socket.assigns.search_query)
 
@@ -341,13 +355,15 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
       pages: total_pages
     })
     |> assign(:organization, organization)
-    |> assign(:tnt_keys_missing?, tnt_keys_missing?(organization))
+    |> assign(:tnt_keys_missing?, tnt_keys_missing?(organization, socket.assigns.epcis_portal))
+    |> assign(:missing_tiers, missing_key_tiers(organization, socket.assigns.epcis_portal))
     |> assign(:api_keys_path, api_keys_path(socket))
     |> assign(:submission_enabled?, Client.enabled?())
     |> assign(:queue_halted?, queue_halted?(organization_id))
-    |> assign(:paused_tiers, paused_tiers(organization))
-    |> assign(:status_counts, status_counts(organization_id))
-    |> assign(:site_names, site_names_by_gln(organization_id))
+    |> assign(:paused_tiers, paused_tiers(organization, socket.assigns.epcis_portal))
+    |> assign(:status_counts, status_counts(scoped))
+    |> assign(:site_names, site_names)
+    |> assign(:site_options, site_options(socket.assigns.epcis_portal, site_names))
     |> stream(:events, visible, reset: true)
   end
 
@@ -365,10 +381,10 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     Enum.any?(["distributor", "facility"], &Outbox.halted?(organization_id, &1))
   end
 
-  defp paused_tiers(organization),
+  defp paused_tiers(organization, portal),
     do:
       organization
-      |> relevant_tiers()
+      |> relevant_tiers(portal)
       |> Enum.filter(&Organizations.epcis_tier_paused?(organization, &1))
 
   defp site_names_by_gln(organization_id) do
@@ -391,8 +407,35 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     end
   end
 
-  defp status_counts(organization_id) do
-    counts = Outbox.count_by_status(organization_id)
+  defp filter_tier(events, :distributor),
+    do: Enum.filter(events, &(&1.participant_tier == "distributor"))
+
+  defp filter_tier(events, _portal), do: events
+
+  defp filter_site(events, nil), do: events
+  defp filter_site(events, gln), do: Enum.filter(events, &(EpcisReporting.event_gln(&1) == gln))
+
+  defp scope_gln(%{assigns: %{epcis_portal: :organization, site_filter: ""}}), do: nil
+  defp scope_gln(%{assigns: %{epcis_portal: :organization, site_filter: gln}}), do: gln
+
+  defp scope_gln(%{assigns: %{current_scope: scope}}) do
+    with site_id when not is_nil(site_id) <- scope.current_site_id,
+         %{gln: gln} <- Sites.get_site!(scope.organization_id, site_id) do
+      gln
+    else
+      _ -> nil
+    end
+  end
+
+  defp site_options(:organization, site_names) do
+    sites = site_names |> Enum.sort_by(fn {_gln, name} -> name end)
+    [{"", "All sites"} | sites]
+  end
+
+  defp site_options(_portal, _site_names), do: []
+
+  defp status_counts(events) do
+    counts = Enum.frequencies_by(events, & &1.status)
 
     counts
     |> Map.take(["pending", "blocked", "accepted", "warning", "rejected", "dead"])
@@ -434,6 +477,9 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
         queue_halted?={@queue_halted?}
         paused_tiers={@paused_tiers}
         tnt_keys_missing?={@tnt_keys_missing?}
+        missing_tiers={@missing_tiers}
+        site_options={@site_options}
+        site_filter={@site_filter}
         api_keys_path={@api_keys_path}
         streams={@streams}
         pagination={@pagination}
@@ -464,6 +510,9 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
         queue_halted?={@queue_halted?}
         paused_tiers={@paused_tiers}
         tnt_keys_missing?={@tnt_keys_missing?}
+        missing_tiers={@missing_tiers}
+        site_options={@site_options}
+        site_filter={@site_filter}
         api_keys_path={@api_keys_path}
         streams={@streams}
         pagination={@pagination}
@@ -476,7 +525,10 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     """
   end
 
-  defp relevant_tiers(organization) do
+  defp relevant_tiers(organization, :distributor),
+    do: Enum.filter(relevant_tiers(organization, :organization), &(&1 == "distributor"))
+
+  defp relevant_tiers(organization, _portal) do
     models = organization.operating_models || []
 
     [

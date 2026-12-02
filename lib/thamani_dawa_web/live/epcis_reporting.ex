@@ -30,6 +30,8 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :paused_tiers, :list, default: []
   attr :tnt_keys_missing?, :boolean, required: true
   attr :missing_tiers, :list, default: []
+  attr :site_options, :list, default: []
+  attr :site_filter, :string, default: ""
   attr :api_keys_path, :string, required: true
   attr :streams, :map, required: true
   attr :pagination, :map, required: true
@@ -147,6 +149,16 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             subtitle="What has been queued or sent for this organization."
           >
             <:actions>
+              <.td_filter_menu
+                :if={@site_options != []}
+                id="epcis-site"
+                field="site"
+                label="Site"
+                value={@site_filter}
+                options={@site_options}
+                event="set_site"
+                searchable
+              />
               <.td_button
                 id="refresh-epcis-events"
                 variant="secondary"

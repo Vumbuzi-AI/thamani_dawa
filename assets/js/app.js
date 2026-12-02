@@ -39,6 +39,7 @@ import {TdPeek} from "./hooks/td_peek"
 import {TdChartTip} from "./hooks/td_chart_tip"
 import {bindTdTips, hideTip} from "./hooks/td_tip"
 import {TdSelect} from "./hooks/td_select"
+import {TdMenuSearch} from "./hooks/td_menu_search"
 import {LabelSvgDownload, DownloadAllLabelsSvg} from "./hooks/label_svg_download"
 
 bindTdTips()
@@ -72,7 +73,7 @@ const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, GoogleMaps, Chart, DataMatrix, SerialLabelsSvg, ScanCapture, ScanField, ProductTour, FlashAutoDismiss, QuickSaleReceiptPrint, ConditionalBatchField, LabelPrint, PrintAllLabels, PrintShipperSet, LabelSvgDownload, DownloadAllLabelsSvg, TdPeek, TdChartTip, TdSelect},
+  hooks: {...colocatedHooks, GoogleMaps, Chart, DataMatrix, SerialLabelsSvg, ScanCapture, ScanField, ProductTour, FlashAutoDismiss, QuickSaleReceiptPrint, ConditionalBatchField, LabelPrint, PrintAllLabels, PrintShipperSet, LabelSvgDownload, DownloadAllLabelsSvg, TdPeek, TdChartTip, TdSelect, TdMenuSearch},
 })
 
 // Show progress bar on live navigation and form submits

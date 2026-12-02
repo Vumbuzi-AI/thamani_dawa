@@ -103,7 +103,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       conn: conn,
       distributor: distributor
     } do
-      {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations")
+      {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations&section=tnt")
 
       assert has_element?(view, ~s(#settings-epcis-mode-automatic[aria-pressed="true"]))
 

@@ -825,6 +825,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :value, :string, default: ""
   attr :options, :list, required: true
   attr :event, :string, default: "set_filter"
+  attr :searchable, :boolean, default: false
 
   def td_filter_menu(assigns) do
     current =
@@ -848,8 +849,26 @@ defmodule ThamaniDawaWeb.TDComponents do
         <span class="td-chip-value">{@current_label}</span> <.td_icon name="caret-down" />
       </button>
 
-      <div id={"#{@id}-menu-#{@field}"} class="td-popover td-filter-menu hidden" role="menu">
+      <div
+        id={"#{@id}-menu-#{@field}"}
+        class="td-popover td-filter-menu hidden"
+        role="menu"
+        phx-hook={@searchable && "TdMenuSearch"}
+      >
         <p class="td-popover-label">{@label}</p>
+
+        <div :if={@searchable} class="td-menu-search">
+          <.td_icon name="magnifying-glass" />
+          <input
+            type="text"
+            data-menu-search
+            placeholder={"Search #{String.downcase(@label)}s"}
+            aria-label={"Search #{String.downcase(@label)}s"}
+            autocomplete="off"
+            phx-update="ignore"
+            id={"#{@id}-search-#{@field}"}
+          />
+        </div>
 
         <button
           :for={{value, label} <- @options}
@@ -866,6 +885,10 @@ defmodule ThamaniDawaWeb.TDComponents do
           <span class="flex-1">{label}</span>
           <.td_icon :if={value == @value} name="check" class="size-3.5" />
         </button>
+
+        <p :if={@searchable} data-menu-empty hidden class="td-note td-menu-empty">
+          No matches
+        </p>
       </div>
     </div>
     """
