@@ -376,7 +376,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
     do: {:error, auth_error(status, body)}
 
   # 400 bad request; 402 plan/allocation exhausted; 404 GLN not found;
-  # 422 serials missing, already packed, or mixed batches.
+  # 422 serials missing or already packed. (GS1 now accepts mixed
+  # GTIN/batch shippers and flags them with `mixed_contents`.)
   def decode_create_response({:ok, status, %{"result" => message}})
       when status in [400, 402, 404, 422] and is_binary(message),
       do: {:error, {:invalid, message}}

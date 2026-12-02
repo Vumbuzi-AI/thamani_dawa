@@ -690,21 +690,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
+      table_search={@view == "serials" and not is_nil(@selected_batch)}
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/products"}
     >
-      <:search :if={@view == "serials" and @selected_batch}>
-        <form id="manufacturer-serial-search" phx-change="search">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search serials"
-            shortcut="⌘K"
-            phx-debounce="300"
-          />
-        </form>
-      </:search>
       <%= if @view == "serials" and @selected_batch do %>
         {view_serials(assigns)}
       <% else %>
@@ -1220,6 +1210,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     </div>
 
     <div class="td-toolbar">
+      <.td_table_search
+        id="manufacturer-serial-search"
+        value={@search}
+        placeholder="Search serials"
+        debounce="300"
+      />
       <.td_filter_menu
         id="serials"
         field="state"

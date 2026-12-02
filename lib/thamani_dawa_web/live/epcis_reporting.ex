@@ -7,22 +7,6 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
   attr :search_query, :string, required: true
 
-  def epcis_search(assigns) do
-    ~H"""
-    <form id="epcis-event-search-form" phx-change="search">
-      <.td_search
-        name="search"
-        value={@search_query}
-        placeholder="Search by action or event ID"
-        shortcut="⌘K"
-        phx-debounce="300"
-      />
-    </form>
-    """
-  end
-
-  attr :search_query, :string, required: true
-
   def manufacturer_batch_search(assigns) do
     ~H"""
     <form id="epcis-batch-search-form" phx-change="search">
@@ -135,10 +119,13 @@ defmodule ThamaniDawaWeb.EpcisReporting do
                 phx-value-mode="manual"
               />
             </.td_segmented>
+
             <p class="td-tnt-waiting">
-              <b>{@pending_count}</b>
-              {if @pending_count == 1, do: "event waiting", else: "events waiting"}
+              <b>{@pending_count}</b> {if @pending_count == 1,
+                do: "event waiting",
+                else: "events waiting"}
             </p>
+
             <.td_button
               id="epcis-send-now"
               variant="primary"
@@ -169,7 +156,13 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             </:actions>
           </.td_card_header>
 
-          <div class="td-tnt-toolbar">
+          <div class="td-tnt-toolbar td-toolbar">
+            <.td_table_search
+              id="epcis-event-search"
+              value={@search_query}
+              placeholder="Search by action or event ID"
+              debounce="300"
+            />
             <div id="epcis-status-filters" class="td-chip-wrap">
               <button
                 id="status-filter-dropdown-button"
@@ -183,6 +176,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
                 <span class="td-chip-value">{selected_filter_label(@selected_status)}</span>
                 <.td_icon name="caret-down" />
               </button>
+
               <div
                 id="status-filter-dropdown-menu"
                 class="td-popover td-filter-menu hidden"
@@ -240,22 +234,30 @@ defmodule ThamaniDawaWeb.EpcisReporting do
               <thead>
                 <tr>
                   <th>Event</th>
+
                   <th>Time (EAT)</th>
+
                   <th>Event ID</th>
+
                   <th>Status</th>
+
                   <th>Location</th>
+
                   <th></th>
                 </tr>
               </thead>
+
               <tbody id="epcis-events" phx-update="stream">
                 <tr id="epcis-events-empty" class="hidden only:table-row">
                   <td colspan="6">
                     <div class="td-empty">
                       <p class="td-empty-title">No events yet</p>
+
                       <p class="td-note">{@empty_copy}</p>
                     </div>
                   </td>
                 </tr>
+
                 <.event_row
                   :for={{id, event} <- @streams.events}
                   id={id}
@@ -273,7 +275,6 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           tab={@inspection_tab}
           site_names={@site_names}
         />
-
         <.confirm_modal :if={@confirm_action} action={@confirm_action} pending_count={@pending_count} />
       </div>
     </section>
@@ -359,6 +360,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             <div id="epcis-batches-empty" class="hidden only:block">
               <.td_empty title="No batch events yet" hint={@empty_copy} />
             </div>
+
             <.batch_event_group
               :for={{id, group} <- @batches}
               id={id}
@@ -377,7 +379,6 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           site_names={@site_names}
           readonly?={true}
         />
-
         <.confirm_modal :if={@confirm_action} action={@confirm_action} pending_count={@pending_count} />
       </div>
     </section>
@@ -416,25 +417,33 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             <.td_icon name="caret-right" class="td-tnt-toggle-icon" />
             <span class="sr-only">Toggle events for batch {@group.batch_no}</span>
           </button>
+
           <div class="td-key-row-meta">
             <b id={"epcis-batch-title-#{@group.id}"}>Batch {@group.batch_no}</b>
             <span>{@group.product_name}</span>
           </div>
         </div>
+
         <dl class="td-tnt-batch-facts">
           <div>
             <dt class="td-k">GTIN</dt>
+
             <dd class="td-mono">{@group.gtin}</dd>
           </div>
+
           <div>
             <dt class="td-k">Events</dt>
+
             <dd>{length(@group.events)}</dd>
           </div>
+
           <div>
             <dt class="td-k">Pending</dt>
+
             <dd>{@group.pending_count}</dd>
           </div>
         </dl>
+
         <div class="td-key-row-actions">
           <.td_button
             id={"send-epcis-batch-#{@group.id}"}
@@ -447,19 +456,26 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           />
         </div>
       </div>
+
       <div id={@details_id} class="td-tnt-batch-details">
         <div class="td-table">
           <table class="td-rows">
             <thead>
               <tr>
                 <th>Event</th>
+
                 <th>Time (EAT)</th>
+
                 <th>Event ID</th>
+
                 <th>Status</th>
+
                 <th>Location</th>
+
                 <th></th>
               </tr>
             </thead>
+
             <tbody>
               <.event_row
                 :for={event <- @group.events}
@@ -488,15 +504,19 @@ defmodule ThamaniDawaWeb.EpcisReporting do
     ~H"""
     <tr id={@id}>
       <td>
-        <b>{business_step_label(@event)}</b>
-        <span class="td-sub">{event_type_label(@event)}</span>
+        <b>{business_step_label(@event)}</b> <span class="td-sub">{event_type_label(@event)}</span>
       </td>
+
       <td>{format_eat(@event.occurred_at)}</td>
+
       <td><span class="td-mono">{short_id(@event.event_id)}</span></td>
+
       <td>
         <span class={["td-badge", "is-#{@display_tone}"]}>{@display_label}</span>
       </td>
+
       <td>{event_site_name(@event, @site_names) || "—"}</td>
+
       <td>
         <div class="td-tnt-actions">
           <.td_button
@@ -578,34 +598,52 @@ defmodule ThamaniDawaWeb.EpcisReporting do
         <div class="td-stack">
           <section :if={@identifiers != [] or @batch}>
             <h3 class="td-k">What</h3>
+
             <p :for={id <- @identifiers} class="td-mono">{id}</p>
+
             <p :if={@batch}><span class="td-k">Batch</span> <span class="td-mono">{@batch}</span></p>
           </section>
+
           <section>
             <h3 class="td-k">Where</h3>
+
             <p :if={@site}>{@site}</p>
+
             <p :if={@gln} class="td-mono">{@gln}</p>
+
             <p :if={!@site and !@gln} class="td-note">No location recorded.</p>
           </section>
+
           <section>
             <h3 class="td-k">When</h3>
+
             <p>Event time {format_eat(@event.occurred_at)} EAT</p>
+
             <p :if={@event.inserted_at}>Recorded {format_eat(@event.inserted_at)} EAT</p>
           </section>
+
           <section>
             <h3 class="td-k">Why</h3>
+
             <p>{@biz}</p>
+
             <p :if={@disposition}>{Phoenix.Naming.humanize(@disposition)}</p>
           </section>
+
           <section>
             <h3 class="td-k">Payload</h3>
+
             <p>Status {@display_label}</p>
+
             <p :if={@event.http_status}>Hub response HTTP {@event.http_status}</p>
+
             <p :if={@detail}>{@detail}</p>
+
             <div class="td-tnt-json-tabs">
               <button type="button" phx-click="select_inspection_tab" phx-value-tab="request">
                 Request
               </button>
+
               <button type="button" phx-click="select_inspection_tab" phx-value-tab="response">
                 Response
               </button>
@@ -613,8 +651,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             <pre
               :if={@tab == :request}
               class="td-json"
-            ><code>{Jason.encode!(@event.payload, pretty: true)}</code></pre>
-            <pre
+            ><code>{Jason.encode!(@event.payload, pretty: true)}</code></pre> <pre
               :if={@tab == :response and @event.response}
               class="td-json"
             ><code>{Jason.encode!(@event.response, pretty: true)}</code></pre>
@@ -624,6 +661,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           </section>
         </div>
       </:body>
+
       <:footer>
         <.td_button type="button" variant="secondary" label="Close" phx-click="close_inspect" />
         <.td_button
@@ -736,6 +774,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
       <:body>
         <p class="td-note">{@body}</p>
       </:body>
+
       <:footer>
         <.td_button type="button" variant="secondary" label="Cancel" phx-click="cancel_confirm" />
         <.td_button
@@ -770,8 +809,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
       aria-pressed={to_string(@selected_status == @status)}
       class={["td-menu-item", @selected_status == @status && "is-active"]}
     >
-      <.td_icon name={@icon} />
-      <span class="flex-1 text-left">{@label}</span>
+      <.td_icon name={@icon} /> <span class="flex-1 text-left">{@label}</span>
       <span class="td-count">{@count}</span>
     </button>
     """

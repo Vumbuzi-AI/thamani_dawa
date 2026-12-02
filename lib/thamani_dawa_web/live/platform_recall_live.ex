@@ -14,6 +14,23 @@ defmodule ThamaniDawaWeb.PlatformRecallLive do
      |> assign(:reason, "")}
   end
 
+  def handle_params(params, _url, socket) do
+    search = params["q"] || ""
+
+    page =
+      case Integer.parse(params["page"] || "1") do
+        {number, ""} when number > 0 -> number
+        _ -> 1
+      end
+
+    {:noreply,
+     assign(socket, recall_search: search, recalls: Recalls.paginate_recalls(search, page))}
+  end
+
+  def handle_event("search_recalls", %{"search" => search}, socket) do
+    {:noreply, push_patch(socket, to: recall_path(search), replace: true)}
+  end
+
   def handle_event("search", %{"gtin" => gtin, "batch_no" => batch_no}, socket) do
     gtin = String.trim(gtin)
     batch_no = String.trim(batch_no)
@@ -65,7 +82,8 @@ defmodule ThamaniDawaWeb.PlatformRecallLive do
           {:noreply,
            socket
            |> put_flash(:info, "Recall issued and cascaded across the network.")
-           |> assign(:trace, Recalls.trace(socket.assigns.gtin, socket.assigns.batch_no))}
+           |> assign(:trace, Recalls.trace(socket.assigns.gtin, socket.assigns.batch_no))
+           |> assign(:recalls, Recalls.paginate_recalls(socket.assigns.recall_search, socket.assigns.recalls.page_number))}
 
         {:error, _reason} ->
           {:noreply, put_flash(socket, :error, "Recall failed — no batches were changed.")}
@@ -73,9 +91,13 @@ defmodule ThamaniDawaWeb.PlatformRecallLive do
     end
   end
 
+  defp recall_path(""), do: ~p"/platform/recalls"
+  defp recall_path(search), do: ~p"/platform/recalls?#{%{q: search}}"
+
   def render(assigns) do
     ~H"""
     <Layouts.platform_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/platform/recalls"}
@@ -198,6 +220,30 @@ defmodule ThamaniDawaWeb.PlatformRecallLive do
             </form>
           </div>
         </.form_block>
+        <section class="td-list-page" aria-labelledby="recall-history-title">
+          <h2 id="recall-history-title" class="text-base font-medium">Recall history</h2>
+          <div class="td-toolbar">
+            <.td_table_search
+              id="platform-recall-search"
+              value={@recall_search}
+              event="search_recalls"
+              placeholder="Search reference, GTIN, or batch"
+            />
+          </div>
+          <.table id="platform-recalls" rows={@recalls.entries}>
+            <:col :let={recall} label="Reference">{recall.reference}</:col>
+            <:col :let={recall} label="GTIN">{recall.gtin}</:col>
+            <:col :let={recall} label="Batch">{recall.batch_no}</:col>
+            <:col :let={recall} label="Status">{String.capitalize(to_string(recall.status))}</:col>
+            <:col :let={recall} label="Issued (EAT)">
+              {ThamaniDawaWeb.TimeFormat.datetime(recall.inserted_at)}
+            </:col>
+            <:empty_state>
+              <p>{if @recall_search == "", do: "No recalls issued yet.", else: "No recalls match this search."}</p>
+            </:empty_state>
+          </.table>
+          <.td_pagination page={@recalls} path={recall_path(@recall_search)} patch noun="recalls" />
+        </section>
       </.td_list_page>
     </Layouts.platform_shell>
     """

@@ -24,6 +24,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
      |> assign(:api_key, api_key)
      |> assign(:users, [])
      |> assign(:pending_users, [])
+     |> assign(:search, "")
      |> assign(:load_error, nil)
      |> assign(:deactivate_user, nil)
      |> assign(:resend_user, nil)
@@ -92,6 +93,10 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, error_message(reason))}
     end
+  end
+
+  def handle_event("search", %{"search" => search}, socket) do
+    {:noreply, assign(socket, :search, search)}
   end
 
   def handle_event("refresh", _params, socket) do
@@ -186,6 +191,20 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
         socket
         |> assign(:users, socket.assigns.pending_users)
         |> assign(:load_error, error_message(reason))
+    end
+  end
+
+  defp filter_by_search(users, search) do
+    search = search |> to_string() |> String.trim() |> String.downcase()
+
+    if search == "" do
+      users
+    else
+      Enum.filter(users, fn user ->
+        [user["name"], user["username"], user["email"]]
+        |> Enum.reject(&is_nil/1)
+        |> Enum.any?(&String.contains?(String.downcase(&1), search))
+      end)
     end
   end
 
@@ -294,8 +313,11 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
   defp scopes, do: @scopes
 
   def render(assigns) do
+    assigns = assign(assigns, :visible_users, filter_by_search(assigns.users, assigns.search))
+
     ~H"""
     <Layouts.org_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/org/mobile-users"}
@@ -322,7 +344,15 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
             patch={~p"/org/mobile-users/new"}
           />
         </:actions>
-
+        
+        <:filters>
+          <.td_table_search
+            id="org-mobile-user-table-search"
+            value={@search}
+            placeholder="Search name or username"
+          />
+        </:filters>
+        
         <%= cond do %>
           <% is_nil(@api_key) -> %>
             <div id="mobile-users-unconfigured">
@@ -363,19 +393,30 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                 {@load_error} Showing users added in this session.
               </p>
             <% end %>
-            <.table id="mobile-users" rows={@users} row_id={&"mobile-user-#{&1["id"]}"}>
+            
+            <.table
+              id="mobile-users"
+              rows={@visible_users}
+              row_id={&"mobile-user-#{&1["id"]}"}
+            >
               <:col :let={user} label="Name">
                 <div class="font-medium">{user["name"]}</div>
+                
                 <div class="text-xs text-[var(--thamani-pewter)]">@{user["username"]}</div>
               </:col>
+              
               <:col :let={user} label="Email">{user["email"]}</:col>
+              
               <:col :let={user} label="Role">
                 <.td_badge tone="info" label={role_label(user)} />
               </:col>
+              
               <:col :let={user} label="Access">{scope_label(user)}</:col>
+              
               <:col :let={user} label="Status">
                 <.td_badge tone={status_tone(user)} label={status_label(user)} />
               </:col>
+              
               <:action :let={user}>
                 <.link
                   id={"edit-mobile-user-#{user["id"]}"}
@@ -384,6 +425,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                   Edit
                 </.link>
               </:action>
+              
               <:action :let={user}>
                 <.link
                   id={"resend-pin-#{user["id"]}"}
@@ -393,6 +435,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                   {resend_label(user)}
                 </.link>
               </:action>
+              
               <:action :let={user}>
                 <%= if user["active"] do %>
                   <.link
@@ -412,10 +455,27 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                   </.link>
                 <% end %>
               </:action>
+              
+              <:empty_state>
+                <.td_empty
+                  icon="user"
+                  title={
+                    if @search != "",
+                      do: "No mobile users match your search",
+                      else: "No mobile users yet"
+                  }
+                  hint={
+                    if @search != "",
+                      do: "Try a different name, username, or email.",
+                      else:
+                        "Add a user, pick distribution or manufacturing, and GS1 emails them a PIN."
+                  }
+                />
+              </:empty_state>
             </.table>
         <% end %>
       </.td_list_page>
-
+      
       <.td_overlay_form
         :if={@form}
         id="mobile-user-modal"
@@ -451,7 +511,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
           <% end %>
         </.form>
       </.td_overlay_form>
-
+      
       <.td_confirm
         :if={@resend_user}
         id="resend-pin-modal"
@@ -465,7 +525,6 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
         confirm_click="confirm_resend"
         on_cancel={JS.push("cancel_resend")}
       />
-
       <.td_confirm
         :if={@deactivate_user}
         id="deactivate-mobile-user-modal"

@@ -30,7 +30,7 @@ defmodule ThamaniDawaWeb.PatientLiveTest do
       assert html =~ "Alpha Patient"
       assert html =~ "Beta Patient"
 
-      html = lv |> form("#search-form", search: "Alpha") |> render_change()
+      html = lv |> form("#patient-table-search-form", search: "Alpha") |> render_change()
 
       assert html =~ "Alpha Patient"
       refute html =~ "Beta Patient"
@@ -57,7 +57,7 @@ defmodule ThamaniDawaWeb.PatientLiveTest do
       assert html =~ "Lab Alpha Patient"
       assert html =~ "Lab Beta Patient"
 
-      html = lv |> form("#search-form", search: "Lab Alpha") |> render_change()
+      html = lv |> form("#patient-table-search-form", search: "Lab Alpha") |> render_change()
 
       assert html =~ "Lab Alpha Patient"
       refute html =~ "Lab Beta Patient"
@@ -86,7 +86,7 @@ defmodule ThamaniDawaWeb.PatientLiveTest do
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/pharmacy/patients?page=2")
 
       # Search for item that might not be on page 2 originally
-      html = lv |> form("#search-form", search: "SearchTarget") |> render_change()
+      html = lv |> form("#patient-table-search-form", search: "SearchTarget") |> render_change()
 
       assert html =~ "Unique SearchTarget"
     end

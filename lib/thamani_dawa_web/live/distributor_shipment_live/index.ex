@@ -232,6 +232,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={@base_path}

@@ -31,12 +31,38 @@ defmodule ThamaniDawaWeb.ReceiveStockLive do
 
     {:ok,
      socket
+     |> assign(:pending_batch_search, "")
      |> assign(:products_by_id, products_by_id)
      |> assign(:sites_by_id, sites_by_id)
      |> assign(:suppliers_by_id, suppliers_by_id)
      |> assign(:receive_batch, nil)
      |> assign(:receive_form, nil)
      |> stream(:pending_batches, pending_batches)}
+  end
+
+  defp filter_pending_batches(pending, assigns) do
+    query = assigns.pending_batch_search |> String.trim() |> String.downcase()
+
+    Enum.filter(pending, fn batch ->
+      product = assigns.products_by_id[batch.product_id]
+      supplier = assigns.suppliers_by_id[batch.supplier_id]
+
+      query == "" or
+        Enum.any?([batch.batch_no, product && product.generic_name, product && product.brand_name, supplier && supplier.name], fn value ->
+          value |> to_string() |> String.downcase() |> String.contains?(query)
+        end)
+    end)
+  end
+
+  defp reload_pending_batches(socket, scope) do
+    pending =
+      scope.organization_id
+      |> Batches.list_pending_batches()
+      |> SiteScoping.for_current_site(scope)
+      |> Enum.filter(&pharmacy_capable_site?(socket.assigns.sites_by_id, &1))
+      |> Enum.sort_by(& &1.expiry_date, Date)
+
+    stream(socket, :pending_batches, filter_pending_batches(pending, socket.assigns), reset: true)
   end
 
   def handle_params(%{"id" => id}, _url, socket) do
@@ -63,6 +89,10 @@ defmodule ThamaniDawaWeb.ReceiveStockLive do
     |> assign(:receive_form, nil)
   end
 
+  def handle_event("search_pending_batches", %{"search" => search}, socket) do
+    {:noreply, socket |> assign(:pending_batch_search, search) |> reload_pending_batches(socket.assigns.current_scope)}
+  end
+
   def handle_event("receive", %{"receive" => %{"quantity" => quantity}}, socket) do
     batch = socket.assigns.receive_batch
 
@@ -86,13 +116,13 @@ defmodule ThamaniDawaWeb.ReceiveStockLive do
     scope = socket.assigns.current_scope
 
     case Batches.receive_batch(batch, scope.user.id, %{"quantity" => quantity}) do
-      {:ok, received} ->
+      {:ok, _received} ->
         {:noreply,
          socket
          |> put_flash(:info, "Stock received.")
          |> assign(:receive_batch, nil)
          |> assign(:receive_form, nil)
-         |> stream_delete(:pending_batches, received)
+         |> reload_pending_batches(scope)
          |> push_patch(to: ~p"/pharmacy/receive-stock")}
 
       {:error, _changeset} ->
@@ -139,6 +169,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLive do
   def render(assigns) do
     ~H"""
     <Layouts.pharmacy_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path="/pharmacy/receive-stock"
@@ -205,6 +236,15 @@ defmodule ThamaniDawaWeb.ReceiveStockLive do
             <.button variant="primary" phx-disable-with="Receiving…" class="w-full">Confirm receipt</.button>
           </.form>
         </.modal>
+
+        <div class="td-toolbar">
+          <.td_table_search
+            id="pharmacy-receive-search"
+            value={@pending_batch_search}
+            event="search_pending_batches"
+            placeholder="Search batch, product, or supplier"
+          />
+        </div>
 
         <.table id="pending-batches" rows={@streams.pending_batches}>
           <:col :let={{_id, batch}} label="Product">

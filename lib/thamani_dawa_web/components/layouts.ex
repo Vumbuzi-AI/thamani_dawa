@@ -100,6 +100,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -114,6 +115,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -140,6 +142,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -147,6 +150,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def lab_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -176,6 +180,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -183,6 +188,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def pharmacy_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -247,6 +253,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -254,6 +261,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def org_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -280,6 +288,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -287,6 +296,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def platform_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -326,6 +336,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -333,6 +344,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def distributor_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -364,6 +376,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -371,6 +384,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def manufacturer_shell(assigns) do
     ~H"""
     <.sidebar_shell
+      table_search={@table_search}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@current_path}
@@ -411,6 +425,7 @@ defmodule ThamaniDawaWeb.Layouts do
   attr :crumb, :string, default: nil
   attr :crumb_parent, :string, default: nil
 
+  attr :table_search, :boolean, default: false
   slot :search
   slot :tools
   slot :inner_block, required: true
@@ -439,6 +454,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
     ~H"""
     <.td_app_shell
+      table_search={@table_search}
       id="sidebar-shell"
       crumb_root={@current_picker_option && @current_picker_option.name}
       crumb={@crumb || active_nav_label(@nav_groups, @current_path, @base_path) || @section_label}

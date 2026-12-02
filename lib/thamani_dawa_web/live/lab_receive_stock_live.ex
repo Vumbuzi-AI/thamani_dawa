@@ -39,6 +39,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
 
     {:ok,
      socket
+     |> assign(:pending_batch_search, "")
      |> assign(:products_by_id, products_by_id)
      |> assign(:lab_products, lab_products)
      |> assign(:lab_products_by_id, Map.new(lab_products, &{&1.id, &1}))
@@ -99,6 +100,10 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
 
   defp apply_action(socket, _action, _id) do
     {:noreply, assign(socket, receive_batch: nil, receive_form: nil)}
+  end
+
+  def handle_event("search_pending_batches", %{"search" => search}, socket) do
+    {:noreply, socket |> assign(:pending_batch_search, search) |> reload_pending_batches(socket.assigns.current_scope)}
   end
 
   def handle_event("view_batch", %{"id" => id}, socket) do
@@ -228,6 +233,20 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
     end
   end
 
+  defp filter_pending_batches(pending, assigns) do
+    query = assigns.pending_batch_search |> String.trim() |> String.downcase()
+
+    Enum.filter(pending, fn batch ->
+      product = assigns.products_by_id[batch.product_id]
+      supplier = assigns.suppliers_by_id[batch.supplier_id]
+
+      query == "" or
+        Enum.any?([batch.batch_no, product && product.generic_name, product && product.brand_name, supplier && supplier.name], fn value ->
+          value |> to_string() |> String.downcase() |> String.contains?(query)
+        end)
+    end)
+  end
+
   defp reload_pending_batches(socket, scope) do
     org_id = scope.organization_id
     site_id = socket.assigns.site_id
@@ -243,7 +262,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
         |> Enum.filter(&MapSet.member?(lab_site_ids, &1.site_id))
       end
 
-    stream(socket, :pending_batches, pending, reset: true)
+    stream(socket, :pending_batches, filter_pending_batches(pending, socket.assigns), reset: true)
   end
 
   defp save_direct_receipt(socket, _scope, _site, %{valid?: false} = changeset) do
@@ -381,6 +400,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
   def render(assigns) do
     ~H"""
     <Layouts.lab_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/lab/receive-stock"}
@@ -555,6 +575,15 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
 
           <div class="mb-8">
             <h2 class="text-base font-semibold mb-3">Pending deliveries</h2>
+            <div class="td-toolbar">
+              <.td_table_search
+                id="lab-receive-search"
+                value={@pending_batch_search}
+                event="search_pending_batches"
+                placeholder="Search batch, product, or supplier"
+              />
+            </div>
+
             <.table id="pending-batches" rows={@streams.pending_batches}>
               <:col :let={{_id, batch}} label="Batch / lot">{batch.batch_no}</:col>
               <:col :let={{_id, batch}} label="GTIN"><code>{batch.gtin}</code></:col>

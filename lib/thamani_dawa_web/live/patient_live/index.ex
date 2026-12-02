@@ -87,30 +87,27 @@ defmodule ThamaniDawaWeb.PatientLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.care_shell
+      table_search
       portal={@portal}
       flash={@flash}
       current_scope={@current_scope}
       current_path={CarePortal.patients(@portal)}
     >
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder={
-              if @tab == "patients",
-                do: "Search by name, phone, or national ID",
-                else: "Search by patient name or phone"
-            }
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Patients"
         subtitle="Patients recognized by your organization, and their visits."
       >
+        <:filters>
+          <.td_table_search
+            id="patient-table-search"
+            value={@search}
+            placeholder={
+              if @tab == "patients",
+                do: "Search name, phone or national ID",
+                else: "Search patient name or phone"
+            }
+          />
+        </:filters>
         <:tabs>
           <button
             id="patients-tab"

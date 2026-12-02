@@ -58,6 +58,7 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
   def render(assigns) do
     ~H"""
     <Layouts.platform_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path="/platform/organizations"
@@ -65,17 +66,6 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
         if @live_action == :show && @selected, do: @selected.organization.name, else: "Organizations"
       }
     >
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search by organization name"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
       <.td_list_page
         title="Organizations"
         subtitle="Businesses registered on the platform, with their sites, users, and recent activity."
@@ -83,6 +73,13 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
         <:actions>
           <span class="td-badge">Read-only access</span>
         </:actions>
+        <:filters>
+          <.td_table_search
+            id="platform-org-table-search"
+            value={@search}
+            placeholder="Search organization name"
+          />
+        </:filters>
         <.table
           id="platform-organizations"
           rows={@filtered}

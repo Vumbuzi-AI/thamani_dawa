@@ -225,6 +225,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       <:search>
         <.manufacturer_batch_search search_query={@search_query} />
       </:search>
+
       <.manufacturer_epcis_body
         empty_copy="Generate serials or complete a batch and its events will appear here."
         status_counts={@status_counts}
@@ -253,8 +254,9 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       <:search>
         <.manufacturer_batch_search search_query={@search_query} />
       </:search>
+
       <.manufacturer_epcis_body
-        empty_copy="Generate serials or complete a batch and its events will appear here."
+        empty_copy="Generate serials or complete a batch and their events will appear here."
         status_counts={@status_counts}
         submission_enabled?={@submission_enabled?}
         paused_tiers={@paused_tiers}

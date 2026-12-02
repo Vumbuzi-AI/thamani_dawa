@@ -55,22 +55,12 @@ defmodule ThamaniDawaWeb.PharmacyStockLive do
   def render(assigns) do
     ~H"""
     <Layouts.pharmacy_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path="/pharmacy/stock"
       crumb="Stock"
     >
-      <:search>
-        <form phx-change="search" id="search-form" onsubmit="return false">
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search product, GTIN or batch"
-            shortcut="⌘K"
-            phx-debounce="200"
-          />
-        </form>
-      </:search>
       <:tools>
         <.td_button
           id="pharmacy-stock-receive"

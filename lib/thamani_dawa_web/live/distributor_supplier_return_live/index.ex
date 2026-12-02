@@ -239,26 +239,11 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.distributor_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path="/distributor/returns"
     >
-      <:search>
-        <form
-          id="supplier-return-search"
-          phx-change="search"
-          phx-submit="search"
-          onsubmit="return false"
-        >
-          <.td_search
-            name="search"
-            value={@search}
-            placeholder="Search return, supplier or batch"
-            shortcut="⌘K"
-            phx-debounce="250"
-          />
-        </form>
-      </:search>
       <div class="td-recipe td-list-page">
         <.td_page_header
           title="Supplier returns"
@@ -344,6 +329,14 @@ defmodule ThamaniDawaWeb.DistributorSupplierReturnLive.Index do
             patch={list_path(status, @search)}
           />
         </nav>
+        <div class="td-toolbar">
+          <.td_table_search
+            id="supplier-return-search"
+            value={@search}
+            placeholder="Search return, supplier or batch"
+            debounce="250"
+          />
+        </div>
         <div :if={@shown_count == 0} id="supplier-returns-empty" class="td-pad td-empty-wrap">
           <div class="td-card td-empty-card">
             <%= if @return_count == 0 do %>
