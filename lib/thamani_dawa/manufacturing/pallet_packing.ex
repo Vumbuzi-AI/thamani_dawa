@@ -273,14 +273,11 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
 
   def save_pallet(organization_id, box_id, idempotency_key, po, owner) do
     key = trim(idempotency_key)
-    po = trim(po)
+    po = if trim(po) == "", do: nil, else: trim(po)
 
     cond do
       key == "" ->
         {:error, :bad_request}
-
-      po == "" ->
-        {:error, :po_required}
 
       true ->
         with {:ok, site} <- PalletSite.resolve(organization_id, owner) do

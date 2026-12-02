@@ -2721,17 +2721,14 @@ defmodule ThamaniDawa.Manufacturing do
   @doc """
   Builds the local pallet attributes and GS1 pallet payload from shippers.
   The destination comes from the first shipper and the PO from `attrs` or the
-  shared suggestion; a missing PO returns `{:error, :po_required}`.
+  shared suggestion; the PO is optional and stored as nil when blank.
   """
   def pallet_context(organization_id, [first | _] = shippers, attrs \\ %{})
       when is_integer(organization_id) do
     attrs = stringify_keys(attrs)
-    order_number = override_value(attrs, "order_number", suggested_po(shippers))
+    order_number = present_value(override_value(attrs, "order_number", suggested_po(shippers)))
 
     cond do
-      blank_default(order_number, "") == "" ->
-        {:error, :po_required}
-
       not Destination.present?(first) ->
         {:error, :missing_destination}
 
@@ -3020,6 +3017,22 @@ defmodule ThamaniDawa.Manufacturing do
         preload: [shipper_ssccs: [batches: :product]]
     )
   end
+
+  @doc "Lists pallets built at an origin GLN for one destination GLN, newest first, with their shippers."
+  def list_route_pallets(organization_id, from_gln, to_gln)
+      when is_binary(from_gln) and is_binary(to_gln) do
+    Repo.all(
+      from p in Pallet,
+        where:
+          p.organization_id == ^organization_id and
+            fragment("btrim(?)", p.from_gln) == ^String.trim(from_gln) and
+            fragment("btrim(?)", p.to_gln) == ^String.trim(to_gln),
+        order_by: [desc: p.inserted_at, desc: p.id],
+        preload: [shipper_ssccs: [batches: :product]]
+    )
+  end
+
+  def list_route_pallets(_organization_id, _from_gln, _to_gln), do: []
 
   @doc "Lists the organization's pallets with the given ids, newest first, with their shippers."
   def list_pallets_by_ids(_organization_id, []), do: []

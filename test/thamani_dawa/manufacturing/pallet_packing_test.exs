@@ -177,7 +177,7 @@ defmodule ThamaniDawa.Manufacturing.PalletPackingTest do
     assert PalletPacking.suggested_po(box!(box)) == nil
   end
 
-  test "save requires a key and a PO", %{organization: organization, owner: owner} do
+  test "save requires a key but not a PO", %{organization: organization, owner: owner} do
     shipper = local_shipper(organization.id)
     {:ok, :created, box} = PalletPacking.open_pallet(organization.id, owner)
 
@@ -187,7 +187,7 @@ defmodule ThamaniDawa.Manufacturing.PalletPackingTest do
     assert {:error, :bad_request} =
              PalletPacking.save_pallet(organization.id, box.id, "", "PO-1", owner)
 
-    assert {:error, :po_required} =
+    assert {:ok, %{status: "saved"}} =
              PalletPacking.save_pallet(
                organization.id,
                box.id,

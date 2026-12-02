@@ -1,6 +1,6 @@
 defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   @moduledoc """
-  Builds a pallet from completed shipper SSCCs. Shippers are claimed onto a
+  Builds pallets from completed shipper SSCCs for one destination. Selected shippers are claimed onto a
   server-side draft, which survives refresh and is owned by the current user.
   """
   use ThamaniDawaWeb, :live_view
@@ -22,9 +22,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   }
 
   alias ThamaniDawa.Repo
+  alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
   alias ThamaniDawaWeb.ReturnTo
-
-  @per_page 10
 
   def mount(params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -73,6 +72,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     end
   end
 
+  @group_page 6
+  @card_page 9
+
   defp draft_assigns(socket, site) do
     socket
     |> assign(:page_title, "Build a pallet")
@@ -80,9 +82,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     |> assign(:feedback, nil)
     |> assign(:query, "")
     |> assign(:page, 1)
-    |> assign(:confirming?, false)
-    |> assign(:idempotency_key, nil)
-    |> assign(:pallet_form, pallet_form(%{}))
+    |> assign(:dest_page, 1)
+    |> assign(:tab, "ready")
+    |> assign(:group_by, "batch")
+    |> assign(:collapsed, MapSet.new())
+    |> assign(:open_pallet, nil)
+    |> assign(:label_pallet, nil)
+    |> assign(:order_number, "")
+    |> assign(:order_touched?, false)
     |> assign(:pallet_error, nil)
     |> assign(:seeded?, false)
     |> assign(:back_path, ~p"/manufacturer/aggregations")
@@ -97,7 +104,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     do: {:noreply, socket}
 
   def handle_params(params, _url, %{assigns: %{started_draft?: true}} = socket) do
-    query = Map.take(params, ["sscc", "return_to"])
+    query = Map.take(params, ["sscc", "return_to", "tab", "pallet"])
     path = ~p"/manufacturer/aggregations/pallets/drafts/#{socket.assigns.pallet.id}?#{query}"
 
     {:noreply,
@@ -113,37 +120,197 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       socket
       |> assign(:back_path, back)
       |> assign(:back_label, back_label(back, params))
+      |> assign_tab(params["tab"])
+      |> assign_open_pallet(params["pallet"])
       |> maybe_seed(params["sscc"])
 
     {:noreply, socket}
   end
 
+  defp assign_tab(socket, tab) when tab in ["ready", "pallets"], do: assign(socket, :tab, tab)
+  defp assign_tab(socket, _tab), do: socket
+
+  defp assign_open_pallet(socket, id) do
+    case Integer.parse(to_string(id || "")) do
+      {int, ""} -> assign(socket, :open_pallet, int)
+      _ -> socket
+    end
+  end
+
   def handle_event("search", %{"q" => query}, socket) do
-    {:noreply, socket |> assign(:query, query) |> assign(:page, 1)}
+    {:noreply, socket |> assign(:query, query) |> assign(:page, 1) |> assign(:dest_page, 1)}
   end
 
-  def handle_event("page", %{"to" => to}, socket) do
-    case Integer.parse(to_string(to)) do
-      {page, ""} -> {:noreply, assign(socket, :page, max(page, 1))}
-      _ -> {:noreply, socket}
+  def handle_event("scan", %{"q" => raw}, socket) do
+    code = String.trim(raw)
+
+    cond do
+      code == "" ->
+        {:noreply, socket}
+
+      match?({:ok, _}, Manufacturing.parse_sscc(code)) ->
+        {:noreply, socket |> add_shipper(code) |> push_event("pallet:scanned", %{})}
+
+      is_nil(socket.assigns.destination) ->
+        case filter_cards(destination_cards(socket.assigns.pick_list), code) do
+          [card] -> choose_destination(assign(socket, :query, ""), card.gln)
+          _ -> {:noreply, assign(socket, :query, code)}
+        end
+
+      true ->
+        {:noreply, socket |> assign(:query, code) |> assign(:page, 1)}
     end
   end
 
-  def handle_event("pick", %{"id" => id}, socket) do
-    case Enum.find(socket.assigns.pick_list, &(to_string(&1.id) == to_string(id))) do
+  def handle_event("page", %{"to" => to}, socket), do: {:noreply, set_page(socket, :page, to)}
+
+  def handle_event("dest_page", %{"to" => to}, socket),
+    do: {:noreply, set_page(socket, :dest_page, to)}
+
+  def handle_event("choose_destination", %{"to" => gln}, socket),
+    do: choose_destination(socket, gln)
+
+  def handle_event("clear_pallet", _params, socket) do
+    scope = socket.assigns.current_scope
+
+    case PalletPacking.clear_pallet(
+           scope,
+           scope.organization_id,
+           socket.assigns.pallet.id,
+           owner(socket)
+         ) do
+      :ok ->
+        {:noreply,
+         socket
+         |> reset_list()
+         |> assign(:feedback, nil)
+         |> assign(:tab, "ready")
+         |> assign(:open_pallet, nil)
+         |> reload_draft()}
+
+      {:error, reason} ->
+        {:noreply, edit_failed(socket, reason)}
+    end
+  end
+
+  def handle_event("toggle", %{"id" => id}, socket) do
+    case Enum.find(socket.assigns.ready, &(to_string(&1.id) == to_string(id))) do
       nil -> {:noreply, socket}
-      shipper -> {:noreply, add_shipper(socket, shipper.code)}
+      %{selected?: true} = row -> {:noreply, socket |> release([row]) |> reload_draft()}
+      row -> {:noreply, socket |> claim([row]) |> reload_draft()}
     end
   end
 
-  def handle_event("scan", %{"scan" => %{"code" => raw}}, socket) do
-    case String.trim(raw) do
-      "" -> {:noreply, socket}
-      code -> {:noreply, socket |> add_shipper(code) |> push_event("pallet:scanned", %{})}
+  def handle_event("toggle_group", %{"key" => key}, socket) do
+    rows =
+      socket.assigns.ready
+      |> filter_shippers(socket.assigns.query)
+      |> Enum.filter(&(group_key(&1, socket.assigns.group_by) == key))
+
+    socket =
+      if rows != [] and Enum.all?(rows, & &1.selected?),
+        do: release(socket, rows),
+        else: claim(socket, Enum.reject(rows, & &1.selected?))
+
+    {:noreply, reload_draft(socket)}
+  end
+
+  def handle_event("select_all", _params, socket) do
+    rows = filter_shippers(socket.assigns.pick_list, socket.assigns.query)
+    {:noreply, socket |> claim(rows) |> reload_draft()}
+  end
+
+  def handle_event("clear_selection", _params, socket) do
+    {:noreply, socket |> release(socket.assigns.scanned) |> reload_draft()}
+  end
+
+  def handle_event("group_by", %{"by" => by}, socket) when by in ["batch", "order"] do
+    {:noreply,
+     socket |> assign(:group_by, by) |> assign(:collapsed, MapSet.new()) |> assign(:page, 1)}
+  end
+
+  def handle_event("collapse", %{"key" => key}, socket) do
+    collapsed = socket.assigns.collapsed
+
+    collapsed =
+      if MapSet.member?(collapsed, key),
+        do: MapSet.delete(collapsed, key),
+        else: MapSet.put(collapsed, key)
+
+    {:noreply, assign(socket, :collapsed, collapsed)}
+  end
+
+  def handle_event("tab", %{"tab" => tab}, socket) when tab in ["ready", "pallets"] do
+    {:noreply, assign(socket, :tab, tab)}
+  end
+
+  def handle_event("show_label", %{"id" => id}, socket) do
+    pallet = Enum.find(socket.assigns.route_pallets, &(to_string(&1.id) == id))
+    {:noreply, assign(socket, :label_pallet, pallet)}
+  end
+
+  def handle_event("close_label", _params, socket),
+    do: {:noreply, assign(socket, :label_pallet, nil)}
+
+  def handle_event("order_change", %{"pallet" => %{"order_number" => po}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:order_number, po)
+     |> assign(:order_touched?, true)
+     |> assign(:pallet_error, nil)}
+  end
+
+  def handle_event("create", %{"pallet" => %{"order_number" => po}}, socket) do
+    scope = socket.assigns.current_scope
+    socket = assign(socket, :order_number, po)
+
+    case PalletPacking.save_pallet(
+           scope,
+           scope.organization_id,
+           socket.assigns.pallet.id,
+           UUID.generate(),
+           po,
+           owner(socket)
+         ) do
+      {:ok, saved} ->
+        {:noreply, after_save(socket, saved)}
+
+      {:error, reason} ->
+        {:noreply, socket |> put_flash(:error, create_error(reason)) |> reload_draft()}
     end
   end
 
-  def handle_event("choose_destination", %{"to" => gln}, socket) do
+  defp after_save(socket, saved) do
+    organization_id = organization_id(socket)
+    pallet = find_pallet_by_code(organization_id, saved.sscc)
+    gln = socket.assigns.destination.gln
+
+    next =
+      with {:ok, _status, draft} <- PalletPacking.start_pallet(organization_id, owner(socket)),
+           :ok <-
+             PalletPacking.set_destination(
+               socket.assigns.current_scope,
+               organization_id,
+               draft.id,
+               gln,
+               owner(socket)
+             ) do
+        {~p"/manufacturer/aggregations/pallets/drafts/#{draft.id}?#{%{tab: "pallets", pallet: pallet.id}}",
+         "Pallet SSCC #{saved.sscc} created."}
+      else
+        _ ->
+          {~p"/manufacturer/aggregations/pallets/#{pallet.id}",
+           "Pallet SSCC #{saved.sscc} created. Every ready shipper for this destination is now on a pallet."}
+      end
+
+    {path, message} = next
+
+    socket
+    |> put_flash(:info, message)
+    |> push_navigate(to: path)
+  end
+
+  defp choose_destination(socket, gln) do
     scope = socket.assigns.current_scope
 
     case PalletPacking.set_destination(
@@ -161,100 +328,48 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     end
   end
 
-  def handle_event("clear_pallet", _params, socket) do
+  defp set_page(socket, key, to) do
+    case Integer.parse(to_string(to)) do
+      {page, ""} -> assign(socket, key, max(page, 1))
+      _ -> socket
+    end
+  end
+
+  defp claim(socket, rows) do
     scope = socket.assigns.current_scope
 
-    case PalletPacking.clear_pallet(
-           scope,
-           scope.organization_id,
-           socket.assigns.pallet.id,
-           owner(socket)
-         ) do
-      :ok ->
-        {:noreply, socket |> reset_list() |> assign(:feedback, nil) |> reload_draft()}
+    Enum.reduce(rows, assign(socket, :feedback, nil), fn row, acc ->
+      case PalletPacking.claim_shipper(
+             scope,
+             scope.organization_id,
+             acc.assigns.pallet.id,
+             row.code,
+             owner(acc)
+           ) do
+        {:ok, _status, _scan} ->
+          acc
 
-      {:error, reason} ->
-        {:noreply, edit_failed(socket, reason)}
-    end
+        {:error, reason} ->
+          feedback(acc, :error, row.code, rejection_message(acc, reason, row.code))
+      end
+    end)
   end
 
-  def handle_event("remove", %{"id" => id}, socket) do
+  defp release(socket, rows) do
     scope = socket.assigns.current_scope
 
-    case Enum.find(socket.assigns.scanned, &(to_string(&1.id) == to_string(id))) do
-      nil ->
-        {:noreply, socket}
-
-      scan ->
-        case PalletPacking.release_shipper(
-               scope,
-               scope.organization_id,
-               socket.assigns.pallet.id,
-               scan.sscc,
-               owner(socket)
-             ) do
-          :ok -> {:noreply, socket |> assign(:feedback, nil) |> reload_draft()}
-          {:error, reason} -> {:noreply, edit_failed(socket, reason)}
-        end
-    end
-  end
-
-  def handle_event("confirm", _params, socket) do
-    if socket.assigns.scanned == [] do
-      {:noreply, put_flash(socket, :error, "Add at least one shipper SSCC.")}
-    else
-      {:noreply,
-       socket
-       |> assign(:confirming?, true)
-       |> assign(:idempotency_key, UUID.generate())
-       |> assign(
-         :pallet_form,
-         pallet_form(%{"order_number" => socket.assigns.pallet.suggested_po || ""})
-       )
-       |> assign(:pallet_error, nil)}
-    end
-  end
-
-  def handle_event("cancel_confirm", _params, socket) do
-    {:noreply, assign(socket, :confirming?, false)}
-  end
-
-  def handle_event("create", %{"pallet" => params}, socket) do
-    scope = socket.assigns.current_scope
-
-    case PalletPacking.save_pallet(
-           scope,
-           scope.organization_id,
-           socket.assigns.pallet.id,
-           socket.assigns.idempotency_key,
-           params["order_number"],
-           owner(socket)
-         ) do
-      {:ok, saved} ->
-        pallet = find_pallet_by_code(organization_id(socket), saved.sscc)
-
-        {:noreply,
-         socket
-         |> put_flash(:info, "Pallet SSCC #{saved.sscc} created.")
-         |> push_navigate(to: ~p"/manufacturer/aggregations/pallets/#{pallet.id}")}
-
-      {:error, :po_required} ->
-        {:noreply,
-         socket
-         |> assign(:pallet_form, pallet_form(params))
-         |> assign(:pallet_error, "Enter an order number for this pallet.")}
-
-      {:error, reason} ->
-        {:noreply,
-         socket
-         |> assign(:confirming?, false)
-         |> put_flash(:error, create_error(reason))
-         |> reload_draft()}
-    end
-  end
-
-  def handle_event("create", _params, socket) do
-    {:noreply, put_flash(socket, :error, "Enter the pallet details and try again.")}
+    Enum.reduce(rows, assign(socket, :feedback, nil), fn row, acc ->
+      case PalletPacking.release_shipper(
+             scope,
+             scope.organization_id,
+             acc.assigns.pallet.id,
+             row.code,
+             owner(acc)
+           ) do
+        :ok -> acc
+        {:error, reason} -> put_flash(acc, :error, edit_error(reason))
+      end
+    end)
   end
 
   defp organization_id(socket), do: socket.assigns.current_scope.organization_id
@@ -283,46 +398,54 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
     products = draft_product_names(organization_id, shippers, eligible)
 
-    scanned =
-      Enum.map(shippers, fn {scan, shipper} ->
-        scan
-        |> Map.put(:id, shipper.id)
-        |> Map.put(:product, product_name(products, shipper.gtin))
-        |> Map.put(:order_number, shipper.order_number)
-        |> Map.put(:to_name, party_name(shipper.to_company_name, shipper.to_gln))
-        |> Map.put(:to_gln, shipper.to_gln)
-        |> Map.put(:to_address, shipper.to_address)
-      end)
+    scanned = Enum.map(shippers, fn {_scan, shipper} -> row(shipper, products, true) end)
+    pick_list = Enum.map(eligible, &row(&1, products, false))
 
-    pick_list =
-      Enum.map(eligible, fn shipper ->
-        %{
-          id: shipper.id,
-          code: shipper.code,
-          product: product_name(products, shipper.gtin),
-          gtin: shipper.gtin,
-          batch: shipper.batch,
-          order_number: shipper.order_number,
-          count_of_trade_items: shipper.count_of_trade_items,
-          to_name: party_name(shipper.to_company_name, shipper.to_gln),
-          to_gln: shipper.to_gln
-        }
-      end)
+    ready =
+      Enum.sort_by(scanned ++ pick_list, &{String.downcase(&1.product), &1.batch || "", &1.code})
 
-    origin_address =
-      case shippers do
-        [{_scan, shipper} | _] -> shipper.from_address
-        [] -> nil
-      end
+    destination = destination(pallet, shippers, scanned, pick_list)
 
     socket
     |> assign(:pallet, pallet)
-    |> assign(:origin_address, origin_address)
-    |> assign(:destination, destination(pallet, shippers, scanned, pick_list))
-    |> assign(:scanned, Enum.reverse(scanned))
+    |> assign(:destination, destination)
+    |> assign(:scanned, scanned)
     |> assign(:pick_list, pick_list)
-    |> assign(:units, scanned |> Enum.map(&(&1.count || 0)) |> Enum.sum())
+    |> assign(:ready, ready)
+    |> assign(:route_pallets, route_pallets(socket, destination))
+    |> assign_order_number(pallet)
   end
+
+  defp row(shipper, products, selected?) do
+    %{
+      id: shipper.id,
+      code: shipper.code,
+      product: product_name(products, shipper.gtin),
+      gtin: shipper.gtin,
+      batch: shipper.batch,
+      expiry: shipper.expiry_date,
+      order_number: shipper.order_number,
+      count: shipper.count_of_trade_items || 0,
+      to_name: party_name(shipper.to_company_name, shipper.to_gln),
+      to_gln: shipper.to_gln,
+      selected?: selected?
+    }
+  end
+
+  defp route_pallets(_socket, nil), do: []
+
+  defp route_pallets(socket, destination),
+    do:
+      Manufacturing.list_route_pallets(
+        organization_id(socket),
+        socket.assigns.site.gln,
+        destination.gln
+      )
+
+  defp assign_order_number(%{assigns: %{order_touched?: true}} = socket, _pallet), do: socket
+
+  defp assign_order_number(socket, pallet),
+    do: assign(socket, :order_number, pallet.suggested_po || "")
 
   defp draft_product_names(organization_id, shippers, eligible) do
     gtins =
@@ -356,7 +479,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   end
 
   defp destination_name(pallet, shippers, units) do
-    stored_destination_name(shippers) || pallet.to_name || listed_destination_name(units) ||
+    stored_destination_name(shippers) || listed_destination_name(units) || pallet.to_name ||
       pallet.to_gln
   end
 
@@ -395,41 +518,127 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
   defp reset_list(socket), do: socket |> assign(:query, "") |> assign(:page, 1)
 
+  defp destination_cards(shippers) do
+    shippers
+    |> Enum.group_by(& &1.to_gln)
+    |> Enum.map(fn {gln, [first | _] = rows} ->
+      %{
+        gln: gln,
+        name: first.to_name,
+        rows: rows,
+        units: rows |> Enum.map(& &1.count) |> Enum.sum(),
+        products: rows |> Enum.map(& &1.product) |> Enum.uniq() |> length()
+      }
+    end)
+    |> Enum.sort_by(&{-length(&1.rows), String.downcase(&1.name)})
+  end
+
+  defp filter_cards(cards, query) do
+    case query |> String.trim() |> String.downcase() do
+      "" ->
+        cards
+
+      term ->
+        Enum.filter(cards, fn card ->
+          String.contains?(String.downcase(card.name || ""), term) or
+            String.contains?(card.gln || "", term) or
+            Enum.any?(card.rows, &String.contains?(&1.code, term))
+        end)
+    end
+  end
+
+  defp group_key(row, "order"), do: po_label(row.order_number)
+  defp group_key(row, _batch), do: "#{row.gtin}|#{row.batch}"
+
+  defp groups(rows, by) do
+    rows
+    |> Enum.group_by(&group_key(&1, by))
+    |> Enum.map(fn {key, [first | _] = members} ->
+      %{
+        key: key,
+        dom: dom_id(key),
+        title: if(by == "order", do: key, else: first.product),
+        subtitle: if(by == "order", do: nil, else: batch_subtitle(first)),
+        rows: members,
+        selected: Enum.count(members, & &1.selected?),
+        units: members |> Enum.map(& &1.count) |> Enum.sum()
+      }
+    end)
+    |> Enum.sort_by(&{String.downcase(&1.title), &1.key})
+  end
+
+  defp batch_subtitle(row) do
+    [
+      "Batch #{row.batch || "—"}",
+      row.expiry && "Exp #{Calendar.strftime(row.expiry, "%d %b %Y")}"
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" · ")
+  end
+
   defp paginate(assigns) do
-    matches = filter_shippers(assigns.pick_list, assigns.query)
+    if assigns.destination, do: paginate_groups(assigns), else: paginate_cards(assigns)
+  end
 
-    matches =
-      if assigns.destination,
-        do: matches,
-        else: Enum.sort_by(matches, &{String.downcase(&1.to_name), &1.to_gln})
-
-    total = length(matches)
-    pages = max(ceil(total / @per_page), 1)
-    page = min(assigns.page, pages)
-    visible = Enum.slice(matches, (page - 1) * @per_page, @per_page)
+  defp paginate_groups(assigns) do
+    rows = filter_shippers(assigns.ready, assigns.query)
+    all = groups(rows, assigns.group_by)
+    {visible, page, pages} = slice(all, assigns.page, @group_page)
 
     assign(assigns,
-      visible: visible,
-      match_count: total,
-      destination_counts: Enum.frequencies_by(matches, & &1.to_gln),
+      match_rows: rows,
+      groups: visible,
+      group_count: length(all),
       current_page: page,
       page_count: pages,
-      page_from: (page - 1) * @per_page + 1,
-      page_to: (page - 1) * @per_page + length(visible)
+      page_from: (page - 1) * @group_page + 1,
+      page_to: (page - 1) * @group_page + length(visible),
+      summary: summary(assigns.scanned)
     )
   end
 
-  defp destination_groups(shippers) do
-    shippers
-    |> Enum.group_by(& &1.to_gln)
-    |> Enum.map(fn {gln, [first | _] = rows} -> %{gln: gln, name: first.to_name, rows: rows} end)
-    |> Enum.sort_by(&{String.downcase(&1.name), &1.gln})
+  defp paginate_cards(assigns) do
+    all = assigns.pick_list |> destination_cards() |> filter_cards(assigns.query)
+    {visible, page, pages} = slice(all, assigns.dest_page, @card_page)
+
+    assign(assigns,
+      cards: visible,
+      card_count: length(all),
+      current_page: page,
+      page_count: pages,
+      page_from: (page - 1) * @card_page + 1,
+      page_to: (page - 1) * @card_page + length(visible)
+    )
   end
 
-  defp po_summary(shippers) do
-    shippers
-    |> Enum.frequencies_by(&po_label(&1.order_number))
-    |> Enum.sort()
+  defp slice(items, page, size) do
+    pages = max(ceil(length(items) / size), 1)
+    page = min(page, pages)
+    {Enum.slice(items, (page - 1) * size, size), page, pages}
+  end
+
+  defp summary(rows) do
+    lines =
+      rows
+      |> Enum.group_by(&{&1.product, &1.batch})
+      |> Enum.map(fn {{product, batch}, members} ->
+        %{
+          product: product,
+          batch: batch,
+          shippers: length(members),
+          units: members |> Enum.map(& &1.count) |> Enum.sum()
+        }
+      end)
+      |> Enum.sort_by(&{String.downcase(&1.product), &1.batch || ""})
+
+    %{
+      shippers: length(rows),
+      units: rows |> Enum.map(& &1.count) |> Enum.sum(),
+      products: rows |> Enum.map(& &1.product) |> Enum.uniq() |> length(),
+      batches: length(lines),
+      lines: lines,
+      mixed?: length(lines) > 1
+    }
   end
 
   defp po_label(po) do
@@ -437,6 +646,31 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       "" -> "No order number"
       value -> value
     end
+  end
+
+  defp toggle_detail(id) do
+    JS.toggle_class("is-open", to: "#pallet-detail-panel-#{id}")
+    |> JS.toggle_class("is-open", to: "#pallet-view-wrap-#{id}")
+    |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#pallet-view-#{id}")
+  end
+
+  defp pallet_units(pallet),
+    do: pallet.shipper_ssccs |> Enum.map(&(&1.count_of_trade_items || 0)) |> Enum.sum()
+
+  defp pallet_mixed?(pallet),
+    do: pallet.shipper_ssccs |> Enum.map(&{&1.gtin, &1.batch}) |> Enum.uniq() |> length() > 1
+
+  defp shipper_product(shipper) do
+    case shipper.batches do
+      [%{product: %{name: name}} | _] -> name
+      _ -> shipper.gtin || "—"
+    end
+  end
+
+  defp find_pallet_by_code(organization_id, code) do
+    organization_id
+    |> Manufacturing.list_pallets()
+    |> Enum.find(&(&1.code == code))
   end
 
   defp add_shipper(socket, raw) do
@@ -516,10 +750,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
   defp edit_error(_reason), do: "The pallet couldn't be updated. Try again."
 
-  defp totals(shippers, units),
-    do: "#{pluralize(length(shippers), "shipper")} · #{pluralize(units, "unit")}"
-
   defp pluralize(1, noun), do: "1 #{noun}"
+  defp pluralize(count, "batch"), do: "#{count} batches"
   defp pluralize(count, noun), do: "#{count} #{noun}s"
 
   defp product_name(_products, nil), do: "—"
@@ -554,12 +786,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
   defp mount_error(_reason), do: "The pallet builder couldn't be opened. Try again."
 
-  defp find_pallet_by_code(organization_id, code) do
-    organization_id
-    |> Manufacturing.list_pallets()
-    |> Enum.find(&(&1.code == code))
-  end
-
   defp maybe_seed(%{assigns: %{seeded?: true}} = socket, _id), do: socket
 
   defp maybe_seed(socket, id) when id in [nil, ""], do: assign(socket, :seeded?, true)
@@ -576,12 +802,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     else
       _ -> socket
     end
-  end
-
-  defp pallet_form(params) do
-    %{"order_number" => ""}
-    |> Map.merge(params)
-    |> to_form(as: :pallet)
   end
 
   defp claim_message(organization_id, reason, code)
@@ -712,35 +932,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     """
   end
 
-  attr :shipper, :map, required: true
-
-  defp pick_row(assigns) do
-    ~H"""
-    <li
-      id={"pallet-pick-row-#{@shipper.id}"}
-      class="flex items-center justify-between gap-3 border-t border-td-hairline px-4 py-2 text-sm transition-colors hover:bg-td-hover"
-    >
-      <div class="min-w-0">
-        <.sscc code={@shipper.code} />
-        <p class="td-note" title={@shipper.gtin && "GTIN #{@shipper.gtin}"}>
-          {@shipper.product} · Batch {@shipper.batch || "—"} · {pluralize(
-            @shipper.count_of_trade_items || 0,
-            "unit"
-          )} · {po_label(@shipper.order_number)}
-        </p>
-      </div>
-      <.td_icon_button
-        id={"pallet-pick-#{@shipper.id}"}
-        label={"Add shipper #{@shipper.code}"}
-        phx-click="pick"
-        phx-value-id={@shipper.id}
-      >
-        <:icon><.td_icon name="plus" /></:icon>
-      </.td_icon_button>
-    </li>
-    """
-  end
-
   def render(%{starting?: true} = assigns) do
     ~H"""
     <Layouts.manufacturer_shell
@@ -773,68 +964,110 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       <div class="td-idh">
         <div class="td-idh-text">
           <h1 class="td-idh-title">Build a pallet</h1>
-          <p class="td-idh-sub">Add completed shippers going to the same destination.</p>
+          <p class="td-idh-sub">
+            {if @destination,
+              do:
+                "Select shippers going to the same place and create a pallet. Each pallet gets its own SSCC and label.",
+              else: "Pick where it's going, then select the shippers to put on it."}
+          </p>
         </div>
-        <p :if={@destination} id="pallet-draft-saved" class="td-note">Draft saved</p>
       </div>
 
       <div class="td-pad flex flex-col gap-4">
         <section id="pallet-route" class="td-card">
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
-            <div id="pallet-origin" class="flex flex-wrap items-baseline gap-x-2">
-              <span class="td-note">From</span>
-              <span class="text-sm">{@site.name}</span>
-              <span class="td-mono">GLN {@site.gln}</span>
-            </div>
-            <.td_icon name="arrow-right" class="hidden size-4 text-td-ink-3 sm:block" />
-            <div
-              :if={@destination}
-              id="pallet-destination"
-              class="flex flex-wrap items-baseline gap-x-2"
-            >
-              <span class="td-note">To</span>
-              <span class="text-sm">{@destination.name}</span>
-              <span class="td-mono">GLN {@destination.gln}</span>
-            </div>
-            <div
-              :if={!@destination}
-              id="pallet-destination-empty"
-              class="flex flex-wrap items-baseline gap-x-2"
-            >
-              <span class="td-note">To</span>
-              <span class="text-sm">Not set</span>
-              <span class="td-note">Choose a destination below, or add a first shipper.</span>
-            </div>
-            <div :if={@destination} class="ml-auto">
+          <div class="flex flex-wrap items-center border-b border-td-hairline">
+            <.td_route
+              id="pallet-parties"
+              compact={false}
+              class="min-w-0 flex-1 border-t-0"
+              from_name={@site.name}
+              from_gln={@site.gln}
+              to_name={@destination && @destination.name}
+              to_gln={@destination && @destination.gln}
+            />
+            <div :if={@destination} class="px-5 pb-4 sm:pb-0">
               <.td_button
-                :if={@scanned == []}
                 id="pallet-change-destination"
                 label="Change destination"
                 phx-click="clear_pallet"
-              />
-              <.td_button
-                :if={@scanned != []}
-                id="pallet-clear"
-                label="Clear pallet"
-                phx-click="clear_pallet"
-                data-confirm="Remove all shippers from this pallet and unlock the destination?"
+                data-confirm={
+                  @scanned != [] &&
+                    "Clear the selected shippers and choose another destination?"
+                }
               />
             </div>
           </div>
 
-          <div class="border-t border-td-hairline px-4 py-2">
-            <form id="pallet-scan-form" phx-submit="scan" phx-hook=".PalletScan" autocomplete="off">
-              <label for="pallet-scan-input" class="sr-only">Scan or enter shipper SSCC</label>
+          <div :if={@destination} id="pallet-glance" class="td-kv-grid is-pad is-5">
+            <div class="td-kv">
+              <span class="td-kv-label">Ready shippers</span>
+              <span id="pallet-ready-count" class="td-kv-value">{length(@ready)}</span>
+            </div>
+            <div class="td-kv">
+              <span class="td-kv-label">Ready units</span>
+              <span class="td-kv-value">{@ready |> Enum.map(& &1.count) |> Enum.sum()}</span>
+            </div>
+            <div class="td-kv">
+              <span class="td-kv-label">Products</span>
+              <span class="td-kv-value">
+                {@ready |> Enum.map(& &1.product) |> Enum.uniq() |> length()}
+              </span>
+            </div>
+            <div class="td-kv">
+              <span class="td-kv-label">Pallets</span>
+              <span class="td-kv-value">{length(@route_pallets)} created</span>
+            </div>
+            <div class="td-kv">
+              <span class="td-kv-label">On pallets</span>
+              <span class="td-kv-value">
+                {pluralize(
+                  @route_pallets |> Enum.map(&length(&1.shipper_ssccs)) |> Enum.sum(),
+                  "shipper"
+                )}
+              </span>
+            </div>
+          </div>
+
+          <div
+            :if={!@destination}
+            class="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-3"
+          >
+            <p class="text-sm font-medium">Where is this pallet going?</p>
+            <p class="td-note">Shippers can only share a pallet if they have the same destination.</p>
+          </div>
+
+          <div class={["px-4 py-3", @destination && "border-t border-td-hairline"]}>
+            <form
+              id="pallet-scan-form"
+              phx-change="search"
+              phx-submit="scan"
+              phx-hook=".PalletScan"
+              autocomplete="off"
+            >
+              <label for="pallet-scan-input" class="sr-only">Scan a shipper SSCC or search</label>
               <div class="flex items-center gap-2">
                 <input
                   id="pallet-scan-input"
                   type="text"
-                  name="scan[code]"
-                  class="h-10 w-full rounded-lg border border-td-border bg-transparent px-3 text-sm text-td-ink outline-none transition-colors focus:border-td-accent"
-                  placeholder="Scan or type a shipper SSCC, then press Enter"
+                  name="q"
+                  value={@query}
+                  phx-debounce="150"
+                  class="h-10 w-full rounded-lg border border-td-field-edge bg-transparent px-3 text-sm text-td-ink outline-none transition-colors focus:border-td-accent"
+                  placeholder={
+                    if(@destination,
+                      do: "Scan a shipper SSCC, or search SSCC, product, batch, order number",
+                      else: "Scan a shipper SSCC, or search destination name or GLN"
+                    )
+                  }
                   autofocus
                 />
-                <.td_button type="submit" id="pallet-scan-submit" size="lg" label="Add" />
+                <.td_button
+                  type="submit"
+                  id="pallet-scan-submit"
+                  size="lg"
+                  variant="primary"
+                  label={if(@destination, do: "Add", else: "Go")}
+                />
               </div>
             </form>
             <script :type={Phoenix.LiveView.ColocatedHook} name=".PalletScan">
@@ -865,225 +1098,433 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               </p>
             </div>
           </div>
-        </section>
 
-        <div class={
-          @destination && "grid items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_380px]"
-        }>
-          <section :if={@destination} id="pallet-panel" class="td-card">
-            <.td_card_header title="On this pallet" />
-            <p :if={@scanned == []} id="pallet-contents-empty" class="td-empty-inline">
-              No shippers yet. Scan one, or add it from the list.
-            </p>
-            <div :if={@scanned != []} class="overflow-x-auto">
-              <.td_data_table
-                id="pallet-scanned"
-                rows={@scanned}
-                row_id={&"pallet-scanned-#{&1.id}"}
-              >
-                <:col :let={shipper} label="Shipper SSCC">
-                  <.sscc code={shipper.sscc} />
-                </:col>
-                <:col :let={shipper} label="Product">
-                  <span title={shipper.gtin && "GTIN #{shipper.gtin}"}>{shipper.product}</span>
-                </:col>
-                <:col :let={shipper} label="Batch">
-                  <span class="font-mono">{shipper.batch_no || "—"}</span>
-                </:col>
-                <:col :let={shipper} label="Order number">{po_label(shipper.order_number)}</:col>
-                <:col :let={shipper} label="Units">
-                  <span class="is-num">{shipper.count || 0}</span>
-                </:col>
-                <:action :let={shipper}>
-                  <.td_icon_button
-                    id={"pallet-remove-#{shipper.id}"}
-                    label={"Remove shipper #{shipper.sscc}"}
-                    phx-click="remove"
-                    phx-value-id={shipper.id}
-                  >
-                    <:icon><.td_icon name="x" /></:icon>
-                  </.td_icon_button>
-                </:action>
-              </.td_data_table>
+          <%= if !@destination do %>
+            <div class="flex items-center gap-3 px-4 pb-3 text-xs text-td-ink-3">
+              <span class="h-px flex-1 bg-td-hairline"></span>
+              or choose a destination <span class="h-px flex-1 bg-td-hairline"></span>
             </div>
-          </section>
-
-          <section id="pallet-available" class="td-card">
-            <.td_card_header title={
-              if(@destination,
-                do: "Can also add (#{length(@pick_list)})",
-                else: "Available shippers (#{length(@pick_list)})"
-              )
-            } />
-            <form
-              :if={@pick_list != []}
-              id="pallet-search-form"
-              class="px-4 pb-3"
-              phx-change="search"
-              phx-submit="search"
-            >
-              <.td_search
-                name="q"
-                value={@query}
-                placeholder={
-                  if(@destination,
-                    do: "Search SSCC, product, batch, order number",
-                    else: "Search destination name, GLN or SSCC"
-                  )
-                }
-                id="pallet-search"
-                phx-debounce="150"
-              />
-            </form>
             <.td_empty
               :if={@pick_list == []}
               id="pallet-pick-empty"
               icon="package"
               title="No shippers available"
-              hint={
-                if(@destination,
-                  do: "No other shippers at this site are ready for this destination.",
-                  else: "Completed shippers packed at this site will appear here."
-                )
-              }
+              hint="Completed shippers packed at this site will appear here."
             />
             <p
-              :if={@pick_list != [] and @visible == []}
+              :if={@pick_list != [] and @cards == []}
               id="pallet-search-empty"
               class="td-empty-inline"
             >
-              No ready shippers match your search.
+              No destination with ready shippers matches your search.
             </p>
-
-            <ul :if={@destination && @visible != []} id="pallet-pick-list">
-              <.pick_row :for={shipper <- @visible} shipper={shipper} />
-            </ul>
-
-            <div :if={!@destination && @visible != []} id="pallet-pick-list">
-              <div :for={group <- destination_groups(@visible)} id={"pallet-group-#{group.gln}"}>
-                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-td-hairline px-4 py-3">
+            <div
+              :if={@cards != []}
+              id="pallet-destinations"
+              class="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3 px-4 pb-4"
+            >
+              <button
+                :for={card <- @cards}
+                id={"pallet-destination-#{card.gln}"}
+                type="button"
+                phx-click="choose_destination"
+                phx-value-to={card.gln}
+                class="rounded-td-tile border border-td-hairline bg-td-raised p-3.5 text-left transition-colors hover:border-td-accent hover:bg-td-accent-tint focus-visible:outline-2 focus-visible:outline-td-accent"
+              >
+                <p class="truncate text-sm font-medium">{card.name}</p>
+                <p class="td-mono">GLN {card.gln}</p>
+                <dl class="mt-3 flex gap-4">
                   <div>
-                    <p class="text-sm font-semibold">{group.name}</p>
-                    <p class="td-mono">GLN {group.gln}</p>
-                    <p class="td-note">{pluralize(@destination_counts[group.gln], "shipper")}</p>
+                    <dt class="td-note text-xs">Ready shippers</dt>
+                    <dd class="text-sm font-medium">{length(card.rows)}</dd>
                   </div>
-                  <.td_button
-                    id={"pallet-destination-#{group.gln}"}
-                    label="Choose destination"
-                    phx-click="choose_destination"
-                    phx-value-to={group.gln}
-                  />
-                </div>
-                <ul>
-                  <.pick_row :for={shipper <- group.rows} shipper={shipper} />
-                </ul>
-              </div>
+                  <div>
+                    <dt class="td-note text-xs">Units</dt>
+                    <dd class="text-sm font-medium">{card.units}</dd>
+                  </div>
+                  <div>
+                    <dt class="td-note text-xs">Products</dt>
+                    <dd class="text-sm font-medium">{card.products}</dd>
+                  </div>
+                </dl>
+              </button>
             </div>
-
             <.td_pagination
               :if={@page_count > 1}
-              id="pallet-pagination"
+              id="pallet-destination-pagination"
               from={@page_from}
               to={@page_to}
-              total={@match_count}
-              noun="shippers"
+              total={@card_count}
+              noun="destinations"
               current={@current_page}
               pages={@page_count}
-              event="page"
+              event="dest_page"
             />
-          </section>
-        </div>
-      </div>
+          <% end %>
+        </section>
 
-      <div :if={@destination} id="pallet-action-bar" class="sticky bottom-0 z-10">
-        <div class="td-toolbar justify-between border-t border-td-hairline">
-          <span id="pallet-totals" class="text-base font-semibold">
-            {totals(@scanned, @units)}
-          </span>
-          <.td_button
-            id="open-create-pallet"
-            variant="primary"
-            label="Review & create"
-            disabled={@scanned == []}
-            phx-click="confirm"
-          />
-        </div>
-      </div>
+        <%= if @destination do %>
+          <nav id="pallet-tabs" class="td-tabs" aria-label="Pallet builder">
+            <.td_tab
+              id="pallet-tab-ready"
+              label="Ready shippers"
+              count={length(@ready)}
+              active={@tab == "ready"}
+              phx-click="tab"
+              phx-value-tab="ready"
+            />
+            <.td_tab
+              id="pallet-tab-pallets"
+              label="Pallets"
+              count={length(@route_pallets)}
+              active={@tab == "pallets"}
+              phx-click="tab"
+              phx-value-tab="pallets"
+            />
+          </nav>
 
-      <.td_modal
-        :if={@confirming?}
-        id="create-pallet-modal"
-        show
-        title="Create pallet SSCC"
-        subtitle={totals(@scanned, @units)}
-        on_cancel={JS.push("cancel_confirm")}
-      >
-        <:body>
-          <p class="td-note">
-            Creates the pallet SSCC and reports its contents to EPCIS. No shipment is created.
-          </p>
-          <div :if={@destination} class="td-g2">
-            <div id="pallet-modal-origin">
-              <p class="td-k">From</p>
-              <p class="text-sm">{@site.name}</p>
-              <p class="td-mono">GLN {@site.gln}</p>
-              <p class="td-note">{@origin_address}</p>
-            </div>
-            <div id="pallet-modal-destination">
-              <p class="td-k">To</p>
-              <p class="text-sm">{@destination.name}</p>
-              <p class="td-mono">GLN {@destination.gln}</p>
-              <p class="td-note">{@destination.address}</p>
-            </div>
-          </div>
-          <ul id="create-pallet-preview" class="td-stack max-h-40 shrink-0 overflow-y-auto text-sm">
-            <li :for={shipper <- @scanned} class="flex flex-wrap justify-between gap-x-3 gap-y-1">
-              <.sscc code={shipper.sscc} />
-              <span class="td-note">
-                {shipper.product}
-              </span>
-            </li>
-          </ul>
-          <div :if={length(po_summary(@scanned)) > 1} id="pallet-po-mixed" class="td-ban is-info">
-            <div>
-              <p>
-                These shippers don't share one order number, so none was filled in. Each keeps its own.
-              </p>
-              <p :for={{po, count} <- po_summary(@scanned)} class="td-note">
-                {po}: {pluralize(count, "shipper")}
-              </p>
-            </div>
-          </div>
-          <.form
-            for={@pallet_form}
-            id="pallet-details-form"
-            phx-submit="create"
-            class="td-stack"
+          <div
+            :if={@tab == "ready"}
+            class="grid items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_340px]"
           >
-            <.td_input
-              field={@pallet_form[:order_number]}
-              id="pallet-order-number"
-              label="Pallet order number"
-              placeholder="e.g. PO-2026-0142"
-              required
+            <section id="pallet-ready" class="td-card">
+              <div class="flex flex-wrap items-center gap-2 px-4 py-3">
+                <.td_segmented>
+                  <.td_segment
+                    id="pallet-group-batch"
+                    label="By batch"
+                    active={@group_by == "batch"}
+                    phx-click="group_by"
+                    phx-value-by="batch"
+                  />
+                  <.td_segment
+                    id="pallet-group-order"
+                    label="By order"
+                    active={@group_by == "order"}
+                    phx-click="group_by"
+                    phx-value-by="order"
+                  />
+                </.td_segmented>
+                <span class="td-note">
+                  {pluralize(@group_count, if(@group_by == "order", do: "order", else: "batch"))} · {pluralize(
+                    length(@match_rows),
+                    "shipper"
+                  )}
+                </span>
+                <div class="ml-auto flex gap-2">
+                  <.td_button
+                    :if={@scanned != []}
+                    id="pallet-clear-selection"
+                    label={"Clear selection (#{length(@scanned)})"}
+                    phx-click="clear_selection"
+                  />
+                  <.td_button
+                    :if={@pick_list != []}
+                    id="pallet-select-all"
+                    label={"Select all #{length(filter_shippers(@pick_list, @query))}"}
+                    phx-click="select_all"
+                  />
+                </div>
+              </div>
+
+              <.td_empty
+                :if={@ready == []}
+                id="pallet-ready-empty"
+                icon="package"
+                title="Every shipper is on a pallet"
+                hint="Open the Pallets tab to print or review the labels."
+              />
+              <p
+                :if={@ready != [] and @groups == []}
+                id="pallet-search-empty"
+                class="td-empty-inline"
+              >
+                No ready shippers match your search.
+              </p>
+
+              <div
+                :for={group <- @groups}
+                id={"pallet-group-#{group.dom}"}
+                class="border-t border-td-hairline"
+              >
+                <div class="flex items-center gap-3 bg-td-wash px-4 py-2.5">
+                  <input
+                    id={"pallet-group-check-#{group.dom}"}
+                    type="checkbox"
+                    class="size-4 cursor-pointer accent-td-accent"
+                    checked={group.selected == length(group.rows)}
+                    aria-label={"Select all shippers in #{group.title}"}
+                    phx-click="toggle_group"
+                    phx-value-key={group.key}
+                  />
+                  <button
+                    id={"pallet-group-toggle-#{group.dom}"}
+                    type="button"
+                    class="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    aria-expanded={to_string(!MapSet.member?(@collapsed, group.key))}
+                    phx-click="collapse"
+                    phx-value-key={group.key}
+                  >
+                    <.td_icon
+                      name="caret-right"
+                      class={
+                        if(MapSet.member?(@collapsed, group.key),
+                          do: "size-3.5 shrink-0 text-td-ink-2 transition-transform",
+                          else: "size-3.5 shrink-0 rotate-90 text-td-ink-2 transition-transform"
+                        )
+                      }
+                    />
+                    <span class="truncate text-sm font-medium">{group.title}</span>
+                    <span :if={group.subtitle} class="td-note truncate">· {group.subtitle}</span>
+                  </button>
+                  <span class="td-note whitespace-nowrap">
+                    <span :if={group.selected > 0} class="font-medium text-td-accent">
+                      {group.selected} of {length(group.rows)} ·
+                    </span>
+                    <span :if={group.selected == 0}>{pluralize(length(group.rows), "shipper")} ·</span>
+                    {group.units} units
+                  </span>
+                </div>
+                <table :if={!MapSet.member?(@collapsed, group.key)} class="w-full text-sm">
+                  <tbody>
+                    <tr
+                      :for={shipper <- group.rows}
+                      id={"pallet-row-#{shipper.id}"}
+                      class={[
+                        "border-t border-td-hairline transition-colors hover:bg-td-hover",
+                        shipper.selected? && "bg-td-accent-tint"
+                      ]}
+                    >
+                      <td class="w-11 py-2.5 pl-11">
+                        <input
+                          id={"pallet-select-#{shipper.id}"}
+                          type="checkbox"
+                          class="size-4 cursor-pointer accent-td-accent"
+                          checked={shipper.selected?}
+                          aria-label={"Select shipper #{shipper.code}"}
+                          phx-click="toggle"
+                          phx-value-id={shipper.id}
+                        />
+                      </td>
+                      <td class="px-4 py-2.5"><.sscc code={shipper.code} /></td>
+                      <td class="td-note hidden px-4 py-2.5 sm:table-cell">
+                        {if(@group_by == "order",
+                          do: "#{shipper.product} · #{shipper.batch || "—"}",
+                          else: po_label(shipper.order_number)
+                        )}
+                      </td>
+                      <td class="is-num whitespace-nowrap px-4 py-2.5 text-right">
+                        {pluralize(shipper.count, "unit")}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <.td_pagination
+                :if={@page_count > 1}
+                id="pallet-pagination"
+                from={@page_from}
+                to={@page_to}
+                total={@group_count}
+                noun={if(@group_by == "order", do: "orders", else: "batches")}
+                current={@current_page}
+                pages={@page_count}
+                event="page"
+              />
+            </section>
+
+            <aside id="pallet-builder" class="td-card min-[1101px]:sticky min-[1101px]:top-4">
+              <.td_card_header title="New pallet" />
+              <div class="grid grid-cols-2 gap-x-5 gap-y-4 px-5 pt-1 pb-5">
+                <div class="td-kv">
+                  <span class="td-kv-label">Shippers</span>
+                  <span id="pallet-builder-shippers" class="td-kv-value">{@summary.shippers}</span>
+                </div>
+                <div class="td-kv">
+                  <span class="td-kv-label">Units</span>
+                  <span id="pallet-builder-units" class="td-kv-value">{@summary.units}</span>
+                </div>
+                <div class="td-kv">
+                  <span class="td-kv-label">Products</span>
+                  <span class="td-kv-value">{@summary.products}</span>
+                </div>
+                <div class="td-kv">
+                  <span class="td-kv-label">Batches</span>
+                  <span class="td-kv-value">{@summary.batches}</span>
+                </div>
+              </div>
+
+              <p :if={@scanned == []} id="pallet-builder-empty" class="td-note px-5 pb-5">
+                Scan shippers or tick them in the list. They'll add up here.
+              </p>
+
+              <div :if={@summary.mixed?} id="pallet-builder-mixed" class="td-ban is-warning mx-5 mb-4">
+                <span>
+                  Mixed pallet · the label carries the SSCC only, with Content and Batch set to MIXED.
+                </span>
+              </div>
+
+              <ul
+                :if={@scanned != []}
+                id="pallet-builder-lines"
+                class="border-t border-td-hairline px-5 py-2 text-sm"
+              >
+                <li
+                  :for={line <- @summary.lines}
+                  class="flex items-center justify-between gap-3 border-b border-td-hairline py-3 last:border-b-0"
+                >
+                  <span class="min-w-0 truncate">
+                    {line.product} <span class="td-mono">· {line.batch || "—"}</span>
+                  </span>
+                  <span class="td-note whitespace-nowrap">
+                    {pluralize(line.shippers, "shipper")} · {pluralize(line.units, "unit")}
+                  </span>
+                </li>
+              </ul>
+
+              <.form
+                for={%{}}
+                as={:pallet}
+                id="pallet-details-form"
+                phx-change="order_change"
+                phx-submit="create"
+                class="flex flex-col gap-4 border-t border-td-hairline p-5"
+              >
+                <.td_input
+                  id="pallet-order-number"
+                  name="pallet[order_number]"
+                  value={@order_number}
+                  label="Order number"
+                  optional
+                  placeholder="e.g. PO-2026-0142"
+                  state={if(@pallet_error, do: "error", else: "default")}
+                  hint={@pallet_error}
+                />
+                <.td_button
+                  id="create-pallet-sscc"
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  disabled={@scanned == []}
+                  phx-disable-with="Creating pallet…"
+                  label={
+                    if(@scanned == [],
+                      do: "Create pallet",
+                      else: "Create pallet · #{pluralize(length(@scanned), "shipper")}"
+                    )
+                  }
+                />
+              </.form>
+            </aside>
+          </div>
+
+          <section :if={@tab == "pallets"} id="pallet-created" class="td-card">
+            <.td_card_header title={"Pallets for #{@destination.name}"} />
+            <.td_empty
+              :if={@route_pallets == []}
+              id="pallet-created-empty"
+              icon="package"
+              title="No pallets yet"
+              hint="Select shippers under Ready shippers and choose Create pallet."
             />
-            <p :if={@pallet_error} id="pallet-details-error" class="td-ban is-danger">
-              {@pallet_error}
-            </p>
-          </.form>
-        </:body>
-        <:footer>
-          <.td_button label="Cancel" phx-click="cancel_confirm" />
-          <.td_button
-            id="create-pallet-sscc"
-            type="submit"
-            form="pallet-details-form"
-            variant="primary"
-            label="Create pallet SSCC"
-            phx-disable-with="Creating…"
-          />
-        </:footer>
-      </.td_modal>
+            <div :if={@route_pallets != []} class="td-table">
+              <table id="pallet-created-table">
+                <thead>
+                  <tr>
+                    <th>Pallet SSCC</th>
+                    <th class="td-num">Shippers</th>
+                    <th class="td-num">Units</th>
+                    <th>Contents</th>
+                    <th class="td-num"><span class="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody :for={pallet <- @route_pallets} id={"pallet-created-#{pallet.id}"}>
+                  <tr>
+                    <td><.sscc code={pallet.code} /></td>
+                    <td class="td-num">{length(pallet.shipper_ssccs)}</td>
+                    <td class="td-num">{pallet_units(pallet)}</td>
+                    <td>
+                      <.td_badge :if={pallet_mixed?(pallet)} tone="warning" label="Mixed" />
+                      <.td_badge :if={!pallet_mixed?(pallet)} tone="success" label="Single batch" />
+                    </td>
+                    <td class="td-row-actions whitespace-nowrap">
+                      <span
+                        id={"pallet-view-wrap-#{pallet.id}"}
+                        class={["td-expand-toggle", @open_pallet == pallet.id && "is-open"]}
+                      >
+                        <.td_button
+                          id={"pallet-view-#{pallet.id}"}
+                          variant="secondary"
+                          aria-controls={"pallet-detail-panel-#{pallet.id}"}
+                          aria-expanded={to_string(@open_pallet == pallet.id)}
+                          phx-click={toggle_detail(pallet.id)}
+                        >
+                          <span class="td-expand-view">View</span>
+                          <span class="td-expand-hide">Hide</span>
+                        </.td_button>
+                      </span>
+                      <.td_button
+                        id={"pallet-print-#{pallet.id}"}
+                        glyph="printer"
+                        label="Print label"
+                        phx-click="show_label"
+                        phx-value-id={pallet.id}
+                      />
+                    </td>
+                  </tr>
+                  <tr id={"pallet-detail-#{pallet.id}"} class="td-expand-row">
+                    <td colspan="5">
+                      <div
+                        id={"pallet-detail-panel-#{pallet.id}"}
+                        class={["td-expand", @open_pallet == pallet.id && "is-open"]}
+                      >
+                      <div>
+                      <div class="grid items-start gap-4 bg-td-wash p-4 min-[1101px]:grid-cols-[minmax(0,1fr)_420px]">
+                        <div class="td-card">
+                          <.td_card_header
+                            title="Shippers on this pallet"
+                            subtitle={"#{length(pallet.shipper_ssccs)} · #{pallet_units(pallet)} units"}
+                          />
+                          <div class="td-table">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Shipper SSCC</th>
+                                  <th>Product</th>
+                                  <th>Batch</th>
+                                  <th class="td-num">Units</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                <tr :for={shipper <- pallet.shipper_ssccs}>
+                                  <td><.sscc code={shipper.code} /></td>
+                                  <td>{shipper_product(shipper)}</td>
+                                  <td class="td-mono">{shipper.batch || "—"}</td>
+                                  <td class="td-num">{shipper.count_of_trade_items || 0}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                        <PalletLabel.sheet pallet={pallet} id_prefix="pallet-preview" />
+                      </div>
+                      </div>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        <% end %>
+      </div>
+
+      <PalletLabel.modal
+        :if={@label_pallet}
+        pallet={@label_pallet}
+        on_cancel={JS.push("close_label")}
+      />
     </Layouts.manufacturer_shell>
     """
   end
