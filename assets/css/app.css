@@ -3861,6 +3861,7 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 /* TD Table Search: first in the toolbar, before dropdowns and the date range.
    Focus stays in the input, so only the ring changes. */
 .td-toolbar form.td-table-search { display: flex; flex: 0 1 320px; min-width: 180px; }
+.td-toolbar form.td-table-search.is-grow { flex: 1 1 320px; }
 .td-toolbar form.td-table-search .td-search { width: 100%; }
 .td-table-search .td-search:focus-within {
   border-color: var(--color-td-accent);
@@ -5081,6 +5082,7 @@ td.td-row-actions > * + * { margin-left: 8px; }
 .td-receive-rail { position: sticky; top: 16px; }
 .td-receive-rail > .td-card { overflow: visible; }
 .td-receive-route { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 18px; padding: 20px; border-top: 1px solid var(--color-td-hairline); }
+.td-receive-route.is-compact { width: min(620px, 100%); padding: 10px 12px; border: 1px solid var(--color-td-border); border-radius: 12px; background: var(--color-td-raised); box-shadow: 0 1px 2px rgb(0 0 0 / 0.04); }
 .td-receive-party { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .td-receive-party-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--radius-td-tile); background: var(--color-td-wash); color: var(--color-td-ink-2); }
 .td-receive-party-icon svg { width: 18px; height: 18px; }

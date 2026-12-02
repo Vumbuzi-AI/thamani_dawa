@@ -1416,6 +1416,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :event, :string, default: "search"
   attr :debounce, :string, default: "200"
   attr :label, :string, default: nil, doc: "Screen-reader label; defaults to the placeholder"
+  attr :class, :any, default: nil
 
   attr :form_id, :string,
     default: nil,
@@ -1437,7 +1438,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     <.form
       for={to_form(%{@name => @value})}
       id={@form_id}
-      class="td-table-search"
+      class={["td-table-search", @class]}
       phx-change={@event}
       phx-submit={@event}
       {@rest}

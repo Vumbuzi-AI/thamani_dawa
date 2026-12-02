@@ -1,9 +1,9 @@
 defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Operations
-  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Manufacturing.PalletPacking
   alias ThamaniDawa.Manufacturing.PalletSite
 
@@ -50,6 +50,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
     end
   end
 
+  def handle_event("search", %{"search" => search}, socket) do
+    {:noreply, push_patch(socket, to: list_path(socket.assigns.tab, search), replace: true)}
+  end
+
   defp assign_drafts(socket) do
     scope = socket.assigns.current_scope
 
@@ -77,10 +81,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
     tab = if params["tab"] == "pallets", do: "pallets", else: "shippers"
 
     {:noreply, assign(socket, tab: tab, search: params["search"] || "")}
-  end
-
-  def handle_event("search", %{"search" => search}, socket) do
-    {:noreply, push_patch(socket, to: list_path(socket.assigns.tab, search), replace: true)}
   end
 
   defp list_path(tab, ""), do: ~p"/manufacturer/aggregations?#{%{tab: tab}}"
