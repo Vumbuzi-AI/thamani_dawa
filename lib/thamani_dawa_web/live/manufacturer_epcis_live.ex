@@ -33,6 +33,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
      |> assign(:search_query, "")
      |> assign(:selected_status, "all")
      |> assign(:page, 1)
+     |> assign(:site_filter, "")
      |> assign(:confirm_action, nil)
      |> stream_configure(:batches, dom_id: fn batch -> "epcis-batch-#{batch.id}" end)
      |> reload()}
@@ -48,6 +49,10 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
 
   def handle_event("search", %{"search" => query}, socket) do
     {:noreply, socket |> assign(search_query: query, page: 1) |> reload()}
+  end
+
+  def handle_event("set_site", %{"value" => gln}, socket) do
+    {:noreply, socket |> assign(:site_filter, gln) |> assign(:page, 1) |> reload()}
   end
 
   def handle_event("page", %{"to" => page}, socket) do
@@ -121,7 +126,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   defp send_pending_batch(socket, organization, id) do
     case Map.fetch(socket.assigns.batch_pending_counts, id) do
       {:ok, count} when is_integer(count) and count > 0 ->
-        SubmissionWorker.enqueue_now_for_batch(organization.id, String.to_integer(id))
+        enqueue_send(organization.id, id)
 
         {:noreply,
          socket
@@ -137,6 +142,12 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     end
   end
 
+  defp enqueue_send(organization_id, "unbatched"),
+    do: SubmissionWorker.enqueue_now_unbatched(organization_id)
+
+  defp enqueue_send(organization_id, id),
+    do: SubmissionWorker.enqueue_now_for_batch(organization_id, String.to_integer(id))
+
   defp missing_key_message, do: "Add your PPB TNT API key before sending EPCIS events."
 
   defp tnt_keys_missing?(organization),
@@ -150,10 +161,14 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   defp reload(socket) do
     organization_id = socket.assigns.current_scope.organization_id
     organization = Organizations.get_organization!(organization_id)
+    site_names = site_names_by_gln(organization_id)
+
+    scope_gln = scope_gln(socket)
 
     events =
       organization_id
-      |> Outbox.list_events(limit: 200, tier: "manufacturer")
+      |> Outbox.list_events(limit: 1000, tier: "manufacturer")
+      |> filter_site(scope_gln)
 
     events_by_batch = Enum.group_by(events, & &1.manufacturer_batch_id)
 
@@ -162,6 +177,8 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       |> Enum.map(& &1.manufacturer_batch_id)
       |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
+
+    unbatched_events = Map.get(events_by_batch, nil, [])
 
     batches =
       organization_id
@@ -187,10 +204,16 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       end)
       |> Enum.reject(&(&1.events == []))
 
+    unbatched_group = unbatched_group(unbatched_events, socket.assigns)
+
     total_batches = length(batches)
     total_pages = max(ceil(total_batches / @page_size), 1)
     page = min(max(socket.assigns.page, 1), total_pages)
-    visible_batches = Enum.slice(batches, (page - 1) * @page_size, @page_size)
+    page_batches = Enum.slice(batches, (page - 1) * @page_size, @page_size)
+
+    visible_batches =
+      if page == 1 and unbatched_group, do: [unbatched_group | page_batches], else: page_batches
+
     page_from = if total_batches == 0, do: 0, else: (page - 1) * @page_size + 1
     page_to = min(page * @page_size, total_batches)
 
@@ -214,9 +237,29 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       :batch_pending_counts,
       Map.new(visible_batches, &{to_string(&1.id), &1.pending_count})
     )
-    |> assign(:status_counts, status_counts(organization_id))
-    |> assign(:site_names, site_names_by_gln(organization_id))
+    |> assign(:status_counts, status_counts(organization_id, events, scope_gln))
+    |> assign(:site_names, site_names)
+    |> assign(:site_options, site_options(socket.assigns.epcis_portal, site_names))
+    |> assign(:show_location?, is_nil(scope_gln))
     |> stream(:batches, visible_batches, reset: true)
+  end
+
+  defp unbatched_group(events, assigns) do
+    shown =
+      Enum.filter(events, &EpcisReporting.in_status_group?(&1.status, assigns.selected_status))
+
+    if shown == [] or String.trim(assigns.search_query) != "" do
+      nil
+    else
+      %{
+        id: "unbatched",
+        batch_no: nil,
+        product_name: "Shipper and pallet events not tied to a single batch",
+        gtin: nil,
+        events: shown,
+        pending_count: Enum.count(events, &(&1.status == "pending"))
+      }
+    end
   end
 
   defp parse_page(page) when is_integer(page), do: max(page, 1)
@@ -251,8 +294,33 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     end
   end
 
-  defp status_counts(organization_id) do
-    counts = Outbox.count_by_status(organization_id, tier: "manufacturer")
+  defp filter_site(events, nil), do: events
+  defp filter_site(events, gln), do: Enum.filter(events, &(EpcisReporting.event_gln(&1) == gln))
+
+  defp scope_gln(%{assigns: %{epcis_portal: :organization, site_filter: ""}}), do: nil
+  defp scope_gln(%{assigns: %{epcis_portal: :organization, site_filter: gln}}), do: gln
+
+  defp scope_gln(%{assigns: %{current_scope: scope}}) do
+    with site_id when not is_nil(site_id) <- scope.current_site_id,
+         %{gln: gln} <- Sites.get_site!(scope.organization_id, site_id) do
+      gln
+    else
+      _ -> nil
+    end
+  end
+
+  defp site_options(:organization, site_names) do
+    sites = Enum.sort_by(site_names, fn {_gln, name} -> name end)
+    [{"", "All sites"} | sites]
+  end
+
+  defp site_options(_portal, _site_names), do: []
+
+  defp status_counts(organization_id, events, scope_gln) do
+    counts =
+      if is_nil(scope_gln),
+        do: Outbox.count_by_status(organization_id, tier: "manufacturer"),
+        else: Enum.frequencies_by(events, & &1.status)
 
     counts
     |> Map.take(["pending", "blocked", "accepted", "warning", "rejected", "dead"])
@@ -286,6 +354,9 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
         api_keys_path={@api_keys_path}
         batches={@streams.batches}
         site_names={@site_names}
+        show_location?={@show_location?}
+        site_options={@site_options}
+        site_filter={@site_filter}
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}
         confirm_action={@confirm_action}
@@ -315,6 +386,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
         api_keys_path={@api_keys_path}
         batches={@streams.batches}
         site_names={@site_names}
+        show_location?={@show_location?}
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}
         confirm_action={@confirm_action}

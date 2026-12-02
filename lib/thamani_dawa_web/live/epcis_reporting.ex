@@ -36,6 +36,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :streams, :map, required: true
   attr :pagination, :map, required: true
   attr :site_names, :map, required: true
+  attr :show_location?, :boolean, default: false
   attr :inspecting_event, :any, default: nil
   attr :inspection_tab, :atom, default: :request
   attr :confirm_action, :any, default: nil
@@ -183,7 +184,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
                   <th>Status</th>
 
-                  <th>Location</th>
+                  <th :if={@show_location?}>Location</th>
 
                   <th></th>
                 </tr>
@@ -191,7 +192,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
               <tbody id="epcis-events" phx-update="stream">
                 <tr id="epcis-events-empty" class="hidden only:table-row">
-                  <td colspan="6">
+                  <td colspan={if(@show_location?, do: 6, else: 5)}>
                     <div class="td-empty">
                       <p class="td-empty-title">No events yet</p>
 
@@ -205,6 +206,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
                   id={id}
                   event={event}
                   site_names={@site_names}
+                  show_location?={@show_location?}
                 />
               </tbody>
             </table>
@@ -246,6 +248,9 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :api_keys_path, :string, required: true
   attr :batches, :map, required: true
   attr :site_names, :map, required: true
+  attr :show_location?, :boolean, default: false
+  attr :site_options, :list, default: []
+  attr :site_filter, :string, default: ""
   attr :inspecting_event, :any, default: nil
   attr :inspection_tab, :atom, default: :request
   attr :confirm_action, :any, default: nil
@@ -310,6 +315,16 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             subtitle="Events for each batch, in the order they were recorded."
           >
             <:actions>
+              <.td_filter_menu
+                :if={@site_options != []}
+                id="epcis-site"
+                field="site"
+                label="Site"
+                value={@site_filter}
+                options={@site_options}
+                event="set_site"
+                searchable
+              />
               <.td_button
                 id="refresh-epcis-events"
                 variant="secondary"
@@ -336,6 +351,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
               id={id}
               group={group}
               site_names={@site_names}
+              show_location?={@show_location?}
               paused?={@paused?}
               keys_missing?={@tnt_keys_missing?}
             />
@@ -411,9 +427,13 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   defp group_count(counts, group),
     do: group |> status_group_statuses() |> Enum.map(&Map.get(counts, &1, 0)) |> Enum.sum()
 
+  defp group_title(%{batch_no: nil}), do: "Unbatched events"
+  defp group_title(%{batch_no: batch_no}), do: "Batch #{batch_no}"
+
   attr :id, :string, required: true
   attr :group, :map, required: true
   attr :site_names, :map, required: true
+  attr :show_location?, :boolean, default: false
   attr :paused?, :boolean, required: true
   attr :keys_missing?, :boolean, required: true
 
@@ -441,17 +461,17 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             }
           >
             <.td_icon name="caret-right" class="td-tnt-toggle-icon" />
-            <span class="sr-only">Toggle events for batch {@group.batch_no}</span>
+            <span class="sr-only">Toggle events for {group_title(@group)}</span>
           </button>
 
           <div class="td-key-row-meta">
-            <b id={"epcis-batch-title-#{@group.id}"}>Batch {@group.batch_no}</b>
+            <b id={"epcis-batch-title-#{@group.id}"}>{group_title(@group)}</b>
             <span>{@group.product_name}</span>
           </div>
         </div>
 
         <dl class="td-tnt-batch-facts">
-          <div>
+          <div :if={@group.gtin}>
             <dt class="td-k">GTIN</dt>
 
             <dd class="td-mono">{@group.gtin}</dd>
@@ -475,7 +495,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             id={"send-epcis-batch-#{@group.id}"}
             variant="primary"
             glyph="paper-plane-tilt"
-            label="Send batch"
+            label={if(@group.batch_no, do: "Send batch", else: "Send events")}
             phx-click="prompt_send_batch"
             phx-value-id={@group.id}
             disabled={@keys_missing? or @paused? or @group.pending_count == 0}
@@ -496,7 +516,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
                 <th>Status</th>
 
-                <th>Location</th>
+                <th :if={@show_location?}>Location</th>
 
                 <th></th>
               </tr>
@@ -508,6 +528,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
                 id={"epcis-batch-#{@group.id}-event-#{event.id}"}
                 event={event}
                 site_names={@site_names}
+                show_location?={@show_location?}
                 readonly?={true}
               />
             </tbody>
@@ -521,6 +542,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :id, :string, required: true
   attr :event, :map, required: true
   attr :site_names, :map, required: true
+  attr :show_location?, :boolean, default: false
   attr :readonly?, :boolean, default: false
 
   defp event_row(assigns) do
@@ -541,7 +563,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
         <span class={["td-badge", "is-#{@display_tone}"]}>{@display_label}</span>
       </td>
 
-      <td>{event_site_name(@event, @site_names) || "—"}</td>
+      <td :if={@show_location?}>{event_site_name(@event, @site_names) || "—"}</td>
 
       <td>
         <div class="td-tnt-actions">
@@ -717,6 +739,21 @@ defmodule ThamaniDawaWeb.EpcisReporting do
         confirm_label: "Send #{n} event#{if n == 1, do: "", else: "s"}",
         confirm_event: "send_now",
         confirm_id_value: nil
+      )
+
+    confirm_markup(assigns)
+  end
+
+  defp confirm_modal(%{action: {:send_batch, "unbatched" = id, _batch_no}} = assigns) do
+    assigns =
+      assign(assigns,
+        title: "Send unbatched events?",
+        body:
+          "Pending shipper and pallet events that are not tied to a single batch go to PPB in the order they were recorded.",
+        confirm_id: "send-epcis-batch-#{id}-confirm",
+        confirm_label: "Send events",
+        confirm_event: "send_batch",
+        confirm_id_value: id
       )
 
     confirm_markup(assigns)

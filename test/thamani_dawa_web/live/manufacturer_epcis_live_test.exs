@@ -236,11 +236,15 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLiveTest do
     assert has_element?(view, "#epcis-tier-paused")
   end
 
-  test "the manufacturer page has no other-events section and hides nil-batch events", %{
-    conn: conn
-  } do
+  test "events tied to no batch show in an unbatched group that can be sent", %{conn: conn} do
     organization = manufacturer_organization_fixture()
-    user = manufacturer_user_fixture(%{organization_id: organization.id})
+
+    user =
+      manufacturer_user_fixture(%{
+        organization_id: organization.id,
+        roles: [:admin, :manufacturer]
+      })
+
     {:ok, _organization} = Organizations.set_epcis_api_key(organization, "manufacturer", "key")
     {_product, batch, batched} = batch_event_fixture(organization, "pending")
     orphan = insert_event(organization.id, "pending")
@@ -249,9 +253,23 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLiveTest do
     {:ok, view, _html} = live(conn, ~p"/manufacturer/epcis")
 
     assert has_element?(view, "#epcis-batch-#{batch.id}-event-#{batched.id}")
-    refute has_element?(view, "#epcis-other-events")
-    refute has_element?(view, "[id$='event-#{orphan.id}']")
-    assert Repo.reload!(orphan).manufacturer_batch_id == nil
+    assert has_element?(view, "#epcis-batch-unbatched")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{orphan.id}")
+    assert has_element?(view, "#send-epcis-batch-unbatched:not([disabled])")
+
+    view |> element("#epcis-status-tab-sent") |> render_click()
+    refute has_element?(view, "#epcis-batch-unbatched")
+
+    view |> element("#epcis-status-tab-pending") |> render_click()
+    view |> element("#send-epcis-batch-unbatched") |> render_click()
+    view |> element("#send-epcis-batch-unbatched-confirm") |> render_click()
+
+    assert Enum.any?(
+             Repo.all(Oban.Job),
+             &(&1.worker == "ThamaniDawa.Epcis.SubmissionWorker" and
+                 &1.args["organization_id"] == organization.id and &1.args["unbatched"] == true and
+                 &1.args["forced"] == true)
+           )
   end
 
   test "blocked events show on the manufacturer reporting UI as not sent", %{conn: conn} do
@@ -286,25 +304,64 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLiveTest do
     refute has_element?(view, "#epcis-batch-#{batch.id} .td-note")
   end
 
+  test "the site filter narrows events to one site and hides the location column", %{conn: conn} do
+    organization = manufacturer_organization_fixture()
+
+    user =
+      manufacturer_user_fixture(%{
+        organization_id: organization.id,
+        roles: [:admin, :manufacturer]
+      })
+
+    site_a = manufacturing_site_fixture(organization.id)
+    site_b = manufacturing_site_fixture(organization.id)
+    product = manufacturer_product_fixture(organization.id)
+    batch_a = manufacturer_batch_fixture(organization.id, product.id)
+    batch_b = manufacturer_batch_fixture(organization.id, product.id)
+    event_a = insert_event(organization.id, "accepted", batch_a.id, site_a.gln)
+    event_b = insert_event(organization.id, "accepted", batch_b.id, site_b.gln)
+
+    conn = conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/epcis")
+
+    assert has_element?(view, "#epcis-site")
+    assert has_element?(view, "#epcis-batch-#{batch_a.id}-event-#{event_a.id}")
+    assert has_element?(view, "#epcis-batch-#{batch_b.id}-event-#{event_b.id}")
+    assert has_element?(view, "th", "Location")
+
+    render_click(view, "set_site", %{"value" => site_a.gln})
+
+    assert has_element?(view, "#epcis-batch-#{batch_a.id}-event-#{event_a.id}")
+    refute has_element?(view, "#epcis-batch-#{batch_b.id}-event-#{event_b.id}")
+    refute has_element?(view, "th", "Location")
+  end
+
   defp batch_event_fixture(organization, status) do
     product = manufacturer_product_fixture(organization.id)
     batch = manufacturer_batch_fixture(organization.id, product.id)
     {product, batch, insert_event(organization.id, status, batch.id)}
   end
 
-  defp insert_event(organization_id, status, batch_id \\ nil) do
+  defp insert_event(organization_id, status, batch_id \\ nil, gln \\ nil) do
     %OutboxEvent{
       organization_id: organization_id,
       manufacturer_batch_id: batch_id,
       event_id: Ecto.UUID.generate(),
       event_type: "packing",
       participant_tier: "manufacturer",
-      payload: %{"bizStep" => "packing"},
+      payload: event_payload(gln),
       occurred_at: DateTime.utc_now() |> DateTime.truncate(:second),
       status: status,
       source_type: "manufacturer_shipper_sscc",
       source_id: -1
     }
     |> Repo.insert!()
+  end
+
+  defp event_payload(nil), do: %{"bizStep" => "packing"}
+
+  defp event_payload(gln) do
+    {:ok, urn} = ThamaniDawa.Epcis.Urn.sgln(gln, 7)
+    %{"bizStep" => "packing", "bizLocation" => %{"id" => urn}}
   end
 end

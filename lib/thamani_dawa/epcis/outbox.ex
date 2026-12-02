@@ -92,6 +92,16 @@ defmodule ThamaniDawa.Epcis.Outbox do
     )
   end
 
+  @doc "Pending manufacturer events tied to no batch (shipper and pallet events), oldest first."
+  def pending_unbatched(organization_id) when is_integer(organization_id) do
+    Repo.all(
+      from e in OutboxEvent,
+        where: e.organization_id == ^organization_id and is_nil(e.manufacturer_batch_id),
+        where: e.participant_tier == "manufacturer" and e.status == "pending",
+        order_by: [asc: e.occurred_at, asc: e.id]
+    )
+  end
+
   @doc "Pending events tied to one manufacturer batch, oldest first."
   def pending_for_batch(organization_id, batch_id)
       when is_integer(organization_id) and is_integer(batch_id) do

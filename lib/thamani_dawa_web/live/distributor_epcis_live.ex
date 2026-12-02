@@ -484,6 +484,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
         streams={@streams}
         pagination={@pagination}
         site_names={@site_names}
+        show_location?={@site_filter == ""}
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}
         confirm_action={@confirm_action}

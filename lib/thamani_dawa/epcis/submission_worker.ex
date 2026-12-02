@@ -27,7 +27,7 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
     max_attempts: 1,
     unique: [
       period: 60,
-      keys: [:organization_id, :forced, :batch_id],
+      keys: [:organization_id, :forced, :batch_id, :unbatched],
       states: [:available, :scheduled]
     ]
 
@@ -40,6 +40,13 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
   @doc "Enqueues a forced drain for an organization — runs regardless of its submission mode."
   def enqueue_now(organization_id) do
     %{organization_id: organization_id, forced: true}
+    |> new()
+    |> Oban.insert!()
+  end
+
+  @doc "Enqueues a forced drain of manufacturer events that belong to no batch."
+  def enqueue_now_unbatched(organization_id) when is_integer(organization_id) do
+    %{organization_id: organization_id, unbatched: true, forced: true}
     |> new()
     |> Oban.insert!()
   end
@@ -82,6 +89,11 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
     perform_drain(organization, args, batch_id)
   end
 
+  def perform(%Oban.Job{args: %{"organization_id" => organization_id, "unbatched" => true} = args}) do
+    organization = Organizations.get_organization!(organization_id)
+    perform_drain(organization, args, :unbatched)
+  end
+
   def perform(%Oban.Job{args: %{"organization_id" => organization_id} = args}) do
     organization = Organizations.get_organization!(organization_id)
     perform_drain(organization, args, nil)
@@ -100,9 +112,11 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
 
   defp drain(organization, batch_id \\ nil) do
     events =
-      if batch_id,
-        do: Outbox.pending_for_batch(organization.id, batch_id),
-        else: Outbox.pending_for_organization(organization.id)
+      case batch_id do
+        nil -> Outbox.pending_for_organization(organization.id)
+        :unbatched -> Outbox.pending_unbatched(organization.id)
+        batch_id -> Outbox.pending_for_batch(organization.id, batch_id)
+      end
 
     {progress?, skipped} = drain_pass(events)
 
