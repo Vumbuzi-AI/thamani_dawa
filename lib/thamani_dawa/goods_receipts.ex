@@ -1059,6 +1059,13 @@ defmodule ThamaniDawa.GoodsReceipts do
       if attrs["site_id"] in [nil, ""] do
         Batches.receive_into_org_stock(organization_id, Map.delete(attrs, "site_id"))
       else
+        attrs =
+          if attrs["product_id"] in [nil, ""] do
+            Map.put(attrs, "product_id", consignment_product!(organization_id, attrs["gtin"]).id)
+          else
+            attrs
+          end
+
         case Batches.create_batch(organization_id, attrs) do
           {:ok, batch} -> Batches.receive_batch(batch, user_id)
           error -> error

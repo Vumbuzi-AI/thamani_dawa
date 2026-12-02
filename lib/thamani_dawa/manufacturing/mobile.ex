@@ -63,18 +63,18 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   def search_glns(organization_id, query) do
     term = query |> to_string() |> String.trim()
 
-    member_glns =
+    member_rows =
       if term == "" do
         case MemberApi.list_glns(api_token: Organizations.gs1_api_key(organization_id)) do
-          {:ok, rows} ->
-            rows
-            |> Enum.map(&to_string(&1["gln"]))
-            |> MapSet.new()
+          {:ok, rows} -> rows
 
-          {:error, _reason} ->
-            nil
+          {:error, _reason} -> nil
         end
       end
+
+    member_glns =
+      if member_rows,
+        do: member_rows |> Enum.map(&to_string(&1["gln"])) |> MapSet.new()
 
     origins =
       if term == "" do
@@ -93,6 +93,18 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         }
       end)
 
+    # A member may have registered GLNs that have not yet been added as local
+    # sites. They still need to be selectable as the shipper's origin.
+    member_origins =
+      Enum.map(member_rows || [], fn row ->
+        %{
+          gln: row["gln"],
+          name: row["description"] || row["company"] || row["company_name"] || row["gln"],
+          address: row["address"],
+          member_registered: true
+        }
+      end)
+
     destinations =
       if String.length(term) < 2 do
         []
@@ -106,7 +118,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         end
       end
 
-    (origins ++ destinations)
+    (origins ++ member_origins ++ destinations)
     |> Enum.reject(&(&1.gln in [nil, ""]))
     |> Enum.uniq_by(& &1.gln)
   end

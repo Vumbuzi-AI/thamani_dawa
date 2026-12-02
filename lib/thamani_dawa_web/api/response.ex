@@ -325,6 +325,12 @@ defmodule ThamaniDawaWeb.Api.Response do
     {422, "destination_gln_missing", "Set a destination GLN before reporting this action."}
   end
 
+  defp reason_details({:source_party_gln, :missing}) do
+    {422,
+     "source_party_gln_missing",
+     "We could not determine who sent this case. Receive it from the web portal, or use an SSCC minted on Thamani Dawa."}
+  end
+
   defp reason_details(:batch_completed) do
     {409, "batch_completed", "This batch is already completed."}
   end
