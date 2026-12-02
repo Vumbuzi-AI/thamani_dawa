@@ -301,10 +301,19 @@ defmodule ThamaniDawa.GS1.MemberApi do
   end
 
   def post_create_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
-    params
-    |> post("/create_sscc", opts)
-    |> decode_create_response()
+    result = post(params, "/create_sscc", opts)
+
+    if opts[:partner_allocation],
+      do: decode_partner_allocation(result),
+      else: decode_create_response(result)
   end
+
+  defp decode_partner_allocation({:ok, 429, _body}), do: {:error, {:throttled, 60}}
+
+  defp decode_partner_allocation({:ok, status, _body}) when status in [400, 402, 404, 422],
+    do: {:error, {:rejected, status}}
+
+  defp decode_partner_allocation(result), do: decode_create_response(result)
 
   def post_create_shipper_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
     opts = create_opts(params, opts)

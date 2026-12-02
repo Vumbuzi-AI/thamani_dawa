@@ -1,0 +1,2 @@
+external_order_id,external_shipment_id,external_parcel_id,ship_from_gln,destination_gln,sscc,scan,gtin,serial
+ERP-001,SHIP-001,CASE-001,0614141000012,0614141000029,,,00012345600012,000042

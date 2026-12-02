@@ -18,7 +18,6 @@ defmodule ThamaniDawaWeb.OnboardingLive do
     skipped =
       case params["skip"] do
         "add_branch" -> [:add_branch]
-        "invite_team" -> [:invite_team]
         "first_product" -> [:first_product]
         "connect_keys" -> [:connect_keys]
         _other -> []
@@ -26,7 +25,6 @@ defmodule ThamaniDawaWeb.OnboardingLive do
 
     replay =
       case params["replay"] do
-        "invite_team" -> :invite_team
         "first_product" -> :first_product
         _other -> nil
       end
@@ -87,12 +85,6 @@ defmodule ThamaniDawaWeb.OnboardingLive do
       is_nil(socket.assigns.current) ->
         {:ok, push_navigate(socket, to: ~p"/org/dashboard?tour=1")}
 
-      not socket.assigns.show_welcome? and socket.assigns.current.key == :invite_team ->
-        {:ok,
-         push_navigate(socket,
-           to: onboarding_path(socket.assigns.current.path, socket.assigns.replay)
-         )}
-
       true ->
         {:ok, socket}
     end
@@ -121,11 +113,7 @@ defmodule ThamaniDawaWeb.OnboardingLive do
       |> update(:skipped, &List.delete_at(&1, -1))
       |> assign_remaining()
 
-    if socket.assigns.current.key == :invite_team do
-      {:noreply, push_navigate(socket, to: onboarding_path(socket.assigns.current.path))}
-    else
-      {:noreply, socket}
-    end
+    {:noreply, socket}
   end
 
   defp onboarding_path(path) do
@@ -137,12 +125,6 @@ defmodule ThamaniDawaWeb.OnboardingLive do
   defp onboarding_path(path, :first_product) do
     uri = URI.parse(onboarding_path(path))
     query = (uri.query || "") |> URI.decode_query() |> Map.put("finish", "tour")
-    %{uri | query: URI.encode_query(query)} |> URI.to_string()
-  end
-
-  defp onboarding_path(path, :invite_team) do
-    uri = URI.parse(onboarding_path(path))
-    query = (uri.query || "") |> URI.decode_query() |> Map.put("replay_next", "first_product")
     %{uri | query: URI.encode_query(query)} |> URI.to_string()
   end
 
@@ -191,6 +173,7 @@ defmodule ThamaniDawaWeb.OnboardingLive do
           <.link navigate={~p"/org/dashboard"} aria-label="Thamani Dawa home">
             <img src="/images/logo-transparent.png" alt="" />
           </.link>
+
           <span id="onboarding-user" class="td-onb-who">
             {@organization.name} · {@current_scope.user.name}
           </span>
@@ -221,8 +204,7 @@ defmodule ThamaniDawaWeb.OnboardingLive do
                 rail_state(item, @current, @skipped, @show_completion?) == :done && "is-done"
               ]}
             >
-              <span class="td-onb-n">{index}</span>
-              {item.label}
+              <span class="td-onb-n">{index}</span> {item.label}
             </.link>
 
             <div class="td-onb-sp-foot">
@@ -242,9 +224,11 @@ defmodule ThamaniDawaWeb.OnboardingLive do
               class="td-onb-hero is-welcome thamani-step-enter"
             >
               <h1>Your workspace is ready</h1>
+
               <p class="td-onb-lead">
                 {welcome_lead(@organization, @primary_site)} Take a quick tour, or go to your dashboard.
               </p>
+
               <div class="td-onb-actions">
                 <.td_button
                   id="onboarding-take-tour"
@@ -262,7 +246,9 @@ defmodule ThamaniDawaWeb.OnboardingLive do
               class="td-onb-hero is-welcome thamani-step-enter"
             >
               <h1>Your workspace is ready</h1>
+
               <p class="td-onb-lead">{welcome_lead(@organization, @primary_site)}</p>
+
               <div class="td-onb-actions">
                 <.td_button
                   id="onboarding-start"
@@ -288,7 +274,9 @@ defmodule ThamaniDawaWeb.OnboardingLive do
               class="td-onb-hero thamani-step-enter"
             >
               <h1>{@current.label}</h1>
+
               <p class="td-onb-lead">{@current.description}</p>
+
               <div class="td-onb-actions">
                 <.td_button
                   :if={@skipped != []}

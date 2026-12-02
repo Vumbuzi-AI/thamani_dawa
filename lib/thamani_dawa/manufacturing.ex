@@ -963,7 +963,6 @@ defmodule ThamaniDawa.Manufacturing do
          ) do
       {:ok, _event} -> :ok
       {:error, reason} -> Repo.rollback({:epcis_unbuildable, reason})
-      other -> Repo.rollback({:epcis_unbuildable, other})
     end
   end
 
@@ -1288,18 +1287,11 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   defp declaration_note(opts) do
-    case Keyword.get(opts, :note) do
-      nil ->
-        case Map.get(opts, :note) do
-          note when is_binary(note) -> String.trim(note)
-          _other -> nil
-        end
+    note = if is_map(opts), do: Map.get(opts, :note), else: Keyword.get(opts, :note)
 
-      note when is_binary(note) ->
-        String.trim(note)
-
-      _other ->
-        nil
+    case note do
+      note when is_binary(note) -> String.trim(note)
+      _other -> nil
     end
   end
 
@@ -1616,8 +1608,6 @@ defmodule ThamaniDawa.Manufacturing do
 
   defp ensure_epcis_recorded!({:error, reason}),
     do: Repo.rollback({:epcis_unbuildable, reason})
-
-  defp ensure_epcis_recorded!(result), do: Repo.rollback({:epcis_unbuildable, result})
 
   @doc "Actual locally verified serials belonging to a shipper."
   def list_verified_shipper_serials(organization_id, shipper_id) do
@@ -4264,6 +4254,29 @@ defmodule ThamaniDawa.Manufacturing do
     end
   end
 
+  @doc false
+  def prepare_partner_shipment(integration, site, order, partner_id, selections) do
+    organization_id = integration.organization_id
+
+    with {:ok, units} <- resolve_dispatch_units(organization_id, selections, nil),
+         :ok <- verify_full_pallets(organization_id, units) do
+      changeset =
+        %Shipment{
+          organization_id: organization_id,
+          partner_shipment_id: partner_id,
+          reference: "P-" <> partner_id
+        }
+        |> Shipment.changeset(%{
+          order_number: order.external_order_id,
+          origin_gln: site.gln,
+          destination_gln: order.destination_gln
+        })
+        |> resolve_shipment_parties(organization_id)
+
+      insert_shipment_with_units(organization_id, changeset, units)
+    end
+  end
+
   defp create_shipment_with_units(organization_id, user, attrs, units) do
     case shipment_changeset(organization_id, user, attrs) do
       %Ecto.Changeset{valid?: false} = changeset ->
@@ -4552,6 +4565,22 @@ defmodule ThamaniDawa.Manufacturing do
     broadcast_shipment_result(result)
   end
 
+  @doc false
+  def dispatch_partner_shipment(integration, partner_id, event_time) do
+    organization_id = integration.organization_id
+
+    Repo.transaction(fn ->
+      shipment =
+        Repo.one!(
+          from s in Shipment,
+            where: s.organization_id == ^organization_id and s.partner_shipment_id == ^partner_id,
+            lock: "FOR UPDATE"
+        )
+
+      approve_locked_shipment(shipment, nil, DateTime.truncate(event_time, :second))
+    end)
+  end
+
   defp approve_shipment_in_transaction(organization_id, user, id) do
     shipment =
       Repo.one!(
@@ -4560,6 +4589,13 @@ defmodule ThamaniDawa.Manufacturing do
           lock: "FOR UPDATE"
       )
 
+    if shipment.partner_shipment_id, do: Repo.rollback(:partner_owned)
+
+    approve_locked_shipment(shipment, user.id, DateTime.utc_now(:second))
+  end
+
+  defp approve_locked_shipment(shipment, actor_id, shipped_at) do
+    organization_id = shipment.organization_id
     ensure_shipment_approvable!(shipment)
     approval = shipment_approval_units(organization_id, shipment)
 
@@ -4569,7 +4605,14 @@ defmodule ThamaniDawa.Manufacturing do
          {:ok, destination} <-
            resolve_destination_for_dispatch(organization_id, shipment),
          :ok <- verify_destination_unchanged(shipment, destination) do
-      dispatch_approved_shipment(organization_id, user, shipment, approval, destination)
+      dispatch_approved_shipment(
+        organization_id,
+        actor_id,
+        shipment,
+        approval,
+        destination,
+        shipped_at
+      )
     else
       {:error, reason} -> Repo.rollback(reason)
     end
@@ -4642,15 +4685,20 @@ defmodule ThamaniDawa.Manufacturing do
     }
   end
 
-  defp dispatch_approved_shipment(organization_id, user, shipment, approval, destination) do
-    shipped_at = DateTime.utc_now() |> DateTime.truncate(:second)
-
+  defp dispatch_approved_shipment(
+         organization_id,
+         actor_id,
+         shipment,
+         approval,
+         destination,
+         shipped_at
+       ) do
     shipment =
       shipment
       |> Ecto.Changeset.change(
         status: "approved",
         shipped_at: shipped_at,
-        shipped_by_id: user.id
+        shipped_by_id: actor_id
       )
       |> Repo.audited_update!()
 

@@ -57,6 +57,22 @@ defmodule ThamaniDawa.GS1DecoderTest do
       assert result.gtin == nil
     end
 
+    test "extract_sscc/1 tolerates unknown AIs on a logistics label" do
+      data =
+        @gs <>
+          "00" <>
+          "061600011295829783" <>
+          @gs <>
+          "402" <>
+          "PO-2026-SSCC-DISCREPANCY" <>
+          @gs <>
+          "37" <>
+          "10"
+
+      assert {:error, {:unrecognized_ai, _}} = GS1Decoder.parse(data)
+      assert {:ok, "061600011295829783"} = GS1Decoder.extract_sscc(data)
+    end
+
     test "parses an SSCC (AI 00) followed by another AI" do
       data = "00" <> "006141411234567890" <> "01" <> "00614141000012"
 

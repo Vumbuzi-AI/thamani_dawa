@@ -1,0 +1,224 @@
+defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
+  use ThamaniDawaWeb, :controller
+
+  alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Distributor.{MobileApi, ShipmentJson}
+  alias ThamaniDawaWeb.Api.FallbackController
+  alias ThamaniDawaWeb.Api.Response
+  alias ThamaniDawaWeb.Plugs.RequirePackerCapability
+
+  action_fallback FallbackController
+
+  plug RequirePackerCapability,
+       %{
+         index: :dist_view,
+         search: :dist_view,
+         show: :dist_view,
+         labels: :dist_view,
+         select: :dist_shipment_prepare,
+         release: :dist_shipment_prepare,
+         create_shipper: :dist_shipment_prepare,
+         update_shipper: :dist_shipment_prepare,
+         delete_shipper: :dist_shipment_prepare,
+         scan_item: :dist_shipment_prepare,
+         delete_item: :dist_shipment_prepare,
+         move_item: :dist_shipment_prepare,
+         resolve_stock: :dist_shipment_prepare,
+         import_stock_sscc: :dist_shipment_prepare,
+         submit: :dist_shipment_dispatch,
+         reopen: :dist_shipment_prepare
+       }
+
+  def index(conn, params) do
+    case MobileApi.list_shipments(mobile_user(conn), params) do
+      {:ok, %{data: data, meta: meta}} -> Response.page(conn, data, meta)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def search(conn, %{"order_number" => order_number}) do
+    case MobileApi.search_shipments(mobile_user(conn), order_number) do
+      {:ok, rows} -> Response.data(conn, rows)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def search(_conn, _params), do: {:error, :bad_request}
+
+  def show(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def labels(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, rows} <- MobileApi.shipment_labels(mobile_user(conn), shipment_id) do
+      Response.data(conn, rows)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def select(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         result <- Distributor.select_shipment(mobile_user(conn), shipment_id),
+         :ok <- confirm_select(result),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def release(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, _} <- Distributor.release_shipment(mobile_user(conn), shipment_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def create_shipper(conn, %{"id" => id} = params) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, shipper} <- Distributor.create_shipper(mobile_user(conn), shipment_id, params),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, %{shipment: shipment, shipper: ShipmentJson.shipper(shipper)}, 201)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def update_shipper(conn, %{"shipper_id" => shipper_id} = params) do
+    with {:ok, _} <- Distributor.update_shipper(mobile_user(conn), shipper_id, params),
+         {:ok, shipment_id} <- shipper_shipment_id(shipper_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_shipper(conn, %{"shipper_id" => shipper_id}) do
+    with {:ok, shipment_id} <- shipper_shipment_id(shipper_id),
+         {:ok, _} <- Distributor.delete_shipper(mobile_user(conn), shipper_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def scan_item(conn, %{"shipper_id" => shipper_id} = params) do
+    with {:ok, _} <- Distributor.scan_item(mobile_user(conn), shipper_id, params),
+         {:ok, shipment_id} <- shipper_shipment_id(shipper_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment, 201)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def delete_item(conn, %{"item_id" => item_id}) do
+    with {:ok, shipment_id} <- item_shipment_id(item_id),
+         {:ok, _} <- Distributor.delete_item(mobile_user(conn), item_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def move_item(conn, %{"item_id" => item_id} = params) do
+    with {:ok, _} <-
+           Distributor.move_item(mobile_user(conn), item_id, params["target_shipper_id"]),
+         {:ok, shipment_id} <- item_shipment_id(item_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def resolve_stock(conn, %{"raw" => raw}) do
+    case MobileApi.resolve_outbound_stock(mobile_user(conn), raw) do
+      {:ok, payload} -> Response.data(conn, payload)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def resolve_stock(_conn, _params), do: {:error, :bad_request}
+
+  def import_stock_sscc(conn, %{"id" => id} = params) do
+    sscc = params["sscc"]
+    mode = params["mode"] || "auto"
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, shipment} <- import_stock(mobile_user(conn), shipment_id, sscc, mode) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def import_stock_sscc(_conn, _params), do: {:error, :bad_request}
+
+  defp import_stock(user, shipment_id, sscc, "pallet"),
+    do: MobileApi.import_pallet_sscc(user, shipment_id, sscc)
+
+  defp import_stock(user, shipment_id, sscc, _mode),
+    do: MobileApi.import_stock_sscc(user, shipment_id, sscc)
+
+  def submit(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, _} <- Distributor.submit_shipment(mobile_user(conn), shipment_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def reopen(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, _} <- Distributor.reopen_shipment(mobile_user(conn), shipment_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp mobile_user(conn), do: conn.assigns.current_mobile_user
+
+  defp parse_id(id) when is_integer(id), do: {:ok, id}
+
+  defp parse_id(id) do
+    case Integer.parse(to_string(id)) do
+      {value, ""} -> {:ok, value}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp confirm_select({:ok, _}), do: :ok
+  defp confirm_select({:unchanged, _}), do: :ok
+  defp confirm_select({:error, reason}), do: {:error, reason}
+
+  defp shipper_shipment_id(shipper_id) do
+    case ThamaniDawa.Repo.get(ThamaniDawa.Distributor.Shipper, shipper_id) do
+      %{shipment_id: id} when not is_nil(id) -> {:ok, id}
+      _ -> {:error, :not_found}
+    end
+  end
+
+  defp item_shipment_id(item_id) do
+    case ThamaniDawa.Repo.get(ThamaniDawa.Distributor.ShipmentItem, item_id) do
+      %{shipment_id: id} when not is_nil(id) -> {:ok, id}
+      _ -> {:error, :not_found}
+    end
+  end
+end

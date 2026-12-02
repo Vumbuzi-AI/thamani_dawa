@@ -10,6 +10,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Distributor.MobileUser
+  alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Batch
@@ -20,6 +21,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   alias ThamaniDawa.Manufacturing.Serial
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
+  alias ThamaniDawa.Sites
+  alias ThamaniDawa.Sites.Site
 
   def list_batches(organization_id, %MobileUser{} = mobile_user) do
     Manufacturing.reconcile_untracked_serials(organization_id)
@@ -60,10 +63,35 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   def search_glns(organization_id, query) do
     term = query |> to_string() |> String.trim()
 
+    member_glns =
+      if term == "" do
+        case MemberApi.list_glns(api_token: Organizations.gs1_api_key(organization_id)) do
+          {:ok, rows} ->
+            rows
+            |> Enum.map(&to_string(&1["gln"]))
+            |> MapSet.new()
+
+          {:error, _reason} ->
+            nil
+        end
+      end
+
     origins =
-      organization_id
-      |> GlnLookup.search_origin(term, 8)
-      |> Enum.map(&%{gln: &1.gln, name: &1.name, address: &1.address})
+      if term == "" do
+        organization_id
+        |> Sites.list_sites()
+        |> Enum.filter(&(&1.is_active and Site.manufacturer?(&1) and is_binary(&1.gln)))
+      else
+        GlnLookup.search_origin(organization_id, term, 8)
+      end
+      |> Enum.map(fn site ->
+        %{
+          gln: site.gln,
+          name: site.name,
+          address: site.address,
+          member_registered: if(member_glns, do: MapSet.member?(member_glns, site.gln))
+        }
+      end)
 
     destinations =
       if String.length(term) < 2 do
@@ -365,7 +393,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     end
   end
 
-  defp mint_shipper(organization_id, box, serials, key, mobile_user) do
+  defp mint_shipper(organization_id, box, serials, key, _mobile_user) do
     box = ensure_idempotency_key(box, key)
     batch = box.batch
 
@@ -378,7 +406,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         batch,
         serials,
         attrs,
-        site_gln: site_gln(mobile_user),
+        site_gln: attrs["from_gln"],
         dispatch: false
       )
 
@@ -430,8 +458,6 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
   defp present_or(value, _fallback) when is_binary(value) and value != "", do: value
   defp present_or(_value, fallback), do: fallback
-
-  defp site_gln(mobile_user), do: mobile_user.site && mobile_user.site.gln
 
   defp handle_shipper_result(box, result) do
     case result do

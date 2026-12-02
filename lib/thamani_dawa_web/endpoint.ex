@@ -43,14 +43,20 @@ defmodule ThamaniDawaWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
-  plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
-    pass: ["*/*"],
-    json_decoder: Phoenix.json_library()
+  plug :parse_non_partner_body
 
   plug Plug.MethodOverride
   plug Plug.Head
   plug Plug.Session, @session_options
   plug ThamaniDawaWeb.Plugs.Cors
   plug ThamaniDawaWeb.Router
+
+  @parser_opts Plug.Parsers.init(
+                 parsers: [:urlencoded, :multipart, :json],
+                 pass: ["*/*"],
+                 json_decoder: Phoenix.json_library()
+               )
+
+  defp parse_non_partner_body(%{path_info: ["partner", "v1" | _]} = conn, _opts), do: conn
+  defp parse_non_partner_body(conn, _opts), do: Plug.Parsers.call(conn, @parser_opts)
 end

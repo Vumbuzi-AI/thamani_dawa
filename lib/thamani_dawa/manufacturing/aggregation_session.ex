@@ -17,6 +17,7 @@ defmodule ThamaniDawa.Manufacturing.AggregationSession do
     field :lock_version, :integer, default: 1
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    belongs_to :partner_integration, ThamaniDawa.Partners.Integration, type: :binary_id
     belongs_to :batch, ThamaniDawa.Manufacturing.Batch, foreign_key: :manufacturer_batch_id
 
     belongs_to :shipper_sscc, ThamaniDawa.Manufacturing.ShipperSscc,

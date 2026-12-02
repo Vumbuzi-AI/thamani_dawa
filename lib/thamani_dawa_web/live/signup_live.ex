@@ -1446,6 +1446,16 @@ defmodule ThamaniDawaWeb.SignupLive do
                     required
                   />
 
+                  <.td_input
+                    field={@admin_form[:password_confirmation]}
+                    type="password"
+                    label="Confirm password"
+                    placeholder="••••••••"
+                    autocomplete="new-password"
+                    phx-debounce="blur"
+                    required
+                  />
+
                   <div class="mb-7">
                     <label class="flex cursor-pointer items-start gap-3">
                       <input

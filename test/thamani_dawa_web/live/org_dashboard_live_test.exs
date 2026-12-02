@@ -51,12 +51,10 @@ defmodule ThamaniDawaWeb.OrgDashboardLiveTest do
     assert has_element?(view, "#admin-dashboard-charts")
     assert has_element?(view, "input[name='search']")
 
-    # The primary site is done, but the admin hasn't invited anyone, added
-    # a branch, or added a product yet, so the checklist stays
-    # visible for those.
+    # The primary site is done, but the admin has not added a branch or product yet.
     assert has_element?(view, "#organization-onboarding")
     refute has_element?(view, "#complete-primary-site")
-    assert has_element?(view, "#onboarding-item-invite_team a", "Invite a teammate")
+    refute has_element?(view, "#onboarding-item-invite_team")
     assert has_element?(view, "#onboarding-item-add_branch a", "Add a branch")
     assert has_element?(view, "#onboarding-item-first_product a", "Add a product")
     refute has_element?(view, "#onboarding-item-first_supplier")

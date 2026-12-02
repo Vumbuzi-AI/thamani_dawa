@@ -170,12 +170,22 @@ defmodule ThamaniDawa.Distributor do
     )
   end
 
-  def list_mobile_users(organization_id) do
-    Repo.all(
-      from m in MobileUser,
-        where: m.organization_id == ^organization_id,
-        order_by: [asc: m.name]
-    )
+  def list_mobile_users(organization_id, opts \\ []) do
+    organization_id
+    |> then(fn org_id ->
+      Repo.all(
+        from m in MobileUser,
+          where: m.organization_id == ^org_id,
+          order_by: [asc: m.name]
+      )
+    end)
+    |> filter_mobile_users_by_module(Keyword.get(opts, :module))
+  end
+
+  defp filter_mobile_users_by_module(users, nil), do: users
+
+  defp filter_mobile_users_by_module(users, module) when module in [:manufacturer, :distributor] do
+    Enum.filter(users, &Authorization.Catalog.mobile_user_matches_module?(&1.capabilities, module))
   end
 
   def get_mobile_user!(organization_id, id),
@@ -385,8 +395,21 @@ defmodule ThamaniDawa.Distributor do
     )
   end
 
-  @doc "Shipment counts per status for an organization."
-  def status_counts(organization_id, origin_site_id \\ nil) do
+  @doc """
+  Shipment counts per status for an organization.
+
+  Pass `origin_site_id` as the second argument or inside an options map to match
+  scoped lists (e.g. the active depot on Shipments).
+  """
+  def status_counts(organization_id, opts \\ %{})
+
+  def status_counts(organization_id, origin_site_id) when not is_map(origin_site_id) do
+    status_counts(organization_id, %{origin_site_id: origin_site_id})
+  end
+
+  def status_counts(organization_id, opts) when is_map(opts) do
+    origin_site_id = opts[:origin_site_id] || opts["origin_site_id"]
+
     counts =
       from(s in Shipment,
         where: s.organization_id == ^organization_id,
@@ -860,6 +883,12 @@ defmodule ThamaniDawa.Distributor do
     |> Repo.aggregate(:count, :id)
   end
 
+  defp mobile_shipments_query(mobile_user, "draft") do
+    mobile_user
+    |> mobile_draft_shipments_query()
+    |> maybe_filter_by_mobile_site(mobile_user)
+  end
+
   defp mobile_shipments_query(mobile_user, status) do
     from s in Shipment,
       where: s.organization_id == ^mobile_user.organization_id,
@@ -867,6 +896,13 @@ defmodule ThamaniDawa.Distributor do
         s.assigned_mobile_user_id == ^mobile_user.id or
           s.submitted_by_mobile_user_id == ^mobile_user.id,
       where: ^mobile_status_filter(status)
+  end
+
+  defp mobile_draft_shipments_query(%MobileUser{} = mobile_user) do
+    from s in Shipment,
+      where: s.organization_id == ^mobile_user.organization_id,
+      where: s.status == "draft",
+      where: is_nil(s.assigned_mobile_user_id) or s.assigned_mobile_user_id == ^mobile_user.id
   end
 
   defp mobile_search_query(mobile_user, order_number) do
@@ -1811,6 +1847,184 @@ defmodule ThamaniDawa.Distributor do
     end
   end
 
+  @doc false
+  def prepare_partner_shipment!(integration, site, order, partner_id, parcels) do
+    shipment =
+      Repo.audited_insert!(%Shipment{
+        organization_id: integration.organization_id,
+        partner_shipment_id: partner_id,
+        reference: "P-" <> partner_id,
+        order_number: order.external_order_id,
+        status: "submitted",
+        origin_site_id: site.id,
+        origin_gln: site.gln,
+        origin_company: site.name,
+        origin_address: site.address,
+        destination_gln: order.destination_gln,
+        submitted_at: now()
+      })
+
+    shippers =
+      Enum.map(parcels, fn {parcel, sequence} ->
+        shipper =
+          Repo.audited_insert!(%Shipper{
+            organization_id: shipment.organization_id,
+            shipment_id: shipment.id,
+            sequence: sequence,
+            name: parcel["external_parcel_id"]
+          })
+
+        items =
+          Enum.map(parcel["items"], &insert_partner_item!(shipment, shipper, &1))
+
+        %{shipper | items: items}
+      end)
+
+    reserve_serials!(%{shipment | shippers: shippers})
+    log_event!(shipment, "submitted", details: %{partner_integration_id: integration.id})
+    shippers
+  end
+
+  defp insert_partner_item!(shipment, shipper, item) do
+    %{"gtin" => gtin, "serial" => serial} = item
+
+    batch =
+      partner_stock_batch(shipment.organization_id, shipment.origin_site_id, item) ||
+        Repo.rollback(
+          {:validation, "parcels", "An item is not in available serialized stock at this site."}
+        )
+
+    unless partner_batch_matches?(batch, item) do
+      Repo.rollback({:validation, "parcels", "Scanned batch details do not match stock."})
+    end
+
+    Repo.audited_insert!(%ShipmentItem{
+      organization_id: shipment.organization_id,
+      shipment_id: shipment.id,
+      shipper_id: shipper.id,
+      raw_data_matrix: item["scan"] || "(01)" <> gtin <> "(21)" <> serial,
+      gtin: gtin,
+      batch: batch.batch_no,
+      serial: serial,
+      production_date: batch.manufacture_date,
+      expiry_date: batch.expiry_date,
+      product_id: batch.product_id,
+      batch_id: batch.id,
+      product_source: "catalogue",
+      validation_status: "ok",
+      scanned_at: now()
+    })
+  end
+
+  @doc false
+  def preview_partner_stock(organization_id, site_id, parcels) do
+    items = Enum.flat_map(parcels, & &1["items"])
+
+    if Enum.all?(items, fn item ->
+         case partner_stock_batch(organization_id, site_id, item) do
+           nil ->
+             false
+
+           batch ->
+             partner_batch_matches?(batch, item) and
+               not Repo.exists?(
+                 from r in SerialReservation,
+                   where: r.barcode == ^item["gtin"] and r.serial == ^item["serial"]
+               )
+         end
+       end) do
+      :ok
+    else
+      {:error,
+       {:validation, "parcels",
+        "One or more items are unavailable, already reserved or do not match stock."}}
+    end
+  end
+
+  defp partner_stock_batch(organization_id, site_id, %{"gtin" => gtin, "serial" => serial}) do
+    Repo.one(
+      from b in Batch,
+        where: b.organization_id == ^organization_id and b.site_id == ^site_id,
+        where: b.gtin == ^gtin and (b.serial == ^serial or ^serial in b.serials),
+        where: b.status == :active and b.zone in [:receiving, :storage],
+        where: b.remaining_quantity > 0 and not is_nil(b.received_at),
+        where: is_nil(b.expiry_date) or b.expiry_date >= ^ThamaniDawa.BusinessDate.today(),
+        order_by: b.id,
+        limit: 1
+    )
+  end
+
+  defp partner_batch_matches?(batch, item) do
+    stock_details = %{
+      "batch" => batch.batch_no,
+      "production_date" => iso_date(batch.manufacture_date),
+      "expiry_date" => iso_date(batch.expiry_date)
+    }
+
+    Enum.all?(stock_details, fn {key, value} -> is_nil(item[key]) or item[key] == value end)
+  end
+
+  @doc false
+  def partner_sscc_request(shipment, shipper), do: sscc_request(shipment, shipper)
+
+  @doc false
+  def dispatch_partner_shipment!(integration, partner_id, event_time) do
+    shipment =
+      Repo.one!(
+        from s in Shipment,
+          where:
+            s.organization_id == ^integration.organization_id and
+              s.partner_shipment_id == ^partner_id,
+          lock: "FOR UPDATE"
+      )
+      |> preload_shipment()
+
+    ensure_approvable!(shipment)
+    ensure_reserved!(shipment)
+    ensure_partner_stock!(shipment)
+    commit_reservations!(shipment)
+    dispatch_reserved_batches!(shipment)
+
+    shipment =
+      shipment
+      |> Ecto.Changeset.change(
+        status: "approved",
+        approved_at: DateTime.truncate(event_time, :second)
+      )
+      |> Repo.audited_update!()
+
+    log_event!(shipment, "approved", details: %{partner_integration_id: integration.id})
+
+    case ThamaniDawa.Epcis.record_partner_distributor_dispatch(shipment, event_time) do
+      {:ok, _events} -> shipment
+      {:error, _reason} -> Repo.rollback(:reporting_unbuildable)
+    end
+  end
+
+  defp ensure_partner_stock!(shipment) do
+    batch_ids =
+      shipment.shippers
+      |> Enum.flat_map(& &1.items)
+      |> Enum.map(& &1.batch_id)
+      |> Enum.uniq()
+
+    available =
+      Repo.all(
+        from b in Batch,
+          where: b.id in ^batch_ids,
+          where:
+            b.organization_id == ^shipment.organization_id and
+              b.site_id == ^shipment.origin_site_id,
+          where: b.status == :active and b.zone in [:receiving, :storage],
+          where: is_nil(b.expiry_date) or b.expiry_date >= ^Date.utc_today(),
+          order_by: b.id,
+          lock: "FOR UPDATE",
+          select: b.id
+      )
+
+    if length(available) != length(batch_ids), do: Repo.rollback(:insufficient_stock)
+  end
+
   defp ensure_reserved!(shipment) do
     item_count = shipment.shippers |> Enum.flat_map(& &1.items) |> length()
     if owned_reservation_count(shipment.id) != item_count, do: Repo.rollback(:reservation_missing)
@@ -2151,7 +2365,8 @@ defmodule ThamaniDawa.Distributor do
   defp lock_shipment!(organization_id, id) do
     Repo.one(
       from s in Shipment,
-        where: s.id == ^id and s.organization_id == ^organization_id,
+        where:
+          s.id == ^id and s.organization_id == ^organization_id and is_nil(s.partner_shipment_id),
         lock: "FOR UPDATE"
     ) || Repo.rollback(:not_found)
   end

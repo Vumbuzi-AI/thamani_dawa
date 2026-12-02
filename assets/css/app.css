@@ -3420,6 +3420,10 @@ select.td-field-control {
 }
 .td-field-control:focus { border-color: var(--color-td-accent) !important; outline: 3px solid var(--color-td-focus); outline-offset: 0; }
 .td-field-control.is-error { border-color: var(--color-td-danger) !important; box-shadow: inset 0 0 0 1px var(--color-td-danger); }
+.td-password-control { position: relative; }
+.td-password-control .td-field-control { width: 100%; padding-right: 64px; }
+.td-password-toggle { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); height: 32px; padding: 0 10px; border: 0; background: transparent; color: var(--color-td-accent); font-size: 12px; font-weight: 600; cursor: pointer; }
+.td-password-toggle:focus-visible { outline: 2px solid var(--color-td-focus); outline-offset: -2px; border-radius: 6px; }
 select.td-field-control, .internal-app select:not([multiple]) {
   appearance: none; padding-right: 32px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Cpath fill='%238A8D89' d='M213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32Z'/%3E%3C/svg%3E") !important;
@@ -4362,7 +4366,10 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-dp-text:disabled { color: var(--color-td-ink-3) !important; }
 /* popovers sit above modal content; modal bodies never clip them */
 .td-modal-bd:has(.td-dp.is-open), .td-modal:has(.td-dp.is-open) { overflow: visible; }
-.td-modal-bd:has(.td-select[data-state="focus"]), .td-modal:has(.td-select[data-state="focus"]) { overflow: visible; }
+.td-modal-bd:has(.td-select[data-state="focus"]), .td-modal:has(.td-select[data-state="focus"]),
+.td-modal-bd:has(.td-select-pop:not(.hidden)), .td-modal:has(.td-select-pop:not(.hidden)) { overflow: visible; }
+.td-modal .td-select-pop:not(.hidden) { position: relative; top: auto; bottom: auto; margin-top: 4px; }
+.td-modal .td-select-pop-list { max-height: min(520px, 55dvh); }
 
 /* filter drawer panel: right-aligned to its trigger by default, left-aligned when that would run under the sidebar */
 .td-fd .td-fd-panel { right: 0; transform-origin: top right; }
@@ -4921,6 +4928,22 @@ td.td-row-actions > * + * { margin-left: 8px; }
 .td-batch-item.is-on { background: var(--color-td-selected); }
 .td-batch-l1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: var(--weight-td-medium); }
 .td-batch-l2 { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--color-td-ink-2); }
+.td-skeleton-block { display: block; border-radius: 6px; background: var(--color-td-wash); }
+.td-skeleton-dm { width: 40px; height: 40px; border-radius: 4px; }
+.td-skeleton-batch-l1 { width: 72%; height: 14px; }
+.td-skeleton-batch-l2a { width: 48%; height: 12px; }
+.td-skeleton-batch-l2b { width: 36%; height: 12px; }
+.td-skeleton-cell { height: 14px; max-width: 100%; }
+.td-skeleton-cell.is-wide { width: 88%; }
+.td-skeleton-cell.is-mid { width: 64%; }
+.td-skeleton-cell.is-narrow { width: 40%; }
+@media (prefers-reduced-motion: no-preference) {
+  .td-skeleton-block { animation: td-skeleton-fade 1.4s ease-in-out infinite; }
+}
+@keyframes td-skeleton-fade {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
 .td-batch-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .td-batch-pair { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
 .td-batch-pair > * { min-width: 0; }

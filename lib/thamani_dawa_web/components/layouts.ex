@@ -1157,7 +1157,11 @@ defmodule ThamaniDawaWeb.Layouts do
       ThamaniDawa.Requisitions.count_pending(scope.organization_id)
     end)
     |> maybe_badge(paths, ~p"/distributor/shipments", fn ->
-      Map.get(ThamaniDawa.Distributor.status_counts(scope.organization_id), "submitted", 0)
+      site_id = SiteScoping.default_site_id(scope)
+
+      scope.organization_id
+      |> ThamaniDawa.Distributor.status_counts(%{origin_site_id: site_id})
+      |> Map.get("submitted", 0)
     end)
     |> maybe_badge(paths, ~p"/distributor/receiving", fn ->
       incoming_shipments_count(scope)
@@ -1195,8 +1199,6 @@ defmodule ThamaniDawaWeb.Layouts do
     |> incoming_shipments(scope.current_site_id)
     |> length()
   end
-
-  defp incoming_shipments_count(_scope), do: 0
 
   # Site picker options: the organization (admins only) plus the sites
   # this scope is allowed to be stationed at — assigned sites whose

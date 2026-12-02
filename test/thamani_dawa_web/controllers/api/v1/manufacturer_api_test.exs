@@ -5,6 +5,8 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
   import ThamaniDawa.DistributorFixtures
   import ThamaniDawa.ManufacturerFixtures
 
+  alias ThamaniDawa.Authorization.Catalog
+  alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.GS1.MemberApiStub
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Batch
@@ -94,6 +96,55 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
 
     conn = login(conn, packer.username, pin)
     assert json_response(conn, 403)["error"]["code"] == "account_inactive"
+  end
+
+  test "a manufacturer mobile user can sign in without a home site", %{
+    conn: conn,
+    packer: packer,
+    pin: pin
+  } do
+    packer |> Ecto.Changeset.change(site_id: nil) |> Repo.update!()
+
+    body = conn |> login(packer.username, pin) |> json_response(200)
+    assert body["user"]["organization_type"] == "manufacturer"
+    assert body["user"]["site_id"] == nil
+  end
+
+  test "a manufacturer mobile user at a warehouse stays in manufacturer mode", %{conn: conn} do
+    org = manufacturer_organization_fixture(%{operating_models: [:manufacturer, :distributor]})
+    warehouse = warehouse_fixture(org.id)
+    {packer, pin} = manufacturer_packer_fixture(org.id, site_id: warehouse.id)
+
+    distributor_login =
+      conn
+      |> put_req_header("x-device-id", @device)
+      |> post(~p"/api/v1/distributor/login", %{username: packer.username, pin: pin})
+
+    assert json_response(distributor_login, 403)["error"]["code"] == "wrong_mobile_module"
+
+    body = conn |> login(packer.username, pin) |> json_response(200)
+    assert body["user"]["organization_type"] == "manufacturer"
+  end
+
+  test "a distributor mobile user can sign in without a home site", %{conn: conn} do
+    org = distributor_organization_fixture()
+
+    packer =
+      org.id
+      |> mobile_user_fixture(%{
+        "capabilities" => Catalog.default_mobile_capabilities(:distributor)
+      })
+      |> MobileUser.pin_changeset("2411")
+      |> Repo.update!()
+
+    body =
+      conn
+      |> put_req_header("x-device-id", @device)
+      |> post(~p"/api/v1/distributor/login", %{username: packer.username, pin: "2411"})
+      |> json_response(200)
+
+    assert body["user"]["organization_type"] == "distributor"
+    assert body["user"]["site_id"] == nil
   end
 
   test "five wrong PINs lock the account", %{conn: conn, packer: packer, pin: pin} do
@@ -355,6 +406,36 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
       |> Map.fetch!("data")
 
     assert Enum.any?(rows, &(&1["gln"] == site.gln and &1["name"] == site.name))
+  end
+
+  test "marks whether a plant GLN belongs to the GS1 member account", %{
+    conn: conn,
+    packer: packer,
+    pin: pin,
+    site: site
+  } do
+    token = access_token(packer.username, pin)
+    MemberApiStub.put_glns([%{"gln" => site.gln}])
+
+    owned =
+      conn
+      |> authed(token)
+      |> get("/api/v1/manufacturer/glns", %{q: ""})
+      |> json_response(200)
+      |> Map.fetch!("data")
+
+    assert Enum.any?(owned, &(&1["gln"] == site.gln and &1["member_registered"] == true))
+
+    MemberApiStub.put_glns([])
+
+    unowned =
+      build_conn()
+      |> authed(token)
+      |> get("/api/v1/manufacturer/glns", %{q: ""})
+      |> json_response(200)
+      |> Map.fetch!("data")
+
+    assert Enum.any?(unowned, &(&1["gln"] == site.gln and &1["member_registered"] == false))
   end
 
   test "a scan past packs per shipper is shipper_full", %{

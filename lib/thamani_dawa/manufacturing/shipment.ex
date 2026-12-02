@@ -20,6 +20,7 @@ defmodule ThamaniDawa.Manufacturing.Shipment do
     field :shipped_at, :utc_datetime
     field :cancelled_at, :utc_datetime
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    belongs_to :partner_shipment, ThamaniDawa.Partners.Shipment, type: :binary_id
     belongs_to :created_by, ThamaniDawa.Accounts.User
     belongs_to :shipped_by, ThamaniDawa.Accounts.User
     belongs_to :cancelled_by, ThamaniDawa.Accounts.User

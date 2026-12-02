@@ -284,7 +284,6 @@ defmodule ThamaniDawa.CustomerReturns do
     case Epcis.record_customer_return(completed) do
       {:ok, _event} -> completed
       {:error, reason} -> Repo.rollback(reason)
-      other -> Repo.rollback(other)
     end
   end
 

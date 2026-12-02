@@ -414,6 +414,22 @@ defmodule ThamaniDawa.Manufacturing.BatchLifecycleTest do
     assert damage.source_id == declaration.id
   end
 
+  test "declarations accept an omitted note or a note supplied in a map", ctx do
+    [first, second] = serial_fixture(ctx, 2)
+
+    assert {:ok, %SerialDeclaration{note: nil}} =
+             Manufacturing.declare_serials(
+               ctx.organization.id,
+               ctx.operator,
+               ctx.batch.id,
+               "unused",
+               [first.serial]
+             )
+
+    assert %SerialDeclaration{note: "operator note"} =
+             declare!(ctx, "unused", [second.serial], %{note: "  operator note  "})
+  end
+
   test "declarations report a reason for every invalid serial without partial writes", ctx do
     [in_shipper, already_declared, valid | _] = serial_fixture(ctx, 5)
     shipper = shipper_fixture(ctx, "completed")
