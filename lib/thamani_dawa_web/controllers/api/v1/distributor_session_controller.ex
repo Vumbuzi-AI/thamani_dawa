@@ -26,6 +26,16 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorSessionController do
             {:error, :account_inactive} ->
               MobileAuth.logout(tokens.access_token)
               {:error, :account_inactive}
+
+            {:error, :wrong_mobile_module} ->
+              MobileAuth.logout(tokens.access_token)
+
+              Response.error(
+                conn,
+                403,
+                "wrong_mobile_module",
+                "This account belongs to the manufacturer app."
+              )
           end
 
         {:error, :locked} ->
@@ -50,8 +60,21 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorSessionController do
           user = Repo.preload(tokens.mobile_user, [:organization, :site])
 
           case DistributorApiAuth.distributor_packer(user) do
-            :ok -> json(conn, MobileSessionJson.session_body(%{tokens | mobile_user: user}))
-            {:error, :account_inactive} -> {:error, :account_inactive}
+            :ok ->
+              json(conn, MobileSessionJson.session_body(%{tokens | mobile_user: user}))
+
+            {:error, :account_inactive} ->
+              {:error, :account_inactive}
+
+            {:error, :wrong_mobile_module} ->
+              MobileAuth.logout(tokens.access_token)
+
+              Response.error(
+                conn,
+                403,
+                "wrong_mobile_module",
+                "This account belongs to the manufacturer app."
+              )
           end
 
         {:error, :inactive} ->

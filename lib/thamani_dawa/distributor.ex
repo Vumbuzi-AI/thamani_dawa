@@ -170,12 +170,22 @@ defmodule ThamaniDawa.Distributor do
     )
   end
 
-  def list_mobile_users(organization_id) do
-    Repo.all(
-      from m in MobileUser,
-        where: m.organization_id == ^organization_id,
-        order_by: [asc: m.name]
-    )
+  def list_mobile_users(organization_id, opts \\ []) do
+    organization_id
+    |> then(fn org_id ->
+      Repo.all(
+        from m in MobileUser,
+          where: m.organization_id == ^org_id,
+          order_by: [asc: m.name]
+      )
+    end)
+    |> filter_mobile_users_by_module(Keyword.get(opts, :module))
+  end
+
+  defp filter_mobile_users_by_module(users, nil), do: users
+
+  defp filter_mobile_users_by_module(users, module) when module in [:manufacturer, :distributor] do
+    Enum.filter(users, &Authorization.Catalog.mobile_user_matches_module?(&1.capabilities, module))
   end
 
   def get_mobile_user!(organization_id, id),

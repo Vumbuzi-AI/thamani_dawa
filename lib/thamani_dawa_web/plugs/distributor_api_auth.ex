@@ -5,10 +5,10 @@ defmodule ThamaniDawaWeb.Plugs.DistributorApiAuth do
 
   import Plug.Conn
 
+  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor.MobileAuth
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.Organizations.Organization
-  alias ThamaniDawa.Sites.Site
   alias ThamaniDawaWeb.Api.Response
   alias ThamaniDawaWeb.Plugs.ManufacturerApiAuth
 
@@ -21,6 +21,14 @@ defmodule ThamaniDawaWeb.Plugs.DistributorApiAuth do
          :ok <- distributor_packer(mobile_user) do
       assign(conn, :current_mobile_user, mobile_user)
     else
+      {:error, :wrong_mobile_module} ->
+        unauthorized(
+          conn,
+          "wrong_mobile_module",
+          "This account belongs to the manufacturer app.",
+          403
+        )
+
       {:error, :account_inactive} ->
         unauthorized(conn, "account_inactive", "This account is disabled.", 403)
 
@@ -36,19 +44,25 @@ defmodule ThamaniDawaWeb.Plugs.DistributorApiAuth do
     organization = mobile_user.organization || %{}
 
     cond do
-      not match?(%Organization{}, organization) -> {:error, :account_inactive}
-      not organization.is_active -> {:error, :account_inactive}
-      not Organization.distributor?(organization) -> {:error, :account_inactive}
-      not mobile_user.active -> {:error, :account_inactive}
-      not distributor_site?(mobile_user.site) -> {:error, :account_inactive}
-      true -> :ok
+      not match?(%Organization{}, organization) ->
+        {:error, :account_inactive}
+
+      not organization.is_active ->
+        {:error, :account_inactive}
+
+      not Catalog.mobile_user_matches_module?(mobile_user.capabilities || [], :distributor) ->
+        {:error, :wrong_mobile_module}
+
+      not Organization.distributor?(organization) ->
+        {:error, :account_inactive}
+
+      not mobile_user.active ->
+        {:error, :account_inactive}
+
+      true ->
+        :ok
     end
   end
-
-  defp distributor_site?(%Site{} = site),
-    do: site.is_active and Site.distribution?(site)
-
-  defp distributor_site?(_), do: true
 
   defp unauthorized(conn, code, message, status) do
     conn

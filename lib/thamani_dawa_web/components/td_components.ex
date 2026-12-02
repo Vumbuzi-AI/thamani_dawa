@@ -383,12 +383,45 @@ defmodule ThamaniDawaWeb.TDComponents do
     """
   end
 
+  def td_input(%{type: "password"} = assigns) do
+    ~H"""
+    <div class="td-field">
+      <label :if={@label} class="td-field-label" for={@id}>
+        {@label}<.td_optional_tag :if={@optional} />
+      </label>
+
+      <div class="td-password-control">
+        <input
+          id={@id}
+          name={@name}
+          type="password"
+          value={@value}
+          class={["td-field-control", @state == "error" && "is-error"]}
+          {@rest}
+        />
+        <button
+          type="button"
+          class="td-password-toggle"
+          data-password-toggle
+          aria-label={"Show #{@label || "password"}"}
+          aria-pressed="false"
+        >
+          Show
+        </button>
+      </div>
+       <span :if={@hint} class="td-field-hint">{@hint}</span>
+      <span :for={error <- @errors} class="td-field-error">{error}</span>
+    </div>
+    """
+  end
+
   def td_input(assigns) do
     ~H"""
     <label class="td-field" for={@id}>
       <span :if={@label} class="td-field-label">
         {@label}<.td_optional_tag :if={@optional} />
       </span>
+
       <input
         id={@id}
         name={@name}
@@ -507,7 +540,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           <div data-cs-list class="td-select-pop-list"></div>
         </div>
       </div>
-      <span :if={@hint} class="td-field-hint">{@hint}</span>
+       <span :if={@hint} class="td-field-hint">{@hint}</span>
       <span :for={error <- @errors} class="td-field-error">{error}</span>
     </div>
     """
@@ -567,7 +600,7 @@ defmodule ThamaniDawaWeb.TDComponents do
             <span class="td-combo-co">{party.company}</span>
             <span class="td-combo-gln">{party.gln}</span>
           </span>
-          <span :if={party.address not in [nil, ""]} class="td-combo-addr">{party.address}</span>
+           <span :if={party.address not in [nil, ""]} class="td-combo-addr">{party.address}</span>
         </button>
       </div>
     </div>
@@ -597,7 +630,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <span :if={@label} class="td-field-label">
         {@label}<.td_optional_tag :if={@optional} />
       </span>
-      <textarea id={@id} name={@name} class="td-field-control td-textarea" {@rest}>{@value}</textarea>
+       <textarea id={@id} name={@name} class="td-field-control td-textarea" {@rest}>{@value}</textarea>
     </label>
     """
   end
@@ -768,7 +801,7 @@ defmodule ThamaniDawaWeb.TDComponents do
         <div class="td-page-title">
           <div class="td-page-title-row">
             <h1>{@title}</h1>
-            {render_slot(@status)}
+             {render_slot(@status)}
           </div>
 
           <p :if={@subtitle}>{@subtitle}</p>
@@ -998,7 +1031,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <div class="td-dashboard-pad">
         {render_slot(@notice)}
         <div :for={strip <- @strip} id={strip[:id]} class="td-glance">{render_slot(strip)}</div>
-        {render_slot(@inner_block)}
+         {render_slot(@inner_block)}
       </div>
     </section>
     """
@@ -1030,7 +1063,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <.td_card_header title={@title} subtitle={@subtitle}>
         <:actions :if={@actions != []}>{render_slot(@actions)}</:actions>
       </.td_card_header>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </section>
     """
   end
@@ -1279,14 +1312,14 @@ defmodule ThamaniDawaWeb.TDComponents do
       <span class="td-status-copy">
         <b>{@label}</b> <span :if={@caption}>{@caption}</span>
       </span>
-      <.td_ticks count={@count} max={@max} tone={@tone} /> <span class="td-status-n">{@count}</span>
+       <.td_ticks count={@count} max={@max} tone={@tone} /> <span class="td-status-n">{@count}</span>
     </.link>
 
     <div :if={!@link?} id={@id} class="td-status-row">
       <span class="td-status-copy">
         <b>{@label}</b> <span :if={@caption}>{@caption}</span>
       </span>
-      <.td_ticks count={@count} max={@max} tone={@tone} /> <span class="td-status-n">{@count}</span>
+       <.td_ticks count={@count} max={@max} tone={@tone} /> <span class="td-status-n">{@count}</span>
     </div>
     """
   end
@@ -1473,7 +1506,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           <path fill="currentColor" d={toast_icon_path(@tone)} />
         </svg>
       </span>
-      <span class="td-toast-text">{@text}</span>
+       <span class="td-toast-text">{@text}</span>
     </p>
     """
   end
@@ -1842,6 +1875,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <div id={@id} class="td-drawer-root">
       <div class="td-drawer-scrim" aria-hidden="true" phx-click={@on_close}></div>
+
       <.focus_wrap
         id={"#{@id}-panel"}
         class="td-drawer"
@@ -1854,8 +1888,10 @@ defmodule ThamaniDawaWeb.TDComponents do
         <div class="td-drawer-hd">
           <div class="td-modal-tt">
             <h2 id={"#{@id}-title"}>{@title}</h2>
+
             <p :if={@subtitle}>{@subtitle}</p>
           </div>
+
           <button
             id={"#{@id}-close"}
             type="button"
@@ -1866,7 +1902,9 @@ defmodule ThamaniDawaWeb.TDComponents do
             <.td_icon name="x" />
           </button>
         </div>
+
         <div class="td-drawer-bd">{render_slot(@inner_block)}</div>
+
         <div :if={@footer != []} class="td-drawer-ft">{render_slot(@footer)}</div>
       </.focus_wrap>
     </div>
@@ -1995,7 +2033,7 @@ defmodule ThamaniDawaWeb.TDComponents do
               </div>
             </div>
           </div>
-          <span :if={@tools != []} class="td-vdiv" aria-hidden="true"></span> {render_slot(@tools)}
+           <span :if={@tools != []} class="td-vdiv" aria-hidden="true"></span> {render_slot(@tools)}
         </div>
       </div>
 
@@ -2341,7 +2379,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           <span id="sidebar-profile" class="td-account-name">{@name}</span>
           <span :if={@role} class="td-account-role">{@role}</span>
         </span>
-        <span class="td-account-more nav-label"><.td_icon name="dots-three" /></span>
+         <span class="td-account-more nav-label"><.td_icon name="dots-three" /></span>
       </button>
 
       <div
@@ -2417,7 +2455,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <div :if={@filters != []} class="td-toolbar">
         {render_slot(@filters)}
       </div>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </section>
     """
   end
@@ -2437,7 +2475,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       </.td_page_header>
 
       <div :if={@inner_block != []} class="td-kv-grid">{render_slot(@inner_block)}</div>
-      {render_slot(@body)}
+       {render_slot(@body)}
     </section>
     """
   end
@@ -2572,7 +2610,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <h1>{@title}</h1>
 
       <p :if={@subtitle} class="td-note">{@subtitle}</p>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
       <div :if={@footer != []} class="td-auth-card-foot">{render_slot(@footer)}</div>
     </section>
     """
@@ -2642,9 +2680,9 @@ defmodule ThamaniDawaWeb.TDComponents do
         <div class="td-peek-tt">
           <span class="td-peek-k">{@kind}</span> <b>{@title}</b>
         </div>
-        <span :if={@badge != []} class="td-peek-bd">{render_slot(@badge)}</span>
+         <span :if={@badge != []} class="td-peek-bd">{render_slot(@badge)}</span>
       </div>
-      <span :if={@subtitle} class="td-peek-sub">{@subtitle}</span>
+       <span :if={@subtitle} class="td-peek-sub">{@subtitle}</span>
       <div :if={@body != []} class="td-peek-label">{render_slot(@body)}</div>
 
       <div :if={@row != []} class="td-peek-rows">
@@ -2836,12 +2874,17 @@ defmodule ThamaniDawaWeb.TDComponents do
         <thead>
           <tr>
             <th>Unit</th>
+
             <th>Product</th>
+
             <th>Batch</th>
+
             <th>Expiry</th>
+
             <th class="is-num">Qty</th>
           </tr>
         </thead>
+
         <tbody>
           <tr :if={@contents.cases != []} class="td-sscc-group" id={"sscc-row-#{@contents.sscc}"}>
             <td>
@@ -2850,11 +2893,16 @@ defmodule ThamaniDawaWeb.TDComponents do
                 <span class="td-mono">{@contents.sscc}</span>
               </span>
             </td>
+
             <td class="td-sscc-sub">{length(@contents.cases)} shippers</td>
+
             <td></td>
+
             <td></td>
+
             <td class="is-num">{unit_total(@contents.lines, @contents.cases)}</td>
           </tr>
+
           <%= for {line, i} <- Enum.with_index(@contents.lines) do %>
             <.td_sscc_row
               key={"#{@contents.sscc}:#{i}"}
@@ -2865,6 +2913,7 @@ defmodule ThamaniDawaWeb.TDComponents do
               nested={@contents.cases != []}
             />
           <% end %>
+
           <%= for shipper <- @contents.cases do %>
             <.td_sscc_row
               key={shipper.sscc}
@@ -2903,30 +2952,38 @@ defmodule ThamaniDawaWeb.TDComponents do
           >
             <.td_icon name="caret-right" />
           </button>
-          <span class="td-mono">{@sscc}</span>
+           <span class="td-mono">{@sscc}</span>
         </span>
       </td>
+
       <%= case @lines do %>
         <% [line] -> %>
           <td>
             <span class="td-sscc-product">{line.product_name || line.gtin}</span>
             <span :if={line.product_name} class="td-sscc-sub td-mono">GTIN {line.gtin}</span>
           </td>
+
           <td class="td-mono">{line.batch_no}</td>
+
           <td>{format_expiry(line.expiry_date)}</td>
         <% lines -> %>
           <td class="td-sscc-sub">{length(lines)} lots</td>
+
           <td></td>
+
           <td>{lines |> earliest_expiry() |> format_expiry()}</td>
       <% end %>
+
       <td class="is-num">{unit_total(@lines, [])}</td>
     </tr>
+
     <tr :if={@open} id={"sscc-serials-#{@key}"} class="td-sscc-serials">
       <td colspan="5">
         <div :for={line <- @lines} class="td-sscc-serial-group">
           <p :if={length(@lines) > 1} class="td-note">
             {line.product_name || line.gtin} · batch {line.batch_no}
           </p>
+
           <div class="td-sscc-chips">
             <span :for={serial <- line.serials} class="td-sscc-chip">{serial}</span>
           </div>

@@ -52,15 +52,6 @@ defmodule ThamaniDawaWeb.OnboardingLiveTest do
       assert_redirect(view, ~p"/org/products/new?finish=tour&return_to=onboarding")
     end
 
-    test "can replay team assignment before continuing to the product step", %{conn: conn} do
-      admin = user_fixture()
-
-      assert {:error,
-              {:live_redirect,
-               %{to: "/org/team/new?replay_next=first_product&return_to=onboarding"}}} =
-               live(log_in_user(conn, admin), ~p"/onboarding?replay=invite_team")
-    end
-
     test "shows a completion choice before entering the dashboard", %{conn: conn} do
       organization = organization_fixture()
       admin = user_fixture(%{organization_id: organization.id})
@@ -112,7 +103,7 @@ defmodule ThamaniDawaWeb.OnboardingLiveTest do
       assert has_element?(view, "#onboarding-user", admin.name)
       assert has_element?(view, "#onboarding-progress[aria-label='Setup progress']")
       assert html =~ "0 of"
-      assert has_element?(view, "#onboarding-preview-invite_team")
+      refute has_element?(view, "#onboarding-preview-invite_team")
       assert has_element?(view, "#onboarding-preview-add_branch")
       refute has_element?(view, "#onboarding-preview-first_supplier")
       assert has_element?(view, "#onboarding-start", "Start setup")
@@ -134,7 +125,7 @@ defmodule ThamaniDawaWeb.OnboardingLiveTest do
       refute html =~ "Add your inventory"
       refute html =~ "Add a supplier"
       refute html =~ "Complete your primary site"
-      assert has_element?(view, "#onboarding-preview-invite_team")
+      refute has_element?(view, "#onboarding-preview-invite_team")
       assert has_element?(view, "#onboarding-preview-add_branch")
     end
   end
@@ -142,7 +133,8 @@ defmodule ThamaniDawaWeb.OnboardingLiveTest do
   describe "skip and back" do
     test "skip advances to the next item without marking it done", %{conn: conn} do
       admin = user_fixture()
-      user_fixture(%{organization_id: admin.organization_id})
+      site_fixture(%{organization_id: admin.organization_id})
+      site_fixture(%{organization_id: admin.organization_id})
 
       {:ok, view, _html} = live(log_in_user(conn, admin), ~p"/onboarding")
 
@@ -150,7 +142,7 @@ defmodule ThamaniDawaWeb.OnboardingLiveTest do
 
       view |> element("#onboarding-skip") |> render_click()
 
-      assert has_element?(view, "#onboarding-panel-first_product")
+      assert has_element?(view, "#onboarding-panel-connect_keys")
       assert has_element?(view, "#onboarding-back")
     end
 
@@ -159,13 +151,13 @@ defmodule ThamaniDawaWeb.OnboardingLiveTest do
       site_fixture(%{organization_id: admin.organization_id})
       site_fixture(%{organization_id: admin.organization_id})
 
-      {:ok, view, _html} =
-        live(log_in_user(conn, admin), ~p"/onboarding?skip=invite_team")
+      {:ok, view, _html} = live(log_in_user(conn, admin), ~p"/onboarding")
 
       assert has_element?(view, "#onboarding-cta", "Continue setup")
 
+      view |> element("#onboarding-skip") |> render_click()
       view |> element("#onboarding-back") |> render_click()
-      assert_redirect(view, ~p"/org/team/new?return_to=onboarding")
+      assert has_element?(view, "#onboarding-panel-first_product")
     end
 
     test "skipping every remaining item shows the completion choice", %{conn: conn} do
@@ -202,15 +194,16 @@ defmodule ThamaniDawaWeb.OnboardingLiveTest do
       assert_redirect(view, ~p"/org/sites/new?return_to=onboarding")
     end
 
-    test "an organization with a teammate resumes at the branch task", %{conn: conn} do
+    test "a teammate does not add an onboarding step", %{conn: conn} do
       admin = user_fixture()
       user_fixture(%{organization_id: admin.organization_id})
 
       {:ok, view, html} = live(log_in_user(conn, admin), ~p"/onboarding")
 
       refute html =~ "Complete your primary site"
-      refute has_element?(view, "#onboarding-welcome")
-      assert has_element?(view, "#onboarding-cta", "Continue setup")
+      assert has_element?(view, "#onboarding-welcome")
+      assert has_element?(view, "#onboarding-preview-add_branch")
+      refute has_element?(view, "#onboarding-preview-invite_team")
     end
   end
 end

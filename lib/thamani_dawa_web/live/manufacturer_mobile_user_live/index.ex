@@ -1,7 +1,8 @@
 defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
   @moduledoc """
-  Manufacturer mobile scanning accounts. Same org-scoped accounts as the
-  distributor list, limited to manufacturing sites. Deactivate asks first.
+  Manufacturer mobile scanning accounts for this organization. New users
+  receive every manufacturing mobile permission automatically; the form
+  does not expose capability selection. Deactivate asks first.
   """
 
   use ThamaniDawaWeb, :live_view
@@ -67,7 +68,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
           Distributor.create_mobile_user(
             scope,
             scope.organization_id,
-            with_default_capabilities(params)
+            assign_portal_capabilities(params)
           )
 
         :edit ->
@@ -164,28 +165,13 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
     end
   end
 
-  defp with_default_capabilities(params) do
-    selected =
-      params
-      |> Map.get("capabilities", [])
-      |> List.wrap()
-      |> Enum.reject(&(&1 in [nil, ""]))
-
-    if selected == [] do
-      defaults =
-        [:manufacturer]
-        |> Catalog.mobile_capability_entries()
-        |> Enum.map(&Catalog.key_string(&1.key))
-
-      Map.put(params, "capabilities", defaults)
-    else
-      params
-    end
+  defp assign_portal_capabilities(params) do
+    Map.put(params, "capabilities", Catalog.default_mobile_capabilities(:manufacturer))
   end
 
   defp load_users(socket) do
     organization_id = socket.assigns.current_scope.organization_id
-    mobile_users = Distributor.list_mobile_users(organization_id)
+    mobile_users = Distributor.list_mobile_users(organization_id, module: :manufacturer)
 
     socket
     |> assign(:mobile_user_count, length(mobile_users))

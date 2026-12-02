@@ -1,16 +1,15 @@
 defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   @moduledoc """
-  Manages the organization's mobile scanning-app users: add, edit, resend
-  PIN (always a brand-new PIN, emailed only — never shown here), and
-  activate/deactivate. Deactivating or resending a PIN signs the user out
-  of the app everywhere.
+  Distributor mobile scanning accounts for this organization. New users
+  receive every distribution mobile permission automatically; the form
+  does not expose capability selection. Resend PIN emails only; deactivate
+  signs the user out everywhere.
   """
 
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
@@ -72,7 +71,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           Distributor.create_mobile_user(
             scope,
             scope.organization_id,
-            with_default_capabilities(scope, params)
+            assign_portal_capabilities(params)
           )
 
         :edit ->
@@ -176,23 +175,8 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
     end
   end
 
-  defp with_default_capabilities(_scope, params) do
-    selected =
-      params
-      |> Map.get("capabilities", [])
-      |> List.wrap()
-      |> Enum.reject(&(&1 in [nil, ""]))
-
-    if selected == [] do
-      defaults =
-        [:distributor]
-        |> Catalog.mobile_capability_entries()
-        |> Enum.map(&Catalog.key_string(&1.key))
-
-      Map.put(params, "capabilities", defaults)
-    else
-      params
-    end
+  defp assign_portal_capabilities(params) do
+    Map.put(params, "capabilities", Catalog.default_mobile_capabilities(:distributor))
   end
 
   defp load_users(socket) do
@@ -200,7 +184,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
 
     mobile_users =
       organization_id
-      |> Distributor.list_mobile_users()
+      |> Distributor.list_mobile_users(module: :distributor)
       |> filter_by_search(socket.assigns.search)
 
     socket
