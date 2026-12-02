@@ -1,0 +1,67 @@
+defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
+  use ThamaniDawaWeb, :controller
+
+  alias ThamaniDawa.Distributor.MobileApi
+  alias ThamaniDawaWeb.Api.FallbackController
+  alias ThamaniDawaWeb.Api.Response
+  alias ThamaniDawaWeb.Plugs.RequirePackerCapability
+
+  action_fallback FallbackController
+
+  plug RequirePackerCapability,
+       %{
+         incoming: :dist_receive,
+         resolve_sscc: :dist_receive,
+         receive_consignment: :dist_receive,
+         receive_sealed: :dist_receive
+       }
+
+  def incoming(conn, _params) do
+    case MobileApi.incoming_consignments(mobile_user(conn)) do
+      {:ok, rows} -> Response.data(conn, rows)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def resolve_sscc(conn, %{"sscc" => sscc}) do
+    case MobileApi.resolve_inbound_sscc(mobile_user(conn), sscc) do
+      {:ok, shipper} -> Response.data(conn, shipper)
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def resolve_sscc(_conn, _params), do: {:error, :bad_request}
+
+  def receive_consignment(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, receipt} <- MobileApi.receive_consignment(mobile_user(conn), shipment_id) do
+      Response.data(conn, receipt)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def receive_sealed(conn, params) do
+    with {:ok, receipt} <-
+           MobileApi.receive_sealed_shipper(
+             mobile_user(conn),
+             params["sscc"],
+             params["posting_key"] || Ecto.UUID.generate()
+           ) do
+      Response.data(conn, receipt)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp mobile_user(conn), do: conn.assigns.current_mobile_user
+
+  defp parse_id(id) when is_integer(id), do: {:ok, id}
+
+  defp parse_id(id) do
+    case Integer.parse(to_string(id)) do
+      {value, ""} -> {:ok, value}
+      _ -> {:error, :not_found}
+    end
+  end
+end

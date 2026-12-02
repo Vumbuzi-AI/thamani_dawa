@@ -1057,7 +1057,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
         {:error, :batch_completed}
 
       request_based_reconciliation?(operation) ->
-        reconcile_generation_requests(operation)
+        ThamaniDawa.Manufacturing.Generation.reconcile_operation(operation.id)
 
       operation.serial_allocation_status not in ["reconciliation_required", "needs_attention"] ->
         {:error, :not_reconcilable}
@@ -1072,14 +1072,6 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       operation.status in ["reconciliation_required", "needs_attention"] or
       operation.serial_allocation_status in ["reconciliation_required", "needs_attention"] or
       operation.mode in ["serials_only", "together"]
-  end
-
-  defp reconcile_generation_requests(operation) do
-    case ThamaniDawa.Manufacturing.Generation.reconcile_operation(operation.id) do
-      {:ok, %{result: result, operation: op}} -> {:ok, %{result: result, operation: op}}
-      {:ok, op} -> {:ok, %{result: :recovered, operation: op}}
-      error -> error
-    end
   end
 
   defp reconcile_remote_serials(operation) do
@@ -2325,8 +2317,6 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
   defp ensure_epcis_recorded!({:error, reason}),
     do: Repo.rollback({:epcis_unbuildable, reason})
-
-  defp ensure_epcis_recorded!(result), do: Repo.rollback({:epcis_unbuildable, result})
 
   defp rejected_gs1_note(kind, {:invalid, message}) when is_binary(message) do
     "#{gs1_label(kind)} rejected the request: #{message}"

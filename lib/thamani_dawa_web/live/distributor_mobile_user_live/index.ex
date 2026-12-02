@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
 
   alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
@@ -29,10 +30,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
      |> assign(:app_download_url, app_download_url())
      |> assign(:sites, sites)
      |> assign(:search, "")
-     |> assign(
-       :capability_entries,
-       Catalog.mobile_capability_entries(socket.assigns.current_scope.operating_models)
-     )
      |> assign(:deactivate_user, nil)
      |> load_users()}
   end
@@ -179,7 +176,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
     end
   end
 
-  defp with_default_capabilities(%{operating_models: models}, params) do
+  defp with_default_capabilities(_scope, params) do
     selected =
       params
       |> Map.get("capabilities", [])
@@ -188,7 +185,9 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
 
     if selected == [] do
       defaults =
-        Enum.map(Catalog.preset_capabilities(:packer_full, models), &Catalog.key_string/1)
+        [:distributor]
+        |> Catalog.mobile_capability_entries()
+        |> Enum.map(&Catalog.key_string(&1.key))
 
       Map.put(params, "capabilities", defaults)
     else
@@ -323,39 +322,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               options={Enum.map(@sites, &{&1.name, &1.id})}
               prompt="Leave blank to allow this account to see shipments from any of your warehouses."
             />
-            <fieldset class="td-fieldset">
-              <legend class="td-field-label">Permissions</legend>
-              <input type="hidden" name="mobile_user[capabilities][]" value="" />
-              <%= for {group, entries} <- Catalog.grouped(@capability_entries) do %>
-                <div class="mt-3">
-                  <p class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
-                    {group}
-                  </p>
-
-                  <div class="mt-2 grid gap-2 sm:grid-cols-2">
-                    <%= for entry <- entries do %>
-                      <label class="td-check">
-                        <input
-                          type="checkbox"
-                          name="mobile_user[capabilities][]"
-                          value={Catalog.key_string(entry.key)}
-                          checked={
-                            Catalog.key_string(entry.key) in Enum.map(
-                              List.wrap(@form[:capabilities].value),
-                              &Catalog.key_string/1
-                            )
-                          }
-                        /> <span>{entry.label}</span>
-                      </label>
-                    <% end %>
-                  </div>
-                </div>
-              <% end %>
-
-              <p :for={error <- @form[:capabilities].errors} class="mt-2 text-xs text-red-700">
-                {translate_error(error)}
-              </p>
-            </fieldset>
 
             <.button id="save-distributor-mobile-user" class="mt-3 w-full" variant="primary">
               {if @live_action == :new, do: "Add and email PIN", else: "Save changes"}

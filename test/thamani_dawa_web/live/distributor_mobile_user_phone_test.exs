@@ -4,7 +4,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
   import Phoenix.LiveViewTest
   import ThamaniDawa.DistributorFixtures
 
-  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor
   alias ThamaniDawaWeb.UserAuth
 
@@ -30,8 +29,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
           name: "Bad Phone Packer",
           username: "bad.phone",
           email: "bad-phone@example.com",
-          phone: "letters123",
-          capabilities: distributor_capabilities()
+          phone: "letters123"
         }
       )
       |> render_submit()
@@ -102,8 +100,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
           name: mobile_user.name,
           username: mobile_user.username,
           email: mobile_user.email,
-          phone: "letters123",
-          capabilities: distributor_capabilities()
+          phone: "letters123"
         }
       )
       |> render_submit()
@@ -112,10 +109,5 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
 
     assert Distributor.get_mobile_user!(distributor.organization_id, mobile_user.id).phone ==
              mobile_user.phone
-  end
-
-  defp distributor_capabilities do
-    entries = Catalog.mobile_capability_entries([:distributor])
-    Enum.map(entries, fn entry -> Catalog.key_string(entry.key) end)
   end
 end

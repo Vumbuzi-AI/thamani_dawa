@@ -957,7 +957,6 @@ defmodule ThamaniDawa.Manufacturing do
          ) do
       {:ok, _event} -> :ok
       {:error, reason} -> Repo.rollback({:epcis_unbuildable, reason})
-      other -> Repo.rollback({:epcis_unbuildable, other})
     end
   end
 
@@ -1261,18 +1260,11 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   defp declaration_note(opts) do
-    case Keyword.get(opts, :note) do
-      nil ->
-        case Map.get(opts, :note) do
-          note when is_binary(note) -> String.trim(note)
-          _other -> nil
-        end
+    note = if is_map(opts), do: Map.get(opts, :note), else: Keyword.get(opts, :note)
 
-      note when is_binary(note) ->
-        String.trim(note)
-
-      _other ->
-        nil
+    case note do
+      note when is_binary(note) -> String.trim(note)
+      _other -> nil
     end
   end
 
@@ -1466,8 +1458,6 @@ defmodule ThamaniDawa.Manufacturing do
 
   defp ensure_epcis_recorded!({:error, reason}),
     do: Repo.rollback({:epcis_unbuildable, reason})
-
-  defp ensure_epcis_recorded!(result), do: Repo.rollback({:epcis_unbuildable, result})
 
   @doc "Actual locally verified serials belonging to a shipper."
   def list_verified_shipper_serials(organization_id, shipper_id) do

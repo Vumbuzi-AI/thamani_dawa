@@ -384,12 +384,19 @@ defmodule ThamaniDawa.Distributor do
     )
   end
 
-  @doc "Shipment counts per status for an organization."
-  def status_counts(organization_id) do
+  @doc """
+  Shipment counts per status for an organization.
+
+  Pass `origin_site_id` to match scoped lists (e.g. the active depot on Orders).
+  """
+  def status_counts(organization_id, opts \\ %{}) do
+    query =
+      from(s in Shipment, where: s.organization_id == ^organization_id)
+      |> filter_origin_site(opts[:origin_site_id] || opts["origin_site_id"])
+
     counts =
       Repo.all(
-        from s in Shipment,
-          where: s.organization_id == ^organization_id,
+        from s in query,
           group_by: s.status,
           select: {s.status, count(s.id)}
       )
@@ -756,6 +763,12 @@ defmodule ThamaniDawa.Distributor do
     |> Repo.aggregate(:count, :id)
   end
 
+  defp mobile_shipments_query(mobile_user, "draft") do
+    mobile_user
+    |> mobile_draft_shipments_query()
+    |> maybe_filter_by_mobile_site(mobile_user)
+  end
+
   defp mobile_shipments_query(mobile_user, status) do
     from s in Shipment,
       where: s.organization_id == ^mobile_user.organization_id,
@@ -763,6 +776,13 @@ defmodule ThamaniDawa.Distributor do
         s.assigned_mobile_user_id == ^mobile_user.id or
           s.submitted_by_mobile_user_id == ^mobile_user.id,
       where: ^mobile_status_filter(status)
+  end
+
+  defp mobile_draft_shipments_query(%MobileUser{} = mobile_user) do
+    from s in Shipment,
+      where: s.organization_id == ^mobile_user.organization_id,
+      where: s.status == "draft",
+      where: is_nil(s.assigned_mobile_user_id) or s.assigned_mobile_user_id == ^mobile_user.id
   end
 
   defp mobile_search_query(mobile_user, order_number) do

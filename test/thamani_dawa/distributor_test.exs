@@ -654,5 +654,35 @@ defmodule ThamaniDawa.DistributorTest do
                order_number: "MOBILE-UNIQUE"
              }) == 1
     end
+
+    test "mobile-user draft list includes unclaimed orders at the depot", ctx do
+      mobile_user = mobile_user_fixture(ctx.organization.id, %{"site_id" => ctx.warehouse.id})
+      unclaimed = draft(ctx, %{order_number: "PO-OPEN-QUEUE"})
+      claimed = draft(ctx, %{order_number: "PO-MINE"})
+      assert {:ok, _} = Distributor.select_shipment(mobile_user, claimed.id)
+
+      ids =
+        ctx.organization.id
+        |> then(fn _ ->
+          Distributor.list_shipments_for_mobile_user(mobile_user, %{"status" => "draft"})
+        end)
+        |> Enum.map(& &1.id)
+        |> Enum.sort()
+
+      assert Enum.sort([unclaimed.id, claimed.id]) == ids
+      assert Distributor.count_shipments_for_mobile_user(mobile_user, %{"status" => "draft"}) == 2
+    end
+
+    test "status_counts/2 scopes by origin site", ctx do
+      other_warehouse = warehouse_fixture(ctx.organization.id)
+      draft(ctx, %{order_number: "PO-SITE-A"})
+      draft(ctx, %{order_number: "PO-SITE-B", warehouse: other_warehouse})
+
+      all = Distributor.status_counts(ctx.organization.id)
+      scoped = Distributor.status_counts(ctx.organization.id, %{origin_site_id: ctx.warehouse.id})
+
+      assert all["draft"] == 2
+      assert scoped["draft"] == 1
+    end
   end
 end

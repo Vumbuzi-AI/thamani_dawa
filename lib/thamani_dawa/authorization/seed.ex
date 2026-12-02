@@ -9,8 +9,8 @@ defmodule ThamaniDawa.Authorization.Seed do
   alias ThamaniDawa.Repo
 
   def seed_organization(%{id: id, operating_models: operating_models}) do
-    organization = %{id: id, operating_models: operating_models || []}
-    models = organization.operating_models || []
+    models = operating_models || []
+    organization = %{id: id, operating_models: models}
 
     roles =
       Map.new(Catalog.preset_keys_for(models), fn preset ->

@@ -94,7 +94,8 @@ defmodule ThamaniDawa.Distributor.Reports do
   from/to (company, address, GLN), order details, contents (a single
   GTIN/batch/dates combination, or mixed), and the serials packed inside.
   """
-  def shipper_labels(%Shipment{status: "approved", shippers: shippers} = shipment) do
+  def shipper_labels(%Shipment{status: status, shippers: shippers} = shipment)
+      when status in ["approved", "submitted"] do
     total = length(shippers)
 
     shippers

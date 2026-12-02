@@ -150,7 +150,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
         })
       )
 
-    counts = Distributor.status_counts(organization_id)
+    site_id = SiteScoping.default_site_id(socket.assigns.current_scope)
+    counts = Distributor.status_counts(organization_id, %{origin_site_id: site_id})
 
     summaries =
       if mode == :orders,

@@ -66,6 +66,38 @@ defmodule ThamaniDawa.GS1Decoder do
     end
   end
 
+  @doc """
+  Returns the 18-digit SSCC from a logistics label when AI `00` is present.
+
+  Unlike `parse/1`, unknown AIs such as `402` do not cause an error — shipper
+  labels often carry partner-specific AIs alongside the SSCC.
+  """
+  def extract_sscc(data) when is_binary(data) do
+    trimmed = String.trim(data)
+
+    cond do
+      Regex.match?(~r/^\d{18}$/, trimmed) ->
+        {:ok, trimmed}
+
+      match = Regex.run(~r/\(00\)(\d{18})/, trimmed) ->
+        {:ok, Enum.at(match, 1)}
+
+      true ->
+        normalized = normalize_input(trimmed)
+
+        case Regex.run(~r/(?:^|\x1d)00(\d{18})/, normalized) do
+          [_, sscc] ->
+            {:ok, sscc}
+
+          _ ->
+            case Regex.run(~r/^00(\d{18})/, strip_gs(normalized)) do
+              [_, sscc] -> {:ok, sscc}
+              _ -> :error
+            end
+        end
+    end
+  end
+
   defp parse_elements("(" <> _ = data), do: parse_parenthesized(data, %{})
   defp parse_elements(data), do: do_parse(strip_gs(data), %{})
 

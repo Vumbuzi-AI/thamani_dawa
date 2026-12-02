@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerSessionController do
   alias ThamaniDawa.Repo
   alias ThamaniDawaWeb.Api.FallbackController
   alias ThamaniDawaWeb.Api.Response
+  alias ThamaniDawaWeb.Api.V1.MobileSessionJson
   alias ThamaniDawaWeb.Plugs.ManufacturerApiAuth
 
   action_fallback FallbackController
@@ -58,7 +59,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerSessionController do
   defp login_with_tokens(conn, user, tokens) do
     case ManufacturerApiAuth.manufacturer_packer(user) do
       :ok ->
-        json(conn, session_body(%{tokens | mobile_user: user}))
+          json(conn, MobileSessionJson.session_body(%{tokens | mobile_user: user}))
 
       {:error, :account_inactive} ->
         MobileAuth.logout(tokens.access_token)
@@ -68,27 +69,9 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerSessionController do
 
   defp refresh_with_tokens(conn, user, tokens) do
     case ManufacturerApiAuth.manufacturer_packer(user) do
-      :ok -> json(conn, session_body(%{tokens | mobile_user: user}))
+      :ok -> json(conn, MobileSessionJson.session_body(%{tokens | mobile_user: user}))
       {:error, :account_inactive} -> {:error, :account_inactive}
     end
-  end
-
-  defp session_body(tokens) do
-    user = tokens.mobile_user
-    organization = user.organization
-    expires_in = DateTime.diff(tokens.access_expires_at, DateTime.utc_now(), :second)
-
-    %{
-      access_token: tokens.access_token,
-      refresh_token: tokens.refresh_token,
-      expires_in: max(expires_in, 0),
-      user: %{
-        id: to_string(user.id),
-        name: user.name,
-        username: user.username,
-        organization_name: organization && organization.name
-      }
-    }
   end
 
   defp locked_until(username) when is_binary(username) do

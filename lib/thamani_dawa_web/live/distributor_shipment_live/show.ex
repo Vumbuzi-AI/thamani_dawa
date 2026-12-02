@@ -995,7 +995,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           >
             <div
               id={"sscc-label-content-#{label.id}"}
-              class="printable-sscc-label box-border flex h-[6in] w-[4in] flex-col overflow-hidden border-2 border-black bg-td-surface text-black"
+              class="printable-sscc-label box-border flex h-[6in] w-[4in] flex-col overflow-hidden border-2 border-black bg-white text-black"
               style="font-family: Arial, Helvetica, sans-serif"
             >
               <div class="grid grid-cols-2 border-b-2 border-black">

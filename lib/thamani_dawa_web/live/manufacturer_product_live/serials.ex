@@ -109,8 +109,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       op.sscc_allocation_status in ["pending", "allocating"]
   end
 
-  defp shipper_generation_pending?(_), do: false
-
   defp generation_reconciliation?(op) do
     is_map(op) and
       (op.status in ["reconciliation_required", "needs_attention"] or
