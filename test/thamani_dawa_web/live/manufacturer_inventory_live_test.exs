@@ -169,4 +169,27 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     {:ok, view, _html} = live(conn, ~p"/manufacturer/inventory?tab=pallets")
     assert render(view) =~ "No pallets yet"
   end
+
+  test "paginates long lists", %{conn: conn, organization: organization} do
+    product = manufacturer_product_fixture(organization.id)
+
+    for n <- 1..11 do
+      manufacturer_batch_fixture(organization.id, product.id, %{
+        batch_no: "PAG-#{String.pad_leading(to_string(n), 3, "0")}"
+      })
+    end
+
+    {:ok, view, html} = live(conn, ~p"/manufacturer/inventory")
+
+    assert has_element?(view, "#inventory-pagination")
+    assert html =~ "of 11 results"
+    assert html =~ "PAG-011"
+    refute html =~ "PAG-001"
+
+    view |> element("#inventory-pagination a[aria-label='Next page']") |> render_click()
+    assert_patch(view, ~p"/manufacturer/inventory?tab=batches&page=2")
+    html = render(view)
+    assert html =~ "PAG-001"
+    refute html =~ "PAG-011"
+  end
 end
