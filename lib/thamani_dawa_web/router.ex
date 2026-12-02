@@ -634,7 +634,6 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/manufacturer/inventory", ManufacturerInventoryLive, :index
       live "/manufacturer/batches/:id", ManufacturerBatchLive.Show, :show
-      live "/manufacturer/batches/:id/declare/:kind", ManufacturerBatchLive.Declare, :new
       live "/manufacturer/batches/:id/pack", ManufacturerBatchLive.Pack, :show
       live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
       live "/manufacturer/shipments/new", ManufacturerShipmentLive.Form, :new

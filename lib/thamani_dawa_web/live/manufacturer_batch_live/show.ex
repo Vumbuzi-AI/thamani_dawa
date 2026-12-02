@@ -13,6 +13,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   @serial_filters ~w(all not_packed packed damaged unused)
   @sealed_shipper_statuses ~w(completed in_transit)
   @serials_per_page 10
+  @declare_kinds ~w(damaged unused)
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -20,6 +21,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     product = Manufacturing.get_product!(organization_id, batch.manufacturer_product_id)
 
     if connected?(socket) do
+      Manufacturing.adopt_external_serials(organization_id, product, batch)
       ThamaniDawa.Manufacturing.Operations.subscribe_product(product.id)
       Outbox.subscribe_batch(batch.id)
     end
@@ -31,7 +33,6 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:batch, batch)
      |> assign(:product, product)
      |> assign(:tab, "overview")
-     |> assign(:more_open?, false)
      |> assign(:admin?, Scope.admin?(socket.assigns.current_scope))
      |> assign(:return_to, ~p"/manufacturer/inventory?tab=batches")
      |> assign(:serial_filter, "all")
@@ -44,6 +45,10 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:complete_open?, false)
      |> assign(:complete_review, nil)
      |> assign(:completion_blockers, [])
+     |> assign(:selected_serials, MapSet.new())
+     |> assign(:declare_kind, nil)
+     |> assign(:declare_errors, [])
+     |> assign(:declare_form, to_form(%{"note" => ""}, as: :declaration))
      |> stream_configure(:serials, dom_id: fn row -> "batch-serial-#{row.id}" end)
      |> reload()}
   end
@@ -60,12 +65,6 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
     {:noreply, socket}
   end
-
-  def handle_event("toggle_more", _params, socket),
-    do: {:noreply, assign(socket, :more_open?, !socket.assigns.more_open?)}
-
-  def handle_event("close_more", _params, socket),
-    do: {:noreply, assign(socket, :more_open?, false)}
 
   def handle_event("filter_serials", %{"mode" => filter}, socket)
       when filter in @serial_filters do
@@ -94,6 +93,111 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       _other -> {:noreply, socket}
     end
   end
+
+  def handle_event("review_outstanding", _params, socket) do
+    %{batch: batch, return_to: return_to} = socket.assigns
+
+    {:noreply,
+     socket
+     |> assign(:serial_filter, "not_packed")
+     |> assign(:serial_query, "")
+     |> assign(:serial_page, 1)
+     |> push_patch(to: batch_tab_path(batch.id, "serials", return_to))}
+  end
+
+  def handle_event("toggle_serial", %{"serial" => serial}, socket) do
+    selected = socket.assigns.selected_serials
+
+    selected =
+      cond do
+        MapSet.member?(selected, serial) -> MapSet.delete(selected, serial)
+        declarable?(socket, serial) -> MapSet.put(selected, serial)
+        true -> selected
+      end
+
+    {:noreply, socket |> assign(:selected_serials, selected) |> stream_serials()}
+  end
+
+  def handle_event("toggle_serial_page", _params, socket) do
+    %{selected_serials: selected, serial_page_declarable: page} = socket.assigns
+
+    selected =
+      if page != [] and Enum.all?(page, &MapSet.member?(selected, &1)),
+        do: MapSet.difference(selected, MapSet.new(page)),
+        else: MapSet.union(selected, MapSet.new(page))
+
+    {:noreply, socket |> assign(:selected_serials, selected) |> stream_serials()}
+  end
+
+  def handle_event("select_all_outstanding", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:selected_serials, MapSet.new(declarable_serials(socket)))
+     |> stream_serials()}
+  end
+
+  def handle_event("clear_selection", _params, socket) do
+    {:noreply, socket |> assign(:selected_serials, MapSet.new()) |> stream_serials()}
+  end
+
+  def handle_event("open_declare", %{"mode" => kind}, socket) when kind in @declare_kinds do
+    if MapSet.size(socket.assigns.selected_serials) > 0 and
+         socket.assigns.status.lifecycle != :completed do
+      {:noreply,
+       socket
+       |> assign(:declare_kind, kind)
+       |> assign(:declare_errors, [])
+       |> assign(:declare_form, to_form(%{"note" => ""}, as: :declaration))}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("open_declare", _params, socket), do: {:noreply, socket}
+
+  def handle_event("set_declare_kind", %{"mode" => kind}, socket)
+      when kind in @declare_kinds and is_binary(socket.assigns.declare_kind) do
+    {:noreply, assign(socket, :declare_kind, kind)}
+  end
+
+  def handle_event("set_declare_kind", _params, socket), do: {:noreply, socket}
+
+  def handle_event("cancel_declare", _params, socket),
+    do: {:noreply, socket |> assign(:declare_kind, nil) |> assign(:declare_errors, [])}
+
+  def handle_event("declare_note", %{"declaration" => params}, socket),
+    do: {:noreply, assign(socket, :declare_form, to_form(params, as: :declaration))}
+
+  def handle_event("declare_note", _params, socket), do: {:noreply, socket}
+
+  def handle_event("confirm_declare", params, %{assigns: %{declare_kind: kind}} = socket)
+      when kind in @declare_kinds do
+    %{current_scope: scope, organization_id: org_id, batch: batch} = socket.assigns
+    serials = socket.assigns.selected_serials |> MapSet.to_list() |> Enum.sort()
+    note = get_in(params, ["declaration", "note"]) || ""
+
+    case Manufacturing.declare_serials(scope, org_id, scope.user, batch.id, kind, serials,
+           note: note
+         ) do
+      {:ok, _declaration} ->
+        {:noreply,
+         socket
+         |> assign(:declare_kind, nil)
+         |> assign(:declare_errors, [])
+         |> assign(:selected_serials, MapSet.new())
+         |> reload()
+         |> put_flash(:info, "#{plural(length(serials), "serial")} declared #{kind}.")}
+
+      {:error, {:invalid_serials, invalid}} ->
+        errors = Enum.map(invalid, &"#{&1.serial}: #{declare_error(&1.reason)}")
+        {:noreply, socket |> reload() |> assign(:declare_errors, errors)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :declare_errors, [declare_error(reason)])}
+    end
+  end
+
+  def handle_event("confirm_declare", _params, socket), do: {:noreply, socket}
 
   def handle_event("preview_serial", %{"id" => id}, socket) do
     row = Enum.find(socket.assigns.serial_rows, &(to_string(&1.id) == id))
@@ -284,6 +388,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     |> assign(:pallets, pallets)
     |> assign(:serial_rows, serial_rows)
     |> assign(:serial_counts, serial_counts(serial_rows))
+    |> prune_selection()
     |> assign(:report, report_state(events, organization, status.lifecycle))
     |> stream_serials()
   end
@@ -310,8 +415,41 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     |> assign(:serial_pages, pages)
     |> assign(:serial_offset, offset)
     |> assign(:serial_page_count, length(page_rows))
+    |> assign(
+      :serial_page_declarable,
+      for(row <- page_rows, declarable_row?(socket, row), do: row.serial)
+    )
     |> stream(:serials, page_rows, reset: true)
   end
+
+  defp prune_selection(socket) do
+    declarable = MapSet.new(declarable_serials(socket))
+    assign(socket, :selected_serials, MapSet.intersection(socket.assigns.selected_serials, declarable))
+  end
+
+  defp declarable_serials(socket) do
+    if socket.assigns.status.lifecycle == :completed,
+      do: [],
+      else: for(row <- socket.assigns.serial_rows, row.state == "not_packed", do: row.serial)
+  end
+
+  defp declarable?(socket, serial), do: serial in declarable_serials(socket)
+
+  defp declarable_row?(socket, row),
+    do: row.state == "not_packed" and socket.assigns.status.lifecycle != :completed
+
+  defp declare_error(:unknown), do: "not found in this batch."
+  defp declare_error(:other_batch), do: "belongs to another batch."
+  defp declare_error(:already_declared), do: "already declared."
+  defp declare_error({:in_shipper, code}), do: "packed in shipper #{code}."
+  defp declare_error(:batch_completed), do: "This batch is already complete."
+  defp declare_error(:unauthorized), do: "You don't have permission to declare serials."
+  defp declare_error(_reason), do: "The serials could not be declared. Try again."
+
+  defp declare_help("damaged"),
+    do: "Physically spoiled packs. Reported to TNT as decommissioned and cannot be reused."
+
+  defp declare_help("unused"), do: "Codes generated but never applied to a pack."
 
   defp serial_events(events, serial) do
     needle = "." <> serial <> "\""
@@ -364,6 +502,10 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
        do: :paused
 
   defp report_phase(_events, _accepted, [_ | _], _paused?, _lifecycle), do: :failed
+
+  defp report_phase([_ | _], _accepted, _failed, _paused?, lifecycle)
+       when lifecycle != :completed,
+       do: :ongoing
 
   defp report_phase(_events, _accepted, _failed, _paused?, lifecycle)
        when lifecycle != :completed,
@@ -630,6 +772,10 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   defp ppb_summary(%{state: :before}), do: {"neutral", "TNT: not reported yet"}
   defp ppb_summary(%{state: :sending}), do: {"info", "TNT: sending reports…"}
+
+  defp ppb_summary(%{state: :ongoing, accepted: accepted, total: total}),
+    do: {"info", "TNT: #{accepted} of #{plural(total, "report")} sent so far"}
+
   defp ppb_summary(%{state: :accepted}), do: {"success", "TNT: reported"}
   defp ppb_summary(%{state: :paused}), do: {"warning", "TNT: reporting paused"}
 
@@ -729,53 +875,19 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             </span>
           </:status>
           <:actions>
-            <div
-              id="batch-more-wrap"
-              class="td-chip-wrap"
-              phx-click-away={JS.push("close_more")}
-            >
-              <.td_button
-                id="batch-more"
-                variant="secondary"
-                label="Actions"
-                glyph="caret-down"
-                phx-click="toggle_more"
-                aria-haspopup="menu"
-              />
-              <div
-                id="batch-more-menu"
-                class={["td-popover td-filter-menu", !@more_open? && "hidden"]}
-                role="menu"
-              >
-                <.td_menu_item
-                  :if={@status.lifecycle != :completed}
-                  id="batch-declare-damaged"
-                  label="Declare damaged"
-                  icon="warning-circle"
-                  navigate={~p"/manufacturer/batches/#{@batch.id}/declare/damaged"}
-                />
-                <.td_menu_item
-                  :if={@status.lifecycle != :completed}
-                  id="batch-declare-unused"
-                  label="Declare unused"
-                  icon="package"
-                  navigate={~p"/manufacturer/batches/#{@batch.id}/declare/unused"}
-                />
-                <.td_menu_item
-                  :if={@status.stage == :ready_to_confirm_packing}
-                  id="batch-mark-packing-done"
-                  label="Mark packing done without scanning"
-                  icon="check-circle"
-                  phx-click="open_packing"
-                />
-                <.td_menu_item
-                  id="batch-print-labels"
-                  label="Print labels"
-                  icon="printer"
-                  navigate={batch_label_path(@batch.id, @return_to)}
-                />
-              </div>
-            </div>
+            <.td_button
+              :if={@status.stage == :ready_to_confirm_packing}
+              id="batch-mark-packing-done"
+              label="Mark packing done"
+              glyph="check-circle"
+              phx-click="open_packing"
+            />
+            <.td_button
+              id="batch-print-labels"
+              label="Print labels"
+              glyph="printer"
+              navigate={batch_label_path(@batch.id, @return_to)}
+            />
           </:actions>
         </.td_page_header>
 
@@ -901,6 +1013,82 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           </p>
         </section>
       </.td_drawer>
+
+      <.td_modal
+        :if={@declare_kind}
+        id="batch-declare-modal"
+        show
+        title={"Write off #{plural(MapSet.size(@selected_serials), "serial")}"}
+        subtitle={"#{@product.name} · #{@batch.batch_no}"}
+        on_cancel={JS.push("cancel_declare")}
+      >
+        <:body>
+          <.form
+            for={@declare_form}
+            id="batch-declare-form"
+            class="td-stack"
+            phx-change="declare_note"
+            phx-submit="confirm_declare"
+          >
+            <div class="td-stack">
+              <span class="td-field-label">Declare as</span>
+              <.td_segmented>
+                <.td_segment
+                  :for={kind <- ~w(damaged unused)}
+                  id={"batch-declare-kind-#{kind}"}
+                  label={String.capitalize(kind)}
+                  active={@declare_kind == kind}
+                  aria-pressed={to_string(@declare_kind == kind)}
+                  phx-click="set_declare_kind"
+                  phx-value-mode={kind}
+                />
+              </.td_segmented>
+              <p id="batch-declare-help" class="td-note">{declare_help(@declare_kind)}</p>
+            </div>
+            <div id="batch-declare-serials" class="td-batch-declare-list">
+              <span
+                :for={serial <- @selected_serials |> Enum.sort() |> Enum.take(4)}
+                class="td-batch-code"
+              >
+                {serial}
+              </span>
+              <span :if={MapSet.size(@selected_serials) > 4} class="td-note">
+                and {MapSet.size(@selected_serials) - 4} more
+              </span>
+            </div>
+            <.td_textarea
+              field={@declare_form[:note]}
+              id="batch-declare-note"
+              label="Note"
+              optional
+              rows="3"
+              placeholder="What happened?"
+            />
+            <p
+              :for={{message, index} <- Enum.with_index(@declare_errors, 1)}
+              id={"batch-declare-error-#{index}"}
+              class="td-bnr is-warning"
+            >
+              <.td_icon name="warning-circle" /> <span>{message}</span>
+            </p>
+          </.form>
+        </:body>
+        <:footer>
+          <.td_button
+            id="batch-declare-cancel"
+            label="Cancel"
+            phx-click="cancel_declare"
+          />
+          <.td_button
+            id="batch-declare-confirm"
+            type="submit"
+            form="batch-declare-form"
+            variant={if(@declare_kind == "damaged", do: "danger", else: "primary")}
+            label={"Declare #{MapSet.size(@selected_serials)} #{@declare_kind}"}
+            phx-disable-with="Declaring…"
+          />
+        </:footer>
+      </.td_modal>
 
       <.td_modal
         :if={@packing_open?}
@@ -1042,6 +1230,27 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           </div>
         </div>
 
+        <div
+          :if={@status.lifecycle != :completed and Map.get(@serial_counts, "not_packed", 0) > 0}
+          id="batch-outstanding"
+          class="td-batch-outstanding"
+        >
+          <div class="td-batch-next-copy">
+            <b>
+              {plural(Map.get(@serial_counts, "not_packed", 0), "serial")} not packed yet
+            </b>
+            <span class="td-note">
+              Pack them, or select them and mark them damaged or unused.
+            </span>
+          </div>
+          <.td_button
+            id="batch-review-outstanding"
+            label="Select serials to write off"
+            glyph="caret-right"
+            phx-click="review_outstanding"
+          />
+        </div>
+
         <ul
           :if={@r.open_sessions > 0 or @r.awaiting_verification > 0}
           id="batch-attention-list"
@@ -1109,9 +1318,53 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   end
 
   defp render_serials(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :declarable?,
+        assigns.status.lifecycle != :completed and
+          Map.get(assigns.serial_counts, "not_packed", 0) > 0
+      )
+
     ~H"""
     <section id="batch-serials" class="td-batch-section">
-      <div class="td-batch-toolbar">
+      <div
+        :if={MapSet.size(@selected_serials) > 0}
+        id="batch-selection-bar"
+        class="td-batch-toolbar td-batch-selection"
+        role="region"
+        aria-label="Selected serials"
+      >
+        <span class="td-batch-selection-count">
+          <b id="batch-selection-count">{MapSet.size(@selected_serials)} selected</b>
+          <button
+            :if={MapSet.size(@selected_serials) < Map.get(@serial_counts, "not_packed", 0)}
+            id="batch-select-all-outstanding"
+            type="button"
+            class="td-table-link"
+            phx-click="select_all_outstanding"
+          >
+            Select all {Map.get(@serial_counts, "not_packed", 0)} not packed
+          </button>
+        </span>
+        <span class="td-batch-selection-actions">
+          <.td_button id="batch-selection-clear" label="Clear" phx-click="clear_selection" />
+          <.td_button
+            id="batch-mark-unused"
+            label="Mark unused…"
+            phx-click="open_declare"
+            phx-value-mode="unused"
+          />
+          <.td_button
+            id="batch-mark-damaged"
+            variant="danger"
+            label="Mark damaged…"
+            phx-click="open_declare"
+            phx-value-mode="damaged"
+          />
+        </span>
+      </div>
+      <div :if={MapSet.size(@selected_serials) == 0} class="td-batch-toolbar">
         <div id="batch-serial-filters" aria-label="Filter serials">
           <.td_segmented>
             <.td_segment
@@ -1142,6 +1395,17 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           <table>
             <thead>
               <tr>
+                <th :if={@declarable?} class="td-batch-check-col">
+                  <label :if={@serial_page_declarable != []} class="td-cb">
+                    <input
+                      id="batch-serial-select-page"
+                      type="checkbox"
+                      checked={Enum.all?(@serial_page_declarable, &MapSet.member?(@selected_serials, &1))}
+                      phx-click="toggle_serial_page"
+                      aria-label="Select serials on this page"
+                    />
+                  </label>
+                </th>
                 <th>Serial</th>
                 <th>Status</th>
                 <th>Shipper</th>
@@ -1149,13 +1413,25 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             </thead>
             <tbody id="batch-serial-rows" phx-update="stream">
               <tr id="batch-serials-empty" class="hidden only:table-row">
-                <td colspan="3" class="td-note">No serials match.</td>
+                <td colspan={if(@declarable?, do: 4, else: 3)} class="td-note">No serials match.</td>
               </tr>
               <tr
                 :for={{dom_id, row} <- @streams.serials}
                 id={dom_id}
-                class="td-row-clickable"
+                class={["td-row-clickable", MapSet.member?(@selected_serials, row.serial) && "is-selected"]}
               >
+                <td :if={@declarable?} class="td-batch-check-col">
+                  <label :if={row.state == "not_packed"} class="td-cb">
+                    <input
+                      id={"select-serial-#{row.id}"}
+                      type="checkbox"
+                      checked={MapSet.member?(@selected_serials, row.serial)}
+                      phx-click="toggle_serial"
+                      phx-value-serial={row.serial}
+                      aria-label={"Select #{row.serial}"}
+                    />
+                  </label>
+                </td>
                 <td class="td-batch-code">
                   <button
                     id={"preview-serial-#{row.id}"}
@@ -1198,8 +1474,8 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         noun="serials"
         event="serial_page"
       />
-      <p :if={@status.lifecycle != :completed} class="td-note">
-        To write off serials, use Declare damaged or Declare unused in Actions.
+      <p :if={@declarable?} class="td-note">
+        Tick serials that weren't packed to mark them damaged or unused.
       </p>
     </section>
     """
@@ -1383,12 +1659,19 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
     ~H"""
     <section id="batch-reporting" class="td-batch-section">
-      <div id="batch-reporting-status" class={["td-batch-report", "is-#{@report.state}"]}>
+      <div
+        id="batch-reporting-status"
+        class={[
+          "td-batch-report",
+          "is-#{if @report.state == :ongoing, do: :sending, else: @report.state}"
+        ]}
+      >
         <span class="td-batch-report-icon" aria-hidden="true">
           <.td_icon name={
             case @report.state do
               :before -> "clock"
               :sending -> "arrows-clockwise"
+              :ongoing -> "arrows-clockwise"
               :accepted -> "check"
               :paused -> "pause"
               :failed -> "warning-circle"
@@ -1403,6 +1686,11 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             <% :sending -> %>
               <h2>Sending to TNT</h2>
               <p>{@report.accepted} of {plural(@report.total, "report")} accepted</p>
+            <% :ongoing -> %>
+              <h2>Reporting as you go</h2>
+              <p>
+                {@report.accepted} of {plural(@report.total, "report")} accepted. New steps are sent as you do them; the rest goes when you complete the batch.
+              </p>
             <% :accepted -> %>
               <h2>Reported to TNT</h2>
               <p>
@@ -1426,7 +1714,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           navigate={~p"/manufacturer/epcis"}
         />
         <div
-          :if={@report.state == :sending and @report.total > 0}
+          :if={@report.state in [:sending, :ongoing] and @report.total > 0}
           id="batch-reporting-progress"
           class="td-batch-progress td-batch-report-progress"
         >

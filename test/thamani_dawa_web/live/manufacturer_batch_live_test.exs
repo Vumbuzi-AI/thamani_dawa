@@ -51,13 +51,14 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     assert has_element?(view, "#batch-lifecycle", "Ready to pack")
     refute has_element?(view, "#batch-progress")
     assert has_element?(view, "#batch-tab-overview.is-active")
-    assert has_element?(view, "#batch-more")
+    refute has_element?(view, "#batch-more")
     assert has_element?(view, "#batch-next-title", "Pack 1 serial into shippers")
     assert has_element?(view, "#batch-progress-packed", "0 of 1 packed")
     assert has_element?(view, "#batch-progress-left", "1 left to pack")
     assert has_element?(view, "#batch-ppb-line", "not reported yet")
     assert has_element?(view, "#batch-primary-action", "Create shippers")
-    assert has_element?(view, "#batch-declare-damaged")
+    refute has_element?(view, "#batch-declare-damaged")
+    assert has_element?(view, "#batch-outstanding")
     assert has_element?(view, "#batch-print-labels")
   end
 
@@ -91,8 +92,6 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     assert has_element?(view, "#batch-reporting-status.is-before")
     assert has_element?(view, "#batch-reporting-preview")
 
-    view |> element("#batch-more") |> render_click()
-    assert has_element?(view, "#batch-more-menu:not(.hidden)")
     assert has_element?(view, "#batch-print-labels")
   end
 
@@ -296,7 +295,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     assert has_element?(view, "#batch-reporting-status", "Reporting paused")
   end
 
-  test "accepts a scan, shows an in-shipper error and confirms once", %{
+  test "selects outstanding serials on the batch page and declares them damaged", %{
     conn: conn,
     organization: organization,
     product: product,
@@ -326,35 +325,63 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
       |> Ecto.Changeset.change(manufacturer_shipper_sscc_id: shipper.id)
       |> Repo.update()
 
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}/declare/damaged")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+
+    view |> element("#batch-review-outstanding") |> render_click()
+    assert_patch(view)
+
+    serial_1 = Repo.get_by!(Serial, organization_id: organization.id, serial: "DECLARE-1")
+    refute has_element?(view, "#select-serial-#{declare_2.id}")
+
+    view |> element("#select-serial-#{serial_1.id}") |> render_click()
+    assert has_element?(view, "#batch-selection-count", "1 selected")
+
+    view |> element("#batch-mark-damaged") |> render_click()
+    assert has_element?(view, "#batch-declare-modal")
+    assert has_element?(view, "#batch-declare-serials", "DECLARE-1")
 
     view
-    |> form("#declare-scan-form", scan: %{serial: "DECLARE-1"})
-    |> render_change()
-
-    assert has_element?(view, "#declare-accepted-DECLARE-1")
-    assert has_element?(view, "#declare-pending-count", "1 selected")
-
-    view
-    |> form("#declare-scan-form", scan: %{serial: "DECLARE-2"})
-    |> render_change()
-
-    assert has_element?(view, "#declare-error-1", shipper.code)
-    refute has_element?(view, "#declare-accepted-DECLARE-2")
-
-    batch_path = ~p"/manufacturer/batches/#{batch.id}"
-
-    view
-    |> form("#declare-confirm-form", declaration: %{note: "broken"})
+    |> form("#batch-declare-form", declaration: %{note: "broken"})
     |> render_submit()
 
-    assert_redirect(view, batch_path)
+    refute has_element?(view, "#batch-declare-modal")
+    refute has_element?(view, "#batch-selection-bar")
 
     assert Repo.get_by!(Serial, organization_id: organization.id, serial: "DECLARE-1").status ==
              "damaged"
   end
 
-  test "a completed batch closes the declaration page", %{
+  test "serials sealed from the GS1 service show on the batch page", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+
+    shipper =
+      Repo.insert!(%ThamaniDawa.Manufacturing.ShipperSscc{
+        organization_id: organization.id,
+        code: "100000000000000077",
+        gtin: product.gtin,
+        batch: batch.batch_no,
+        count_of_trade_items: 2,
+        packed_serials: ["EXT-1", "EXT-2"],
+        status: "completed"
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
+
+    refute has_element?(view, "#batch-lifecycle", "Generating")
+
+    for code <- ["EXT-1", "EXT-2"] do
+      serial = Repo.get_by!(Serial, organization_id: organization.id, serial: code)
+      assert serial.manufacturer_batch_id == batch.id
+      assert serial.manufacturer_shipper_sscc_id == shipper.id
+    end
+  end
+
+  test "a completed batch offers no serial selection", %{
     conn: conn,
     organization: organization,
     product: product,
@@ -368,11 +395,10 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
       |> Ecto.Changeset.change(manufacturing_completed_at: DateTime.utc_now(:second))
       |> Repo.update()
 
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}/declare/unused")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
 
-    assert has_element?(view, "#declare-completed")
-    assert has_element?(view, ~s(#declare-scan:disabled))
-    assert has_element?(view, "#declare-confirm:disabled")
+    refute has_element?(view, "#batch-serial-select-page")
+    refute has_element?(view, "#batch-outstanding")
   end
 
   defp log_in_admin(conn, organization, site) do
