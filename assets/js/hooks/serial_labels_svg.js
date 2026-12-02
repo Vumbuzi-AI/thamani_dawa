@@ -1,0 +1,55 @@
+import bwipjs from "../../vendor/bwip-js"
+
+const MM = 4
+const W = 50 * MM
+const H = 25 * MM
+const GAP = 4
+const COLS = 4
+
+const esc = (v) =>
+  String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+
+export const SerialLabelsSvg = {
+  mounted() {
+    this.el.addEventListener("click", () => this.download())
+  },
+
+  download() {
+    const bw = window.bwipjs || bwipjs
+    const labels = JSON.parse(this.el.dataset.labels || "[]")
+    const filename = this.el.dataset.filename || "serial-labels.svg"
+    const rows = Math.ceil(labels.length / COLS)
+    const totalW = COLS * W + (COLS + 1) * GAP
+    const totalH = rows * H + (rows + 1) * GAP
+
+    const cells = labels.map((l, i) => {
+      const x = GAP + (i % COLS) * (W + GAP)
+      const y = GAP + Math.floor(i / COLS) * (H + GAP)
+      const inner = bw
+        .toSVG({bcid: "gs1datamatrix", text: l.gs1, parse: true, scale: 3})
+        .replace(/<\?xml[^>]*>/, "")
+        .replace(/<svg([^>]*)>/, (_m, a) => {
+          const vb = /viewBox="([^"]+)"/.exec(a)
+          return `<svg x="${MM * 2}" y="${MM * 2}" width="${H - MM * 4}" height="${H - MM * 4}" ${vb ? `viewBox="${vb[1]}"` : ""}>`
+        })
+      const tx = MM * 2 + (H - MM * 4) + MM
+      const lines = l.lines
+        .map(
+          (t, n) =>
+            `<text x="${tx}" y="${MM * 4 + n * 9}" font-family="Arial, sans-serif" font-size="${n === 0 ? 8 : 6.5}"${n === 0 ? ' font-weight="bold"' : ""}>${esc(t)}</text>`
+        )
+        .join("")
+      return `<g transform="translate(${x} ${y})"><rect width="${W}" height="${H}" fill="#fff" stroke="#999" stroke-width="0.5"/>${inner}${lines}</g>`
+    })
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}"><rect width="100%" height="100%" fill="#eee"/>${cells.join("")}</svg>`
+    const url = URL.createObjectURL(new Blob([svg], {type: "image/svg+xml"}))
+    const a = document.createElement("a")
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  },
+}

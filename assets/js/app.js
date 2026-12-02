@@ -27,6 +27,7 @@ import topbar from "../vendor/topbar"
 import {GoogleMaps} from "./hooks/google_maps"
 import {Chart} from "./hooks/chart_hook"
 import {DataMatrix} from "./hooks/datamatrix"
+import {SerialLabelsSvg} from "./hooks/serial_labels_svg"
 import {ScanCapture} from "./hooks/scan_capture"
 import {ScanField} from "./hooks/scan_field"
 import {ProductTour} from "./hooks/product_tour"
@@ -58,7 +59,7 @@ const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, GoogleMaps, Chart, DataMatrix, ScanCapture, ScanField, ProductTour, FlashAutoDismiss, QuickSaleReceiptPrint, ConditionalBatchField, LabelPrint, PrintAllLabels, PrintShipperSet, LabelSvgDownload, DownloadAllLabelsSvg, TdPeek, TdChartTip, TdSelect},
+  hooks: {...colocatedHooks, GoogleMaps, Chart, DataMatrix, SerialLabelsSvg, ScanCapture, ScanField, ProductTour, FlashAutoDismiss, QuickSaleReceiptPrint, ConditionalBatchField, LabelPrint, PrintAllLabels, PrintShipperSet, LabelSvgDownload, DownloadAllLabelsSvg, TdPeek, TdChartTip, TdSelect},
 })
 
 // Show progress bar on live navigation and form submits
