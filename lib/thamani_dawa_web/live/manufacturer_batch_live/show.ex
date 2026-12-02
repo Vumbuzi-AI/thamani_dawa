@@ -7,9 +7,12 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   alias ThamaniDawa.Organizations
   alias ThamaniDawaWeb.EpcisReporting
 
+  import ThamaniDawaWeb.SerialLabelComponents, only: [serial_label: 1]
+
   @tabs ~w(overview serials shippers pallets reporting)
   @serial_filters ~w(all not_packed packed damaged unused)
   @sealed_shipper_statuses ~w(completed in_transit)
+  @serials_per_page 50
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -33,6 +36,8 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:return_to, ~p"/manufacturer/inventory?tab=batches")
      |> assign(:serial_filter, "all")
      |> assign(:serial_query, "")
+     |> assign(:serial_page, 1)
+     |> assign(:preview_serial, nil)
      |> assign(:packing_open?, false)
      |> assign(:packing_review, nil)
      |> assign(:packing_blockers, [])
@@ -67,6 +72,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     {:noreply,
      socket
      |> assign(:serial_filter, filter)
+     |> assign(:serial_page, 1)
      |> stream_serials()}
   end
 
@@ -76,10 +82,26 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     {:noreply,
      socket
      |> assign(:serial_query, String.trim(query))
+     |> assign(:serial_page, 1)
      |> stream_serials()}
   end
 
   def handle_event("search_serials", _params, socket), do: {:noreply, socket}
+
+  def handle_event("serial_page", %{"to" => to}, socket) do
+    case Integer.parse(to) do
+      {page, ""} -> {:noreply, socket |> assign(:serial_page, page) |> stream_serials()}
+      _other -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("preview_serial", %{"id" => id}, socket) do
+    row = Enum.find(socket.assigns.serial_rows, &(to_string(&1.id) == id))
+    {:noreply, assign(socket, :preview_serial, row)}
+  end
+
+  def handle_event("close_serial_preview", _params, socket),
+    do: {:noreply, assign(socket, :preview_serial, nil)}
 
   def handle_event(
         "open_packing",
@@ -276,9 +298,27 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           (query == "" or String.contains?(String.downcase(row.serial), query))
       end)
 
+    total = length(visible)
+    pages = max(div(total + @serials_per_page - 1, @serials_per_page), 1)
+    page = socket.assigns.serial_page |> max(1) |> min(pages)
+    offset = (page - 1) * @serials_per_page
+    page_rows = Enum.slice(visible, offset, @serials_per_page)
+
     socket
-    |> assign(:serials_visible, length(visible))
-    |> stream(:serials, visible, reset: true)
+    |> assign(:serials_visible, total)
+    |> assign(:serial_page, page)
+    |> assign(:serial_pages, pages)
+    |> assign(:serial_offset, offset)
+    |> assign(:serial_page_count, length(page_rows))
+    |> stream(:serials, page_rows, reset: true)
+  end
+
+  defp serial_events(events, serial) do
+    needle = "." <> serial <> "\""
+
+    Enum.filter(events, fn event ->
+      event.payload |> Jason.encode!() |> String.contains?(needle)
+    end)
   end
 
   defp serial_row(serial, shipper_codes) do
@@ -789,6 +829,72 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         <% end %>
       </div>
 
+      <.td_drawer
+        :if={@preview_serial}
+        id="serial-preview-drawer"
+        title={"Serial #{@preview_serial.serial}"}
+        subtitle={"#{@product.name} · Batch #{@batch.batch_no}"}
+        on_close="close_serial_preview"
+      >
+        <div id="serial-preview-label" class="td-serial-preview">
+          <.serial_label
+            id={"serial-preview-label-#{@preview_serial.id}"}
+            product={@product}
+            batch={@batch}
+            serial={@preview_serial}
+          />
+        </div>
+        <div class="td-kv-list">
+          <div class="td-kv">
+            <span class="td-kv-label">Status</span>
+            <span id="serial-preview-status" class="td-kv-value">
+              <.td_badge
+                tone={serial_state_tone(@preview_serial.state)}
+                label={serial_state_label(@preview_serial.state)}
+              />
+            </span>
+          </div>
+          <div class="td-kv">
+            <span class="td-kv-label">Shipper</span>
+            <span id="serial-preview-shipper" class="td-kv-value is-mono">
+              <.link
+                :if={@preview_serial.shipper_id}
+                navigate={~p"/manufacturer/aggregations/ssccs/#{@preview_serial.shipper_id}"}
+                class="td-table-link"
+              >
+                {@preview_serial.shipper_code || "View shipper"}
+              </.link>
+              <span :if={!@preview_serial.shipper_id}>Not packed</span>
+            </span>
+          </div>
+        </div>
+        <section id="serial-preview-events">
+          <h3 class="td-batch-section-title">TNT events</h3>
+          <ul :if={serial_events(@events, @preview_serial.serial) != []} class="td-kv-list">
+            <li
+              :for={event <- serial_events(@events, @preview_serial.serial)}
+              id={"serial-preview-event-#{event.id}"}
+              class="td-kv"
+            >
+              <span class="td-kv-label">
+                {EpcisReporting.business_step_label(event)} · {EpcisReporting.format_eat(
+                  event.occurred_at
+                )}
+              </span>
+              <span class="td-kv-value">
+                <.td_badge
+                  tone={event.status |> EpcisReporting.display_status() |> elem(1)}
+                  label={event.status |> EpcisReporting.display_status() |> elem(0)}
+                />
+              </span>
+            </li>
+          </ul>
+          <p :if={serial_events(@events, @preview_serial.serial) == []} class="td-note">
+            No TNT events name this serial yet.
+          </p>
+        </section>
+      </.td_drawer>
+
       <.td_modal
         :if={@packing_open?}
         id="batch-packing-modal"
@@ -1039,8 +1145,22 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               <tr id="batch-serials-empty" class="hidden only:table-row">
                 <td colspan="3" class="td-note">No serials match.</td>
               </tr>
-              <tr :for={{dom_id, row} <- @streams.serials} id={dom_id}>
-                <td class="td-batch-code">{row.serial}</td>
+              <tr
+                :for={{dom_id, row} <- @streams.serials}
+                id={dom_id}
+                class="td-row-clickable"
+              >
+                <td class="td-batch-code">
+                  <button
+                    id={"preview-serial-#{row.id}"}
+                    type="button"
+                    class="td-table-link td-batch-code"
+                    phx-click="preview_serial"
+                    phx-value-id={row.id}
+                  >
+                    {row.serial}
+                  </button>
+                </td>
                 <td>
                   <.td_badge
                     tone={serial_state_tone(row.state)}
@@ -1062,6 +1182,16 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           </table>
         </div>
       </div>
+      <.td_pagination
+        id="batch-serials-pagination"
+        from={@serial_offset + 1}
+        to={@serial_offset + @serial_page_count}
+        total={@serials_visible}
+        current={@serial_page}
+        pages={@serial_pages}
+        noun="serials"
+        event="serial_page"
+      />
       <p :if={@status.lifecycle != :completed} class="td-note">
         To write off serials, use Declare damaged or Declare unused in Actions.
       </p>

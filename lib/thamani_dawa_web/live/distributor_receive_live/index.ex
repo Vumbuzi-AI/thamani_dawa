@@ -39,7 +39,18 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
         _ -> 1
       end
 
-    {:noreply, socket |> assign(:tab, tab) |> assign(:page, page) |> load_tab()}
+    new_id =
+      case Integer.parse(params["new"] || "") do
+        {n, ""} -> n
+        _ -> nil
+      end
+
+    {:noreply,
+     socket
+     |> assign(:tab, tab)
+     |> assign(:page, page)
+     |> assign(:new_receipt_id, new_id)
+     |> load_tab()}
   end
 
   def handle_event("receive_consignment", %{"id" => id}, socket) do
@@ -255,7 +266,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
                 <tr
                   :for={{dom_id, receipt} <- @streams.receipts}
                   id={dom_id}
-                  class="is-link"
+                  class={["is-link", receipt.id == @new_receipt_id && "is-new"]}
                   phx-click={JS.navigate(~p"/distributor/receiving/#{receipt.id}")}
                 >
                   <td><span>{receipt.number}</span></td>

@@ -315,6 +315,12 @@ defmodule ThamaniDawaWeb.TDComponents do
     """
   end
 
+  def td_optional_tag(assigns) do
+    ~H"""
+    <span class="td-optional-tag">Optional</span>
+    """
+  end
+
   attr :label, :string, default: nil
   attr :name, :string, default: nil
   attr :id, :string, default: nil
@@ -324,6 +330,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :type, :string, default: "text"
   attr :field, Phoenix.HTML.FormField, default: nil
   attr :errors, :list, default: []
+  attr :optional, :boolean, default: false
 
   attr :rest, :global,
     include:
@@ -331,7 +338,9 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   def td_input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     errors =
-      if Phoenix.Component.used_input?(field), do: Enum.map(field.errors, &error_text/1), else: []
+      if Phoenix.Component.used_input?(field),
+        do: Enum.map(field.errors, &error_text/1) ++ assigns.errors,
+        else: assigns.errors
 
     assigns
     |> assign(:field, nil)
@@ -357,6 +366,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
     ~H"""
     <div class="td-field">
+      <span :if={@optional} class="td-field-label"><.td_optional_tag /></span>
       <ThamaniDawaWeb.CoreComponents.date_picker
         id={@id}
         name={@name}
@@ -376,7 +386,9 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_input(assigns) do
     ~H"""
     <label class="td-field" for={@id}>
-      <span :if={@label} class="td-field-label">{@label}</span>
+      <span :if={@label} class="td-field-label">
+        {@label}<.td_optional_tag :if={@optional} />
+      </span>
       <input
         id={@id}
         name={@name}
@@ -400,6 +412,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :state, :string, values: ~w(default error), default: "default"
   attr :field, Phoenix.HTML.FormField, default: nil
   attr :errors, :list, default: []
+  attr :optional, :boolean, default: false
   attr :rest, :global, include: ~w(required disabled)
 
   def td_select(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
@@ -441,7 +454,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <div class="td-field">
       <label :if={@label} class="td-field-label" id={"#{@id}-label"} for={"#{@id}-trigger"}>
-        {@label}
+        {@label}<.td_optional_tag :if={@optional} />
       </label>
 
       <div
@@ -566,7 +579,8 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :id, :string, default: nil
   attr :value, :string, default: nil
   attr :field, Phoenix.HTML.FormField, default: nil
-  attr :rest, :global, include: ~w(required placeholder rows)
+  attr :optional, :boolean, default: false
+  attr :rest, :global, include: ~w(required placeholder rows disabled)
 
   def td_textarea(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     assigns
@@ -580,12 +594,10 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_textarea(assigns) do
     ~H"""
     <label class="td-field" for={@id}>
-      <span :if={@label} class="td-field-label">{@label}</span> <textarea
-        id={@id}
-        name={@name}
-        class="td-field-control td-textarea"
-        {@rest}
-      >{@value}</textarea>
+      <span :if={@label} class="td-field-label">
+        {@label}<.td_optional_tag :if={@optional} />
+      </span>
+      <textarea id={@id} name={@name} class="td-field-control td-textarea" {@rest}>{@value}</textarea>
     </label>
     """
   end
@@ -873,7 +885,9 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :active, :boolean, default: false
   attr :label, :string, required: true
   attr :count, :integer, default: 0
-  attr :rest, :global, include: ~w(href navigate patch type phx-click phx-value-status phx-value-section)
+
+  attr :rest, :global,
+    include: ~w(href navigate patch type phx-click phx-value-status phx-value-section)
 
   def td_tab(assigns) do
     ~H"""
@@ -2876,7 +2890,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   defp td_sscc_row(assigns) do
     ~H"""
-    <tr id={"sscc-row-#{@key}"} class="td-sscc-row">
+    <tr id={"sscc-row-#{@key}"} class={["td-sscc-row", @open && "is-open"]}>
       <td>
         <span class={["td-sscc-unit", @nested && "is-nested"]}>
           <button

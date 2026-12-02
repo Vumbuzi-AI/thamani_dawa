@@ -897,6 +897,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
     case result do
       {:ok, updated} ->
+        Manufacturing.commission_after_generation(updated)
         broadcast_generation_update(updated)
         {:ok, updated}
 

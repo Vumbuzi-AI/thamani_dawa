@@ -93,7 +93,7 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
                 phx-click={JS.navigate(~p"/distributor/batches/#{row.id}")}
               >
                 <td>{row.product_name}</td>
-                <td><span class="td-mono">{row.batch_no}</span></td>
+                <td><span>{row.batch_no}</span></td>
                 <td>{row.site_name || "—"}</td>
                 <td>{TimeFormat.date(row.expiry_date)}</td>
                 <td>{row.packed_as}</td>

@@ -33,6 +33,10 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
      |> assign(:generation_op, nil)
      |> assign(:serials_cache, %{})
      |> assign(:serials_error, nil)
+     |> assign(:serials_loading, false)
+     |> assign(:serials_loading_batch, nil)
+     |> assign(:prefetch_queue, [])
+     |> assign(:prefetch_batch, nil)
      |> assign(:serial_page, nil)
      |> assign(:batch_shippers, [])
      |> assign(:generated_shipper_sets, [])
@@ -46,10 +50,10 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   end
 
   # Nested GS1 flow, kept light on the API: the batch list is fetched once
-  # per visit (`getbarcode_batches`), and a batch's serials only when that
-  # batch is opened (`get_batch_serials`), then cached for this visit so
-  # paging and searching don't call GS1 again. Nothing is fetched on the
-  # static (disconnected) render.
+  # per visit (`getbarcode_batches`). Serials for the requested batch, or the
+  # latest local one, start in parallel so the open batch does not wait on
+  # the catalogue. Remaining batches are prefetched one at a time into the
+  # visit cache. Nothing is fetched on the static (disconnected) render.
   def handle_params(params, _url, socket) do
     search = Map.get(params, "search", "")
     requested_batch = Map.get(params, "batch")
@@ -157,12 +161,32 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       socket
       |> assign(:batches_loading, true)
       |> start_async(:batches, fn -> Manufacturing.fetch_product_batches(org_id, gtin) end)
+      |> maybe_start_priority_serials()
     else
       socket
     end
   end
 
   defp ensure_batches(socket), do: socket
+
+  # Start the open batch's serials without waiting for the GS1 catalogue:
+  # `?batch=` if present, otherwise the newest batch this app already knows.
+  defp maybe_start_priority_serials(socket) do
+    batch_no = socket.assigns.requested_batch || newest_local_batch_no(socket)
+
+    if is_binary(batch_no) and batch_no != "" do
+      maybe_start_serials_async(socket, %{batch_no: batch_no})
+    else
+      socket
+    end
+  end
+
+  defp newest_local_batch_no(socket) do
+    case local_batches(socket) do
+      [%{batch_no: batch_no} | _] -> batch_no
+      _ -> nil
+    end
+  end
 
   def handle_async(:batches, {:ok, {:ok, batches}}, socket),
     do: {:noreply, finish_batches(socket, batches, nil)}
@@ -172,6 +196,31 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
   def handle_async(:batches, {:exit, _reason}, socket),
     do: {:noreply, finish_batches(socket, local_batches(socket), :unavailable)}
+
+  def handle_async(:serials, {:ok, {batch_no, result}}, socket),
+    do: {:noreply, finish_serials(socket, batch_no, result)}
+
+  def handle_async(:serials, {:exit, reason}, socket)
+      when reason in [:cancel, {:shutdown, :cancel}],
+      do: {:noreply, socket}
+
+  def handle_async(:serials, {:exit, _reason}, socket) do
+    {:noreply,
+     finish_serials(socket, socket.assigns.serials_loading_batch, {:error, :unavailable})}
+  end
+
+  def handle_async(:prefetch, {:ok, {batch_no, result}}, socket) do
+    {:noreply,
+     socket
+     |> remember_serials(batch_no, result)
+     |> assign(:prefetch_batch, nil)
+     |> maybe_apply_prefetched(batch_no, result)
+     |> prefetch_next()}
+  end
+
+  def handle_async(:prefetch, {:exit, _reason}, socket) do
+    {:noreply, socket |> assign(:prefetch_batch, nil) |> prefetch_next()}
+  end
 
   defp local_batches(socket),
     do: Manufacturing.local_product_batches(org_id(socket), socket.assigns.product.gtin)
@@ -225,65 +274,217 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           selected_batch: nil,
           serial_page: nil,
           serials_error: nil,
+          serials_loading: false,
+          serials_loading_batch: nil,
           batch_shippers: [],
           generated_shipper_sets: [],
           selected_shipper_set: nil,
           serial_shippers: %{},
-          batch_fully_packed: false
+          batch_fully_packed: false,
+          label_serial: nil
         )
 
       batch ->
-        {socket, result} = batch_serials(socket, batch.batch_no)
-
-        {shippers, by_serial} =
-          Manufacturing.list_batch_shippers(
-            org_id(socket),
-            socket.assigns.product.gtin,
-            batch.batch_no
-          )
-
-        sets = generated_sets_for_batch(socket, batch, shippers)
-
-        socket =
-          assign(socket,
-            batch_shippers: shippers,
-            generated_shipper_sets: sets,
-            selected_shipper_set: List.first(sets),
-            serial_shippers: by_serial,
-            batch_fully_packed: fully_packed?(result, by_serial)
-          )
-
-        case result do
-          {:ok, serials} ->
-            all_serials = serials
-
-            serials =
-              serials
-              |> filter_serials(search, batch)
-              |> filter_state(socket.assigns.state_filter, by_serial)
-
-            page_size = serial_page_size(socket.assigns.view)
-
-            page =
-              DistributorPagination.page(
-                serials,
-                DistributorPagination.page_number(params),
-                page_size
-              )
-
-            assign(socket,
-              selected_batch: batch,
-              serial_page: page,
-              serials_error: nil,
-              batch_serial_total: length(all_serials),
-              batch_packed: Enum.count(all_serials, &Map.has_key?(by_serial, &1.serial)),
-              label_serial: List.first(all_serials)
-            )
-
-          {:error, reason} ->
-            assign(socket, selected_batch: batch, serial_page: nil, serials_error: reason)
-        end
+        socket
+        |> assign_selected_batch(batch)
+        |> load_batch_serials(batch, search, params)
     end
+  end
+
+  defp assign_selected_batch(socket, batch) do
+    {shippers, by_serial} =
+      Manufacturing.list_batch_shippers(
+        org_id(socket),
+        socket.assigns.product.gtin,
+        batch.batch_no
+      )
+
+    sets = generated_sets_for_batch(socket, batch, shippers)
+
+    assign(socket,
+      selected_batch: batch,
+      batch_shippers: shippers,
+      generated_shipper_sets: sets,
+      selected_shipper_set: List.first(sets),
+      serial_shippers: by_serial,
+      batch_packed: map_size(by_serial)
+    )
+  end
+
+  defp load_batch_serials(socket, batch, search, params) do
+    case Map.get(socket.assigns.serials_cache, batch.batch_no) do
+      serials when is_list(serials) ->
+        socket
+        |> assign(serials_loading: false, serials_loading_batch: nil)
+        |> assign_serials_view(batch, {:ok, serials}, search, params)
+        |> schedule_prefetch()
+
+      _missing ->
+        socket
+        |> assign_serials_loading(batch)
+        |> maybe_start_serials_async(batch)
+    end
+  end
+
+  defp assign_serials_loading(socket, batch) do
+    assign(socket,
+      serial_page: nil,
+      serials_error: nil,
+      serials_loading: true,
+      batch_fully_packed: false,
+      batch_serial_total: batch.serial_count || 0,
+      label_serial: nil
+    )
+  end
+
+  defp maybe_start_serials_async(socket, batch) do
+    cond do
+      not connected?(socket) ->
+        socket
+
+      socket.assigns.serials_loading_batch == batch.batch_no ->
+        socket
+
+      socket.assigns.prefetch_batch == batch.batch_no ->
+        assign(socket, :serials_loading_batch, batch.batch_no)
+
+      true ->
+        org_id = org_id(socket)
+        gtin = socket.assigns.product.gtin
+        batch_no = batch.batch_no
+
+        socket
+        |> assign(:serials_loading_batch, batch_no)
+        |> start_async(:serials, fn ->
+          {batch_no, Manufacturing.fetch_batch_serials(org_id, gtin, batch_no)}
+        end)
+    end
+  end
+
+  defp finish_serials(socket, batch_no, result) do
+    socket = remember_serials(socket, batch_no, result)
+    selected = socket.assigns.selected_batch
+
+    socket =
+      if socket.assigns.serials_loading_batch == batch_no do
+        assign(socket, serials_loading: false, serials_loading_batch: nil)
+      else
+        socket
+      end
+
+    socket =
+      if is_map(selected) and selected.batch_no == batch_no do
+        assign_serials_view(
+          socket,
+          selected,
+          result,
+          socket.assigns.search,
+          socket.assigns.page_params
+        )
+      else
+        socket
+      end
+
+    schedule_prefetch(socket)
+  end
+
+  defp remember_serials(socket, batch_no, {:ok, serials}) when is_binary(batch_no) do
+    persist_fetched_serials(socket, batch_no, serials)
+    assign(socket, :serials_cache, Map.put(socket.assigns.serials_cache, batch_no, serials))
+  end
+
+  defp remember_serials(socket, _batch_no, _result), do: socket
+
+  defp maybe_apply_prefetched(socket, batch_no, result) do
+    selected = socket.assigns.selected_batch
+
+    if is_map(selected) and selected.batch_no == batch_no and is_nil(socket.assigns.serial_page) do
+      socket
+      |> assign(serials_loading: false, serials_loading_batch: nil)
+      |> assign_serials_view(
+        selected,
+        result,
+        socket.assigns.search,
+        socket.assigns.page_params
+      )
+    else
+      socket
+    end
+  end
+
+  defp schedule_prefetch(%{assigns: %{batches: batches}} = socket) when is_list(batches) do
+    queue = pending_prefetch_batches(socket)
+
+    if socket.assigns.prefetch_batch do
+      assign(socket, :prefetch_queue, queue)
+    else
+      socket
+      |> assign(:prefetch_queue, queue)
+      |> prefetch_next()
+    end
+  end
+
+  defp schedule_prefetch(socket), do: socket
+
+  defp pending_prefetch_batches(socket) do
+    selected_no = socket.assigns.selected_batch && socket.assigns.selected_batch.batch_no
+    cached = socket.assigns.serials_cache
+    loading = socket.assigns.serials_loading_batch
+    prefetching = socket.assigns.prefetch_batch
+
+    (socket.assigns.batches || [])
+    |> Enum.map(& &1.batch_no)
+    |> Enum.reject(fn batch_no ->
+      batch_no in [selected_no, loading, prefetching] or Map.has_key?(cached, batch_no)
+    end)
+  end
+
+  defp prefetch_next(%{assigns: %{prefetch_queue: [batch_no | rest]}} = socket) do
+    cond do
+      Map.has_key?(socket.assigns.serials_cache, batch_no) ->
+        prefetch_next(assign(socket, :prefetch_queue, rest))
+
+      socket.assigns.serials_loading_batch == batch_no ->
+        prefetch_next(assign(socket, :prefetch_queue, rest))
+
+      true ->
+        org_id = org_id(socket)
+        gtin = socket.assigns.product.gtin
+
+        socket
+        |> assign(prefetch_queue: rest, prefetch_batch: batch_no)
+        |> start_async(:prefetch, fn ->
+          {batch_no, Manufacturing.fetch_batch_serials(org_id, gtin, batch_no)}
+        end)
+    end
+  end
+
+  defp prefetch_next(socket), do: assign(socket, :prefetch_batch, nil)
+
+  defp assign_serials_view(socket, batch, {:ok, serials}, search, params) do
+    by_serial = socket.assigns.serial_shippers
+
+    page =
+      serials
+      |> filter_serials(search, batch)
+      |> filter_state(socket.assigns.state_filter, by_serial)
+      |> DistributorPagination.page(
+        DistributorPagination.page_number(params),
+        serial_page_size(socket.assigns.view)
+      )
+
+    assign(socket,
+      serial_page: page,
+      serials_error: nil,
+      batch_fully_packed: fully_packed?({:ok, serials}, by_serial),
+      batch_serial_total: length(serials),
+      batch_packed: Enum.count(serials, &Map.has_key?(by_serial, &1.serial)),
+      label_serial: List.first(serials)
+    )
+  end
+
+  defp assign_serials_view(socket, _batch, {:error, reason}, _search, _params) do
+    assign(socket, serial_page: nil, serials_error: reason, label_serial: nil)
   end
 
   defp serial_page_size("serials"), do: @page_size
@@ -329,27 +530,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
   defp shipper_serial_container_id(set),
     do: "shipper-set-serials-#{set.shipper.id}"
-
-  defp batch_serials(socket, batch_no) do
-    case socket.assigns.serials_cache do
-      %{^batch_no => serials} ->
-        {socket, {:ok, serials}}
-
-      cache ->
-        case Manufacturing.fetch_batch_serials(
-               org_id(socket),
-               socket.assigns.product.gtin,
-               batch_no
-             ) do
-          {:ok, serials} ->
-            persist_fetched_serials(socket, batch_no, serials)
-            {assign(socket, :serials_cache, Map.put(cache, batch_no, serials)), {:ok, serials}}
-
-          error ->
-            {socket, error}
-        end
-    end
-  end
 
   # The full GS1 list is the write-through into local issued_count. A paged
   # view is not, and a cache hit already did this.
@@ -457,7 +637,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     {:noreply,
      socket
      |> invalidate_gs1_cache()
-     |> assign(batches: nil, serials_cache: %{})
+     |> stop_background_fetches()
+     |> assign(batches: nil, serials_cache: %{}, serial_page: nil)
      |> push_patch(to: ~p"/manufacturer/products/#{socket.assigns.product.gtin}/serials")}
   end
 
@@ -556,7 +737,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   defp reload_after_generation(socket) do
     socket
     |> invalidate_gs1_cache()
-    |> assign(batches: nil, serials_cache: %{})
+    |> stop_background_fetches()
+    |> assign(batches: nil, serials_cache: %{}, serial_page: nil)
     |> load_generation_status()
     |> ensure_batches()
     |> select_batch(socket.assigns.requested_batch, socket.assigns.search, %{})
@@ -571,16 +753,32 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
     RegistryCache.delete({:gs1_product_batches, organization_id, gtin})
 
-    batch_numbers = [
-      socket.assigns.requested_batch,
-      socket.assigns.selected_batch && socket.assigns.selected_batch.batch_no
-    ]
+    batch_numbers =
+      [
+        socket.assigns.requested_batch,
+        socket.assigns.selected_batch && socket.assigns.selected_batch.batch_no
+        | Enum.map(socket.assigns.batches || [], & &1.batch_no)
+      ]
+      |> Enum.filter(&(is_binary(&1) and &1 != ""))
+      |> Enum.uniq()
 
-    for batch_no <- batch_numbers, is_binary(batch_no) and batch_no != "" do
+    for batch_no <- batch_numbers do
       RegistryCache.delete({:gs1_batch_serials, organization_id, gtin, batch_no})
     end
 
     socket
+  end
+
+  defp stop_background_fetches(socket) do
+    socket
+    |> cancel_async(:prefetch)
+    |> cancel_async(:serials)
+    |> assign(
+      prefetch_queue: [],
+      prefetch_batch: nil,
+      serials_loading: false,
+      serials_loading_batch: nil
+    )
   end
 
   defp search_params(socket, search), do: page_query(socket.assigns, search: search)
@@ -956,6 +1154,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
             </div>
 
+            <.serials_loading_panel :if={@serials_loading} id="manufacturer-serials-loading" />
+
             <div :if={@serial_page} class="td-card" id="serial-preview-card">
               <.td_card_header
                 title={"Serials in #{@selected_batch.batch_no}"}
@@ -1095,6 +1295,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
   defp created_at(_value), do: nil
 
+  attr :id, :string, required: true
+
+  defp serials_loading_panel(assigns) do
+    ~H"""
+    <div id={@id} class="td-card td-pad">
+      <div class="td-empty-state">
+        <.td_icon name="circle-notch" class="td-empty-state-icon motion-safe:animate-spin" />
+        <p class="td-empty-state-title">Loading serials from GS1…</p>
+        <p class="td-empty-state-text">
+          Batches and shippers are ready. The serial list will fill in when GS1 returns it.
+        </p>
+      </div>
+    </div>
+    """
+  end
+
   attr :serial, :map, required: true
   attr :product, :map, required: true
   attr :batch, :map, required: true
@@ -1186,6 +1402,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           tip_align="end"
         />
         <.td_button
+          :if={@label_serial}
           id="open-print-labels"
           glyph="printer"
           label="Print serial labels"
@@ -1232,6 +1449,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       <span>{error_message(@serials_error)}</span>
       <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
     </div>
+
+    <.serials_loading_panel :if={@serials_loading} id="view-serials-loading" />
 
     <div
       :if={@serial_page && @serial_page.total_entries == 0}

@@ -35,6 +35,10 @@ defmodule ThamaniDawa.Organizations.Organization do
       values: [:automatic, :manual],
       default: :automatic
 
+    field :manufacturer_epcis_mode, Ecto.Enum,
+      values: [:automatic, :manual],
+      default: :manual
+
     field :epcis_paused, :map, default: %{}
 
     field :epcis_distributor_api_key, ThamaniDawa.Encrypted.Binary
@@ -142,6 +146,13 @@ defmodule ThamaniDawa.Organizations.Organization do
     organization
     |> cast(attrs, [:epcis_submission_mode])
     |> validate_required([:epcis_submission_mode])
+  end
+
+  @doc "Changeset for whether manufacturer EPCIS events go out per step or at batch completion."
+  def manufacturer_epcis_mode_changeset(organization, attrs) do
+    organization
+    |> cast(attrs, [:manufacturer_epcis_mode])
+    |> validate_required([:manufacturer_epcis_mode])
   end
 
   @doc """

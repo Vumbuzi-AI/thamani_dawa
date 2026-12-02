@@ -31,6 +31,7 @@ defmodule ThamaniDawaWeb.GlnField do
       |> assign_new(:label, fn -> "GLN" end)
       |> assign_new(:hint, fn -> nil end)
       |> assign_new(:required, fn -> false end)
+      |> assign_new(:optional, fn -> false end)
       |> assign_new(:scope, fn -> :all end)
       |> assign_new(:exclude_gln, fn -> nil end)
       |> assign_new(:notify, fn -> nil end)
@@ -240,7 +241,9 @@ defmodule ThamaniDawaWeb.GlnField do
     ~H"""
     <div id={@id} class="td-gln-field" data-state={@state}>
       <label for={"#{@id}-input"} class="td-gln-lb">
-        {@label}<span :if={@required} aria-hidden="true" class="td-req">*</span>
+        {@label}<span :if={@required} aria-hidden="true" class="td-req">*</span><ThamaniDawaWeb.TDComponents.td_optional_tag :if={
+          @optional
+        } />
       </label>
       <input
         type="hidden"

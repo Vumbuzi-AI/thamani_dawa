@@ -848,7 +848,7 @@ defmodule ThamaniDawaWeb.Layouts do
     labeled_ops =
       case ops_groups do
         [{:distributor, _items}] ->
-          distributor_item_groups()
+          filter_nav_groups(distributor_item_groups(), scope)
 
         [{:manufacturer, _items}] ->
           manufacturer_item_groups()
@@ -882,9 +882,6 @@ defmodule ThamaniDawaWeb.Layouts do
     cond do
       not Scope.admin?(scope) ->
         []
-
-      Enum.any?(ops_groups, &match?({:distributor, _}, &1)) ->
-        [{"Account", [{"Org settings", "gear", ~p"/distributor/settings"}]}]
 
       Enum.any?(ops_groups, &match?({:manufacturer, _}, &1)) ->
         []
@@ -996,26 +993,26 @@ defmodule ThamaniDawaWeb.Layouts do
     Enum.flat_map(distributor_item_groups(), fn {_label, items} -> items end)
   end
 
-  # NAV-1: Doop group labels, order and Phosphor icons. Access rules stay
-  # with master: Reference data and Account (billing, settings, sites,
-  # mobile users) are still only layered on in the unsited admin context.
   defp distributor_item_groups do
     [
-      {"Distributor", distributor_ops_items()}
-    ]
-  end
-
-  defp distributor_ops_items do
-    [
-      {"Dashboard", "squares-four", ~p"/distributor"},
-      {"Orders", "clipboard-text", ~p"/distributor/orders"},
-      {"Shipments", "truck", ~p"/distributor/shipments"},
-      {"Receiving", "download-simple", ~p"/distributor/receiving"},
-      {"Supplier returns", "arrow-u-up-left", ~p"/distributor/returns"},
-      {"Customer returns", "arrow-u-down-left", ~p"/distributor/customer-returns"},
-      {"Stock", "package", ~p"/distributor/stock"},
-      {"Products", "cube", ~p"/distributor/products"},
-      {"Customers", "address-book", ~p"/distributor/customers"}
+      {"Distributor", [{"Dashboard", "squares-four", ~p"/distributor"}]},
+      {"Operations",
+       [
+         {"Receive", "download-simple", ~p"/distributor/receiving"},
+         {"Shipments", "truck", ~p"/distributor/shipments"},
+         {"Returns", "arrow-u-up-left", ~p"/distributor/returns"}
+       ]},
+      {"Stock",
+       [
+         {"Inventory", "stack-simple", ~p"/distributor/inventory"},
+         {"Products", "package", ~p"/distributor/products"}
+       ]},
+      {"Team", [{"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}]},
+      {"Account",
+       [
+         {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
+         {"Org settings", "gear", ~p"/distributor/settings"}
+       ]}
     ]
   end
 
@@ -1023,18 +1020,20 @@ defmodule ThamaniDawaWeb.Layouts do
     Enum.flat_map(manufacturer_item_groups(), fn {_label, items} -> items end)
   end
 
-  # NAV-2: two groups on every manufacturer page, Phosphor icons throughout.
   defp manufacturer_item_groups do
     [
-      {"Manufacturer",
+      {"Manufacturer", [{"Dashboard", "squares-four", ~p"/manufacturer"}]},
+      {"Operations",
        [
-         {"Dashboard", "squares-four", ~p"/manufacturer"},
-         {"Products", "package", ~p"/manufacturer/products"},
-         {"Inventory", "cube", ~p"/manufacturer/inventory"},
          {"Aggregation", "squares-plus", ~p"/manufacturer/aggregations"},
-         {"Shipments", "truck", ~p"/manufacturer/shipments"},
-         {"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}
+         {"Shipments", "truck", ~p"/manufacturer/shipments"}
        ]},
+      {"Stock",
+       [
+         {"Inventory", "stack-simple", ~p"/manufacturer/inventory"},
+         {"Products", "package", ~p"/manufacturer/products"}
+       ]},
+      {"Team", [{"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}]},
       {"Account",
        [
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
@@ -1103,7 +1102,6 @@ defmodule ThamaniDawaWeb.Layouts do
   defp nav_capability("/org/epcis"), do: :integrations_view
   defp nav_capability("/org/settings"), do: :integrations_manage
   defp nav_capability("/distributor/mobile-users"), do: :org_team_manage
-  defp nav_capability("/distributor/billing"), do: :dist_billing
   defp nav_capability("/distributor/epcis"), do: :integrations_view
   defp nav_capability("/distributor/settings"), do: :integrations_manage
   defp nav_capability("/manufacturer/mobile-users"), do: :org_team_manage
@@ -1124,26 +1122,7 @@ defmodule ThamaniDawaWeb.Layouts do
     ]
   end
 
-  defp distributor_admin_groups do
-    [
-      {"People",
-       [
-         {"Team", "hero-user-group", ~p"/org/team"},
-         {"Roles", "hero-shield-check", ~p"/org/roles"},
-         {"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}
-       ]},
-      {"Reference data",
-       [
-         {"Sites", "buildings", ~p"/org/sites"}
-       ]},
-      {"Account",
-       [
-         {"API keys", "key", ~p"/distributor/api-keys"},
-         {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
-         {"Org settings", "gear", ~p"/distributor/settings"}
-       ]}
-    ]
-  end
+  defp distributor_admin_groups, do: manufacturer_admin_groups()
 
   # One GS1 balance per organization, so it sits here and in no site menu.
   defp balance_items(scope) do
@@ -1186,7 +1165,7 @@ defmodule ThamaniDawaWeb.Layouts do
     |> maybe_badge(paths, ~p"/org/requisitions", fn ->
       ThamaniDawa.Requisitions.count_pending(scope.organization_id)
     end)
-    |> maybe_badge(paths, ~p"/distributor/orders", fn ->
+    |> maybe_badge(paths, ~p"/distributor/shipments", fn ->
       Map.get(ThamaniDawa.Distributor.status_counts(scope.organization_id), "submitted", 0)
     end)
     |> maybe_badge(paths, ~p"/distributor/receiving", fn ->

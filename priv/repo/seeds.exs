@@ -1804,6 +1804,32 @@ unless Repo.exists?(
     )
 end
 
+supplier_return_receipt =
+  Repo.one(
+    from r in GoodsReceipts.GoodsReceipt,
+      where:
+        r.organization_id == ^organization_id and r.is_return == false and
+          not is_nil(r.origin_gln),
+      order_by: [asc: r.id],
+      limit: 1
+  )
+
+if supplier_return_receipt &&
+     not Repo.exists?(
+       from s in Shipment,
+         where: s.organization_id == ^organization_id and s.order_number == "RMA-DEMO-001"
+     ) do
+  {:ok, _supplier_return} =
+    primary_distributor
+    |> ThamaniDawa.Authorization.scope_for_user()
+    |> Distributor.create_supplier_return(organization_id, primary_distributor, %{
+      "site_id" => warehouse_site.id,
+      "goods_receipt_id" => supplier_return_receipt.id,
+      "reason" => "near_expiry",
+      "order_number" => "RMA-DEMO-001"
+    })
+end
+
 # Receiving realism: the SSCC-prefill step at receiving behaves
 # differently depending on what's inside the case, and real deliveries
 # rarely arrive exactly as manifested. All three scenarios below are

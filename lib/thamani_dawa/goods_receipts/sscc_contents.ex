@@ -5,8 +5,11 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
   SSCCs packed on this platform (a manufacturer's pallet or shipper, or a
   distributor's own approved shipper) are read from the local tables, which
   keep the full pallet → shippers → serials tree. Any other SSCC is read
-  from GS1 Kenya's `get_sscc_contents`, which today returns product → batch
-  → serials with no shipper level, so it resolves to one unit holding lines.
+  from GS1 Kenya. A pallet the caller owns at GS1 is read with
+  `get_pallet_shippers`, then `get_sscc_contents` for each shipper, giving the
+  pallet → shippers → serials tree. Anything else falls back to
+  `get_sscc_contents` alone, which has no shipper level, so it resolves to one
+  unit holding lines.
 
   The result is a map:
 
@@ -142,11 +145,14 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
   defp manufactured_name(organization_id, gtin) do
     Repo.one(
       from p in ManufacturedProduct,
-        where: p.organization_id == ^organization_id and p.gtin == ^gtin,
+        where: p.organization_id == ^organization_id and p.gtin in ^gtin_forms(gtin),
         select: p.name,
         limit: 1
     )
   end
+
+  defp gtin_forms("0" <> short = gtin), do: [gtin, short]
+  defp gtin_forms(gtin), do: [gtin]
 
   defp distributor_shipper(sscc) do
     query =
@@ -200,6 +206,34 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
   end
 
   defp gs1_contents(sscc, opts) do
+    case gs1_pallet(sscc, opts) do
+      nil -> gs1_unit(sscc, opts)
+      contents -> {:ok, contents}
+    end
+  end
+
+  defp gs1_pallet(sscc, opts) do
+    with {:ok, %{"shipper_ssccs" => [_ | _] = shipper_ssccs}} <-
+           MemberApi.pallet_shippers(sscc, opts),
+         cases when cases != [] <- gs1_cases(shipper_ssccs, opts) do
+      %{sscc: sscc, kind: :pallet, source: :gs1, origin: nil, cases: cases, lines: []}
+    else
+      _ -> nil
+    end
+  end
+
+  defp gs1_cases(shipper_ssccs, opts) do
+    shipper_ssccs
+    |> Enum.map(fn shipper_sscc ->
+      case MemberApi.sscc_contents(shipper_sscc, opts) do
+        {:ok, body} -> %{sscc: shipper_sscc, lines: gs1_lines(body)}
+        _ -> %{sscc: shipper_sscc, lines: []}
+      end
+    end)
+    |> Enum.reject(&(&1.lines == []))
+  end
+
+  defp gs1_unit(sscc, opts) do
     case MemberApi.sscc_contents(sscc, opts) do
       {:ok, body} ->
         case gs1_lines(body) do

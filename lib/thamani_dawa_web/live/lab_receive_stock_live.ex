@@ -103,7 +103,10 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
   end
 
   def handle_event("search_pending_batches", %{"search" => search}, socket) do
-    {:noreply, socket |> assign(:pending_batch_search, search) |> reload_pending_batches(socket.assigns.current_scope)}
+    {:noreply,
+     socket
+     |> assign(:pending_batch_search, search)
+     |> reload_pending_batches(socket.assigns.current_scope)}
   end
 
   def handle_event("view_batch", %{"id" => id}, socket) do
@@ -241,9 +244,17 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
       supplier = assigns.suppliers_by_id[batch.supplier_id]
 
       query == "" or
-        Enum.any?([batch.batch_no, product && product.generic_name, product && product.brand_name, supplier && supplier.name], fn value ->
-          value |> to_string() |> String.downcase() |> String.contains?(query)
-        end)
+        Enum.any?(
+          [
+            batch.batch_no,
+            product && product.generic_name,
+            product && product.brand_name,
+            supplier && supplier.name
+          ],
+          fn value ->
+            value |> to_string() |> String.downcase() |> String.contains?(query)
+          end
+        )
     end)
   end
 

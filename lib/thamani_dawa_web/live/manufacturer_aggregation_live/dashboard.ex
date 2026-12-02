@@ -3,6 +3,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
 
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Operations
+  alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Manufacturing.PalletPacking
   alias ThamaniDawa.Manufacturing.PalletSite
 
   def mount(_params, _session, socket) do
@@ -19,7 +21,56 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
      |> assign(:tab, "shippers")
      |> assign(:pallets, Manufacturing.list_pallets(organization_id))
      |> assign(:batches, active_batches)
-     |> assign(:packed_batch_count, length(packed_batches))}
+     |> assign(:packed_batch_count, length(packed_batches))
+     |> assign(:picker_open?, false)
+     |> assign(:picker_query, "")
+     |> assign_drafts()}
+  end
+
+  def handle_event("open_batch_picker", _params, socket),
+    do: {:noreply, assign(socket, picker_open?: true, picker_query: "")}
+
+  def handle_event("close_batch_picker", _params, socket),
+    do: {:noreply, assign(socket, :picker_open?, false)}
+
+  def handle_event("search_batches", %{"q" => query}, socket),
+    do: {:noreply, assign(socket, :picker_query, query)}
+
+  def handle_event("discard_draft", %{"id" => id}, socket) do
+    scope = socket.assigns.current_scope
+
+    with :ok <- Authorization.authorize(scope, :mfg_aggregate_pallet),
+         :ok <- PalletPacking.discard_draft(scope.organization_id, id, {:user, scope.user}) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Unfinished pallet discarded. Its shippers are free to use again.")
+       |> assign_drafts()}
+    else
+      _error -> {:noreply, put_flash(socket, :error, "That pallet draft could not be discarded.")}
+    end
+  end
+
+  defp assign_drafts(socket) do
+    scope = socket.assigns.current_scope
+
+    drafts =
+      if socket.assigns.pallet_site,
+        do: PalletPacking.list_drafts(scope.organization_id, {:user, scope.user}),
+        else: []
+
+    assign(socket, :drafts, drafts)
+  end
+
+  defp picker_batches(batches, query) do
+    query = query |> to_string() |> String.trim() |> String.downcase()
+
+    batches
+    |> Enum.reject(&(batch_progress(&1) == :packed))
+    |> Enum.filter(fn row ->
+      query == "" or
+        String.contains?(String.downcase(row.batch.batch_no || ""), query) or
+        String.contains?(String.downcase(row.product.name || ""), query)
+    end)
   end
 
   def handle_params(params, _url, socket) do
@@ -84,10 +135,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
             />
             <div id="start-aggregation-options" class="td-popover td-start-menu hidden" role="menu">
               <p class="td-popover-label">Choose an operation</p>
-
-              <.link
+              <button
                 id="start-shipper-aggregation"
-                navigate={~p"/manufacturer/inventory?tab=batches"}
+                type="button"
+                phx-click={JS.hide(to: "#start-aggregation-options") |> JS.push("open_batch_picker")}
                 class="td-menu-item td-menu-item-rich"
                 role="menuitem"
               >
@@ -96,8 +147,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
                   <strong>Prepare shipper aggregation</strong>
                   <span class="td-note">Choose a serialized batch and prepare it for packing.</span>
                 </span>
-              </.link>
-
+              </button>
               <.link
                 :if={@pallet_site}
                 id="start-pallet-aggregation"
@@ -127,7 +177,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
         <.td_tab
           id="aggregation-pallets-tab"
           label="Pallets"
-          count={length(@pallets)}
+          count={length(@pallets) + length(@drafts)}
           active={@tab == "pallets"}
           patch={list_path("pallets", @search)}
         />
@@ -217,7 +267,50 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
         </section>
       </div>
 
-      <div :if={@tab == "pallets"} id="aggregation-pallets-panel" class="pt-4">
+      <div :if={@tab == "pallets"} id="aggregation-pallets-panel" class="space-y-4 pt-4">
+        <section :if={@drafts != []} id="aggregation-pallet-drafts" class="td-card">
+          <.td_card_header
+            title="Unfinished pallets"
+            subtitle="Pallets you started but haven't saved. Resume one to keep adding shippers."
+          />
+          <div class="td-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>Destination</th>
+                  <th class="td-num">Shippers</th>
+                  <th>Last changed</th>
+                  <th>Status</th>
+                  <th class="td-num"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={draft <- @drafts} id={"aggregation-draft-#{draft.id}"}>
+                  <td>{draft.to_name || draft.to_gln || "Not chosen yet"}</td>
+                  <td class="td-num">{draft.shipper_count}</td>
+                  <td>{ThamaniDawaWeb.TimeFormat.datetime(draft.updated_at)}</td>
+                  <td><.td_badge tone="warning" label="Draft" /></td>
+                  <td class="td-row-actions">
+                    <.td_button
+                      id={"resume-draft-#{draft.id}"}
+                      variant="primary"
+                      label="Resume"
+                      navigate={~p"/manufacturer/aggregations/pallets/drafts/#{draft.id}"}
+                    />
+                    <.td_button
+                      id={"discard-draft-#{draft.id}"}
+                      label="Discard"
+                      phx-click="discard_draft"
+                      phx-value-id={draft.id}
+                      data-confirm="Discard this unfinished pallet? Its shippers will be released."
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <section id="aggregation-pallets" class="td-card">
           <.td_card_header
             title="Pallet SSCCs"
@@ -298,6 +391,53 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
           </div>
         </section>
       </div>
+      <.td_modal
+        :if={@picker_open?}
+        id="batch-picker-modal"
+        show
+        title="Prepare shipper aggregation"
+        subtitle="Choose a batch that is ready to pack or still being packed."
+        on_cancel={JS.push("close_batch_picker")}
+      >
+        <:body>
+          <form id="batch-picker-search" phx-change="search_batches" phx-submit="search_batches">
+            <.td_search
+              id="batch-picker-search-input"
+              name="q"
+              placeholder="Search batch number or product"
+              value={@picker_query}
+              phx-debounce="150"
+              autocomplete="off"
+            />
+          </form>
+          <ul id="batch-picker-list" class="td-picker-list">
+            <li
+              :for={row <- picker_batches(@batches, @picker_query)}
+              id={"batch-picker-#{row.batch.id}"}
+            >
+              <.link
+                navigate={
+                  ~p"/manufacturer/aggregations/batches/#{row.batch.id}/prepare?#{%{return_to: ~p"/manufacturer/aggregations?tab=shippers"}}"
+                }
+                class="td-picker-item"
+              >
+                <span>
+                  <b class="td-mono">{row.batch.batch_no}</b>
+                  <span class="td-note">{row.product.name}</span>
+                </span>
+                <.td_badge tone={batch_tone(row)} label={batch_status(row)} />
+              </.link>
+            </li>
+          </ul>
+          <p
+            :if={picker_batches(@batches, @picker_query) == []}
+            id="batch-picker-empty"
+            class="td-note"
+          >
+            No batches match. Batches appear here once their serials are generated.
+          </p>
+        </:body>
+      </.td_modal>
     </Layouts.manufacturer_shell>
     """
   end

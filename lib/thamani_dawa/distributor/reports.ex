@@ -229,6 +229,7 @@ defmodule ThamaniDawa.Distributor.Reports do
             join: s in assoc(sh, :shipment),
             as: :shipment,
             where: sh.organization_id == ^organization_id and not is_nil(sh.sscc),
+            where: sh.kind in ["new_shipper", "new_pallet"],
             where: ^site_filter(site_id)
           ),
           :count,

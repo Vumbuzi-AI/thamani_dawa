@@ -344,7 +344,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
             patch={~p"/org/mobile-users/new"}
           />
         </:actions>
-        
+
         <:filters>
           <.td_table_search
             id="org-mobile-user-table-search"
@@ -352,7 +352,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
             placeholder="Search name or username"
           />
         </:filters>
-        
+
         <%= cond do %>
           <% is_nil(@api_key) -> %>
             <div id="mobile-users-unconfigured">
@@ -393,7 +393,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                 {@load_error} Showing users added in this session.
               </p>
             <% end %>
-            
+
             <.table
               id="mobile-users"
               rows={@visible_users}
@@ -401,22 +401,22 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
             >
               <:col :let={user} label="Name">
                 <div class="font-medium">{user["name"]}</div>
-                
+
                 <div class="text-xs text-[var(--thamani-pewter)]">@{user["username"]}</div>
               </:col>
-              
+
               <:col :let={user} label="Email">{user["email"]}</:col>
-              
+
               <:col :let={user} label="Role">
                 <.td_badge tone="info" label={role_label(user)} />
               </:col>
-              
+
               <:col :let={user} label="Access">{scope_label(user)}</:col>
-              
+
               <:col :let={user} label="Status">
                 <.td_badge tone={status_tone(user)} label={status_label(user)} />
               </:col>
-              
+
               <:action :let={user}>
                 <.link
                   id={"edit-mobile-user-#{user["id"]}"}
@@ -425,7 +425,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                   Edit
                 </.link>
               </:action>
-              
+
               <:action :let={user}>
                 <.link
                   id={"resend-pin-#{user["id"]}"}
@@ -435,7 +435,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                   {resend_label(user)}
                 </.link>
               </:action>
-              
+
               <:action :let={user}>
                 <%= if user["active"] do %>
                   <.link
@@ -455,7 +455,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                   </.link>
                 <% end %>
               </:action>
-              
+
               <:empty_state>
                 <.td_empty
                   icon="user"
@@ -475,7 +475,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
             </.table>
         <% end %>
       </.td_list_page>
-      
+
       <.td_overlay_form
         :if={@form}
         id="mobile-user-modal"
@@ -511,7 +511,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
           <% end %>
         </.form>
       </.td_overlay_form>
-      
+
       <.td_confirm
         :if={@resend_user}
         id="resend-pin-modal"

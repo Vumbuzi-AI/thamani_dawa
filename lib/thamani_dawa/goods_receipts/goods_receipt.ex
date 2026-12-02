@@ -14,6 +14,8 @@ defmodule ThamaniDawa.GoodsReceipts.GoodsReceipt do
     field :origin_company, :string
     field :origin_address, :string
     field :origin_po_box, :string
+    field :sscc, :string
+    field :sscc_kind, Ecto.Enum, values: [:case, :pallet]
     field :is_return, :boolean, default: false
     field :needs_review, :boolean, default: false
     field :reviewed_at, :utc_datetime

@@ -11,6 +11,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.EpcisReporting
   alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(_params, _session, socket) do
@@ -28,12 +29,19 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
      |> assign(:inspecting_event, nil)
      |> assign(:inspection_tab, :request)
      |> assign(:search_query, "")
+     |> assign(:selected_status, "all")
      |> assign(:confirm_action, nil)
      |> stream_configure(:batches, dom_id: fn batch -> "epcis-batch-#{batch.id}" end)
      |> reload()}
   end
 
   def handle_event("refresh", _params, socket), do: {:noreply, reload(socket)}
+
+  def handle_event("filter_status", %{"status" => status}, socket) do
+    if EpcisReporting.status_group?(status),
+      do: {:noreply, socket |> assign(:selected_status, status) |> reload()},
+      else: {:noreply, socket}
+  end
 
   def handle_event("search", %{"search" => query}, socket) do
     {:noreply, socket |> assign(:search_query, query) |> reload()}
@@ -153,7 +161,13 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       |> Manufacturing.list_batches_for_epcis(batch_ids)
       |> filter_batches_by_search(socket.assigns.search_query)
       |> Enum.map(fn row ->
-        batch_events = Map.get(events_by_batch, row.id, [])
+        all_events = Map.get(events_by_batch, row.id, [])
+
+        batch_events =
+          Enum.filter(
+            all_events,
+            &EpcisReporting.in_status_group?(&1.status, socket.assigns.selected_status)
+          )
 
         %{
           id: row.id,
@@ -161,9 +175,10 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
           product_name: row.product_name,
           gtin: row.gtin,
           events: batch_events,
-          pending_count: Enum.count(batch_events, &(&1.status == "pending"))
+          pending_count: Enum.count(all_events, &(&1.status == "pending"))
         }
       end)
+      |> Enum.reject(&(&1.events == []))
 
     socket
     |> assign(:organization, organization)
@@ -204,11 +219,12 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     counts = Outbox.count_by_status(organization_id, tier: "manufacturer")
 
     counts
-    |> Map.take(["pending", "accepted", "warning", "rejected", "dead"])
+    |> Map.take(["pending", "blocked", "accepted", "warning", "rejected", "dead"])
     |> then(
       &Map.merge(
         %{
           "pending" => 0,
+          "blocked" => 0,
           "accepted" => 0,
           "warning" => 0,
           "rejected" => 0,
@@ -229,6 +245,8 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       <.manufacturer_epcis_body
         empty_copy="Generate serials or complete a batch and its events will appear here."
         status_counts={@status_counts}
+        selected_status={@selected_status}
+        automatic?={@organization.manufacturer_epcis_mode == :automatic}
         submission_enabled?={@submission_enabled?}
         paused_tiers={@paused_tiers}
         paused?={@paused?}
@@ -258,6 +276,8 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       <.manufacturer_epcis_body
         empty_copy="Generate serials or complete a batch and their events will appear here."
         status_counts={@status_counts}
+        selected_status={@selected_status}
+        automatic?={@organization.manufacturer_epcis_mode == :automatic}
         submission_enabled?={@submission_enabled?}
         paused_tiers={@paused_tiers}
         paused?={@paused?}

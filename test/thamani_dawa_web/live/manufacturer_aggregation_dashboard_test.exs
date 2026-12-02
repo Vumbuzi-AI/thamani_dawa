@@ -6,13 +6,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
 
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.GenerationOperation
+  alias ThamaniDawa.Manufacturing.PalletPacking
   alias ThamaniDawa.Repo
 
   setup %{conn: conn} do
     organization = manufacturer_organization_fixture()
     site = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: site.id})
-    %{conn: log_in_user(conn, user), organization: organization, site: site}
+    %{conn: log_in_user(conn, user), organization: organization, site: site, user: user}
   end
 
   test "separates shipper and pallet aggregation workflows", %{
@@ -201,5 +202,70 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
 
     refute has_element?(view, "#aggregation-active-batches-table")
     refute has_element?(view, "#aggregation-batch-#{batch.id}")
+  end
+
+  test "unfinished pallets are listed and each can be resumed or discarded", %{
+    conn: conn,
+    organization: organization,
+    user: user
+  } do
+    {:ok, :created, first} = PalletPacking.start_pallet(organization.id, {:user, user})
+    {:ok, :created, second} = PalletPacking.start_pallet(organization.id, {:user, user})
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations?tab=pallets")
+
+    assert has_element?(view, "#aggregation-pallet-drafts")
+    assert has_element?(view, "#aggregation-draft-#{first.id}")
+    assert has_element?(view, "#aggregation-draft-#{second.id}")
+
+    assert has_element?(
+             view,
+             "#resume-draft-#{first.id}[href='/manufacturer/aggregations/pallets/drafts/#{first.id}']"
+           )
+
+    view |> element("#discard-draft-#{second.id}") |> render_click()
+
+    refute has_element?(view, "#aggregation-draft-#{second.id}")
+    assert has_element?(view, "#aggregation-draft-#{first.id}")
+  end
+
+  test "prepare shipper aggregation opens a batch picker", %{
+    conn: conn,
+    organization: organization
+  } do
+    product = manufacturer_product_fixture(organization.id, %{name: "Picker Tabs"})
+
+    batch =
+      manufacturer_batch_fixture(organization.id, product.id, %{
+        status: "prepared",
+        shipper_preparation_method: "during_packing",
+        pack_quantity: 4,
+        packs_per_shipper: 2
+      })
+
+    %GenerationOperation{
+      organization_id: organization.id,
+      manufacturer_product_id: product.id,
+      manufacturer_batch_id: batch.id
+    }
+    |> GenerationOperation.changeset(%{
+      operation_key: Ecto.UUID.generate(),
+      serial_quantity: 4,
+      status: "completed",
+      serial_allocation_status: "completed",
+      sscc_allocation_status: "not_required"
+    })
+    |> Repo.insert!()
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations")
+
+    view |> element("#start-shipper-aggregation") |> render_click()
+
+    assert has_element?(view, "#batch-picker-modal")
+    assert has_element?(view, "#batch-picker-#{batch.id}", "Picker Tabs")
+
+    view |> element("#batch-picker-search") |> render_change(%{"q" => "no-such-batch"})
+    refute has_element?(view, "#batch-picker-#{batch.id}")
+    assert has_element?(view, "#batch-picker-empty")
   end
 end

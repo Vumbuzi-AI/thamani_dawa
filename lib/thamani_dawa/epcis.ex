@@ -789,6 +789,41 @@ defmodule ThamaniDawa.Epcis do
     end
   end
 
+  @doc """
+  Records the decommissioning of serials declared unused after they were
+  already commissioned. Waits on the batch's commissioning like damage does.
+  """
+  def record_manufacturer_unused(
+        organization_id,
+        product,
+        %ManufacturerBatch{} = batch,
+        %ManufacturerSerialDeclaration{} = declaration,
+        serials,
+        biz_location_gln \\ nil
+      )
+      when is_list(serials) do
+    with {:ok, prefix} <- org_prefix(organization_id),
+         {:ok, gln} <- required_gln(biz_location_gln || org_gln(organization_id)) do
+      args = %{
+        event_id: Ecto.UUID.generate(),
+        event_time: declaration.declared_at,
+        org_prefix: prefix,
+        biz_location_gln: gln,
+        epcs: Enum.map(serials, &%{gtin: product.gtin, serial: serial_value(&1)})
+      }
+
+      build_and_enqueue(Event.serial_decommission(args), %{
+        organization_id: organization_id,
+        event_type: "decommissioning",
+        participant_tier: @manufacturer,
+        occurred_at: declaration.declared_at,
+        source_type: "manufacturer_serial_declaration",
+        source_id: declaration.id,
+        manufacturer_batch_id: batch.id
+      })
+    end
+  end
+
   @doc "Records the verified SSCC-to-SSCC manufacturer packing event for a pallet."
   def record_manufacturer_pallet_pack(organization_id, pallet, shippers, biz_location_gln \\ nil)
       when is_list(shippers) do

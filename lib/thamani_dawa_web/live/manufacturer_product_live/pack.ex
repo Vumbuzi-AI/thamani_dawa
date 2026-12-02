@@ -915,7 +915,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Pack do
                 </div>
               </div>
               <div class="mt-4">
-                <.td_input field={@pack_form[:order_number]} label="Order number (optional)" />
+                <.td_input field={@pack_form[:order_number]} label="Order number" optional />
               </div>
               <p class="td-note">
                 Printed on the shipper label. You can ship to a different order later.

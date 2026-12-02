@@ -46,6 +46,8 @@ defmodule ThamaniDawa.Manufacturing do
   alias ThamaniDawa.Manufacturing.SsccBatch
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
+
+  require Logger
   alias ThamaniDawa.RegistryCache
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
@@ -909,10 +911,14 @@ defmodule ThamaniDawa.Manufacturing do
       ["kind", "serials", "status"]
     )
 
-    if kind == "damaged" do
-      declared_serials = Enum.map(values, &Map.fetch!(rows, &1))
+    declared_serials = Enum.map(values, &Map.fetch!(rows, &1))
 
-      record_declaration_damage(organization_id, product, batch, declaration, declared_serials)
+    case kind do
+      "damaged" ->
+        record_declaration_damage(organization_id, product, batch, declaration, declared_serials)
+
+      "unused" ->
+        record_declaration_unused(organization_id, product, batch, declaration, declared_serials)
     end
 
     declaration
@@ -958,6 +964,27 @@ defmodule ThamaniDawa.Manufacturing do
       {:ok, _event} -> :ok
       {:error, reason} -> Repo.rollback({:epcis_unbuildable, reason})
       other -> Repo.rollback({:epcis_unbuildable, other})
+    end
+  end
+
+  defp record_declaration_unused(organization_id, product, batch, declaration, declared_serials) do
+    case Enum.reject(declared_serials, &is_nil(&1.commissioned_at)) do
+      [] ->
+        :ok
+
+      commissioned ->
+        case Epcis.record_manufacturer_unused(
+               organization_id,
+               product,
+               batch,
+               declaration,
+               commissioned,
+               batch.from_gln
+             ) do
+          {:ok, _event} -> :ok
+          {:error, reason} -> Repo.rollback({:epcis_unbuildable, reason})
+          other -> Repo.rollback({:epcis_unbuildable, other})
+        end
     end
   end
 
@@ -1379,8 +1406,10 @@ defmodule ThamaniDawa.Manufacturing do
 
     sets = commissioning_sets(rows, operations, organization_id, batch)
 
-    Enum.each(sets, fn {operation, serials} ->
-      occurred_at = operation.serials_allocated_at || operation.updated_at || batch.inserted_at
+    sets
+    |> Enum.reject(fn {_operation, serials} -> serials == [] end)
+    |> Enum.each(fn {operation, serials} ->
+      occurred_at = operation.serials_allocated_at || serials_created_at(serials, batch)
 
       result =
         Epcis.record_manufacturer_commission(
@@ -1393,7 +1422,128 @@ defmodule ThamaniDawa.Manufacturing do
         )
 
       ensure_epcis_recorded!(result)
+      mark_commissioned!(serials, occurred_at)
     end)
+  end
+
+  defp serials_created_at(serials, batch) do
+    serials
+    |> Enum.map(& &1.inserted_at)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.min(DateTime, fn -> batch.inserted_at end)
+    |> DateTime.truncate(:second)
+  end
+
+  defp mark_commissioned!(serials, commissioned_at) do
+    ids = Enum.map(serials, & &1.id)
+
+    from(s in Serial, where: s.id in ^ids)
+    |> Repo.update_all(set: [commissioned_at: DateTime.truncate(commissioned_at, :second)])
+  end
+
+  @doc """
+  Commissions a batch's serials that have not been commissioned yet, for an
+  organization reporting manufacturer events as each step happens. Does
+  nothing in manual mode or once the batch is completed, where batch
+  completion commissions the rest.
+  """
+  def commission_generated_serials(organization_id, batch_id)
+      when is_integer(organization_id) and is_integer(batch_id) do
+    if Organizations.manufacturer_epcis_automatic?(organization_id) do
+      result =
+        Repo.transaction(fn ->
+          commission_generated_serials_in_transaction(organization_id, batch_id)
+        end)
+
+      unwrap_transaction(result)
+    else
+      {:ok, :manual}
+    end
+  end
+
+  @doc """
+  Commissions and sends the pending events of every batch not yet completed,
+  for an organization that has just switched to automatic reporting.
+  """
+  def release_open_batches(organization_id) when is_integer(organization_id) do
+    batch_ids =
+      Repo.all(
+        from b in Batch,
+          where: b.organization_id == ^organization_id and is_nil(b.manufacturing_completed_at),
+          select: b.id
+      )
+
+    Enum.each(batch_ids, fn batch_id ->
+      case commission_generated_serials(organization_id, batch_id) do
+        {:ok, _result} ->
+          :ok
+
+        error ->
+          Logger.warning(
+            "Automatic commissioning deferred for batch #{batch_id}: #{inspect(error)}"
+          )
+      end
+
+      SubmissionWorker.enqueue_now_for_batch(organization_id, batch_id)
+    end)
+  end
+
+  @doc "Runs automatic commissioning once a generation operation has finished; failures are left for batch completion."
+  def commission_after_generation(%GenerationOperation{} = operation) do
+    case commission_generated_serials(operation.organization_id, operation.manufacturer_batch_id) do
+      {:ok, _result} ->
+        :ok
+
+      error ->
+        Logger.warning(
+          "Automatic commissioning deferred for batch #{operation.manufacturer_batch_id}: #{inspect(error)}"
+        )
+
+        :ok
+    end
+  end
+
+  defp commission_generated_serials_in_transaction(organization_id, batch_id) do
+    batch =
+      Repo.one!(
+        from b in Batch,
+          where: b.id == ^batch_id and b.organization_id == ^organization_id,
+          lock: "FOR UPDATE"
+      )
+
+    serials =
+      Repo.all(
+        from s in Serial,
+          where:
+            s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch.id and
+              s.status != "unused" and is_nil(s.commissioned_at),
+          order_by: [asc: s.serial]
+      )
+
+    cond do
+      not is_nil(batch.manufacturing_completed_at) ->
+        :completed
+
+      serials == [] ->
+        :nothing_to_commission
+
+      true ->
+        product = Repo.get!(Product, batch.manufacturer_product_id)
+        occurred_at = serials_created_at(serials, batch)
+
+        organization_id
+        |> Epcis.record_manufacturer_commission(
+          product,
+          batch,
+          serials,
+          batch.from_gln,
+          occurred_at: occurred_at
+        )
+        |> ensure_epcis_recorded!()
+
+        mark_commissioned!(serials, occurred_at)
+        :commissioned
+    end
   end
 
   defp commissioning_sets(rows, operations, organization_id, batch) do
@@ -1412,7 +1562,7 @@ defmodule ThamaniDawa.Manufacturing do
             from s in Serial,
               where:
                 s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch.id and
-                  s.serial in ^values and s.status != "unused",
+                  s.serial in ^values and s.status != "unused" and is_nil(s.commissioned_at),
               order_by: [asc: s.serial]
           )
 
@@ -1426,7 +1576,7 @@ defmodule ThamaniDawa.Manufacturing do
       from s in Serial,
         where:
           s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id and
-            s.status != "unused",
+            s.status != "unused" and is_nil(s.commissioned_at),
         order_by: [asc: s.serial]
     )
   end

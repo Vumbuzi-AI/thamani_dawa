@@ -111,7 +111,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   end
 
   def handle_event("search_returns", %{"search" => search}, socket) do
-    {:noreply, push_patch(socket, to: list_path(socket.assigns.cr_status, search), replace: true)}
+    {:noreply, push_navigate(socket, to: list_path(socket.assigns.cr_status, search))}
   end
 
   def handle_event("validate", %{"customer_return" => attrs}, socket) do
@@ -452,12 +452,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     end
   end
 
-  defp list_path("", ""), do: ~p"/distributor/customer-returns"
-
-  defp list_path(status, search) do
-    query = Map.reject(%{status: status, search: search}, fn {_key, value} -> value == "" end)
-    ~p"/distributor/customer-returns?#{query}"
-  end
+  defp list_path(_status, _search), do: ~p"/distributor/returns?direction=customer"
 
   defp matches_return?(customer_return, query) do
     shipment = customer_return.shipment
@@ -1552,7 +1547,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               label="All"
               count={length(@returns)}
               active={@cr_status == ""}
-              patch={list_path("", @cr_search)}
+              navigate={list_path("", @cr_search)}
             />
             <.td_tab
               :for={
@@ -1567,7 +1562,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               label={label}
               count={Enum.count(@returns, &(Atom.to_string(&1.status) == status))}
               active={@cr_status == status}
-              patch={list_path(status, @cr_search)}
+              navigate={list_path(status, @cr_search)}
             />
           </nav>
 
@@ -1579,7 +1574,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               placeholder="Search return, customer, site, or order"
             />
           </div>
-           <% query = @cr_search |> String.trim() |> String.downcase()
+          <% query = @cr_search |> String.trim() |> String.downcase()
 
           shown =
             Enum.filter(@returns, fn customer_return ->

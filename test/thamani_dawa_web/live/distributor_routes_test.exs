@@ -473,6 +473,9 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       assert has_element?(view, "#receive-route")
       assert has_element?(view, "#receive-documents")
       assert has_element?(view, "#receive-confirmation", "will be added")
+      refute has_element?(view, "#receive-steps")
+      refute has_element?(view, "#receive-checks")
+      refute has_element?(view, "#change-sender")
       assert has_element?(view, "#gs1-flat-note")
       assert has_element?(view, "#receive-sscc[disabled]")
 

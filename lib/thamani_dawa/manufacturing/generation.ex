@@ -995,6 +995,7 @@ defmodule ThamaniDawa.Manufacturing.Generation do
 
     case result do
       {:ok, op} ->
+        if op.status == "completed", do: ThamaniDawa.Manufacturing.commission_after_generation(op)
         broadcast(op.manufacturer_product_id, op.id)
         {:ok, load_operation!(op.id)}
 

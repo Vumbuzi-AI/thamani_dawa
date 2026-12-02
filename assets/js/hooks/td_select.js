@@ -2,8 +2,24 @@ export const TdSelect = {
   mounted() {
     this.init()
   },
+  beforeUpdate() {
+    this.wasOpen = !this.dropdown.classList.contains("hidden")
+  },
   updated() {
-    this.syncDisplay()
+    this.input = this.el.querySelector("[data-cs-input]")
+    this.trigger = this.el.querySelector("[data-cs-trigger]")
+    this.display = this.el.querySelector("[data-cs-display]")
+    this.dropdown = this.el.querySelector("[data-cs-dropdown]")
+    this.list = this.el.querySelector("[data-cs-list]")
+    this.search = this.el.querySelector("[data-cs-search]")
+    this.chevron = this.el.querySelector("[data-cs-chevron]")
+    this.renderList("")
+
+    if (this.wasOpen) {
+      this.open()
+    } else {
+      this.syncDisplay()
+    }
   },
   destroyed() {
     document.removeEventListener("click", this.onDocClick)

@@ -156,77 +156,8 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             </:actions>
           </.td_card_header>
 
-          <div class="td-tnt-toolbar td-toolbar">
-            <.td_table_search
-              id="epcis-event-search"
-              value={@search_query}
-              placeholder="Search by action or event ID"
-              debounce="300"
-            />
-            <div id="epcis-status-filters" class="td-chip-wrap">
-              <button
-                id="status-filter-dropdown-button"
-                type="button"
-                phx-click={JS.toggle(to: "#status-filter-dropdown-menu")}
-                class="td-chip"
-                aria-haspopup="menu"
-                aria-expanded="false"
-              >
-                <.td_icon name="funnel" />
-                <span class="td-chip-value">{selected_filter_label(@selected_status)}</span>
-                <.td_icon name="caret-down" />
-              </button>
-
-              <div
-                id="status-filter-dropdown-menu"
-                class="td-popover td-filter-menu hidden"
-                role="menu"
-                aria-labelledby="status-filter-dropdown-button"
-              >
-                <.status_filter_option
-                  status="all"
-                  label="All events"
-                  count={total_events(@status_counts)}
-                  selected_status={@selected_status}
-                  icon="list"
-                />
-                <.status_filter_option
-                  status="pending"
-                  label="Pending"
-                  count={@status_counts["pending"]}
-                  selected_status={@selected_status}
-                  icon="clock"
-                />
-                <.status_filter_option
-                  status="warning"
-                  label="Warning"
-                  count={@status_counts["warning"]}
-                  selected_status={@selected_status}
-                  icon="warning"
-                />
-                <.status_filter_option
-                  status="rejected"
-                  label="Rejected"
-                  count={@status_counts["rejected"]}
-                  selected_status={@selected_status}
-                  icon="x-circle"
-                />
-                <.status_filter_option
-                  status="dead"
-                  label="Dead"
-                  count={@status_counts["dead"]}
-                  selected_status={@selected_status}
-                  icon="minus-circle"
-                />
-                <.status_filter_option
-                  status="accepted"
-                  label="Accepted"
-                  count={@status_counts["accepted"]}
-                  selected_status={@selected_status}
-                  icon="check-circle"
-                />
-              </div>
-            </div>
+          <div class="td-tnt-toolbar">
+            <.status_group_tabs status_counts={@status_counts} selected_status={@selected_status} />
           </div>
 
           <div>
@@ -286,6 +217,8 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :submission_enabled?, :boolean, required: true
   attr :paused_tiers, :list, default: []
   attr :paused?, :boolean, default: false
+  attr :selected_status, :string, default: "all"
+  attr :automatic?, :boolean, default: false
   attr :tnt_keys_missing?, :boolean, required: true
   attr :api_keys_path, :string, required: true
   attr :batches, :map, required: true
@@ -336,8 +269,14 @@ defmodule ThamaniDawaWeb.EpcisReporting do
         </p>
 
         <p id="epcis-auto-send-note" class="td-hint">
-          <.td_icon name="info" /> Events send automatically when their batch completes or when
-          they are recorded. Use <b>Send batch</b> to retry a batch's pending events.
+          <.td_icon name="info" />
+          <%= if @automatic? do %>
+            Events are sent as each step happens.
+          <% else %>
+            Events are sent when their batch is completed.
+          <% end %>
+          Use <b>Send batch</b>
+          to retry a batch's pending events.
         </p>
 
         <section class="td-card">
@@ -355,6 +294,10 @@ defmodule ThamaniDawaWeb.EpcisReporting do
               />
             </:actions>
           </.td_card_header>
+
+          <div class="td-tnt-toolbar">
+            <.status_group_tabs status_counts={@status_counts} selected_status={@selected_status} />
+          </div>
 
           <div class="td-card-body" id="epcis-batches" phx-update="stream">
             <div id="epcis-batches-empty" class="hidden only:block">
@@ -384,6 +327,51 @@ defmodule ThamaniDawaWeb.EpcisReporting do
     </section>
     """
   end
+
+  @status_groups [
+    {"all", "All"},
+    {"pending", "Pending"},
+    {"attention", "Needs attention"},
+    {"sent", "Sent"}
+  ]
+
+  @doc "Statuses each TnT tab shows."
+  def status_group_statuses("pending"), do: ["pending"]
+  def status_group_statuses("attention"), do: ["blocked", "rejected", "dead"]
+  def status_group_statuses("sent"), do: ["accepted", "warning"]
+
+  @doc "Whether an event status belongs to a TnT tab."
+  def in_status_group?(_status, "all"), do: true
+  def in_status_group?(status, group), do: status in status_group_statuses(group)
+
+  @doc "Whether a value names a TnT tab."
+  def status_group?(group), do: group in Enum.map(@status_groups, &elem(&1, 0))
+
+  attr :status_counts, :map, required: true
+  attr :selected_status, :string, required: true
+
+  defp status_group_tabs(assigns) do
+    assigns = assign(assigns, :groups, @status_groups)
+
+    ~H"""
+    <nav id="epcis-status-tabs" class="td-tabs" aria-label="Event status">
+      <.td_tab
+        :for={{group, label} <- @groups}
+        id={"epcis-status-tab-#{group}"}
+        label={label}
+        count={group_count(@status_counts, group)}
+        active={@selected_status == group}
+        phx-click="filter_status"
+        phx-value-status={group}
+      />
+    </nav>
+    """
+  end
+
+  defp group_count(counts, "all"), do: counts |> Map.values() |> Enum.sum()
+
+  defp group_count(counts, group),
+    do: group |> status_group_statuses() |> Enum.map(&Map.get(counts, &1, 0)) |> Enum.sum()
 
   attr :id, :string, required: true
   attr :group, :map, required: true
@@ -790,31 +778,6 @@ defmodule ThamaniDawaWeb.EpcisReporting do
     """
   end
 
-  attr :status, :string, required: true
-  attr :label, :string, required: true
-  attr :count, :integer, required: true
-  attr :selected_status, :string, required: true
-  attr :icon, :string, required: true
-
-  defp status_filter_option(assigns) do
-    ~H"""
-    <button
-      id={"epcis-filter-#{@status}"}
-      type="button"
-      phx-click={
-        JS.push("filter_status", value: %{status: @status})
-        |> JS.hide(to: "#status-filter-dropdown-menu")
-      }
-      role="menuitem"
-      aria-pressed={to_string(@selected_status == @status)}
-      class={["td-menu-item", @selected_status == @status && "is-active"]}
-    >
-      <.td_icon name={@icon} /> <span class="flex-1 text-left">{@label}</span>
-      <span class="td-count">{@count}</span>
-    </button>
-    """
-  end
-
   def format_eat(%DateTime{} = dt), do: ThamaniDawaWeb.TimeFormat.datetime(dt)
 
   def format_eat(%NaiveDateTime{} = dt) do
@@ -875,13 +838,13 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
   def event_gln(_), do: nil
 
-  defp business_step_label(%OutboxEvent{payload: %{"bizStep" => step}}) when is_binary(step),
+  def business_step_label(%OutboxEvent{payload: %{"bizStep" => step}}) when is_binary(step),
     do: Phoenix.Naming.humanize(step)
 
-  defp business_step_label(%OutboxEvent{event_type: type}) when is_binary(type),
+  def business_step_label(%OutboxEvent{event_type: type}) when is_binary(type),
     do: Phoenix.Naming.humanize(type)
 
-  defp business_step_label(_), do: "Event"
+  def business_step_label(_), do: "Event"
 
   defp event_type_label(%OutboxEvent{payload: %{"type" => type}}) when is_binary(type) do
     type
@@ -910,11 +873,6 @@ defmodule ThamaniDawaWeb.EpcisReporting do
     do: disp
 
   defp disposition_of(_), do: nil
-
-  defp total_events(counts), do: counts |> Map.values() |> Enum.sum()
-
-  defp selected_filter_label("all"), do: "All events"
-  defp selected_filter_label(status), do: String.capitalize(status)
 
   defp paused_tiers_label(tiers),
     do: Enum.map_join(tiers, ", ", &Phoenix.Naming.humanize/1)

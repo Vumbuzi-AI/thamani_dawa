@@ -1,6 +1,7 @@
 defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
   use ThamaniDawaWeb.ConnCase, async: true
 
+  import Ecto.Query, only: [from: 2]
   import Phoenix.LiveViewTest
   import ThamaniDawa.ManufacturerFixtures
 
@@ -103,6 +104,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     path = ~p"/manufacturer/aggregations/pallets/new"
 
     {:ok, view, _html} = live(conn, path)
+    draft_path = latest_draft_path()
     pick(view, shipper)
 
     assert has_element?(view, "#pallet-scanned-#{shipper.id}")
@@ -110,7 +112,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     assert has_element?(view, "#pallet-destination", "Warehouse")
     assert has_element?(view, "#pallet-destination", shipper.to_gln)
 
-    {:ok, remounted, _html} = live(conn, path)
+    {:ok, remounted, _html} = live(conn, draft_path)
 
     assert has_element?(remounted, "#pallet-scanned-#{shipper.id}")
     assert has_element?(remounted, "#pallet-origin", Process.get(:origin_gln))
@@ -154,7 +156,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     path = ~p"/manufacturer/aggregations/pallets/new"
 
     {:ok, view, _html} = live(conn, path)
-
+    draft_path = latest_draft_path()
     view |> form("#pallet-search-form", %{"q" => wanted_gln}) |> render_change()
     refute has_element?(view, "#pallet-destination-#{other.to_gln}")
 
@@ -165,7 +167,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     assert has_element?(view, "#pallet-pick-#{wanted.id}")
     refute has_element?(view, "#pallet-pick-#{other.id}")
 
-    {:ok, remounted, _html} = live(conn, path)
+    {:ok, remounted, _html} = live(conn, draft_path)
 
     assert has_element?(remounted, "#pallet-destination", wanted_gln)
     refute has_element?(remounted, "#pallet-pick-#{other.id}")
@@ -282,6 +284,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     })
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+    draft_path = latest_draft_path()
 
     assert has_element?(view, "#pallet-pick-#{kept.id}")
     assert has_element?(view, "#pallet-pick-#{other_dest.id}")
@@ -293,7 +296,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     refute has_element?(view, "#pallet-pick-#{other_dest.id}")
 
     {:ok, empty_seed, _html} =
-      live(conn, ~p"/manufacturer/aggregations/pallets/new?#{[sscc: empty.id]}")
+      live(conn, "#{draft_path}?#{URI.encode_query(sscc: empty.id)}")
 
     assert has_element?(
              empty_seed,
@@ -302,7 +305,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
            )
 
     {:ok, dest_seed, _html} =
-      live(conn, ~p"/manufacturer/aggregations/pallets/new?#{[sscc: other_dest.id]}")
+      live(conn, "#{draft_path}?#{URI.encode_query(sscc: other_dest.id)}")
 
     assert has_element?(
              dest_seed,
@@ -311,7 +314,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
            )
 
     {:ok, shipped_seed, _html} =
-      live(conn, ~p"/manufacturer/aggregations/pallets/new?#{[sscc: shipped.id]}")
+      live(conn, "#{draft_path}?#{URI.encode_query(sscc: shipped.id)}")
 
     assert has_element?(
              shipped_seed,
@@ -420,5 +423,17 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
     assert has_element?(view, "#pallet-pick-#{oldest.id}")
     refute has_element?(view, "#pallet-pagination")
+  end
+
+  defp latest_draft_path do
+    box =
+      ThamaniDawa.Repo.one!(
+        from b in ThamaniDawa.Manufacturing.PalletBox,
+          where: b.status == "draft",
+          order_by: [desc: b.inserted_at, desc: b.id],
+          limit: 1
+      )
+
+    ~p"/manufacturer/aggregations/pallets/drafts/#{box.id}"
   end
 end

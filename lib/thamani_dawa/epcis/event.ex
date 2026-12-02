@@ -279,6 +279,30 @@ defmodule ThamaniDawa.Epcis.Event do
   end
 
   @doc """
+  Manufacturer decommissioning of commissioned serials that will never be
+  used — ObjectEvent DELETE/`decommissioning`/`inactive` over SGTINs.
+  """
+  def serial_decommission(args) do
+    with {:ok, biz_location} <- sgln(args, :biz_location_gln),
+         {:ok, epcs} <- sgtin_urns(args, :epcs, :epc),
+         :ok <- require_content(epcs, []) do
+      {:ok,
+       %{
+         "type" => "ObjectEvent",
+         "eventID" => event_id(args),
+         "eventTime" => event_time(args),
+         "eventTimeZoneOffset" => @time_zone_offset,
+         "epcList" => epcs,
+         "action" => "DELETE",
+         "bizStep" => "decommissioning",
+         "disposition" => "inactive",
+         "readPoint" => %{"id" => biz_location},
+         "bizLocation" => %{"id" => biz_location}
+       }}
+    end
+  end
+
+  @doc """
   Manufacturer damage declaration — ObjectEvent OBSERVE/`inspecting`/
   `damaged` for serials that were labelled but will not be packed. The
   declared serials were commissioned, so they stay in the `epcList`.

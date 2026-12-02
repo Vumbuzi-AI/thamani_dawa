@@ -334,7 +334,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
       current_path={~p"/distributor/products"}
     >
       <.td_list_page
-        title="Inventory"
+        title="Products"
         subtitle={
           if @view == "products",
             do: "The products this warehouse distributes, and how much of each is on hand.",

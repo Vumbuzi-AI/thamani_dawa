@@ -138,9 +138,12 @@ defmodule ThamaniDawaWeb.StockTakeLive.Index do
     stock_takes =
       Enum.filter(stock_takes, fn take ->
         query == "" or
-          Enum.any?([take.id, take.notes, site_name(socket.assigns.sites_by_id, take.site_id)], fn value ->
-            value |> to_string() |> String.downcase() |> String.contains?(query)
-          end)
+          Enum.any?(
+            [take.id, take.notes, site_name(socket.assigns.sites_by_id, take.site_id)],
+            fn value ->
+              value |> to_string() |> String.downcase() |> String.contains?(query)
+            end
+          )
       end)
 
     stream(socket, :stock_takes, stock_takes, reset: true)

@@ -98,6 +98,38 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
       assert [%{batch_no: "LOT-G", serials: ["S1", "S2"]}] = contents.lines
     end
 
+    test "reads a GS1 pallet's shippers, then each shipper's serials" do
+      pallet = sscc()
+      [first, second] = [sscc(), sscc()]
+      gtin = BatchesFixtures.unique_gtin()
+
+      products = fn serial ->
+        [
+          %{
+            "gtin" => gtin,
+            "name" => "Amoxil",
+            "batches" => [
+              %{
+                "batch" => "LOT-P",
+                "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 400)),
+                "serials" => [%{"serial" => serial}]
+              }
+            ]
+          }
+        ]
+      end
+
+      MemberApiStub.put_pallet(pallet, [first, second])
+      MemberApiStub.put_contents(first, products.("P1"))
+      MemberApiStub.put_contents(second, products.("P2"))
+
+      assert {:ok, contents} = SsccContents.resolve(pallet)
+      assert contents.kind == :pallet
+      assert contents.source == :gs1
+      assert Enum.map(contents.cases, & &1.sscc) == [first, second]
+      assert SsccContents.unit_count(contents) == 2
+    end
+
     test "reports unknown and malformed SSCCs" do
       assert {:error, :not_found} = SsccContents.resolve(sscc())
       assert {:error, :invalid} = SsccContents.resolve("123")

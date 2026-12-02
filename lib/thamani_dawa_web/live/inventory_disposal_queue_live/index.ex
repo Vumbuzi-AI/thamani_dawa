@@ -48,9 +48,16 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
       |> InventoryDisposals.filter_by_tab(filters["status"])
       |> Enum.filter(fn disposal ->
         query == "" or
-          Enum.any?([disposal.id, disposal.notes, site_name(socket.assigns.sites_by_id, disposal.site_id)], fn value ->
-            value |> to_string() |> String.downcase() |> String.contains?(query)
-          end)
+          Enum.any?(
+            [
+              disposal.id,
+              disposal.notes,
+              site_name(socket.assigns.sites_by_id, disposal.site_id)
+            ],
+            fn value ->
+              value |> to_string() |> String.downcase() |> String.contains?(query)
+            end
+          )
       end)
 
     socket

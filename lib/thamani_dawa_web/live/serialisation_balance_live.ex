@@ -2,26 +2,16 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
   @moduledoc """
   View-only serialisation balance for manufacturer and distributor admins,
   read live from GS1 Kenya with the organization's saved member API key.
-  Plans and purchases are changed on the GS1 Kenya portal, never here.
-  Distributors also keep read access to invoices issued before that moved.
+  Plans, purchases and invoices are on the GS1 Kenya portal, never here.
+  Distributors see the same balance under Org settings → Billing.
   """
 
   use ThamaniDawaWeb, :live_view
 
-  alias ThamaniDawa.Distributor.Billing
   alias ThamaniDawaWeb.SerialisationBalance
 
   def mount(_params, _session, socket) do
     portal = socket.assigns.live_action
-
-    invoices =
-      if portal in [:distributor, :organization] do
-        socket.assigns.current_scope.organization_id
-        |> Billing.list_payments()
-        |> Enum.filter(& &1.invoice_number)
-      else
-        []
-      end
 
     {:ok,
      socket
@@ -30,14 +20,11 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
      |> assign(
        :keys_path,
        case portal do
-         :distributor -> ~p"/distributor/api-keys"
          :manufacturer -> ~p"/manufacturer/api-keys"
          :organization -> ~p"/org/api-keys"
        end
      )
      |> assign(:balance, nil)
-     |> stream(:invoices, invoices)
-     |> assign(:invoices?, invoices != [])
      |> SerialisationBalance.load_async()}
   end
 
@@ -55,7 +42,7 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
     """
   end
 
-  defp shell(%{portal: :manufacturer} = assigns) do
+  defp shell(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
       flash={@flash}
@@ -64,18 +51,6 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
     >
       {render_slot(@inner_block)}
     </Layouts.manufacturer_shell>
-    """
-  end
-
-  defp shell(assigns) do
-    ~H"""
-    <Layouts.distributor_shell
-      flash={@flash}
-      current_scope={@current_scope}
-      current_path={~p"/distributor/billing"}
-    >
-      {render_slot(@inner_block)}
-    </Layouts.distributor_shell>
     """
   end
 
@@ -169,27 +144,6 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
               />
             </div>
         <% end %>
-
-        <section :if={@invoices?} class="mt-6">
-          <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-thamani-pewter">
-            Past invoices
-          </h2>
-          <.table id="distributor-serial-payments" rows={@streams.invoices}>
-            <:col :let={{_id, payment}} label="Date">
-              {date_time(payment.paid_at || payment.inserted_at)}
-            </:col>
-            <:col :let={{_id, payment}} label="Amount">{kes(payment.amount)}</:col>
-            <:action :let={{_id, payment}}>
-              <.button
-                id={"view-invoice-#{payment.id}"}
-                variant="ghost"
-                navigate={~p"/distributor/billing/invoices/#{payment.id}"}
-              >
-                {payment.invoice_number}
-              </.button>
-            </:action>
-          </.table>
-        </section>
       </.td_list_page>
     </.shell>
     """

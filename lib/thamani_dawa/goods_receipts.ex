@@ -186,7 +186,54 @@ defmodule ThamaniDawa.GoodsReceipts do
           ]
       )
 
-    with_consignment_lines(receipt)
+    receipt
+    |> with_consignment_lines()
+    |> with_unit_lines()
+  end
+
+  defp with_unit_lines(%GoodsReceipt{} = receipt) do
+    units =
+      Repo.all(
+        from u in LogisticUnit,
+          where:
+            u.organization_id == ^receipt.organization_id and u.goods_receipt_id == ^receipt.id,
+          order_by: [asc: u.id]
+      )
+
+    serials =
+      Repo.all(
+        from s in StockSerial,
+          where: s.logistic_unit_id in ^Enum.map(units, & &1.id),
+          order_by: [asc: s.id],
+          select: {s.logistic_unit_id, s.batch_id, s.serial}
+      )
+
+    batches =
+      Repo.all(
+        from b in Batch,
+          where: b.id in ^(serials |> Enum.map(&elem(&1, 1)) |> Enum.uniq()),
+          preload: [:site, :supplier, :product]
+      )
+      |> Map.new(&{&1.id, &1})
+
+    items =
+      for unit <- units,
+          {batch_id, unit_serials} <-
+            serials
+            |> Enum.filter(&(elem(&1, 0) == unit.id))
+            |> Enum.group_by(&elem(&1, 1), &elem(&1, 2)),
+          batch = Map.get(batches, batch_id),
+          batch != nil do
+        %{
+          batch
+          | quantity: length(unit_serials),
+            serials: unit_serials,
+            sscc: unit.sscc,
+            goods_receipt_id: receipt.id
+        }
+      end
+
+    if items == [], do: receipt, else: %{receipt | items: items}
   end
 
   @doc """
@@ -550,8 +597,8 @@ defmodule ThamaniDawa.GoodsReceipts do
     ensure_not_received!(organization_id, ssccs, lines)
     ensure_not_expired!(lines)
 
-    receipt = insert_receipt!(scope, origin, false)
     top_kind = if contents.kind == :pallet, do: :pallet, else: :case
+    receipt = insert_receipt!(scope, origin, false, %{sscc: contents.sscc, sscc_kind: top_kind})
     top_id = ensure_unit!(organization_id, site, receipt, contents.sscc, top_kind, nil)
 
     Enum.each(contents.lines, &post_line!(scope, site, receipt, top_id, &1, contents.sscc))
@@ -569,7 +616,9 @@ defmodule ThamaniDawa.GoodsReceipts do
     ensure_not_received!(organization_id, ssccs, [line])
     ensure_not_expired!([line])
 
-    receipt = insert_receipt!(scope, origin, true)
+    receipt =
+      insert_receipt!(scope, origin, true, %{sscc: line.sscc, sscc_kind: line.sscc && :case})
+
     unit_id = line.sscc && ensure_unit!(organization_id, site, receipt, line.sscc, :case, nil)
 
     post_line!(scope, site, receipt, unit_id, line, line.sscc)
@@ -585,7 +634,12 @@ defmodule ThamaniDawa.GoodsReceipts do
     end
   end
 
-  defp insert_receipt!(%Scope{organization_id: organization_id} = scope, origin, needs_review) do
+  defp insert_receipt!(
+         %Scope{organization_id: organization_id} = scope,
+         origin,
+         needs_review,
+         unit
+       ) do
     %GoodsReceipt{}
     |> GoodsReceipt.changeset(%{
       number: next_number!(organization_id),
@@ -596,6 +650,8 @@ defmodule ThamaniDawa.GoodsReceipts do
     |> Ecto.Changeset.change(%{
       organization_id: organization_id,
       needs_review: needs_review,
+      sscc: unit.sscc,
+      sscc_kind: unit.sscc_kind,
       origin_gln: origin.gln,
       origin_company: Map.get(origin, :company),
       origin_address: Map.get(origin, :address),
@@ -614,24 +670,34 @@ defmodule ThamaniDawa.GoodsReceipts do
        do: site_id
   end
 
-  defp ensure_not_received!(organization_id, ssccs, lines) do
-    if ssccs != [] and
-         Repo.exists?(
-           from u in LogisticUnit,
-             where: u.organization_id == ^organization_id and u.sscc in ^ssccs
-         ),
-       do: Repo.rollback(:already_received)
+  @doc """
+  True when the scanned unit, one of its shippers, or a serial in it is
+  already received into `organization_id`, so receiving it would be refused.
+  """
+  def already_received?(organization_id, %{sscc: sscc, cases: cases} = contents) do
+    ssccs = [sscc | Enum.map(cases, & &1.sscc)]
+    received?(organization_id, ssccs, SsccContents.all_lines(contents))
+  end
 
-    Enum.each(lines, fn line ->
-      if line.serials != [] and
-           Repo.exists?(
-             from s in StockSerial,
-               where:
-                 s.organization_id == ^organization_id and s.gtin == ^line.gtin and
-                   s.serial in ^line.serials and s.status in [:in_stock, :reserved]
-           ),
-         do: Repo.rollback(:already_received)
-    end)
+  defp ensure_not_received!(organization_id, ssccs, lines) do
+    if received?(organization_id, ssccs, lines), do: Repo.rollback(:already_received)
+  end
+
+  defp received?(organization_id, ssccs, lines) do
+    (ssccs != [] and
+       Repo.exists?(
+         from u in LogisticUnit,
+           where: u.organization_id == ^organization_id and u.sscc in ^ssccs
+       )) or
+      Enum.any?(lines, fn line ->
+        line.serials != [] and
+          Repo.exists?(
+            from s in StockSerial,
+              where:
+                s.organization_id == ^organization_id and s.gtin == ^line.gtin and
+                  s.serial in ^line.serials and s.status in [:in_stock, :reserved]
+          )
+      end)
   end
 
   defp ensure_not_expired!(lines) do

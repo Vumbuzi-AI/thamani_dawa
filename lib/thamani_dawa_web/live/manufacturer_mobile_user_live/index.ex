@@ -291,10 +291,11 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
             required
           />
           <.td_input field={@form[:email]} type="email" label="Email (receives the PIN)" required />
-          <.td_input field={@form[:phone]} type="tel" label="Phone" />
+          <.td_input field={@form[:phone]} type="tel" label="Phone" optional />
           <.td_select
             field={@form[:site_id]}
-            label="Home site (optional)"
+            label="Home site"
+            optional
             options={Enum.map(@sites, &{&1.name, &1.id})}
             prompt="Leave blank to allow this account across your manufacturing sites."
           />

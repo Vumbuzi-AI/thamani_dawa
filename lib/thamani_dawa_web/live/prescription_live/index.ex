@@ -756,7 +756,11 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
           </tbody>
         </table>
 
-        <.td_pagination page={@page_info} path={~p"/pharmacy/prescriptions?#{%{search: @search}}"} patch />
+        <.td_pagination
+          page={@page_info}
+          path={~p"/pharmacy/prescriptions?#{%{search: @search}}"}
+          patch
+        />
       </section>
     </Layouts.pharmacy_shell>
     """

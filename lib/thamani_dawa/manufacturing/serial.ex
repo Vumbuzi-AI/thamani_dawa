@@ -5,6 +5,7 @@ defmodule ThamaniDawa.Manufacturing.Serial do
   schema "manufacturer_serials" do
     field :serial, :string
     field :status, :string, default: "available"
+    field :commissioned_at, :utc_datetime
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
 

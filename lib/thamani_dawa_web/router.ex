@@ -598,6 +598,10 @@ defmodule ThamaniDawaWeb.Router do
            ManufacturerAggregationLive.PalletNew,
            :new
 
+      live "/manufacturer/aggregations/pallets/drafts/:id",
+           ManufacturerAggregationLive.PalletNew,
+           :edit
+
       live "/manufacturer/aggregations/pallets/:id",
            ManufacturerAggregationLive.PalletShow,
            :show

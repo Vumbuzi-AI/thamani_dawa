@@ -1,106 +1,59 @@
 defmodule ThamaniDawaWeb.DistributorDashboardLive do
   use ThamaniDawaWeb, :live_view
 
-  alias ThamaniDawa.Batches
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Distributor.Inventory
   alias ThamaniDawa.Distributor.Reports
-  alias ThamaniDawa.Products
-  alias ThamaniDawa.Sites
-  alias ThamaniDawa.Sites.Site
+  alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawaWeb.SerialisationBalance
   alias ThamaniDawaWeb.SiteScoping
 
-  @near_expiry_days 90
-
   def mount(params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
-    site_id = SiteScoping.default_site_id(socket.assigns.current_scope)
-    products = Products.list_products(organization_id)
-    sites = Sites.list_sites(organization_id)
 
-    warehouse_ids =
-      if site_id do
-        [site_id]
-      else
-        sites |> Enum.filter(&(Site.distribution?(&1) and &1.is_active)) |> Enum.map(& &1.id)
-      end
-
-    batches =
-      organization_id
-      |> Batches.list_batches()
-      |> Enum.filter(&(&1.site_id in warehouse_ids))
-
-    analytics = Reports.shipment_analytics(organization_id, site_id)
-    today = Date.utc_today()
-    products_by_id = Map.new(products, &{&1.id, &1})
-
-    available_batches =
-      Enum.filter(batches, fn batch ->
-        batch.remaining_quantity > 0 and not is_nil(batch.approver_id) and
-          Date.compare(batch.expiry_date, today) == :gt
-      end)
-
-    near_expiry =
-      available_batches
-      |> Enum.filter(&(Date.diff(&1.expiry_date, today) in 0..@near_expiry_days))
-      |> Enum.sort_by(& &1.expiry_date, Date)
-      |> Enum.map(&{&1, Map.get(products_by_id, &1.product_id)})
-
-    product_stock =
-      available_batches
-      |> Enum.group_by(& &1.product_id)
-      |> Enum.map(fn {product_id, product_batches} ->
-        {Map.get(products_by_id, product_id),
-         Enum.sum(Enum.map(product_batches, & &1.remaining_quantity))}
-      end)
-      |> Enum.filter(fn {product, _units} -> not is_nil(product) end)
-
-    below_reorder =
-      Enum.count(products, fn product ->
-        product.reorder_level &&
-          Enum.sum(
-            for {stocked_product, units} <- product_stock,
-                stocked_product.id == product.id,
-                do: units
-          ) <= product.reorder_level
-      end)
-
-    top_products =
-      product_stock
-      |> Enum.sort_by(fn {_product, units} -> units end, :desc)
-      |> Enum.take(5)
-
-    top_product_units =
-      top_products
-      |> Enum.map(fn {_product, units} -> units end)
-      |> Enum.max(fn -> 0 end)
-
-    if connected?(socket), do: Distributor.subscribe(organization_id)
+    if connected?(socket) do
+      Distributor.subscribe(organization_id)
+      GoodsReceipts.subscribe(organization_id)
+    end
 
     {:ok,
      socket
      |> assign(:auto_start_tour?, params["tour"] == "1")
-     |> assign(:analytics, analytics)
+     |> assign(:near_expiry_days, Inventory.near_days())
      |> assign(:balance, nil)
      |> SerialisationBalance.load_async()
-     |> assign(
-       :products_in_stock_count,
-       available_batches |> Enum.map(& &1.product_id) |> Enum.uniq() |> length()
-     )
-     |> assign(:available_batch_count, length(available_batches))
-     |> assign(:near_expiry_all, near_expiry)
-     |> assign(:near_expiry_days, @near_expiry_days)
-     |> assign(:below_reorder_count, below_reorder)
-     |> assign(:top_products, top_products)
-     |> assign(:top_product_units, top_product_units)
-     |> assign_pipeline(analytics)}
+     |> assign_analytics()
+     |> assign_stock()}
   end
 
-  def handle_info({:distributor_shipment, _event, _shipment_id}, socket) do
+  def handle_info({:distributor_shipment, _event, _shipment_id}, socket),
+    do: {:noreply, socket |> assign_analytics() |> assign_stock()}
+
+  def handle_info({:goods_receipt, _event}, socket), do: {:noreply, assign_stock(socket)}
+
+  defp assign_analytics(socket) do
+    scope = socket.assigns.current_scope
+
+    analytics =
+      Reports.shipment_analytics(scope.organization_id, SiteScoping.default_site_id(scope))
+
+    socket |> assign(:analytics, analytics) |> assign_pipeline(analytics)
+  end
+
+  defp assign_stock(socket) do
     organization_id = socket.assigns.current_scope.organization_id
-    site_id = SiteScoping.default_site_id(socket.assigns.current_scope)
-    analytics = Reports.shipment_analytics(organization_id, site_id)
-    {:noreply, socket |> assign(:analytics, analytics) |> assign_pipeline(analytics)}
+    counts = Inventory.counts(organization_id)
+    top_products = Inventory.top_products(organization_id)
+
+    socket
+    |> assign(:stock_counts, counts)
+    |> assign(:products_in_stock_count, Inventory.product_count(organization_id))
+    |> assign(:receipts_to_review, GoodsReceipts.count_receipts_to_review(organization_id))
+    |> assign(:top_products, top_products)
+    |> assign(
+      :top_product_units,
+      top_products |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end)
+    )
   end
 
   def handle_async(:serialisation_balance, result, socket),
@@ -184,10 +137,10 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
           "Check whether reportable events reached PPB and resolve anything that needs resubmission."
       },
       %{
-        selector: ~s([data-tour-target="/distributor/billing"]),
+        selector: ~s([data-tour-target="/distributor/settings"]),
         title: "Keep shipments funded",
         description:
-          "See your GS1 Kenya serial balance. Change plan or buy serials on the GS1 Kenya portal."
+          "Org settings → Billing shows your GS1 Kenya SSCC balance and links to invoices."
       }
     ]
   end
@@ -224,33 +177,15 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
       current_path={~p"/distributor"}
       crumb="Dashboard"
     >
-      <:tools>
-        <.td_button
-          id="distributor-new-shipment"
-          variant="primary"
-          label="New order"
-          glyph="plus"
-          navigate={~p"/distributor/orders/new"}
-        />
-      </:tools>
-
       <.td_dashboard
         id="distributor-dashboard"
         title="Distributor dashboard"
         subtitle="Shipments awaiting review, SSCC issuance, and inventory health across your organization."
       >
-        <:actions>
-          <.td_button
-            id="distributor-receive-stock"
-            label="Receive stock"
-            glyph="tray-arrow-down"
-            navigate={~p"/distributor/receiving/new"}
-          />
-        </:actions>
         <:strip id="distributor-attention">
           <.td_glance_cell
             id="stat-shipments-submitted"
-            navigate={~p"/distributor/orders?#{%{status: "submitted"}}"}
+            navigate={~p"/distributor/shipments?#{%{status: "submitted"}}"}
             tone={attention_tone(@analytics.status_counts["submitted"], "warning")}
             value={"#{number(@analytics.status_counts["submitted"] || 0)} awaiting review"}
             caption="Shipments to approve or reject"
@@ -259,7 +194,7 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
           </.td_glance_cell>
           <.td_glance_cell
             id="stat-shipments-draft"
-            navigate={~p"/distributor/orders?#{%{status: "draft"}}"}
+            navigate={~p"/distributor/shipments?#{%{status: "draft"}}"}
             tone="neutral"
             value={phrase(@analytics.status_counts["draft"], "draft", "drafts")}
             caption="Being packed on mobile"
@@ -268,21 +203,30 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
           </.td_glance_cell>
           <.td_glance_cell
             id="stat-near-expiry-link"
-            navigate={~p"/distributor/products?#{%{view: "batches", expiry: "near"}}"}
-            tone={attention_tone(length(@near_expiry_all), "expiry")}
-            value={phrase(length(@near_expiry_all), "near-expiry batch", "near-expiry batches")}
+            navigate={~p"/distributor/inventory?filter=near"}
+            tone={attention_tone(@stock_counts.near, "expiry")}
+            value={phrase(@stock_counts.near, "near-expiry batch", "near-expiry batches")}
             caption={"Expiring within #{@near_expiry_days} days"}
           >
             <:icon><.td_icon name="calendar-x" class="size-[18px]" /></:icon>
           </.td_glance_cell>
           <.td_glance_cell
             id="stat-below-reorder"
-            navigate={~p"/distributor/products"}
-            tone={attention_tone(@below_reorder_count, "danger")}
-            value={"#{number(@below_reorder_count)} below reorder"}
+            navigate={~p"/distributor/inventory?filter=low"}
+            tone={attention_tone(@stock_counts.low, "danger")}
+            value={phrase(@stock_counts.low, "batch below reorder", "batches below reorder")}
             caption="Products to restock"
           >
             <:icon><.td_icon name="trend-down" class="size-[18px]" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            id="stat-receipts-to-review"
+            navigate={~p"/distributor/receiving?#{%{tab: "review"}}"}
+            tone={attention_tone(@receipts_to_review, "warning")}
+            value={phrase(@receipts_to_review, "receipt to review", "receipts to review")}
+            caption="Entered by hand"
+          >
+            <:icon><.td_icon name="tray-arrow-down" class="size-[18px]" /></:icon>
           </.td_glance_cell>
         </:strip>
         <:strip id="distributor-overview">
@@ -296,7 +240,7 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
           </.td_glance_cell>
           <.td_glance_cell
             id="stat-products-in-stock"
-            navigate={~p"/distributor/products"}
+            navigate={~p"/distributor/inventory"}
             tone="neutral"
             value={phrase(@products_in_stock_count, "product in stock", "products in stock")}
             caption="With usable stock"
@@ -305,16 +249,20 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
           </.td_glance_cell>
           <.td_glance_cell
             id="stat-active-batches"
-            navigate={~p"/distributor/products?#{%{view: "batches"}}"}
+            navigate={~p"/distributor/inventory"}
             tone="neutral"
-            value={phrase(@available_batch_count, "active batch", "active batches")}
+            value={phrase(@stock_counts.all, "active batch", "active batches")}
             caption="Unexpired, with stock"
           >
             <:icon><.td_icon name="stack" class="size-[18px]" /></:icon>
           </.td_glance_cell>
           <.td_glance_cell
             id="stat-ssccs-issued"
-            navigate={if(SerialisationBalance.link?(@current_scope), do: ~p"/distributor/billing")}
+            navigate={
+              if(SerialisationBalance.link?(@current_scope),
+                do: ~p"/distributor/settings?#{%{tab: "billing"}}"
+              )
+            }
             tone="info"
             value={SerialisationBalance.summary(@balance)}
             caption={SerialisationBalance.caption(@balance)}

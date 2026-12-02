@@ -14,6 +14,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   import ThamaniDawaWeb.SerialLabelComponents, only: [print_labels_modal: 1]
 
   @refresh_ms 2_000
+  @serials_per_page 50
   @destination_field_id "prepare-destination-gln"
 
   def mount(%{"id" => id} = params, _session, socket) do
@@ -85,6 +86,17 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      assign(socket, :selected_serials, cap_selected(selected, socket.assigns.packs_per_shipper))}
   end
 
+  def handle_event("show_section", %{"section" => section}, socket)
+      when section in ["serials", "shippers"],
+      do: {:noreply, assign(socket, :section, section)}
+
+  def handle_event("serial_page", %{"to" => to}, socket) do
+    case Integer.parse(to) do
+      {page, ""} -> {:noreply, assign_serial_page(socket, page)}
+      _other -> {:noreply, socket}
+    end
+  end
+
   def handle_event("select_next_unpacked", _params, socket) do
     next_group = Enum.take(socket.assigns.unpacked_serials, socket.assigns.packs_per_shipper || 0)
     {:noreply, assign(socket, :selected_serials, MapSet.new(next_group))}
@@ -110,6 +122,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
            :error,
            "Set a ship-from GLN, a destination and units per shipper before creating a shipper."
          )}
+
+      socket.assigns.creating_shipper ->
+        {:noreply, socket}
 
       true ->
         create_shipper(socket, selected)
@@ -268,6 +283,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:print_serials, [])
     |> assign(:print_open, false)
     |> assign(:selected_serials, MapSet.new())
+    |> assign(:section, nil)
+    |> assign(:serial_page, 1)
+    |> assign(:creating_shipper, nil)
+    |> assign(:new_shipper_id, nil)
     |> assign(:packs_per_shipper, Map.get(batch, :packs_per_shipper))
     |> assign(:address_mode?, local_batch? and Destination.address?(batch))
     |> assign(
@@ -414,6 +433,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         _ -> nil
       end
 
+    shippers = Enum.sort_by(shippers, &shipper_sort_key/1, :desc)
+
+    section =
+      socket.assigns[:section] ||
+        if(unpacked_rows != [] and not socket.assigns.completed?,
+          do: "serials",
+          else: "shippers"
+        )
+
     socket
     |> assign(:serials, serials)
     |> assign(:serials_error, serials_error)
@@ -423,6 +451,29 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:packed_serials_count, length(serials) - length(unpacked))
     |> assign(:shippers, shippers)
     |> assign(:label_shipper, label_shipper)
+    |> assign(:section, section)
+    |> assign_serial_page(socket.assigns[:serial_page] || 1)
+  end
+
+  defp shipper_sort_key(shipper),
+    do: {Map.get(shipper, :inserted_at) |> sort_time(), Map.get(shipper, :id) || 0}
+
+  defp sort_time(%DateTime{} = at), do: DateTime.to_unix(at)
+  defp sort_time(%NaiveDateTime{} = at), do: at |> DateTime.from_naive!("Etc/UTC") |> sort_time()
+  defp sort_time(_other), do: 0
+
+  defp assign_serial_page(socket, page) do
+    rows = socket.assigns.unpacked_serial_rows
+    total = length(rows)
+    pages = max(div(total + @serials_per_page - 1, @serials_per_page), 1)
+    page = page |> max(1) |> min(pages)
+    offset = (page - 1) * @serials_per_page
+
+    socket
+    |> assign(:serial_page, page)
+    |> assign(:serial_pages, pages)
+    |> assign(:serial_offset, offset)
+    |> assign(:paged_serial_rows, Enum.slice(rows, offset, @serials_per_page))
   end
 
   defp load_serial_rows(organization_id, true, batch, _product),
@@ -665,29 +716,58 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp create_shipper(socket, selected) do
     %{current_scope: scope, product: product, batch: batch} = socket.assigns
+    attrs = shipper_attrs(socket.assigns)
+    site_gln = socket.assigns.from_gln
 
-    case Manufacturing.pack_serials_into_shipper(
-           scope,
-           scope.organization_id,
-           product,
-           batch,
-           selected,
-           shipper_attrs(socket.assigns),
-           site_gln: socket.assigns.from_gln
-         ) do
-      {:ok, _shipper} ->
-        {:noreply,
-         socket
-         |> assign(:selected_serials, MapSet.new())
-         |> put_flash(:info, "Shipper created from #{length(selected)} serial(s).")
-         |> load_page_data()}
+    {:noreply,
+     socket
+     |> assign(:creating_shipper, length(selected))
+     |> start_async(:create_shipper, fn ->
+       Manufacturing.pack_serials_into_shipper(
+         scope,
+         scope.organization_id,
+         product,
+         batch,
+         selected,
+         attrs,
+         site_gln: site_gln
+       )
+     end)}
+  end
 
-      {:error, :forbidden} ->
-        LiveAuthorization.deny(socket)
+  def handle_async(:create_shipper, {:ok, {:ok, shipper}}, socket) do
+    count = socket.assigns.creating_shipper
 
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, shipper_error(reason))}
-    end
+    {:noreply,
+     socket
+     |> assign(:creating_shipper, nil)
+     |> assign(:selected_serials, MapSet.new())
+     |> assign(:new_shipper_id, shipper.id)
+     |> assign(:section, "shippers")
+     |> put_flash(:info, "Shipper #{shipper.code} created from #{count} serial(s).")
+     |> load_page_data()}
+  end
+
+  def handle_async(:create_shipper, {:ok, {:error, :forbidden}}, socket),
+    do: socket |> assign(:creating_shipper, nil) |> LiveAuthorization.deny()
+
+  def handle_async(:create_shipper, {:ok, {:error, reason}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:creating_shipper, nil)
+     |> put_flash(:error, shipper_error(reason))
+     |> load_page_data()}
+  end
+
+  def handle_async(:create_shipper, {:exit, _reason}, socket) do
+    {:noreply,
+     socket
+     |> assign(:creating_shipper, nil)
+     |> put_flash(
+       :error,
+       "The shipper could not be created. Check the shippers list and try again."
+     )
+     |> load_page_data()}
   end
 
   defp shipper_attrs(assigns) do
@@ -907,23 +987,62 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 :if={@shippers != []}
                 id="view-created-shippers"
                 type="button"
-                phx-click={
-                  JS.dispatch("phx:scroll-into-view",
-                    detail: %{id: "prepare-shipper-labels"}
-                  )
-                }
+                phx-click="show_section"
+                phx-value-section="shippers"
                 class="td-link mt-1 text-left text-xs"
               >
-                View shippers ↓
+                View shippers
               </button>
             </div>
           </div>
         </section>
 
+        <nav id="prepare-sections" class="td-tabs" aria-label="Create shippers">
+          <.td_tab
+            :if={not @completed?}
+            id="prepare-tab-serials"
+            label="Unpacked serials"
+            count={length(@unpacked_serials)}
+            active={@section == "serials"}
+            phx-click="show_section"
+            phx-value-section="serials"
+          />
+          <.td_tab
+            id="prepare-tab-shippers"
+            label="Shippers"
+            count={length(@shippers)}
+            active={@section == "shippers"}
+            phx-click="show_section"
+            phx-value-section="shippers"
+          />
+        </nav>
+
+        <div
+          :if={@creating_shipper}
+          id="creating-shipper-status"
+          class="td-bnr is-info"
+          role="status"
+          aria-live="polite"
+        >
+          <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
+          <p>
+            Creating a shipper from {@creating_shipper} serial(s) and requesting its SSCC from GS1…
+          </p>
+        </div>
+
+        <div
+          :if={@section == "serials" and not @completed? and @unpacked_serials == []}
+          id="prepare-serials-all-packed"
+          class="td-empty-card"
+        >
+          <p class="td-empty-title">Every serial is packed</p>
+          <p class="td-note">Open the Shippers tab to print or review the labels.</p>
+        </div>
+
         <section
           :if={@unpacked_serials != [] and not @completed?}
           id="serial-shipper-selection"
-          class="td-card"
+          class={["td-card", @section != "serials" && "hidden"]}
         >
           <.td_card_header
             title="Unpacked serials"
@@ -960,11 +1079,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <.td_button
                 id="create-shipper-from-serials"
                 variant="primary"
-                label="Create shipper"
                 phx-click="create_shipper"
-                phx-disable-with="Creating…"
+                label={if @creating_shipper, do: "Creating…", else: "Create shipper"}
                 disabled={
-                  MapSet.size(@selected_serials) == 0 or not shipper_creation_possible?(assigns)
+                  not is_nil(@creating_shipper) or MapSet.size(@selected_serials) == 0 or
+                    not shipper_creation_possible?(assigns)
                 }
               />
             </:actions>
@@ -981,7 +1100,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               </thead>
               <tbody>
                 <tr
-                  :for={{serial, index} <- Enum.with_index(@unpacked_serial_rows, 1)}
+                  :for={{serial, index} <- Enum.with_index(@paged_serial_rows, @serial_offset + 1)}
                   id={"serial-row-#{dom_key(serial.serial)}"}
                 >
                   <td>
@@ -1007,9 +1126,22 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               </tbody>
             </table>
           </div>
+          <.td_pagination
+            id="unpacked-serials-pagination"
+            from={@serial_offset + 1}
+            to={@serial_offset + length(@paged_serial_rows)}
+            total={length(@unpacked_serial_rows)}
+            current={@serial_page}
+            pages={@serial_pages}
+            noun="serials"
+            event="serial_page"
+          />
         </section>
 
-        <section id="prepare-shipper-labels" class="td-card td-anchor-target">
+        <section
+          id="prepare-shipper-labels"
+          class={["td-card td-anchor-target", @section != "shippers" && "hidden"]}
+        >
           <.td_card_header
             title="Shipper labels"
             subtitle="Created as each carton is filled. This list refreshes automatically."
@@ -1049,8 +1181,17 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 </tr>
               </thead>
               <tbody>
-                <tr :for={shipper <- @shippers} id={"prepared-shipper-#{shipper.id}"}>
-                  <td class="td-mono">{shipper.code}</td>
+                <tr
+                  :for={shipper <- @shippers}
+                  id={"prepared-shipper-#{shipper.id}"}
+                  class={shipper.id == @new_shipper_id && "is-new-shipper"}
+                >
+                  <td class="td-mono">
+                    {shipper.code}
+                    <span :if={shipper.id == @new_shipper_id} id={"new-shipper-badge-#{shipper.id}"}>
+                      <.td_badge tone="success" label="Just created" />
+                    </span>
+                  </td>
                   <td class="td-num">{shipper.count_of_trade_items || 0}</td>
                   <td>
                     <.td_badge

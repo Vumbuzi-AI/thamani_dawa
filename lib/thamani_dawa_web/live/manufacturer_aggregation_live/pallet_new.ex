@@ -26,37 +26,85 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
   @per_page 10
 
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
 
     scope = socket.assigns.current_scope
 
     with :ok <- Authorization.authorize(scope, :mfg_aggregate_pallet),
-         {:ok, site} <- PalletSite.resolve(organization_id, {:user, scope.user}),
-         {:ok, _status, pallet} <- PalletPacking.open_pallet(organization_id, owner(socket)) do
-      {:ok,
-       socket
-       |> assign(:page_title, "Build a pallet")
-       |> assign(:site, site)
-       |> assign(:feedback, nil)
-       |> assign(:query, "")
-       |> assign(:page, 1)
-       |> assign(:confirming?, false)
-       |> assign(:idempotency_key, nil)
-       |> assign(:pallet_form, pallet_form(%{}))
-       |> assign(:pallet_error, nil)
-       |> assign(:seeded?, false)
-       |> assign(:back_path, ~p"/manufacturer/aggregations")
-       |> assign(:back_label, "Back to Aggregation")
-       |> load_draft(pallet)}
+         {:ok, site} <- PalletSite.resolve(organization_id, {:user, scope.user}) do
+      mount_draft(socket, site, params)
     else
       {:error, reason} -> {:ok, leave(socket, mount_error(reason))}
     end
   end
 
+  defp mount_draft(socket, site, %{"id" => id}) do
+    case PalletPacking.get_pallet_box(organization_id(socket), id, owner(socket)) do
+      {:ok, %{status: "draft"} = pallet} ->
+        {:ok, socket |> draft_assigns(site) |> load_draft(pallet)}
+
+      {:ok, _saved} ->
+        {:ok, leave(socket, "That pallet has already been saved.")}
+
+      {:error, _reason} ->
+        {:ok, leave(socket, "That pallet draft could not be found.")}
+    end
+  end
+
+  defp mount_draft(socket, site, _params) do
+    if connected?(socket) do
+      case PalletPacking.start_pallet(organization_id(socket), owner(socket)) do
+        {:ok, _status, pallet} ->
+          {:ok,
+           socket
+           |> draft_assigns(site)
+           |> assign(:started_draft?, true)
+           |> load_draft(pallet)}
+
+        {:error, reason} ->
+          {:ok, leave(socket, mount_error(reason))}
+      end
+    else
+      {:ok,
+       socket
+       |> assign(:page_title, "Build a pallet")
+       |> assign(:starting?, true)}
+    end
+  end
+
+  defp draft_assigns(socket, site) do
+    socket
+    |> assign(:page_title, "Build a pallet")
+    |> assign(:site, site)
+    |> assign(:feedback, nil)
+    |> assign(:query, "")
+    |> assign(:page, 1)
+    |> assign(:confirming?, false)
+    |> assign(:idempotency_key, nil)
+    |> assign(:pallet_form, pallet_form(%{}))
+    |> assign(:pallet_error, nil)
+    |> assign(:seeded?, false)
+    |> assign(:back_path, ~p"/manufacturer/aggregations")
+    |> assign(:back_label, "Back to Aggregation")
+  end
+
   def handle_params(_params, _url, %{redirected: redirected} = socket)
       when not is_nil(redirected),
       do: {:noreply, socket}
+
+  def handle_params(_params, _url, %{assigns: %{starting?: true}} = socket),
+    do: {:noreply, socket}
+
+  def handle_params(params, _url, %{assigns: %{started_draft?: true}} = socket) do
+    query = Map.take(params, ["sscc", "return_to"])
+    path = ~p"/manufacturer/aggregations/pallets/drafts/#{socket.assigns.pallet.id}?#{query}"
+
+    {:noreply,
+     socket
+     |> assign(:started_draft?, false)
+     |> push_patch(to: path, replace: true)}
+  end
 
   def handle_params(params, _url, socket) do
     back = ReturnTo.path(params, ~p"/manufacturer/aggregations")
@@ -690,6 +738,23 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
         <:icon><.td_icon name="plus" /></:icon>
       </.td_icon_button>
     </li>
+    """
+  end
+
+  def render(%{starting?: true} = assigns) do
+    ~H"""
+    <Layouts.manufacturer_shell
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={~p"/manufacturer/aggregations"}
+      crumb="Build a pallet"
+      crumb_parent="Aggregation"
+    >
+      <div id="pallet-starting" class="td-bnr is-info" role="status">
+        <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
+        <p>Starting a new pallet…</p>
+      </div>
+    </Layouts.manufacturer_shell>
     """
   end
 

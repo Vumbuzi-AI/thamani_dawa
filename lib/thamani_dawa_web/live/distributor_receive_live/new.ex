@@ -133,20 +133,14 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
   end
 
   def handle_async(:lookup, {:ok, {_sscc, {:ok, contents}}}, socket) do
-    socket =
-      socket
-      |> assign(:looking_up?, false)
-      |> assign(:step, :check)
-      |> assign(:contents, contents)
-      |> assign(:open, MapSet.new())
-
-    socket =
-      case contents.origin do
-        %{gln: gln} when is_binary(gln) -> check_origin(socket, gln)
-        _ -> socket
-      end
-
-    {:noreply, socket}
+    if GoodsReceipts.already_received?(socket.assigns.current_scope.organization_id, contents) do
+      {:noreply,
+       socket
+       |> assign(:looking_up?, false)
+       |> assign(:scan_error, receive_error(:already_received))}
+    else
+      show_contents(socket, contents)
+    end
   end
 
   def handle_async(:lookup, {:ok, {sscc, {:error, :not_found}}}, socket) do
@@ -204,6 +198,23 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
     end
   end
 
+  defp show_contents(socket, contents) do
+    socket =
+      socket
+      |> assign(:looking_up?, false)
+      |> assign(:step, :check)
+      |> assign(:contents, contents)
+      |> assign(:open, MapSet.new())
+
+    socket =
+      case contents.origin do
+        %{gln: gln} when is_binary(gln) -> check_origin(socket, gln)
+        _ -> socket
+      end
+
+    {:noreply, socket}
+  end
+
   defp matched_origin(%{assigns: %{origin_check: {:matched, resolved}}}), do: {:ok, resolved}
   defp matched_origin(_socket), do: :error
 
@@ -213,7 +224,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
     {:noreply,
      socket
      |> put_flash(:info, receipt_message(receipt))
-     |> push_navigate(to: ~p"/distributor/receiving/#{receipt.id}")}
+     |> push_navigate(to: ~p"/distributor/receiving?new=#{receipt.id}")}
   end
 
   defp finish(socket, {:error, :forbidden}), do: LiveAuthorization.deny(socket)
@@ -302,19 +313,6 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
 
   defp receive_error(_reason), do: "The stock couldn't be received."
 
-  defp step_state(current, step) do
-    order = [:scan, :check, :done]
-    current = if current == :manual, do: :check, else: current
-    ci = Enum.find_index(order, &(&1 == current))
-    si = Enum.find_index(order, &(&1 == step))
-
-    cond do
-      si < ci -> "done"
-      si == ci -> "current"
-      true -> "upcoming"
-    end
-  end
-
   defp origin_hint(:idle), do: "The GLN of the company that sent this stock."
   defp origin_hint(:checking), do: "Checking…"
   defp origin_hint({:matched, resolved}), do: "#{resolved.company}#{address(resolved)}"
@@ -365,22 +363,6 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
     |> Enum.min(Date, fn -> nil end)
   end
 
-  defp in_date?(contents) do
-    case earliest_expiry(contents) do
-      nil -> true
-      date -> Date.compare(date, Date.utc_today()) != :lt
-    end
-  end
-
-  defp checks_pass?(origin_check, contents),
-    do: sender_verified?(origin_check) and in_date?(contents)
-
-  defp check_class(true), do: "is-pass"
-  defp check_class(false), do: "is-pending"
-
-  defp check_icon(true), do: "check"
-  defp check_icon(false), do: "warning"
-
   defp format_month(nil), do: "—"
   defp format_month(date), do: Calendar.strftime(date, "%b %Y")
 
@@ -417,25 +399,24 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
         />
 
         <div class="td-pad">
-          <div class="td-steps" id="receive-steps">
-            <.td_step number={1} label="Scan SSCC" state={step_state(@step, :scan)} />
-            <.td_step number={2} label="Check contents" state={step_state(@step, :check)} />
-            <.td_step number={3} label="Done" state={step_state(@step, :done)} />
-          </div>
-
           <section :if={@step == :scan} class="td-card" id="scan-card">
             <.td_card_header
               title="Scan SSCC"
               subtitle="Scan the label on the pallet or shipper, or type its 18 digits."
             />
-            <.form for={@scan_form} id="scan-form" phx-submit="lookup" class="td-pad">
+            <.form
+              for={@scan_form}
+              id="scan-form"
+              phx-submit="lookup"
+              class="td-receive-scan-form"
+            >
               <.td_input
                 field={@scan_form[:sscc]}
                 label="Pallet or shipper SSCC"
                 inputmode="numeric"
                 autocomplete="off"
                 state={if @scan_error, do: "error", else: "default"}
-                hint={@scan_error}
+                errors={List.wrap(@scan_error)}
               />
               <div class="td-actions">
                 <.td_button
@@ -477,15 +458,6 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                       <strong>{sender_name(@origin_check)}</strong>
                       <small>
                         <span :if={@origin_gln != ""} class="td-mono">GLN {@origin_gln}</span>
-                        <button
-                          :if={sender_verified?(@origin_check)}
-                          type="button"
-                          id="change-sender"
-                          class="td-receive-link"
-                          phx-click={JS.toggle(to: "#origin-form")}
-                        >
-                          Not this sender?
-                        </button>
                       </small>
                     </div>
                   </div>
@@ -555,39 +527,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
 
             <aside class="td-receive-rail">
               <section class="td-card">
-                <.td_card_header
-                  title="Before you receive"
-                  subtitle={
-                    if checks_pass?(@origin_check, @contents),
-                      do: "All checks pass",
-                      else: "Resolve the items below"
-                  }
-                />
                 <div class="td-receive-rail-body">
-                  <ul class="td-receive-checks" id="receive-checks">
-                    <li class={check_class(sender_verified?(@origin_check))}>
-                      <span class="td-receive-check-mark"><.td_icon name={
-                        check_icon(sender_verified?(@origin_check))
-                      } /></span>
-                      <span>
-                        Sender verified <small>{origin_hint(@origin_check)}</small>
-                      </span>
-                    </li>
-                    <li class={check_class(in_date?(@contents))}>
-                      <span class="td-receive-check-mark"><.td_icon name={
-                        check_icon(in_date?(@contents))
-                      } /></span>
-                      <span>
-                        No expired stock
-                        <small>
-                          {if in_date?(@contents),
-                            do: "Every batch is in date",
-                            else: "Expired stock can't be received"}
-                        </small>
-                      </span>
-                    </li>
-                  </ul>
-
                   <.documents_field {assigns} />
                 </div>
                 <div class="td-receive-rail-foot" id="receive-confirmation">

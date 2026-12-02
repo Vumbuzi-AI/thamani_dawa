@@ -117,7 +117,8 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
       manufacturer_product_id: product.id,
       manufacturer_batch_id: batch.id,
       manufacturer_shipper_sscc_id: shipper.id,
-      serial: "SERIAL-#{batch_no}"
+      serial: "SERIAL-#{batch_no}",
+      commissioned_at: DateTime.utc_now(:second)
     })
 
     {shipper, batch}
@@ -398,7 +399,8 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
       manufacturer_product_id: product.id,
       manufacturer_batch_id: batch.id,
       manufacturer_shipper_sscc_id: shipper.id,
-      serial: "DEPENDENCY-SERIAL"
+      serial: "DEPENDENCY-SERIAL",
+      commissioned_at: DateTime.utc_now(:second)
     })
 
     commissioning =
