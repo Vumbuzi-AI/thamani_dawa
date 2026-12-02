@@ -415,7 +415,10 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     site: site
   } do
     token = access_token(packer.username, pin)
-    MemberApiStub.put_glns([%{"gln" => site.gln}])
+    MemberApiStub.put_glns([
+      %{"gln" => site.gln},
+      %{"gln" => "6164005056753", "description" => "Registered GS1 facility"}
+    ])
 
     owned =
       conn
@@ -425,6 +428,11 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
       |> Map.fetch!("data")
 
     assert Enum.any?(owned, &(&1["gln"] == site.gln and &1["member_registered"] == true))
+    assert Enum.any?(
+             owned,
+             &(&1["gln"] == "6164005056753" and &1["name"] == "Registered GS1 facility" and
+                 &1["member_registered"] == true)
+           )
 
     MemberApiStub.put_glns([])
 

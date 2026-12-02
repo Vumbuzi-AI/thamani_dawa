@@ -1,6 +1,8 @@
 defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
   use ThamaniDawaWeb, :controller
 
+  require Logger
+
   alias ThamaniDawa.Distributor.MobileApi
   alias ThamaniDawaWeb.Api.FallbackController
   alias ThamaniDawaWeb.Api.Response
@@ -24,9 +26,16 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
   end
 
   def resolve_sscc(conn, %{"sscc" => sscc}) do
+    Logger.warning("[receive-line] http.resolve sscc=#{sscc}")
+
     case MobileApi.resolve_inbound_sscc(mobile_user(conn), sscc) do
-      {:ok, shipper} -> Response.data(conn, shipper)
-      {:error, reason} -> {:error, reason}
+      {:ok, shipper} ->
+        Logger.warning("[receive-line] http.resolve.ok sscc=#{sscc} units=#{shipper.unit_count}")
+        Response.data(conn, shipper)
+
+      {:error, reason} ->
+        Logger.warning("[receive-line] http.resolve.error sscc=#{sscc} reason=#{inspect(reason)}")
+        {:error, reason}
     end
   end
 
@@ -42,15 +51,21 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
   end
 
   def receive_sealed(conn, params) do
+    sscc = params["sscc"]
+    Logger.warning("[receive-line] http.record sscc=#{sscc}")
+
     with {:ok, receipt} <-
            MobileApi.receive_sealed_shipper(
              mobile_user(conn),
-             params["sscc"],
+             sscc,
              params["posting_key"] || Ecto.UUID.generate()
            ) do
+      Logger.warning("[receive-line] http.record.ok sscc=#{sscc} receipt=#{receipt.number}")
       Response.data(conn, receipt)
     else
-      {:error, reason} -> {:error, reason}
+      {:error, reason} ->
+        Logger.warning("[receive-line] http.record.error sscc=#{sscc} reason=#{inspect(reason)}")
+        {:error, reason}
     end
   end
 
