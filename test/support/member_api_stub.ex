@@ -43,6 +43,7 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
 
     owned_reset([
       :contents,
+      :fail_next,
       :pallets,
       :lookups,
       :products,
@@ -85,7 +86,9 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   end
 
   def fail_next(reason) do
+    ensure_started()
     Process.put({__MODULE__, :fail}, reason)
+    owned_update(:fail_next, nil, fn _ -> reason end)
     :ok
   end
 
@@ -151,6 +154,26 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       Enum.reduce(fields, state, fn field, acc ->
         Map.update(acc, field, %{}, &Map.delete(&1, owner))
       end)
+    end)
+  end
+
+  defp consume_fail do
+    case Process.delete({__MODULE__, :fail}) do
+      nil -> owned_consume_fail()
+      reason -> reason
+    end
+  end
+
+  defp owned_consume_fail do
+    owner = owner()
+
+    Agent.get_and_update(__MODULE__, fn state ->
+      fails = Map.get(state, :fail_next, %{})
+
+      case Map.pop(fails, owner) do
+        {nil, _} -> {nil, state}
+        {reason, rest} -> {reason, Map.put(state, :fail_next, rest)}
+      end
     end)
   end
 
@@ -491,7 +514,11 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   @impl true
   def post_list_products(_params) do
     ensure_started()
-    {:ok, owned_get(:products, [])}
+
+    case consume_fail() do
+      nil -> {:ok, owned_get(:products, [])}
+      reason -> {:error, reason}
+    end
   end
 
   @impl true

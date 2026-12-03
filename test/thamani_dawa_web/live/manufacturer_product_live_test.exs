@@ -70,6 +70,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     {:ok, lv, html} = live(conn, ~p"/manufacturer/products")
 
     assert html =~ "Products"
+    render_async(lv)
+
     assert has_element?(lv, "#manufacturer-products", product.gtin)
     assert has_element?(lv, "#manufacturer-products", product.name)
     # No serials yet: Generate serials only. View serials appears once a batch exists.
@@ -79,6 +81,48 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(lv, "#manufacturer-number-generated")
     refute has_element?(lv, "#manufacturer-maximum")
     refute has_element?(lv, "#amount-to-pay")
+  end
+
+  test "changes how many product rows are shown without another GS1 fetch", %{conn: conn} do
+    %{user: user} = manufacturer_session(conn)
+
+    products =
+      for n <- 1..25 do
+        %{
+          "gtin" => "6164005#{String.pad_leading(Integer.to_string(n), 7, "0")}",
+          "name" => "Row #{n}",
+          "serial_count" => 0,
+          "sscc_count" => 0
+        }
+      end
+
+    ThamaniDawa.GS1.MemberApiStub.put_products(products)
+
+    {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products")
+    render_async(lv)
+
+    assert has_element?(lv, "#manufacturer-products-pagination", "1 to 10 of 25")
+    assert has_element?(lv, "#manufacturer-products-pagination-page-size option[value='50']")
+    refute has_element?(lv, "#manufacturer-products", "Row 11")
+
+    lv
+    |> form("#manufacturer-products-pagination-page-size-form", %{"per" => "50"})
+    |> render_change()
+
+    assert has_element?(lv, "#manufacturer-products-pagination", "1 to 25 of 25")
+    assert has_element?(lv, "#manufacturer-products", "Row 25")
+
+    assert has_element?(
+             lv,
+             "#manufacturer-products-pagination-page-size option[value='50'][selected]"
+           )
+
+    lv
+    |> form("#manufacturer-products-pagination-page-size-form", %{"per" => "20"})
+    |> render_change()
+
+    assert has_element?(lv, "#manufacturer-products-pagination", "1 to 20 of 25")
+    assert has_element?(lv, "a[href*='per=20'][href*='page=2']")
   end
 
   test "searches the GS1 catalogue by product name or GTIN", %{conn: conn} do
@@ -103,6 +147,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     ])
 
     {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products?serials=none")
+    render_async(lv)
     other_product = Manufacturing.get_product_by_gtin!(user.organization_id, other_gtin)
 
     assert has_element?(lv, "#manufacturer-product-search")
@@ -111,6 +156,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> form("#manufacturer-product-search", %{"search" => "western"})
     |> render_change()
 
+    render_async(lv)
+
     assert has_element?(lv, "#manufacturer-product-#{other_product.id}")
     refute has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#manufacturer-product-search input[value='western']")
@@ -118,6 +165,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-product-search", %{"search" => product.gtin})
     |> render_change()
+
+    render_async(lv)
 
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
     refute has_element?(lv, "#manufacturer-product-#{other_product.id}")
@@ -161,16 +210,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     ])
 
     {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products?serials=with")
+    render_async(lv)
 
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#product-#{product.id}-open[href*='return_to']")
 
     lv |> element("#manufacturer-product-search") |> render_change(%{"search" => "zzzz"})
+    render_async(lv)
 
     refute has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#manufacturer-products-empty", "Nothing matches")
 
     lv |> element("#products-clear-filters") |> render_click()
+    render_async(lv)
 
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
   end
@@ -190,12 +242,41 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     ])
 
     {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products")
+    render_async(lv)
 
     remote = Manufacturing.get_product_by_gtin!(organization.id, remote_gtin)
 
     assert has_element?(lv, "#manufacturer-product-#{remote.id}", "Western")
     assert has_element?(lv, "#product-#{remote.id}-serial-count", "4")
     refute has_element?(lv, "#manufacturer-product-#{local_only.id}")
+  end
+
+  test "shows a catalogue load error and recovers on retry", %{conn: conn} do
+    %{user: user, product: product} = manufacturer_session(conn)
+
+    ThamaniDawa.GS1.MemberApiStub.fail_next(:unavailable)
+
+    {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products")
+    render_async(lv)
+
+    assert has_element?(lv, "#manufacturer-products-error")
+    assert has_element?(lv, "#retry-manufacturer-products")
+
+    ThamaniDawa.GS1.MemberApiStub.put_products([
+      %{
+        "gtin" => product.gtin,
+        "name" => product.name,
+        "description" => product.description,
+        "serial_count" => 0,
+        "sscc_count" => 0
+      }
+    ])
+
+    lv |> element("#retry-manufacturer-products") |> render_click()
+    render_async(lv)
+
+    assert has_element?(lv, "#manufacturer-product-#{product.id}")
+    refute has_element?(lv, "#manufacturer-products-error")
   end
 
   test "has no add-product flow; products come from GS1", %{conn: conn} do

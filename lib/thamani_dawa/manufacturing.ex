@@ -350,9 +350,7 @@ defmodule ThamaniDawa.Manufacturing do
   using organization-scoped product records, but local-only products are never
   included in the result.
   """
-  def paginate_gs1_products(organization_id, opts \\ []) do
-    page = max(Keyword.get(opts, :page, 1), 1)
-    page_size = Keyword.get(opts, :page_size, @product_page_size)
+  def list_gs1_products(organization_id, opts \\ []) do
     search = opts |> Keyword.get(:search, "") |> to_string() |> String.trim() |> String.downcase()
     api_opts = [api_token: Organizations.gs1_api_key(organization_id)]
 
@@ -365,31 +363,41 @@ defmodule ThamaniDawa.Manufacturing do
       Enum.each(products, &upsert_synced_product(organization_id, &1))
 
       products = Enum.filter(products, &api_product_matches?(&1, search))
-      total_entries = length(products)
+      gtins = Enum.map(products, & &1["gtin"])
+
+      local_by_gtin =
+        organization_id
+        |> product_rows_by_gtin(gtins)
+        |> Map.new(&{&1.gtin, &1})
+
+      {:ok, Enum.flat_map(products, &api_product_entry(&1, local_by_gtin))}
+    end
+  end
+
+  def paginate_gs1_products(organization_id, opts \\ []) do
+    page = max(Keyword.get(opts, :page, 1), 1)
+    page_size = Keyword.get(opts, :page_size, @product_page_size)
+
+    with {:ok, entries} <- list_gs1_products(organization_id, opts) do
+      total_entries = length(entries)
       total_pages = max(ceil(total_entries / page_size), 1)
       page = min(page, total_pages)
 
-      page_products = Enum.slice(products, (page - 1) * page_size, page_size)
-      gtins = Enum.map(page_products, & &1["gtin"])
-
-      product_rows =
-        Repo.all(
-          from p in Product, where: p.organization_id == ^organization_id and p.gtin in ^gtins
-        )
-
-      local_by_gtin = Map.new(product_rows, &{&1.gtin, &1})
-
-      entries = Enum.flat_map(page_products, &api_product_entry(&1, local_by_gtin))
-
       {:ok,
        %{
-         entries: entries,
+         entries: Enum.slice(entries, (page - 1) * page_size, page_size),
          page_number: page,
          page_size: page_size,
          total_entries: total_entries,
          total_pages: total_pages
        }}
     end
+  end
+
+  defp product_rows_by_gtin(_organization_id, []), do: []
+
+  defp product_rows_by_gtin(organization_id, gtins) do
+    Repo.all(from p in Product, where: p.organization_id == ^organization_id and p.gtin in ^gtins)
   end
 
   defp api_product_matches?(_product, ""), do: true
