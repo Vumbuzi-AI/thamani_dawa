@@ -5,6 +5,8 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
   import ThamaniDawa.DistributorFixtures
 
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Sites
+  alias ThamaniDawa.Sites.Site
   alias ThamaniDawaWeb.UserAuth
 
   setup %{conn: conn} do
@@ -110,5 +112,35 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
 
     assert Distributor.get_mobile_user!(distributor.organization_id, mobile_user.id).phone ==
              mobile_user.phone
+  end
+
+  test "home site options include each site GLN", %{conn: conn, distributor: distributor} do
+    north = warehouse_fixture(distributor.organization_id, %{name: "North Warehouse"})
+
+    {:ok, _view, html} = live(conn, ~p"/distributor/mobile-users/new")
+
+    options = home_site_options(html)
+
+    sites =
+      distributor.organization_id
+      |> Sites.list_sites()
+      |> Enum.filter(&(Site.distribution?(&1) and &1.is_active))
+
+    assert north.id in Enum.map(sites, & &1.id)
+    assert length(sites) >= 2
+
+    for site <- sites do
+      assert [site.name, to_string(site.id), site.gln] in options
+    end
+  end
+
+  defp home_site_options(html) do
+    [json] =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#mobile_user_site_id")
+      |> LazyHTML.attribute("data-options")
+
+    Jason.decode!(json)
   end
 end

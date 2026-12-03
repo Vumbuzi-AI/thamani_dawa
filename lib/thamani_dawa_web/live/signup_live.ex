@@ -5,6 +5,7 @@ defmodule ThamaniDawaWeb.SignupLive do
   alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Grp.Licence
+  alias ThamaniDawa.GS1.GlnLocation
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
@@ -632,16 +633,23 @@ defmodule ThamaniDawaWeb.SignupLive do
   defp member_gln_site_params(socket, site_params) do
     gln = Map.get(site_params, "gln", "")
 
-    case Enum.find(socket.assigns.gs1_glns, &(Map.get(&1, "gln") == gln)) do
+    case Enum.find(socket.assigns.gs1_glns, &GlnLocation.same_gln?(Map.get(&1, "gln"), gln)) do
       nil ->
         site_params
 
       row ->
+        location = GlnLocation.from_row(row)
+
         site_params
-        |> Map.put("name", member_gln_description(row))
-        |> Map.put("address", Map.get(row, "address", ""))
+        |> Map.put("name", location.name || member_gln_description(row))
+        |> Map.put("address", location.address || "")
+        |> put_coord("lat", location.lat)
+        |> put_coord("long", location.long)
     end
   end
+
+  defp put_coord(params, _key, nil), do: params
+  defp put_coord(params, key, value), do: Map.put(params, key, value)
 
   defp select_member_gln(socket, params, site_params) do
     if Map.get(params, "_target") == ["site", "gln"] do
@@ -654,13 +662,13 @@ defmodule ThamaniDawaWeb.SignupLive do
   defp verify_member_gln(socket, site_params) do
     gln = Map.get(site_params, "gln", "")
 
-    case Enum.find(socket.assigns.gs1_glns, &(Map.get(&1, "gln") == gln)) do
+    case Enum.find(socket.assigns.gs1_glns, &GlnLocation.same_gln?(Map.get(&1, "gln"), gln)) do
       nil ->
         assign(socket, :gln_check, :idle)
 
       row ->
         name = member_gln_description(row)
-        address = Map.get(row, "address")
+        address = GlnLocation.address(row)
 
         socket
         |> assign(:gln_verification_source, "gs1_member")
@@ -676,6 +684,12 @@ defmodule ThamaniDawaWeb.SignupLive do
       value = Map.get(row, key, "")
       if blank?(value), do: nil, else: value
     end)
+  end
+
+  defp member_gln_option_label(row) do
+    [member_gln_description(row), GlnLocation.address(row), Map.get(row, "gln")]
+    |> Enum.reject(&blank?/1)
+    |> Enum.join(" · ")
   end
 
   defp company_name_from_glns(glns) do
@@ -1251,8 +1265,7 @@ defmodule ThamaniDawaWeb.SignupLive do
                       placeholder="Select a GLN from your GS1 account"
                       options={
                         Enum.map(@gs1_glns, fn row ->
-                          {"#{member_gln_description(row)} · #{Map.get(row, "gln")}",
-                           Map.get(row, "gln")}
+                          {member_gln_option_label(row), Map.get(row, "gln")}
                         end)
                       }
                       label="Location GLN"

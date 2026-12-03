@@ -77,8 +77,7 @@ export const TdSelect = {
     const q = (query || "").toLowerCase().trim()
     const cur = this.input ? String(this.input.value) : ""
     const allOpts = this.opts()
-    const filtered =
-      q === "" ? allOpts : allOpts.filter(([label]) => label.toLowerCase().includes(q))
+    const filtered = q === "" ? allOpts : allOpts.filter((opt) => this.matchesQuery(opt, q))
     const p = this.prompt()
     if (p && q === "") this.list.appendChild(this.makeBtn("", p, false, true))
     if (filtered.length === 0) {
@@ -88,19 +87,40 @@ export const TdSelect = {
       this.list.appendChild(empty)
       return
     }
-    filtered.forEach(([label, val]) => {
-      this.list.appendChild(this.makeBtn(String(val), label, String(val) === cur, false))
+    filtered.forEach(([label, val, detail]) => {
+      this.list.appendChild(this.makeBtn(String(val), label, String(val) === cur, false, detail))
     })
   },
-  makeBtn(val, label, active, isPrompt) {
+  matchesQuery(opt, q) {
+    const label = String(opt[0] || "").toLowerCase()
+    const detail = String(opt[2] || "").toLowerCase()
+    return label.includes(q) || detail.includes(q)
+  },
+  makeBtn(val, label, active, isPrompt, detail) {
     const b = document.createElement("button")
     b.type = "button"
     b.dataset.csVal = val
-    b.textContent = label
+    const detailText = detail == null ? "" : String(detail).trim()
     b.tabIndex = 0
-    b.className = ["td-select-opt", active && "is-active", isPrompt && "is-prompt"]
+    b.className = [
+      "td-select-opt",
+      active && "is-active",
+      isPrompt && "is-prompt",
+      detailText && "has-detail",
+    ]
       .filter(Boolean)
       .join(" ")
+    if (detailText) {
+      const name = document.createElement("span")
+      name.className = "td-select-opt-label"
+      name.textContent = label
+      const fine = document.createElement("span")
+      fine.className = "td-select-opt-detail"
+      fine.textContent = detailText
+      b.append(name, fine)
+    } else {
+      b.textContent = label
+    }
     b.addEventListener("mousedown", (e) => {
       e.preventDefault()
     })

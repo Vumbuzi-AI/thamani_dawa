@@ -82,7 +82,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
             <path fill="currentColor" d={toast_icon_path(@tone)} />
           </svg>
         </span>
-         <span class="td-toast-text"><span :if={@title}>{@title}. </span>{msg}</span>
+        <span class="td-toast-text"><span :if={@title}>{@title}. </span>{msg}</span>
       </p>
     </div>
     """
@@ -173,10 +173,10 @@ defmodule ThamaniDawaWeb.CoreComponents do
     <section class={["rounded-xl ff-surface-card", @class]}>
       <div class="flex items-center justify-between gap-3 rounded-t-xl border-b border-thamani-stone bg-thamani-canvas px-4 py-3">
         <h3 class="text-base font-semibold text-thamani-forest">{@title}</h3>
-        
+
         <div>{render_slot(@actions)}</div>
       </div>
-      
+
       <div class="space-y-4 p-4 sm:p-5">
         {render_slot(@inner_block)}
       </div>
@@ -326,7 +326,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@rest}
         /> <span class="thamani-label" style="margin-bottom: 0;">{@label}</span>
       </label>
-      
+
       <.error :for={msg <- @errors}>{msg}</.error>
     </div>
     """
@@ -335,11 +335,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
   def input(%{type: "select"} = assigns) do
     assigns = ensure_id(assigns, "select")
 
-    opts =
-      Enum.map(assigns[:options] || [], fn
-        {label, value} -> [to_string(label), to_string(value)]
-        label -> [to_string(label), to_string(label)]
-      end)
+    opts = Enum.map(assigns[:options] || [], &select_option/1)
 
     assigns =
       assigns
@@ -357,7 +353,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           >*</span>
         </span>
       </label>
-      
+
       <div
         id={@id}
         phx-hook=".CustomSelect"
@@ -375,16 +371,16 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@rest}
         >
           <option :if={@prompt} value="">{@prompt}</option>
-          
+
           <option
-            :for={[label, val] <- @opts}
+            :for={[label, val | _] <- @opts}
             value={val}
             selected={to_string(val) == to_string(assigns[:value] || "")}
           >
             {label}
           </option>
         </select>
-        
+
         <button
           type="button"
           id={"#{@id}-trigger"}
@@ -411,7 +407,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
             d="m213.66 101.66l-80 80a8 8 0 0 1-11.32 0l-80-80a8 8 0 0 1 11.32-11.32L128 164.69l74.34-74.35a8 8 0 0 1 11.32 11.32"
           /></svg>
         </button>
-        
+
         <div
           data-cs-dropdown
           role="listbox"
@@ -425,13 +421,13 @@ defmodule ThamaniDawaWeb.CoreComponents do
               autocomplete="off"
             />
           </div>
-          
+
           <div data-cs-list class="td-select-pop-list"></div>
         </div>
       </div>
-      
+
       <.error :for={msg <- @errors}>{msg}</.error>
-      
+
       <script :type={Phoenix.LiveView.ColocatedHook} name=".CustomSelect">
         export default {
           mounted() { this.init() },
@@ -481,7 +477,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
             const q = (query || "").toLowerCase().trim()
             const cur = this.input ? String(this.input.value) : ""
             const allOpts = this.opts()
-            const filtered = q === "" ? allOpts : allOpts.filter(([label]) => label.toLowerCase().includes(q))
+            const filtered = q === "" ? allOpts : allOpts.filter((opt) => this.matchesQuery(opt, q))
             const p = this.prompt()
             if (p && q === "") this.list.appendChild(this.makeBtn("", p, false, true))
             if (filtered.length === 0) {
@@ -491,17 +487,33 @@ defmodule ThamaniDawaWeb.CoreComponents do
               this.list.appendChild(empty)
               return
             }
-            filtered.forEach(([label, val]) => {
-              this.list.appendChild(this.makeBtn(String(val), label, String(val) === cur, false))
+            filtered.forEach(([label, val, detail]) => {
+              this.list.appendChild(this.makeBtn(String(val), label, String(val) === cur, false, detail))
             })
           },
-          makeBtn(val, label, active, isPrompt) {
+          matchesQuery(opt, q) {
+            const label = String(opt[0] || "").toLowerCase()
+            const detail = String(opt[2] || "").toLowerCase()
+            return label.includes(q) || detail.includes(q)
+          },
+          makeBtn(val, label, active, isPrompt, detail) {
             const b = document.createElement("button")
             b.type = "button"
             b.dataset.csVal = val
-            b.textContent = label
+            const detailText = detail == null ? "" : String(detail).trim()
             b.tabIndex = 0
-            b.className = "td-select-opt"
+            b.className = "td-select-opt" + (detailText ? " has-detail" : "")
+            if (detailText) {
+              const name = document.createElement("span")
+              name.className = "td-select-opt-label"
+              name.textContent = label
+              const fine = document.createElement("span")
+              fine.className = "td-select-opt-detail"
+              fine.textContent = detailText
+              b.append(name, fine)
+            } else {
+              b.textContent = label
+            }
             b.style.cssText = "background:transparent;"
             if (active) {
               b.style.background = "var(--color-td-hover)"
@@ -595,7 +607,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           >*</span>
         </span>
       </label>
-      
+
       <div
         id={"#{@id}-cb"}
         phx-hook=".CustomCombobox"
@@ -624,9 +636,9 @@ defmodule ThamaniDawaWeb.CoreComponents do
           <div data-cb-list class="td-select-pop-list"></div>
         </div>
       </div>
-      
+
       <.error :for={msg <- @errors}>{msg}</.error>
-      
+
       <script :type={Phoenix.LiveView.ColocatedHook} name=".CustomCombobox">
         export default {
           mounted() { this.init() },
@@ -723,7 +735,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
             style="color: var(--color-td-danger); margin-left: 2px;"
           >*</span>
         </span>
-         <textarea
+        <textarea
           id={@id}
           name={@name}
           class={[
@@ -735,7 +747,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@rest}
         >{Phoenix.HTML.Form.normalize_value("textarea", assigns[:value])}</textarea>
       </label>
-      
+
       <.error :for={msg <- @errors}>{msg}</.error>
     </div>
     """
@@ -755,7 +767,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
             style="color: var(--color-td-danger); margin-left: 2px;"
           >*</span>
         </span>
-        
+
         <input
           type={@type}
           name={@name}
@@ -769,11 +781,25 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@rest}
         />
       </label>
-      
+
       <.error :for={msg <- @errors}>{msg}</.error>
     </div>
     """
   end
+
+  # `{label, value, detail}` encodes as `[label, value, detail]`. A blank
+  # detail is dropped so existing two-value selects stay a single line.
+  defp select_option({label, value, nil}), do: [to_string(label), to_string(value)]
+
+  defp select_option({label, value, detail}) do
+    case detail |> to_string() |> String.trim() do
+      "" -> [to_string(label), to_string(value)]
+      text -> [to_string(label), to_string(value), text]
+    end
+  end
+
+  defp select_option({label, value}), do: [to_string(label), to_string(value)]
+  defp select_option(label), do: [to_string(label), to_string(label)]
 
   defp ensure_id(assigns, prefix \\ "input") do
     cond do
@@ -916,7 +942,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           style="color: var(--color-td-danger); margin-left: 2px;"
         >*</span>
       </label>
-      
+
       <input
         type="text"
         name={@name}
@@ -947,9 +973,9 @@ defmodule ThamaniDawaWeb.CoreComponents do
           >
             {@display || @placeholder}
           </span>
-           <ThamaniDawaWeb.TDComponents.td_icon name="calendar-blank" class="td-dp-icon" />
+          <ThamaniDawaWeb.TDComponents.td_icon name="calendar-blank" class="td-dp-icon" />
         </button>
-        
+
         <input
           :if={@time}
           type="text"
@@ -965,7 +991,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           class="td-dp-time"
         />
       </div>
-      
+
       <div
         data-dp-pop
         id={"#{@id}-dp-pop"}
@@ -977,7 +1003,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
         hidden
       >
       </div>
-      
+
       <.error :for={msg <- @errors}>{msg}</.error>
     </div>
 
@@ -1414,10 +1440,10 @@ defmodule ThamaniDawaWeb.CoreComponents do
           >
             {@display || @placeholder}
           </span>
-           <ThamaniDawaWeb.TDComponents.td_icon name="calendar-blank" class="td-dp-icon" />
+          <ThamaniDawaWeb.TDComponents.td_icon name="calendar-blank" class="td-dp-icon" />
         </button>
       </div>
-      
+
       <div
         data-dp-pop
         id={"#{@id}-dp-pop"}
@@ -1511,7 +1537,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
       <legend class="label mb-2">
         Activities<span :if={@required} aria-hidden="true" class="text-error ml-0.5">*</span>
       </legend>
-      
+
       <div class="grid grid-cols-2 gap-2">
         <label
           :for={{label, desc, value} <- @options}
@@ -1529,13 +1555,13 @@ defmodule ThamaniDawaWeb.CoreComponents do
             />
             <div>
               <p class="font-medium text-sm">{label}</p>
-              
+
               <p class="text-xs opacity-60">{desc}</p>
             </div>
           </div>
         </label>
       </div>
-      
+
       <.error :for={msg <- @errors}>{msg}</.error>
     </fieldset>
     """
@@ -1588,17 +1614,17 @@ defmodule ThamaniDawaWeb.CoreComponents do
         >
           <.icon name={@icon} class="size-5" />
         </span>
-        
+
         <span class="min-w-0 flex-1">
           <span class="block text-[13px] font-semibold text-[var(--thamani-forest)]">
             {@label}
           </span>
-          
+
           <span class="mt-0.5 block text-[11px] leading-4 text-[var(--thamani-pewter)]">
             {@description}
           </span>
         </span>
-        
+
         <span class={[
           "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
           @selected && "border-[var(--thamani-forest)] bg-[var(--thamani-forest)] text-white",
@@ -1635,11 +1661,11 @@ defmodule ThamaniDawaWeb.CoreComponents do
           <.icon :if={@selected} name="hero-check" class="size-3.5" />
         </span>
       </div>
-      
+
       <span class="mt-3 block text-sm font-semibold text-[var(--thamani-forest)]">
         {@label}
       </span>
-      
+
       <span class="mt-1 block text-[11px] leading-4 text-[var(--thamani-pewter)]">
         {@description}
       </span>
@@ -1705,7 +1731,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           <.link :if={is_binary(@back)} navigate={@back} aria-label="Go back" class="td-icon-btn">
             <.icon name="arrow-left" class="size-4" />
           </.link>
-          
+
           <button
             :if={@back == true}
             type="button"
@@ -1715,19 +1741,19 @@ defmodule ThamaniDawaWeb.CoreComponents do
           >
             <.icon name="arrow-left" class="size-4" />
           </button>
-          
+
           <div>
             <h1>{render_slot(@inner_block)}</h1>
-            
+
             <p :if={@subtitle != []}>{render_slot(@subtitle)}</p>
           </div>
         </div>
-        
+
         <div :if={@actions != []} class="td-header-actions">
           {render_slot(@actions)}
         </div>
       </header>
-      
+
       <div :if={@toolbar != []} class="td-header-tools">
         {render_slot(@toolbar)}
       </div>
@@ -1794,7 +1820,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
               >
                 {col[:label]}
               </th>
-              
+
               <th
                 :if={@action != []}
                 scope="col"
@@ -1804,7 +1830,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
               </th>
             </tr>
           </thead>
-          
+
           <tbody
             id={@id}
             phx-update={is_struct(@rows, Phoenix.LiveView.LiveStream) && "stream"}
@@ -1822,7 +1848,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
                 {render_slot(@empty_state)}
               </td>
             </tr>
-            
+
             <tr
               :for={row <- @rows}
               id={@row_id && @row_id.(row)}
@@ -1849,7 +1875,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
               >
                 <span class="td-cell">{render_slot(col, @row_item.(row))}</span>
               </td>
-              
+
               <td
                 :if={@action != []}
                 data-label={gettext("Actions")}
@@ -2002,9 +2028,9 @@ defmodule ThamaniDawaWeb.CoreComponents do
     <div class={["td-empty-state", @class]}>
       <ThamaniDawaWeb.TDComponents.td_icon name={@glyph} class="td-empty-state-icon" />
       <p class="td-empty-state-title">{@title}</p>
-      
+
       <p :if={@inner_block != []} class="td-empty-state-text">{render_slot(@inner_block)}</p>
-      
+
       <div :if={@actions != []} class="td-empty-state-actions">{render_slot(@actions)}</div>
     </div>
     """
@@ -2040,7 +2066,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           style={"width: #{progress_pct(@current, @total)}%"}
         />
       </div>
-      
+
       <p class="mt-2 text-[11px] font-medium text-[var(--thamani-pewter)]">
         <span :if={@prefix}>{@prefix} · </span>Step {@current} of {@total} · {@label}
       </p>
@@ -2094,25 +2120,25 @@ defmodule ThamaniDawaWeb.CoreComponents do
           <.link navigate={~p"/onboarding"} aria-label="Back to onboarding">
             <img src="/images/logo-transparent.png" alt="" />
           </.link>
-           <span class="td-onb-who">{@current_scope.user.name}</span>
+          <span class="td-onb-who">{@current_scope.user.name}</span>
         </header>
-        
+
         <div class="td-onb-bd is-task">
           <main class="td-onb-ct">
             <p class="td-onb-sec" style="padding: 0">
               Setup progress · {@progress_current} of {@progress_total}
             </p>
-            
+
             <section class="td-onb-hero thamani-step-enter">
               <h1>{@title}</h1>
-              
+
               <p class="td-onb-lead">{@description}</p>
             </section>
-            
+
             <section class="td-card thamani-step-enter">
               {render_slot(@right)}
             </section>
-            
+
             <div class="td-onb-actions">
               {render_slot(@footer)}
             </div>
@@ -2211,7 +2237,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
         class="grid gap-1 px-4 py-3 sm:grid-cols-[minmax(8rem,0.4fr)_minmax(0,1fr)] sm:gap-5 sm:px-5"
       >
         <dt class="text-xs font-medium text-thamani-subtle">{item.title}</dt>
-        
+
         <dd class="min-w-0 break-words text-sm text-td-ink">{render_slot(item)}</dd>
       </div>
     </dl>
@@ -2547,7 +2573,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@label}<span :if={@required} class="text-red-600">&nbsp;*</span>
         </label>
       </div>
-      
+
       <div
         id={"#{@input_id}-combobox"}
         phx-hook=".ThamaniCombobox"
@@ -2557,7 +2583,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
       >
         <select id={@input_id} name={@name} data-tc-input required={@required} class="hidden">
           <option :if={@placeholder} value="">{@placeholder}</option>
-          
+
           <option
             :for={{label, value} <- @options}
             value={value}
@@ -2566,7 +2592,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
             {label}
           </option>
         </select>
-        
+
         <button
           type="button"
           id={"#{@input_id}-trigger"}
@@ -2584,7 +2610,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           <span data-tc-display class="truncate text-[var(--thamani-pewter)]">
             {@placeholder || "Select…"}
           </span>
-          
+
           <span
             data-tc-chevron
             class="inline-flex shrink-0 text-[var(--thamani-pewter)] transition-transform duration-150"
@@ -2592,7 +2618,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
             <.icon name="hero-chevron-down" class="size-4" />
           </span>
         </button>
-        
+
         <div
           data-tc-dropdown
           role="listbox"
@@ -2607,15 +2633,15 @@ defmodule ThamaniDawaWeb.CoreComponents do
               class="w-full rounded-lg border-0 bg-thamani-stone/40 px-2.5 py-1.5 text-sm text-thamani-forest outline-none placeholder:text-thamani-pewter/50"
             />
           </div>
-          
+
           <div data-tc-list class="max-h-52 overflow-y-auto py-1"></div>
         </div>
       </div>
-      
+
       <p :for={msg <- @errors} class="text-[13px] text-thamani-error mt-1.5">
         {msg}
       </p>
-      
+
       <script :type={Phoenix.LiveView.ColocatedHook} name=".ThamaniCombobox">
         export default {
           mounted() { this.init() },
@@ -2766,7 +2792,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@label}<span :if={@required} class="text-red-600">&nbsp;*</span>
         </label>
       </div>
-      
+
       <select
         id={@input_id}
         name={@name}
@@ -2781,7 +2807,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
         {@rest}
       >
         <option :if={@placeholder} value="">{@placeholder}</option>
-        
+
         <option
           :for={{label, value} <- @options}
           value={value}
@@ -2790,7 +2816,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {label}
         </option>
       </select>
-      
+
       <p :for={msg <- @errors} class="text-[13px] text-thamani-error mt-1.5">
         {msg}
       </p>
@@ -2821,7 +2847,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@label}<span :if={@required} class="text-red-600">&nbsp;*</span>
         </label>
       </div>
-       <textarea
+      <textarea
         id={@input_id}
         name={@name}
         placeholder={@placeholder}
@@ -2866,7 +2892,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@label}<span :if={@required} class="text-red-600">&nbsp;*</span>
         </label>
       </div>
-      
+
       <div class="relative">
         <span
           :if={@icon}
@@ -2874,7 +2900,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
         >
           <.icon name={@icon} class="size-[18px]" />
         </span>
-        
+
         <input
           id={@input_id}
           type={@input_type}
@@ -2905,7 +2931,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
         >
           {render_slot(@badge)}
         </span>
-        
+
         <button
           :if={@type == "password" || @sensitive}
           type="button"
@@ -2928,7 +2954,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           </span>
         </button>
       </div>
-      
+
       <p :for={msg <- @errors} class="text-[13px] text-thamani-error mt-1.5">
         {msg}
       </p>
@@ -3005,15 +3031,15 @@ defmodule ThamaniDawaWeb.CoreComponents do
               <div :if={@title} class="td-modal-hd">
                 <div class="td-modal-tt">
                   <h2 id={"#{@id}-title"}>{@title}</h2>
-                  
+
                   <p :if={@subtitle} id={"#{@id}-description"}>{@subtitle}</p>
                 </div>
-                
+
                 <div class="td-modal-hd-end">
                   <div :if={@header_actions != []} class="td-modal-hd-actions">
                     {render_slot(@header_actions)}
                   </div>
-                  
+
                   <button
                     phx-click={JS.exec(@on_cancel, "phx-remove")}
                     type="button"
@@ -3024,7 +3050,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
                   </button>
                 </div>
               </div>
-              
+
               <%!-- Legacy dialogs without a title keep their in-body heading
                    until each is rebuilt to its Doop frame; they get only a
                    floating close button, never an empty header band. --%>
@@ -3037,11 +3063,11 @@ defmodule ThamaniDawaWeb.CoreComponents do
               >
                 <.icon name="x" class="size-4" />
               </button>
-              
+
               <div id={"#{@id}-content"} class="td-modal-bd">
                 {render_slot(@inner_block)}
               </div>
-              
+
               <div :if={@footer != []} class="td-modal-ft">{render_slot(@footer)}</div>
             </.focus_wrap>
           </div>
@@ -3183,7 +3209,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           {@active_count}
         </span>
       </button>
-      
+
       <div id={@id} class="relative z-50 hidden" phx-remove={hide_filter_drawer(@id)}>
         <div
           id={"#{@id}-panel"}
@@ -3200,7 +3226,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
             <h2 id={"#{@id}-title"} class="min-w-0 flex-1 text-lg font-semibold text-thamani-forest">
               {@title}
             </h2>
-            
+
             <div class="flex shrink-0 items-center gap-2">
               <button
                 type="button"
@@ -3209,7 +3235,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
               >
                 Reset all
               </button>
-              
+
               <button
                 type="button"
                 phx-click={hide_filter_drawer(@id)}
@@ -3220,7 +3246,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
               </button>
             </div>
           </div>
-          
+
           <form
             id={"#{@id}-form"}
             phx-change={@instant && @apply_event}
@@ -3238,14 +3264,14 @@ defmodule ThamaniDawaWeb.CoreComponents do
                   <h3 class="mb-3 text-xs font-semibold tracking-wide text-td-ink-2 uppercase">
                     {group.label}
                   </h3>
-                  
+
                   <div class="overflow-visible">
                     {render_slot(group)}
                   </div>
                 </div>
               </div>
             </div>
-            
+
             <div class="flex items-center justify-end gap-3 border-t border-thamani-stone bg-thamani-canvas px-5 py-4 sm:px-6">
               <button
                 type="button"
@@ -3254,7 +3280,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
               >
                 Clear filters
               </button>
-              
+
               <button
                 :if={!@instant}
                 type="submit"
@@ -3286,7 +3312,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
           <.icon name="hero-x-mark-solid" class="h-3.5 w-3.5" />
         </button>
       </span>
-      
+
       <button
         type="button"
         phx-click={@clear_event}

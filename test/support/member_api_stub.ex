@@ -117,6 +117,11 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     :ok
   end
 
+  def fail_glns(reason) do
+    Process.put({__MODULE__, :fail_glns}, reason)
+    :ok
+  end
+
   # Stub data is scoped to the test process that created it. LiveView and
   # controller processes resolve the same owner through `$callers`, so one
   # async test's `reset/1` cannot wipe another test's data.
@@ -177,11 +182,13 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     end)
   end
 
-  defp prefixes_failure do
+  defp prefixes_failure, do: caller_flag(:fail_prefixes)
+
+  defp caller_flag(name) do
     [self() | Process.get(:"$callers", [])]
     |> Enum.find_value(fn pid ->
       with {:dictionary, dictionary} <- Process.info(pid, :dictionary),
-           {_key, reason} <- List.keyfind(dictionary, {__MODULE__, :fail_prefixes}, 0) do
+           {_key, reason} <- List.keyfind(dictionary, {__MODULE__, name}, 0) do
         reason
       else
         _ -> nil
@@ -534,7 +541,11 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   @impl true
   def post_list_glns(_params) do
     ensure_started()
-    {:ok, owned_get(:glns, @default_glns)}
+
+    case caller_flag(:fail_glns) do
+      nil -> {:ok, owned_get(:glns, @default_glns)}
+      reason -> {:error, reason}
+    end
   end
 
   @impl true
@@ -547,13 +558,16 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     glns =
       all_glns
       |> Enum.filter(fn gln ->
-        Enum.any?(["gln", "description", "address", "location", "company"], fn field ->
-          gln
-          |> Map.get(field, "")
-          |> to_string()
-          |> String.downcase()
-          |> String.contains?(term)
-        end)
+        Enum.any?(
+          ~w(gln description address location company company_name building ward region country),
+          fn field ->
+            gln
+            |> Map.get(field, "")
+            |> to_string()
+            |> String.downcase()
+            |> String.contains?(term)
+          end
+        )
       end)
 
     {:ok, glns}

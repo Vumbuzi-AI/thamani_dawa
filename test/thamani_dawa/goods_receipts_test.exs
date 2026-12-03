@@ -186,6 +186,42 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
     assert org_batch.id == batch.id
   end
 
+  test "folds serialized units of one case onto a single site batch", ctx do
+    sscc = valid_sscc()
+    batch_no = "LOT-SEALED-SERIALS"
+
+    items =
+      Enum.map(["SER-A", "SER-B"], fn serial ->
+        %{
+          attrs: %{
+            "product_id" => ctx.product.id,
+            "site_id" => ctx.warehouse.id,
+            "supplier_id" => ctx.supplier.id,
+            "gtin" => ctx.product.gtin,
+            "batch_no" => batch_no,
+            "expiry_date" => "2028-12-31",
+            "quantity" => "1",
+            "serial" => serial,
+            "sscc" => sscc
+          }
+        }
+      end)
+
+    assert {:ok, receipt} =
+             GoodsReceipts.receive_delivery(
+               ctx.organization.id,
+               ctx.user.id,
+               items,
+               Ecto.UUID.generate()
+             )
+
+    assert [batch] = receipt.items
+    assert batch.quantity == 2
+    assert batch.remaining_quantity == 2
+    assert Enum.sort(batch.serials) == ["SER-A", "SER-B"]
+    assert batch.sscc == sscc
+  end
+
   test "invalid delivery rolls back its receipt and all inventory", ctx do
     duplicate_batch_no = "LOT-ATOMIC"
     items = [delivery_item(ctx, duplicate_batch_no, 5), delivery_item(ctx, duplicate_batch_no, 5)]

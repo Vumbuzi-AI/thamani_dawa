@@ -1293,22 +1293,31 @@ defmodule ThamaniDawa.GoodsReceipts do
   end
 
   defp merge_or_reject_duplicate_site_batch!(organization_id, user_id, batch, attrs) do
-    if incoming_merges_into_receipt_batch?(batch, attrs) do
+    if merge_received_line?(batch, attrs) do
       add_received_batch!(batch, user_id, attrs)
     else
       case Batches.create_batch(organization_id, attrs) do
-        {:ok, batch} -> Batches.receive_batch(batch, user_id)
+        {:ok, created} -> Batches.receive_batch(created, user_id)
         {:error, _} = error -> error
       end
     end
   end
 
   defp merge_or_reject_duplicate_org_batch!(organization_id, batch, attrs) do
-    if incoming_merges_into_receipt_batch?(batch, attrs) do
+    if merge_received_line?(batch, attrs) do
       add_received_batch!(batch, nil, attrs)
     else
       Batches.receive_into_org_stock(organization_id, attrs)
     end
+  end
+
+  # A later delivery of the same lot adds onto the site batch. A sealed case
+  # also posts one line per serial against the receipt that just created that
+  # batch; the unique index cannot store those as separate rows, so a new
+  # serial joins the row. A second line with no new serial still fails the
+  # insert and rolls the receipt back.
+  defp merge_received_line?(batch, attrs) do
+    incoming_merges_into_receipt_batch?(batch, attrs) or new_serials_for_batch?(batch, attrs)
   end
 
   defp incoming_merges_into_receipt_batch?(batch, attrs) do
@@ -1316,6 +1325,17 @@ defmodule ThamaniDawa.GoodsReceipts do
       receipt_id when is_integer(receipt_id) -> batch.goods_receipt_id != receipt_id
       _ -> true
     end
+  end
+
+  defp new_serials_for_batch?(batch, attrs) do
+    existing = known_serials(batch)
+    Enum.any?(line_serials(attrs), &(&1 not in existing))
+  end
+
+  defp known_serials(%Batch{serial: serial, serials: serials}) do
+    [serial | serials || []]
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.uniq()
   end
 
   defp lock_site_batch(organization_id, product_id, site_id, batch_no, status)
@@ -1372,7 +1392,7 @@ defmodule ThamaniDawa.GoodsReceipts do
     changes = %{
       quantity: batch.quantity + quantity,
       remaining_quantity: (batch.remaining_quantity || 0) + quantity,
-      serials: Enum.uniq((batch.serials || []) ++ line_serials(attrs)),
+      serials: Enum.uniq(known_serials(batch) ++ line_serials(attrs)),
       goods_receipt_id: attr_id(attrs, "goods_receipt_id") || batch.goods_receipt_id,
       logistic_unit_id: attr_id(attrs, "logistic_unit_id") || batch.logistic_unit_id,
       sscc: normalize_sscc(Map.get(attrs, "sscc") || Map.get(attrs, :sscc)) || batch.sscc,

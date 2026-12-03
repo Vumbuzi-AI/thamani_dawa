@@ -95,4 +95,34 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserRefreshTest do
     assert Enum.sort(mobile_user.capabilities) ==
              Catalog.default_mobile_capabilities(:manufacturer)
   end
+
+  test "home site options include each site GLN", %{conn: conn} do
+    organization = manufacturer_organization_fixture()
+    plant = manufacturing_site_fixture(organization.id, %{name: "North Plant"})
+    other = manufacturing_site_fixture(organization.id, %{name: "South Plant"})
+
+    user =
+      manufacturer_user_fixture(%{
+        organization_id: organization.id,
+        site_id: plant.id,
+        roles: [:admin, :manufacturer]
+      })
+
+    {:ok, _view, html} = live(log_in_user(conn, user), ~p"/manufacturer/mobile-users/new")
+
+    options = home_site_options(html)
+
+    assert [plant.name, to_string(plant.id), plant.gln] in options
+    assert [other.name, to_string(other.id), other.gln] in options
+  end
+
+  defp home_site_options(html) do
+    [json] =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#mobile_user_site_id")
+      |> LazyHTML.attribute("data-options")
+
+    Jason.decode!(json)
+  end
 end

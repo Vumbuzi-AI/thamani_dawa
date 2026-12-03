@@ -304,7 +304,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
             field={@form[:site_id]}
             label="Home site"
             optional
-            options={Enum.map(@sites, &{&1.name, &1.id})}
+            options={Enum.map(@sites, &{&1.name, &1.id, &1.gln})}
             prompt="Leave blank to allow this account across your manufacturing sites."
           />
         </.form>

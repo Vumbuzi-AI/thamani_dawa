@@ -4026,6 +4026,20 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .ff-surface-popover { border: 1px solid var(--color-td-border) !important; border-radius: 10px !important; background: var(--color-td-surface) !important; }
 
 .td-select-opt { flex: none; }
+.td-select-opt.has-detail {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  height: auto; min-height: 44px; padding: 6px 8px; white-space: normal;
+}
+.td-select-opt-label {
+  width: 100%; min-width: 0; overflow: hidden; font-size: 14px; line-height: 1.25;
+  white-space: nowrap; text-overflow: ellipsis;
+}
+.td-select-opt-detail {
+  width: 100%; min-width: 0; overflow: hidden; font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px; font-weight: 400; line-height: 1.3; color: var(--color-td-ink-3);
+  white-space: nowrap; text-overflow: ellipsis;
+}
+.td-select-opt.is-active .td-select-opt-detail { font-weight: 400; color: var(--color-td-ink-3); }
 .td-combo-pop { max-height: 320px; }
 .td-card:has(.td-combo-pop) { overflow: visible; }
 .td-combo-list { min-height: 0; }

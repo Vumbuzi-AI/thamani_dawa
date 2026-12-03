@@ -13,6 +13,7 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
 
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Grp.Licence
+  alias ThamaniDawa.GS1.GlnLocation
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
@@ -133,10 +134,12 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
   end
 
   defp directory_result(row) do
+    location = GlnLocation.from_row(row)
+
     %{
-      gln: gln_code(row["gln"]),
+      gln: (location && location.gln) || gln_code(row["gln"]),
       company: row["company_name"] || row["company"] || row["description"] || "",
-      address: row["address"] || row["location"],
+      address: (location && location.address) || row["address"] || row["location"],
       po_box: row["po_box"],
       site_id: nil
     }

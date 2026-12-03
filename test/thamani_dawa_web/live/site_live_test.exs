@@ -6,6 +6,8 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
   import ThamaniDawa.OrganizationsFixtures
   import ThamaniDawa.SitesFixtures
 
+  alias ThamaniDawa.GS1.MemberApiStub
+
   setup do
     admin = user_fixture()
     {:ok, admin: admin}
@@ -356,6 +358,110 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
       assert has_element?(lv, "#gln-option-0614141000456")
     end
 
+    test "editing a verified GLN shows that GLN's directory address, not a sibling's", %{
+      conn: conn
+    } do
+      organization = organization_fixture(%{operating_models: [:distributor]})
+      {:ok, organization} = ThamaniDawa.Organizations.set_gs1_api_key(organization, "gs1-secret")
+      admin = user_fixture(%{organization_id: organization.id})
+      MemberApiStub.put_glns(same_company_glns())
+
+      site =
+        site_fixture(%{
+          organization_id: organization.id,
+          name: "Test GS1 company Ltd",
+          gln: "6164005056890",
+          address: "NextGen, ., Nairobi, Nextgenmall, 00100, Kenya",
+          activities: [:distribution]
+        })
+
+      sibling =
+        site_fixture(%{
+          organization_id: organization.id,
+          name: "Test GS1 company Ltd",
+          gln: "6164005056753",
+          address: "Nextgen mall",
+          activities: [:distribution]
+        })
+
+      {:ok, lv, _} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}/edit")
+      render_async(lv, 5_000)
+
+      canonical = render(element(lv, "#site-canonical-location"))
+      assert canonical =~ "Baba Kubwa House, Migori St"
+      assert canonical =~ "Migori, Kenya"
+      assert canonical =~ "GS1 location directory"
+      refute canonical =~ "Nextgen"
+      refute canonical =~ "NextGen, ."
+      refute has_element?(lv, "#site-address")
+
+      lv
+      |> form("#site-form", site: %{activity_choice: "distribution"})
+      |> render_submit()
+
+      updated = ThamaniDawa.Sites.get_site!(organization.id, site.id)
+      assert updated.address == "Baba Kubwa House, Migori St, Migori, Kenya"
+      assert_in_delta updated.lat, -1.6786976, 0.0000001
+      assert_in_delta updated.long, 34.4752715, 0.0000001
+
+      assert ThamaniDawa.Sites.get_site!(organization.id, sibling.id).address == "Nextgen mall"
+    end
+
+    test "a directory outage keeps the stored address instead of blanking it", %{conn: conn} do
+      organization = organization_fixture(%{operating_models: [:distributor]})
+      {:ok, organization} = ThamaniDawa.Organizations.set_gs1_api_key(organization, "gs1-secret")
+      admin = user_fixture(%{organization_id: organization.id})
+      MemberApiStub.fail_glns(:unavailable)
+
+      site =
+        site_fixture(%{
+          organization_id: organization.id,
+          name: "Migori depot",
+          gln: "6164005056890",
+          address: "Migori, Kenya",
+          activities: [:distribution]
+        })
+
+      {:ok, lv, _} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}/edit")
+      render_async(lv, 5_000)
+
+      html = render(lv)
+      assert html =~ "Migori, Kenya"
+      assert has_element?(lv, "#site-gln-directory-unavailable")
+      assert has_element?(lv, "#site-address")
+      refute html =~ "Nextgen"
+
+      assert ThamaniDawa.Sites.get_site!(organization.id, site.id).address == "Migori, Kenya"
+    end
+
+    test "picking a GLN keeps that row's address when the registry returns another", %{
+      conn: conn,
+      admin: admin
+    } do
+      MemberApiStub.put_glns(same_company_glns())
+      {:ok, lv, _} = live(log_in_user(conn, admin), ~p"/org/sites/new")
+
+      lv |> element("#gln-option-6164005056890 button") |> render_click()
+      render_async(lv, 5_000)
+
+      html = render(lv)
+      assert has_element?(lv, "#gln-picker-selected", "Baba Kubwa House, Migori St")
+      assert html =~ "Migori, Kenya"
+      refute html =~ "Nextgen mall"
+      refute html =~ "Nairobi, Kenya"
+      refute has_element?(lv, "#site-address")
+
+      lv
+      |> form("#site-form", site: %{activity_choice: "distribution"})
+      |> render_submit()
+
+      site = ThamaniDawa.Repo.get_by!(ThamaniDawa.Sites.Site, gln: "6164005056890")
+      assert site.address == "Baba Kubwa House, Migori St, Migori, Kenya"
+      assert site.name == "Test GS1 company Ltd"
+      assert_in_delta site.lat, -1.6786976, 0.0000001
+      assert_in_delta site.long, 34.4752715, 0.0000001
+    end
+
     test "picking a GLN selects it and offers manufacturer activities", %{
       conn: conn,
       admin: admin
@@ -369,6 +475,48 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
       html = render(lv)
       assert html =~ "Pharmaceutical manufacturer"
       assert html =~ "Manufacturer + distributor"
+    end
+
+    defp same_company_glns do
+      company = "Test GS1 company Ltd"
+
+      [
+        %{
+          "gln" => "6164005056890",
+          "description" => company,
+          "company" => company,
+          "company_name" => company,
+          "address" => "Migori, Kenya",
+          "building" => "Baba Kubwa House, Migori St",
+          "ward" => "Migori, Migori, Migori, Kenya",
+          "region" => "Migori",
+          "country" => "Kenya",
+          "latitude" => "-1.6786976",
+          "longitude" => "34.4752715",
+          "status" => "active"
+        },
+        %{
+          "gln" => "6164005056876",
+          "description" => company,
+          "company" => company,
+          "address" => "Abc Place Nairobi",
+          "building" => "ABC Place, Waiyaki Way",
+          "ward" => "Kangemi, Westlands, Nairobi, Kenya",
+          "region" => "Nairobi",
+          "country" => "Kenya",
+          "status" => "active"
+        },
+        %{
+          "gln" => "6164005056753",
+          "description" => company,
+          "company" => company,
+          "address" => "Nextgen mall",
+          "building" => "Not provided",
+          "region" => "Nairobi",
+          "country" => "Kenya",
+          "status" => "active"
+        }
+      ]
     end
   end
 end

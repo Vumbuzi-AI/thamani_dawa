@@ -5,10 +5,12 @@ defmodule ThamaniDawa.Distributor.MobileApiImportTest do
 
   alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Batches
+  alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.MobileApi
   alias ThamaniDawa.Distributor.ShipmentItem
   alias ThamaniDawa.GS1.MemberApiStub
+  alias ThamaniDawa.GS1.Sscc
   alias ThamaniDawa.Repo
 
   setup do
@@ -134,5 +136,79 @@ defmodule ThamaniDawa.Distributor.MobileApiImportTest do
       Repo.aggregate(from(i in ShipmentItem, where: i.shipment_id == ^shipment.id), :count)
 
     assert item_count == 3
+  end
+
+  test "import_stock_sscc keeps every serial on a case whose batch also has serial set", ctx do
+    sscc = unique_sscc()
+    first_serial = "SN-CASE-1"
+    serials = [first_serial, "SN-CASE-2"]
+
+    product = received_unit_fixture(ctx.organization.id, ctx.warehouse.id, ctx.user.id).product
+
+    {:ok, unit} =
+      %LogisticUnit{}
+      |> LogisticUnit.changeset(%{
+        organization_id: ctx.organization.id,
+        sscc: sscc,
+        kind: :case,
+        source: :inbound,
+        site_id: ctx.warehouse.id
+      })
+      |> Repo.insert()
+
+    {:ok, batch} =
+      Batches.create_batch(ctx.organization.id, %{
+        "product_id" => product.id,
+        "site_id" => ctx.warehouse.id,
+        "gtin" => product.gtin,
+        "batch_no" => "LOT-CASE-BOTH",
+        "serial" => first_serial,
+        "manufacture_date" => ~D[2026-01-01],
+        "expiry_date" => Date.add(Date.utc_today(), 365),
+        "quantity" => length(serials),
+        "remaining_quantity" => length(serials),
+        "serials" => serials,
+        "sscc" => sscc,
+        "logistic_unit_id" => unit.id,
+        "cost_per_unit" => "10.00"
+      })
+
+    {:ok, _} = Batches.receive_batch(batch, ctx.user.id)
+
+    shipment =
+      shipment_fixture(ctx.organization.id, ctx.user, %{
+        warehouse: ctx.warehouse,
+        destination: ctx.destination
+      })
+
+    dist_caps =
+      [:distributor]
+      |> Catalog.mobile_capability_entries()
+      |> Enum.map(&Catalog.key_string(&1.key))
+
+    mobile_user =
+      mobile_user_fixture(ctx.organization.id, %{
+        "site_id" => ctx.warehouse.id,
+        "capabilities" => dist_caps
+      })
+
+    {:ok, _} = Distributor.select_shipment(mobile_user, shipment.id)
+
+    assert {:ok, json} = MobileApi.import_stock_sscc(mobile_user, shipment.id, sscc)
+
+    imported_shipper = Enum.find(json[:shippers], &(&1.name == "Imported case"))
+    assert imported_shipper.unit_count == 2
+    assert Enum.sort(Enum.map(imported_shipper.items, & &1.serial)) == serials
+  end
+
+  defp unique_sscc do
+    base =
+      "0614141" <>
+        (System.unique_integer([:positive])
+         |> rem(10_000_000_000)
+         |> Integer.to_string()
+         |> String.pad_leading(10, "0"))
+
+    base <> Integer.to_string(Sscc.mod10_check_digit(base))
   end
 end

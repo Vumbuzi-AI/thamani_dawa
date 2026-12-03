@@ -12,7 +12,15 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches.{Batch, LogisticUnit}
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Distributor.{MobileInboundResolve, MobileUser, Shipment, ShipmentJson, Shipper}
+
+  alias ThamaniDawa.Distributor.{
+    MobileInboundResolve,
+    MobileUser,
+    Shipment,
+    ShipmentJson,
+    Shipper
+  }
+
   alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.GS1Encoder
@@ -454,7 +462,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   defp sealed_items(shipper, site_id) do
-    if shipper.items == [] and shipper.unit_count && shipper.gtin do
+    if (shipper.items == [] and shipper.unit_count) && shipper.gtin do
       attrs = %{
         "product_id" => nil,
         "site_id" => site_id,
@@ -695,21 +703,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
             b.site_id == ^site_id and b.remaining_quantity > 0,
         preload: [:product]
     )
-    |> Enum.flat_map(fn batch ->
-      serials = if batch.serial, do: [batch.serial], else: batch.serials || []
-
-      Enum.map(serials, fn serial ->
-        %{
-          gtin: batch.gtin,
-          batch: batch.batch_no,
-          serial: serial,
-          production_date: date(batch.manufacture_date),
-          expiry_date: date(batch.expiry_date),
-          product_name: batch.product && batch.product.generic_name,
-          raw_data_matrix: datamatrix(batch, serial)
-        }
-      end)
-    end)
+    |> batch_item_lines()
   end
 
   defp child_shippers_json(organization_id, pallet_id) do

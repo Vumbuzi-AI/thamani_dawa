@@ -8,6 +8,7 @@ defmodule ThamaniDawa.Organizations do
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Grp.GlnVerificationWorker
   alias ThamaniDawa.Grp.PrefixVerificationWorker
+  alias ThamaniDawa.GS1.GlnLocation
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Kmlttb.VerificationWorker, as: KmlttbVerificationWorker
   alias ThamaniDawa.Organizations.Organization
@@ -309,10 +310,10 @@ defmodule ThamaniDawa.Organizations do
   end
 
   @doc """
-  The raw GLN rows (`"gln"`, `"description"`, `"address"`, `"location"`,
-  `"status"`, `"company"`) registered to the organization's own GS1 member
-  account, sorted by description. `[]` when there's no API key or the
-  member API can't be reached.
+  The raw GLN rows registered to the organization's own GS1 member account,
+  sorted by description. Each row keeps the directory's own location fields
+  (`address`, building, ward, region, country, latitude, longitude). `[]`
+  when there's no API key or the member API can't be reached.
   """
   def list_member_gln_rows(%Organization{} = organization) do
     with api_key when is_binary(api_key) <- gs1_api_key(organization),
@@ -325,6 +326,67 @@ defmodule ThamaniDawa.Organizations do
       _ -> []
     end
   end
+
+  @doc """
+  The member-directory location for this exact GLN.
+
+  Matches on the GLN digits, never on company name. `:not_found` when the
+  organization has no GS1 API key or the directory has no row for that GLN.
+  `:unavailable` when the directory cannot be reached — callers keep the
+  last stored address and do not invent one.
+  """
+  def fetch_member_gln_location(%Organization{} = organization, gln) when is_binary(gln) do
+    gln = String.trim(gln)
+
+    if gln == "" do
+      :not_found
+    else
+      fetch_member_gln_location_for_key(organization, gln)
+    end
+  end
+
+  def fetch_member_gln_location(%Organization{}, _gln), do: :not_found
+
+  defp fetch_member_gln_location_for_key(organization, gln) do
+    case gs1_api_key(organization) do
+      key when is_binary(key) ->
+        case MemberApi.list_glns(api_token: key) do
+          {:ok, rows} when is_list(rows) ->
+            case find_gln_row(rows, gln) do
+              nil -> search_member_gln(key, gln)
+              row -> {:ok, GlnLocation.from_row(row)}
+            end
+
+          {:error, _reason} ->
+            :unavailable
+        end
+
+      _missing ->
+        :not_found
+    end
+  end
+
+  defp search_member_gln(key, gln) do
+    case MemberApi.search_glns(gln, api_token: key) do
+      {:ok, rows} ->
+        case find_gln_row(rows, gln) do
+          nil -> :not_found
+          row -> {:ok, GlnLocation.from_row(row)}
+        end
+
+      {:error, _reason} ->
+        :unavailable
+    end
+  end
+
+  defp find_gln_row(rows, gln) when is_list(rows) do
+    Enum.find(rows, fn
+      %{} = row -> GlnLocation.same_gln?(Map.get(row, "gln"), gln)
+      _ -> false
+    end)
+  end
+
+  defp find_gln_row(_rows, _gln), do: nil
 
   defp member_gln_option(row) do
     gln = Map.get(row, "gln")
