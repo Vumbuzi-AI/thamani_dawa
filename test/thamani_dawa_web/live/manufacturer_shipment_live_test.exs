@@ -389,6 +389,47 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     assert reused.id != shipment.id
   end
 
+  test "the destination can be changed before dispatch with a reason", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+    other = warehouse_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+    shipper = pallet_ready_shipper_fixture(organization.id)
+
+    shipment =
+      create_draft(organization, user, origin, destination, [{:shipper, shipper.id}], "PO-MOVE")
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/#{shipment.id}")
+
+    view |> element("#change-destination") |> render_click()
+    assert has_element?(view, "#change-destination-modal")
+
+    view
+    |> element("#change-destination-gln-input")
+    |> render_keyup(%{"value" => other.gln})
+
+    render_async(view)
+    view |> element("#change-destination-gln-option-#{other.gln}") |> render_click()
+
+    view
+    |> form("#change-destination-form", destination: %{reason: ""})
+    |> render_submit()
+
+    assert has_element?(view, "#change-destination-error")
+
+    view
+    |> form("#change-destination-form", destination: %{reason: "Wrong branch"})
+    |> render_submit()
+
+    refute has_element?(view, "#change-destination-modal")
+    assert has_element?(view, "#destination-changed-note")
+    assert has_element?(view, "#packed-shipment-destination", other.name)
+    assert Repo.reload!(shipment).destination_gln == other.gln
+  end
+
   test "a legacy Engine 2 manufacturer shipment stays readable but read-only", %{conn: conn} do
     MemberApiStub.reset()
 

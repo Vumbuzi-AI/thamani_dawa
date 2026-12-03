@@ -755,6 +755,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           </div>
           <div class="td-idh-actions">
             <.td_button
+              :if={@shipment.status == "draft" and is_nil(@shipment.assigned_mobile_user_id)}
+              id="pack-distributor-shipment"
+              variant="primary"
+              glyph="package"
+              label="Pack here"
+              navigate={~p"/distributor/shipments/#{@shipment.id}/pack"}
+            />
+            <.td_button
               :if={@shipment.status == "draft"}
               id="edit-distributor-shipment"
               glyph="pencil-simple"
@@ -819,8 +827,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <div :if={@shipment.status == "draft"} id="draft-banner" class="td-ban is-info">
             <.td_icon name="info" />
             <span>
-              Your mobile team can pick this order up now. It moves to Submitted when the packer
-              finishes on the mobile app, then you can approve it.
+              Pack it here, or let your mobile team pick it up. It moves to Submitted when packing
+              is finished, then you can approve it.
             </span>
           </div>
 

@@ -554,6 +554,8 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/shipments", DistributorShipmentLive.Index, :index
       live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
       live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
+      live "/distributor/shipments/:id/pack", DistributorShipmentLive.Pack, :pack
+      live "/distributor/shipments/:id/break-bulk", DistributorShipmentLive.BreakBulk, :break_bulk
 
       live "/distributor/shipments/:id/delivery-note",
            DistributorShipmentLive.Document,

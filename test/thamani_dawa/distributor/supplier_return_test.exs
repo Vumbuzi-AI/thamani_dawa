@@ -80,7 +80,7 @@ defmodule ThamaniDawa.Distributor.SupplierReturnTest do
     Distributor.submit_shipment(mobile_user, shipment.id)
   end
 
-  test "a return against a receipt goes back to its sender under the original SSCC", ctx do
+  test "a return against a receipt goes back to its sender under a new SSCC", ctx do
     {contents, receipt} = receive_shipper(ctx, ["RT1", "RT2"])
 
     assert {:ok, shipment} = start_return(ctx, %{"goods_receipt_id" => receipt.id})
@@ -92,7 +92,7 @@ defmodule ThamaniDawa.Distributor.SupplierReturnTest do
     assert {:ok, _} = Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
 
     assert Repo.get_by!(LogisticUnit, organization_id: ctx.organization.id, sscc: contents.sscc).status ==
-             :shipped
+             :decommissioned
 
     assert Repo.get_by!(StockSerial, organization_id: ctx.organization.id, serial: "RT1").status ==
              :shipped

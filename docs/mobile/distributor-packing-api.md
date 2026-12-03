@@ -24,25 +24,38 @@ A shipment holds shippers. Each shipper now has a `kind`:
 | kind | What it is | SSCC |
 | --- | --- | --- |
 | `new_shipper` | Loose units scanned into a new case (break bulk) | New SSCC issued on approval |
-| `existing_shipper` | A received shipper, shipped whole | Keeps its original SSCC |
-| `existing_pallet` | A received pallet, shipped whole | Keeps its original SSCC |
+| `existing_shipper` | A received shipper, shipped with the same contents | New SSCC issued on approval; the original is retired |
+| `existing_pallet` | A received pallet, shipped with the same contents | New SSCC issued on approval; the original is retired |
 | `new_pallet` | Shippers of this shipment wrapped onto a new pallet | New SSCC issued on approval |
 
-The app never calculates contents. When it adds a received pallet or
+Every unit that leaves gets a new SSCC and label, whichever way it was
+packed. The app never calculates contents. When it adds a received pallet or
 shipper, the server puts every unit that SSCC still holds into the shipment.
 
-### 1. Ship a received pallet or shipper whole
+### 1. Add a received pallet or shipper
+
+When a full pallet or shipper SSCC is scanned, the app asks how it ships:
+**Ship as received**, **Put on a new pallet** or **Break bulk**. Break bulk
+is flow 2. The other two call:
 
 ```http
 POST /api/v1/distributor/mobile/shipments/:id/units
-{"sscc": "106141410000012345"}
+{"sscc": "106141410000012345", "pack_as": "as_received"}
 ```
 
-`201` returns the new shipper with `kind` `existing_pallet` or
-`existing_shipper`, its original `sscc` and its `items`. The unit must be at
-the shipment's origin site and must not have been opened.
+`pack_as` is `as_received` (default) or `new_pallet`.
 
-Server function: `Distributor.add_unit(mobile_user, shipment_id, sscc)`.
+- `as_received`: `201` returns the new shipper with `kind` `existing_pallet`
+  or `existing_shipper`, `sscc: null` until approval, and its `items`.
+- `new_pallet`: the unit goes onto the shipment's latest `new_pallet`, which
+  is started if there is none. A received pallet goes on as its shippers
+  (each an `existing_shipper`); one with no shippers returns
+  `pallet_has_no_shippers`.
+
+The unit must be at the shipment's origin site and must not have been
+opened. `sscc` may be the bare 18 digits or carry the `00` AI.
+
+Server function: `Distributor.add_unit(mobile_user, shipment_id, sscc, pack_as)`.
 
 ### 2. Break bulk into a new shipper
 
@@ -117,6 +130,7 @@ All are `422` with the usual `{"error": {"code", "message"}}` envelope.
 | `unit_opened` | The unit was opened by an earlier break bulk | "This unit has been opened. Scan its units one by one." |
 | `unit_shipped` | The unit already went out | "This unit has already been shipped." |
 | `unit_empty` | No units left in stock inside it | "There's nothing left in this unit." |
+| `pallet_has_no_shippers` | `pack_as: new_pallet` on a pallet that has no shippers | "This pallet has no shippers to move." |
 | `already_in_shipment` | It, its pallet, or a shipper on it is already in this shipment | "This unit is already in the shipment." |
 | `whole_unit` | Scanning into, or removing a unit from, a whole SSCC | "This unit ships whole. Remove the whole SSCC instead." |
 | `no_shippers` | Wrap called with no shipper ids | "Choose the shippers to put on the pallet." |
@@ -131,13 +145,15 @@ or is in another shipment.
 Approval runs on the web and is not part of this API, but the app shows its
 outcome:
 
-- New SSCCs are issued for `new_shipper` and `new_pallet` rows only.
+- A new SSCC is issued for every row: shippers first, then new pallets
+  over their shippers' new SSCCs.
 - Each SSCC is saved as soon as GS1 returns it. If GS1 fails part-way, the
   shipment stays `submitted`, and a retry issues only the SSCCs still missing.
 - While an approval is running, reject and item removal return
   `approval_in_progress`.
-- After approval, units shipped whole are `shipped`. Received units that lost
-  some contents are Opened. The shipping event lists only the top-level
+- After approval, every received unit that gave up contents is unpacked in
+  EPCIS (its original SSCC is retired). It is Opened while packs remain in
+  it, and decommissioned once it is empty. The shipping event lists only the top-level
   SSCCs: pallets, and shippers not on a pallet.
 
 ## Supplier returns
@@ -150,8 +166,8 @@ and `goods_receipt_id`. Show the app a "Return" badge and the reason.
 
 When `goods_receipt_id` is set, only units received on that receipt can go
 back. Submitting anything else fails with the validation problem
-`not_from_receipt`. Intact received shippers or pallets go back under their
-original SSCC through `POST /shipments/:id/units`. Loose units go into a new
+`not_from_receipt`. Intact received shippers or pallets go back with the same contents
+through `POST /shipments/:id/units`, under a new SSCC. Loose units go into a new
 shipper, which gets a new SSCC on approval.
 
 Serializer change: add `return_reason` and `goods_receipt_id` to

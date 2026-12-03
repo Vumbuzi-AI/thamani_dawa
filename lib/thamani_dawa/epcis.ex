@@ -153,9 +153,9 @@ defmodule ThamaniDawa.Epcis do
   Records the events for an approved shipment: D4 Unpacking for each
   received unit that was opened (`opened`, from
   `ThamaniDawa.Distributor.Packing.settle!/1`), D2 Packing for each new
-  shipper, pallet packing for each new pallet, and D3 Shipping for the
-  top-level SSCCs. Received units shipped whole keep their SSCC and get no
-  packing event. Shipping's `occurred_at` lands after every packing event so
+  shipper (break bulk, or a received unit shipped with the same contents
+  under a new SSCC), pallet packing for each new pallet, and D3 Shipping for
+  the top-level SSCCs. Shipping's `occurred_at` lands after every packing event so
   the Hub receives them chronologically.
   """
   def record_shipment_approval(%Shipment{} = shipment, opened \\ []) do
@@ -179,7 +179,7 @@ defmodule ThamaniDawa.Epcis do
 
       packing =
         shipment.shippers
-        |> Enum.filter(&(&1.kind == "new_shipper"))
+        |> Enum.filter(&(&1.kind in ["new_shipper", "existing_shipper", "existing_pallet"]))
         |> Enum.map(&enqueue_packing(shipment, prefix, &1))
 
       pallets =
@@ -211,7 +211,7 @@ defmodule ThamaniDawa.Epcis do
   defp enqueue_shipment_unpack(shipment, prefix, %{unit: unit} = entry) do
     args = %{
       event_id: Ecto.UUID.generate(),
-      event_time: now(),
+      event_time: unpack_time(shipment),
       org_prefix: prefix,
       biz_location_gln: shipment.origin_gln,
       parent_sscc: unit.sscc,
@@ -227,6 +227,14 @@ defmodule ThamaniDawa.Epcis do
       source_type: "logistic_unit",
       source_id: unit.id
     })
+  end
+
+  defp unpack_time(shipment) do
+    shipment.shippers
+    |> Enum.map(& &1.sscc_assigned_at)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.min(DateTime, fn -> now() end)
+    |> DateTime.add(-1)
   end
 
   defp enqueue_shipment_pallet(shipment, prefix, %Shipper{} = pallet) do

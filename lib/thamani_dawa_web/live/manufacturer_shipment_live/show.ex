@@ -2,6 +2,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawaWeb.DestinationAddress
+  alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.ManufacturerSsccLive.Label
 
@@ -12,6 +14,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
      |> load(id)
      |> maybe_subscribe()
      |> assign(:confirming?, false)
+     |> assign(:change_destination, nil)
      |> assign(:print, nil)
      |> assign(:expanded_ssccs, MapSet.new())}
   end
@@ -30,6 +33,24 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   def handle_info({:manufacturer_shipment, :dispatched, id}, socket)
       when id == socket.assigns.shipment.id do
     {:noreply, load(socket, id)}
+  end
+
+  def handle_info({:gln_selected, "change-destination-gln", party}, socket) do
+    case socket.assigns.change_destination do
+      nil ->
+        {:noreply, socket}
+
+      change ->
+        gln = party && (Map.get(party, :gln) || Map.get(party, :owning_party_gln))
+        params = Map.put(change.form.params, "destination_gln", gln)
+
+        {:noreply,
+         assign(socket, :change_destination, %{
+           change
+           | party: party,
+             form: to_form(params, as: :destination)
+         })}
+    end
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -89,6 +110,72 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
       else: LiveAuthorization.deny(socket)
   end
 
+  def handle_event("open_change_destination", _params, socket) do
+    if LiveAuthorization.can?(socket, :mfg_shipment_prepare) and
+         changeable_destination?(socket.assigns.shipment) do
+      {:noreply,
+       assign(socket, :change_destination, %{
+         address_mode?: false,
+         party: nil,
+         candidates:
+           socket.assigns.current_scope.organization_id
+           |> Manufacturing.dispatch_destination_candidates()
+           |> Enum.map(&%{gln: &1.gln, company: &1.company, address: &1.address}),
+         form: to_form(%{"reason" => ""}, as: :destination)
+       })}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("close_change_destination", _params, socket),
+    do: {:noreply, assign(socket, :change_destination, nil)}
+
+  def handle_event("toggle_change_destination_address", _params, socket) do
+    case socket.assigns.change_destination do
+      nil ->
+        {:noreply, socket}
+
+      change ->
+        address_mode? = not change.address_mode?
+        reason = Map.get(change.form.params, "reason", "")
+
+        params =
+          if address_mode?,
+            do: %{"reason" => reason, "destination_country" => "KE"},
+            else: %{"reason" => reason}
+
+        {:noreply,
+         assign(socket, :change_destination, %{
+           change
+           | address_mode?: address_mode?,
+             party: nil,
+             form: to_form(params, as: :destination)
+         })}
+    end
+  end
+
+  def handle_event("validate_change_destination", %{"destination" => params}, socket) do
+    case socket.assigns.change_destination do
+      nil ->
+        {:noreply, socket}
+
+      change ->
+        params = Map.merge(change.form.params, params)
+
+        {:noreply,
+         assign(socket, :change_destination, %{change | form: to_form(params, as: :destination)})}
+    end
+  end
+
+  def handle_event("save_change_destination", %{"destination" => params}, socket) do
+    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
+      do: do_change_destination(socket, params),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("validate_change_destination", _params, socket), do: {:noreply, socket}
+  def handle_event("save_change_destination", _params, socket), do: {:noreply, socket}
   def handle_event("open_dispatch", _params, socket), do: {:noreply, socket}
   def handle_event("cancel_dispatch", _params, socket), do: {:noreply, socket}
   def handle_event("dispatch", _params, socket), do: {:noreply, socket}
@@ -138,6 +225,71 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
     end
   end
 
+  defp do_change_destination(socket, params) do
+    scope = socket.assigns.current_scope
+    change = socket.assigns.change_destination
+    params = Map.merge(change.form.params, params)
+
+    params =
+      if change.address_mode?,
+        do: Map.put(params, "destination_gln", nil),
+        else: Map.take(params, ["destination_gln", "reason"])
+
+    case Manufacturing.change_shipment_destination(
+           scope,
+           scope.organization_id,
+           scope.user,
+           socket.assigns.shipment.id,
+           params
+         ) do
+      {:ok, shipment} ->
+        {:noreply,
+         socket
+         |> assign(:change_destination, nil)
+         |> assign_shipment(shipment)
+         |> put_flash(:info, "Destination changed. Reprint the labels before dispatch.")}
+
+      {:error, :reason_required} ->
+        {:noreply, put_change_error(socket, params, "Enter a reason for the change.")}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, put_change_error(socket, params, changeset_message(changeset))}
+
+      {:error, {:invalid_state, _status}} ->
+        {:noreply,
+         socket
+         |> assign(:change_destination, nil)
+         |> load(socket.assigns.shipment.id)
+         |> put_flash(
+           :error,
+           "This shipment has been dispatched; its destination can no longer change."
+         )}
+
+      {:error, _reason} ->
+        {:noreply, put_change_error(socket, params, "The destination could not be changed.")}
+    end
+  end
+
+  defp put_change_error(socket, params, message) do
+    change = socket.assigns.change_destination
+
+    assign(socket, :change_destination, %{
+      change
+      | form: to_form(params, as: :destination, errors: [base: {message, []}])
+    })
+  end
+
+  defp changeset_message(changeset) do
+    changeset
+    |> Ecto.Changeset.traverse_errors(fn {msg, _opts} -> msg end)
+    |> Enum.map_join("; ", fn {field, msgs} ->
+      "#{Phoenix.Naming.humanize(field)} #{Enum.join(msgs, ", ")}"
+    end)
+  end
+
+  defp changeable_destination?(shipment),
+    do: shipment.status in ["draft", "submitted"] and is_nil(shipment.partner_shipment_id)
+
   defp do_cancel(socket) do
     scope = socket.assigns.current_scope
 
@@ -175,6 +327,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
 
     socket
     |> assign(:shipment, shipment)
+    |> assign(
+      :destination_changes,
+      Manufacturing.list_shipment_destination_changes(
+        socket.assigns.current_scope.organization_id,
+        shipment.id
+      )
+    )
     |> assign(:unit_count, unit_count(shipment))
     |> assign(:reporting_event, reporting_event)
   end
@@ -407,7 +566,29 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
             </span>
           </div>
 
+          <div
+            :if={@destination_changes != [] and @shipment.status in ["draft", "submitted"]}
+            id="destination-changed-note"
+            class="td-ban is-warning"
+          >
+            <.td_icon name="warning" />
+            <span>
+              The destination changed after packing. Reprint the shipper and pallet labels before dispatch.
+            </span>
+          </div>
+
           <section class="td-card" id="packed-shipment-route">
+            <.td_card_header title="Route">
+              <:actions>
+                <.td_button
+                  :if={changeable_destination?(@shipment)}
+                  id="change-destination"
+                  variant="secondary"
+                  label="Change destination"
+                  phx-click="open_change_destination"
+                />
+              </:actions>
+            </.td_card_header>
             <div class="td-receive-route is-flush">
               <div class="td-receive-party" id="packed-shipment-origin">
                 <span class="td-receive-party-icon is-destination">
@@ -717,6 +898,20 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                     <span>{eat(packed_at(@shipment))}</span>
                   </div>
                 </li>
+                <li
+                  :for={change <- Enum.reverse(@destination_changes)}
+                  id={"destination-change-#{change.id}"}
+                  class="td-li"
+                >
+                  <.td_orb seed={actor(change.changed_by)} size={24} />
+                  <div class="td-li-g">
+                    <b>Destination changed</b>
+                    <span>{actor(change.changed_by)} · {eat(change.inserted_at)}</span>
+                    <span class="td-note">
+                      {change.from_company || "—"} → {change.to_company || "—"}. {change.reason}
+                    </span>
+                  </div>
+                </li>
                 <li :if={@shipment.status == "approved"} class="td-li">
                   <.td_orb seed={actor(@shipment.shipped_by)} size={24} />
                   <div class="td-li-g">
@@ -786,6 +981,93 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
             variant="primary"
             label="Dispatch shipment"
             phx-click="dispatch"
+          />
+        </:footer>
+      </.td_modal>
+
+      <.td_modal
+        :if={@change_destination}
+        id="change-destination-modal"
+        show
+        title="Change destination"
+        subtitle={"#{@shipment.reference} · packed, not dispatched"}
+        on_cancel={JS.push("close_change_destination")}
+      >
+        <:body>
+          <.form
+            for={@change_destination.form}
+            id="change-destination-form"
+            phx-change="validate_change_destination"
+            phx-submit="save_change_destination"
+            class="td-stack"
+          >
+            <p class="td-note">
+              Now going to {@shipment.destination_company || "—"}{if @shipment.destination_gln,
+                do: " · GLN #{@shipment.destination_gln}"}.
+            </p>
+            <div :if={not @change_destination.address_mode?} class="td-field">
+              <.live_component
+                module={GlnSearchField}
+                id="change-destination-gln"
+                name="destination[destination_gln]"
+                label="New destination GLN"
+                selected={@change_destination.party}
+                extra_results={@change_destination.candidates}
+                api_token={ThamaniDawa.Organizations.gs1_api_key(@current_scope.organization_id)}
+                required
+              />
+            </div>
+            <DestinationAddress.address_fields
+              :if={@change_destination.address_mode?}
+              id="change-destination-address"
+              form={@change_destination.form}
+              fields={
+                %{
+                  company: :destination_company,
+                  address: :destination_address,
+                  city: :destination_city,
+                  country: :destination_country,
+                  contact_name: :destination_contact_name,
+                  contact_phone: :destination_contact_phone
+                }
+              }
+            />
+            <DestinationAddress.address_toggle
+              id="change-destination-address-toggle"
+              address_mode={@change_destination.address_mode?}
+              event="toggle_change_destination_address"
+            />
+            <.td_input
+              field={@change_destination.form[:reason]}
+              id="change-destination-reason"
+              label="Reason"
+              placeholder="For example, wrong branch selected when packing"
+              required
+            />
+            <div class="td-ban is-warning">
+              <.td_icon name="warning" />
+              <span>
+                The shipper and pallet labels print the destination. Reprint them after saving. The SSCCs and their contents do not change.
+              </span>
+            </div>
+            <p
+              :for={{message, _opts} <- Keyword.get_values(@change_destination.form.errors, :base)}
+              id="change-destination-error"
+              class="td-field-error"
+            >
+              {message}
+            </p>
+          </.form>
+        </:body>
+        <:footer>
+          <.td_button label="Cancel" phx-click="close_change_destination" />
+          <.td_button
+            id="save-change-destination"
+            variant="primary"
+            label="Save destination"
+            type="submit"
+            form="change-destination-form"
+            phx-disable-with="Saving…"
           />
         </:footer>
       </.td_modal>

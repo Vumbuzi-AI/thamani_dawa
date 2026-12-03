@@ -41,6 +41,7 @@ defmodule ThamaniDawa.Manufacturing do
   alias ThamaniDawa.Manufacturing.Serial
   alias ThamaniDawa.Manufacturing.SerialDeclaration
   alias ThamaniDawa.Manufacturing.Shipment
+  alias ThamaniDawa.Manufacturing.ShipmentDestinationChange
   alias ThamaniDawa.Manufacturing.ShipmentItem
   alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Manufacturing.SsccBatch
@@ -190,6 +191,14 @@ defmodule ThamaniDawa.Manufacturing do
       when scope.organization_id == organization_id do
     with :ok <- Authorization.authorize(scope, :mfg_shipment_prepare) do
       update_shipment_details(organization_id, id, attrs, selections)
+    end
+  end
+
+  @doc false
+  def change_shipment_destination(%Scope{} = scope, organization_id, user, id, attrs)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :mfg_shipment_prepare) do
+      change_shipment_destination(organization_id, user, id, attrs)
     end
   end
 
@@ -689,7 +698,9 @@ defmodule ThamaniDawa.Manufacturing do
   defp lifecycle_from_operation(organization_id, batch) do
     case latest_operation(organization_id, batch.id) do
       nil ->
-        :generating
+        if local_serials?(organization_id, batch.id),
+          do: batch_packing_lifecycle(organization_id, batch),
+          else: :generating
 
       operation when operation.serial_allocation_status != "completed" ->
         :generating
@@ -699,6 +710,13 @@ defmodule ThamaniDawa.Manufacturing do
           do: :generating,
           else: batch_packing_lifecycle(organization_id, batch)
     end
+  end
+
+  defp local_serials?(organization_id, batch_id) do
+    Repo.exists?(
+      from s in Serial,
+        where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id
+    )
   end
 
   defp prepacked_shippers_pending?(%Batch{shipper_labels_requested: true}, operation),
@@ -2433,7 +2451,9 @@ defmodule ThamaniDawa.Manufacturing do
             )
             |> Repo.update_all(set: [manufacturer_shipper_sscc_id: shipper_sscc.id])
 
-          bump_packed_count(local_batch.id, packed)
+          imported = import_packed_serials(local_batch, shipper_sscc, serials)
+
+          bump_packed_count(local_batch.id, packed + imported)
 
         nil ->
           :ok
@@ -2452,6 +2472,80 @@ defmodule ThamaniDawa.Manufacturing do
 
       shipper_sscc
     end)
+  end
+
+  @doc """
+  Batches whose serials came from the GS1 service rather than a local
+  generation run: copy the GS1 serials locally and attach the serials already
+  sealed into shippers, so the batch page can count, list and write them off.
+  """
+  def adopt_external_serials(organization_id, %Product{} = product, %Batch{} = batch) do
+    if latest_operation(organization_id, batch.id) do
+      :ok
+    else
+      _ = sync_issued_serials(organization_id, product, batch)
+
+      shippers =
+        Repo.all(
+          from s in ShipperSscc,
+            where:
+              s.organization_id == ^organization_id and s.gtin == ^product.gtin and
+                s.batch == ^batch.batch_no and s.packed_serials != ^[]
+        )
+
+      Enum.each(shippers, fn shipper ->
+        Repo.transaction(fn ->
+          {linked, _} =
+            from(s in Serial,
+              where:
+                s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch.id and
+                  s.serial in ^shipper.packed_serials and s.status == "available" and
+                  is_nil(s.manufacturer_shipper_sscc_id)
+            )
+            |> Repo.update_all(set: [manufacturer_shipper_sscc_id: shipper.id])
+
+          imported = import_packed_serials(batch, shipper, shipper.packed_serials)
+          bump_packed_count(batch.id, linked + imported)
+        end)
+      end)
+
+      :ok
+    end
+  end
+
+  defp import_packed_serials(%Batch{} = batch, shipper_sscc, serials) do
+    known =
+      from(s in Serial,
+        where:
+          s.manufacturer_product_id == ^batch.manufacturer_product_id and s.serial in ^serials,
+        select: s.serial
+      )
+      |> Repo.all()
+      |> MapSet.new()
+
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    rows =
+      for serial <- Enum.uniq(serials), not MapSet.member?(known, serial) do
+        %{
+          serial: serial,
+          status: "available",
+          organization_id: batch.organization_id,
+          manufacturer_product_id: batch.manufacturer_product_id,
+          manufacturer_batch_id: batch.id,
+          manufacturer_shipper_sscc_id: shipper_sscc.id,
+          inserted_at: now,
+          updated_at: now
+        }
+      end
+
+    {count, _} =
+      Repo.insert_all(Serial, rows,
+        on_conflict: :nothing,
+        conflict_target: [:manufacturer_product_id, :serial]
+      )
+
+    count
   end
 
   defp sscc_content_serials(%{} = product) do
@@ -4650,6 +4744,108 @@ defmodule ThamaniDawa.Manufacturing do
       {:error, reason} ->
         Repo.rollback(reason)
     end
+  end
+
+  @destination_fields ~w(destination_gln destination_company destination_address destination_city destination_country destination_contact_name destination_contact_phone)
+
+  @doc """
+  Changes where a packed shipment goes, before it is dispatched. The new
+  destination is copied onto the shipment's shippers and pallets, whose labels
+  print it, and the change is kept with its reason.
+  """
+  def change_shipment_destination(organization_id, user, id, attrs) when is_map(attrs) do
+    reason = attrs |> Map.get("reason", "") |> to_string() |> String.trim()
+
+    if reason == "" do
+      {:error, :reason_required}
+    else
+      Repo.transaction(fn ->
+        shipment =
+          Repo.one!(
+            from s in Shipment,
+              where: s.id == ^id and s.organization_id == ^organization_id,
+              lock: "FOR UPDATE"
+          )
+
+        cond do
+          shipment.partner_shipment_id ->
+            Repo.rollback(:partner_owned)
+
+          shipment.status not in ["draft", "submitted"] ->
+            Repo.rollback({:invalid_state, shipment.status})
+
+          true ->
+            apply_destination_change(organization_id, user, shipment, attrs, reason)
+        end
+      end)
+    end
+  end
+
+  defp apply_destination_change(organization_id, user, shipment, attrs, reason) do
+    destination =
+      @destination_fields
+      |> Map.new(&{&1, Map.get(attrs, &1)})
+
+    changeset =
+      shipment
+      |> Shipment.changeset(destination)
+      |> resolve_shipment_parties(organization_id)
+
+    if not changeset.valid?, do: Repo.rollback(changeset)
+
+    updated = Repo.audited_update!(changeset)
+
+    Repo.insert!(%ShipmentDestinationChange{
+      manufacturer_shipment_id: shipment.id,
+      changed_by_id: user && user.id,
+      from_gln: shipment.destination_gln,
+      from_company: shipment.destination_company,
+      to_gln: updated.destination_gln,
+      to_company: updated.destination_company,
+      reason: reason
+    })
+
+    copy_destination_to_units(updated)
+    get_shipment!(organization_id, updated.id)
+  end
+
+  defp copy_destination_to_units(shipment) do
+    to = [
+      to_gln: blank_gln(shipment.destination_gln),
+      to_company_name: shipment.destination_company,
+      to_address: shipment.destination_address,
+      to_city: shipment.destination_city,
+      to_country: shipment.destination_country,
+      to_contact_name: shipment.destination_contact_name,
+      to_contact_phone: shipment.destination_contact_phone
+    ]
+
+    shipper_ids =
+      from(i in ShipmentItem,
+        where: i.manufacturer_shipment_id == ^shipment.id,
+        select: i.manufacturer_shipper_sscc_id
+      )
+
+    pallet_ids =
+      from(s in ShipperSscc,
+        where: s.id in subquery(shipper_ids) and not is_nil(s.manufacturer_pallet_id),
+        select: s.manufacturer_pallet_id
+      )
+
+    Repo.update_all(from(p in Pallet, where: p.id in subquery(pallet_ids)), set: to)
+    Repo.update_all(from(s in ShipperSscc, where: s.id in subquery(shipper_ids)), set: to)
+  end
+
+  @doc "Destination changes of a shipment, newest first."
+  def list_shipment_destination_changes(organization_id, shipment_id) do
+    Repo.all(
+      from c in ShipmentDestinationChange,
+        join: s in Shipment,
+        on: s.id == c.manufacturer_shipment_id,
+        where: s.id == ^shipment_id and s.organization_id == ^organization_id,
+        order_by: [desc: c.inserted_at, desc: c.id],
+        preload: [:changed_by]
+    )
   end
 
   def cancel_shipment(organization_id, user, id) do

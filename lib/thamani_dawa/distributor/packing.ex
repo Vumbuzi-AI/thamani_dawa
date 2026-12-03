@@ -2,8 +2,9 @@ defmodule ThamaniDawa.Distributor.Packing do
   @moduledoc """
   How stock leaves a distributor warehouse inside a shipment.
 
-  A received pallet or shipper can go out whole under its original SSCC, or
-  its units can be scanned loose into a new shipper (break bulk). Shippers of
+  A received pallet or shipper can go out with the same contents, or its
+  units can be scanned loose into a new shipper (break bulk). Every unit
+  that leaves gets a new SSCC; the received SSCCs it came from are opened. Shippers of
   a shipment can be wrapped onto a new pallet. `StockSerial` rows say where
   every unit is, so this module answers which units a received SSCC still
   holds, and on approval which received units went out whole, which were
@@ -43,6 +44,7 @@ defmodule ThamaniDawa.Distributor.Packing do
   defp usable_unit(nil), do: {:error, :unit_not_found}
   defp usable_unit(%LogisticUnit{status: :disaggregated}), do: {:error, :unit_opened}
   defp usable_unit(%LogisticUnit{status: :shipped}), do: {:error, :unit_shipped}
+  defp usable_unit(%LogisticUnit{status: :decommissioned}), do: {:error, :unit_empty}
   defp usable_unit(unit), do: {:ok, unit}
 
   defp unit_serials(organization_id, unit) do
@@ -76,6 +78,52 @@ defmodule ThamaniDawa.Distributor.Packing do
     Repo.all(from u in LogisticUnit, where: u.parent_logistic_unit_id == ^unit_id, select: u.id)
   end
 
+  @doc "The shippers on a received pallet."
+  def child_units(%LogisticUnit{id: id}),
+    do: Repo.all(from u in LogisticUnit, where: u.parent_logistic_unit_id == ^id, order_by: u.id)
+
+  @doc """
+  The in-stock pack `%{gtin, serial}` at `site_id`, with its batch and the
+  SSCC it sits in (`source_sscc`, nil when loose), or `{:error, :not_in_stock}`.
+  """
+  def stock_pack(organization_id, site_id, %{gtin: gtin, serial: serial}) do
+    pack =
+      Repo.one(
+        from s in StockSerial,
+          join: b in Batch,
+          on: b.id == s.batch_id,
+          left_join: p in assoc(b, :product),
+          left_join: u in LogisticUnit,
+          on: u.id == s.logistic_unit_id,
+          where: s.organization_id == ^organization_id and s.site_id == ^site_id,
+          where: s.gtin == ^gtin and s.serial == ^serial and s.status == :in_stock,
+          select: %{
+            gtin: s.gtin,
+            serial: s.serial,
+            batch_id: b.id,
+            batch_no: b.batch_no,
+            production_date: b.manufacture_date,
+            expiry_date: b.expiry_date,
+            product_id: b.product_id,
+            product_name: p.generic_name,
+            logistic_unit_id: s.logistic_unit_id,
+            source_sscc: u.sscc
+          }
+      )
+
+    if pack, do: {:ok, pack}, else: {:error, :not_in_stock}
+  end
+
+  @doc "How many packs are still in stock in a received unit."
+  def in_stock_count(nil), do: 0
+
+  def in_stock_count(unit_id) do
+    Repo.aggregate(
+      from(s in StockSerial, where: s.logistic_unit_id == ^unit_id and s.status == :in_stock),
+      :count
+    )
+  end
+
   @doc "The kind of shipper a received unit becomes when it ships whole."
   def whole_kind(%LogisticUnit{kind: :pallet}), do: "existing_pallet"
   def whole_kind(%LogisticUnit{}), do: "existing_shipper"
@@ -107,35 +155,41 @@ defmodule ThamaniDawa.Distributor.Packing do
 
   @doc """
   Moves a shipment's units out of stock on approval and settles the received
-  units they came from: units shipped whole become `:shipped`, units that
-  lost some of their contents become `:disaggregated` (shown as Opened), as
-  does a pallet a shipper was taken from. Returns what was opened, for the
-  unpacking events: `[%{unit: unit, children: [%{gtin, serial}], sscc_children: [sscc]}]`.
+  units they came from. Every received unit that gave up contents is opened:
+  it becomes `:decommissioned` once nothing is left in it, otherwise
+  `:disaggregated` (shown as Opened). A pallet a shipper was taken from is
+  opened the same way. Returns what was opened, for the unpacking events:
+  `[%{unit: unit, children: [%{gtin, serial}], sscc_children: [sscc]}]`.
   """
   def settle!(%Shipment{} = shipment) do
     items = Enum.flat_map(shipment.shippers, & &1.items)
     serials = ship_serials!(shipment, items)
 
-    whole_ids = whole_unit_ids(shipment)
     touched_ids = serials |> Enum.map(& &1.logistic_unit_id) |> Enum.reject(&is_nil/1)
-
-    units =
-      Repo.all(from u in LogisticUnit, where: u.id in ^Enum.uniq(whole_ids ++ touched_ids))
+    touched = load_units(Enum.uniq(touched_ids))
 
     parent_ids =
-      units
+      touched
       |> Enum.map(& &1.parent_logistic_unit_id)
-      |> Enum.reject(&(is_nil(&1) or &1 in whole_ids))
+      |> Enum.reject(&is_nil/1)
       |> Enum.uniq()
 
-    opened_ids = Enum.uniq((touched_ids -- whole_ids) ++ parent_ids) -- whole_ids
+    units = touched ++ load_units(parent_ids -- Enum.map(touched, & &1.id))
+    {empty_ids, opened_ids} = units |> Enum.map(& &1.id) |> Enum.split_with(&empty_unit?/1)
 
-    mark_units!(whole_ids, :shipped)
+    mark_units!(empty_ids, :decommissioned)
     mark_units!(opened_ids, :disaggregated)
 
-    opened_ids
-    |> load_units()
-    |> Enum.map(&opened_entry(&1, serials, units, whole_ids))
+    Enum.map(units, &opened_entry(&1, serials, units))
+  end
+
+  defp empty_unit?(unit_id) do
+    ids = [unit_id | child_unit_ids(unit_id)]
+
+    not Repo.exists?(
+      from s in StockSerial,
+        where: s.logistic_unit_id in ^ids and s.status in [:in_stock, :reserved]
+    )
   end
 
   defp ship_serials!(shipment, items) do
@@ -159,21 +213,6 @@ defmodule ThamaniDawa.Distributor.Packing do
     end)
   end
 
-  defp whole_unit_ids(shipment) do
-    sources =
-      shipment.shippers
-      |> Enum.filter(&(&1.kind in ["existing_shipper", "existing_pallet"]))
-      |> Enum.map(& &1.source_logistic_unit_id)
-      |> Enum.reject(&is_nil/1)
-
-    children =
-      shipment.shippers
-      |> Enum.filter(&(&1.kind == "existing_pallet" and &1.source_logistic_unit_id))
-      |> Enum.flat_map(&child_unit_ids(&1.source_logistic_unit_id))
-
-    Enum.uniq(sources ++ children)
-  end
-
   defp mark_units!([], _status), do: :ok
 
   defp mark_units!(ids, status) do
@@ -187,7 +226,7 @@ defmodule ThamaniDawa.Distributor.Packing do
   defp load_units([]), do: []
   defp load_units(ids), do: Repo.all(from u in LogisticUnit, where: u.id in ^ids)
 
-  defp opened_entry(unit, serials, units, whole_ids) do
+  defp opened_entry(unit, serials, units) do
     children =
       serials
       |> Enum.filter(&(&1.logistic_unit_id == unit.id))
@@ -195,7 +234,7 @@ defmodule ThamaniDawa.Distributor.Packing do
 
     sscc_children =
       units
-      |> Enum.filter(&(&1.parent_logistic_unit_id == unit.id and &1.id in whole_ids))
+      |> Enum.filter(&(&1.parent_logistic_unit_id == unit.id))
       |> Enum.map(& &1.sscc)
 
     %{unit: unit, children: children, sscc_children: sscc_children}

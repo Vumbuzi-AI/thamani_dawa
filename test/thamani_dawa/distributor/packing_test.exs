@@ -86,29 +86,52 @@ defmodule ThamaniDawa.Distributor.PackingTest do
   defp approve(ctx, shipment),
     do: Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
 
-  test "a whole pallet ships under its own SSCC and mints nothing", ctx do
+  test "a pallet shipped as received gets a new SSCC and retires the original", ctx do
     pallet = receive_pallet(ctx, [["P1", "P2"], ["P3"]])
     {shipment, mobile_user} = claimed_draft(ctx)
 
     assert {:ok, shipper} = Distributor.add_unit(mobile_user, shipment.id, pallet.sscc)
     assert shipper.kind == "existing_pallet"
-    assert shipper.sscc == pallet.sscc
+    assert shipper.sscc == nil
     assert length(shipper.items) == 3
 
     {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
     assert {:ok, approved} = approve(ctx, shipment)
     assert approved.status == "approved"
 
-    assert MemberApiStub.create_requests() == []
-    assert MemberApiStub.pallet_requests() == []
-    assert unit_status(ctx, pallet.sscc) == :shipped
-    assert Enum.all?(pallet.cases, &(unit_status(ctx, &1.sscc) == :shipped))
+    assert [new_sscc] = Enum.map(approved.shippers, & &1.sscc)
+    assert is_binary(new_sscc) and new_sscc != pallet.sscc
+    assert length(MemberApiStub.create_requests()) == 1
+    assert unit_status(ctx, pallet.sscc) == :decommissioned
+    assert Enum.all?(pallet.cases, &(unit_status(ctx, &1.sscc) == :decommissioned))
     assert serial_status(ctx, "P3") == :shipped
 
-    refute Repo.exists?(
+    assert Repo.exists?(
              from e in OutboxEvent,
                where: e.organization_id == ^ctx.organization.id and e.event_type == "packing"
            )
+
+    assert Repo.exists?(
+             from e in OutboxEvent,
+               where: e.organization_id == ^ctx.organization.id and e.event_type == "unpacking"
+           )
+  end
+
+  test "a received pallet put on a new pallet goes on as its shippers", ctx do
+    pallet = receive_pallet(ctx, [["N1"], ["N2"]])
+    {shipment, mobile_user} = claimed_draft(ctx)
+
+    assert {:ok, %Shipper{kind: "new_pallet"} = new_pallet} =
+             Distributor.add_unit(mobile_user, shipment.id, pallet.sscc, "new_pallet")
+
+    shippers = Repo.all(from sh in Shipper, where: sh.parent_shipper_id == ^new_pallet.id)
+    assert length(shippers) == 2
+    assert Enum.all?(shippers, &(&1.kind == "existing_shipper"))
+
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+    assert {:ok, approved} = approve(ctx, shipment)
+    assert Enum.all?(approved.shippers, &is_binary(&1.sscc))
+    assert length(MemberApiStub.pallet_requests()) == 1
   end
 
   test "a shipper taken off a pallet opens the pallet, and can't be added twice", ctx do
@@ -125,7 +148,7 @@ defmodule ThamaniDawa.Distributor.PackingTest do
     {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
     assert {:ok, _} = approve(ctx, shipment)
 
-    assert unit_status(ctx, first.sscc) == :shipped
+    assert unit_status(ctx, first.sscc) == :decommissioned
     assert unit_status(ctx, pallet.sscc) == :disaggregated
     assert serial_status(ctx, "S2") == :in_stock
 
@@ -237,5 +260,48 @@ defmodule ThamaniDawa.Distributor.PackingTest do
     [item] = whole.items
 
     assert {:error, :whole_unit} = Distributor.delete_item(mobile_user, item.id)
+  end
+
+  test "portal break bulk mixes packs from several shippers and keeps what is left", ctx do
+    pallet = receive_pallet(ctx, [["M1", "M2"], ["M3"]])
+    [first, second] = pallet.cases
+
+    shipment =
+      shipment_fixture(ctx.organization.id, ctx.user, %{
+        warehouse: ctx.warehouse,
+        destination: ctx.destination
+      })
+
+    code = fn serial -> "01#{ctx.product.gtin}21#{serial}" end
+
+    assert {:ok, pack} =
+             Distributor.break_bulk_lookup(ctx.organization.id, shipment.id, code.("M1"))
+
+    assert pack.source_sscc == first.sscc
+    assert pack.source_in_stock == 2
+
+    assert {:error, :not_in_stock} =
+             Distributor.break_bulk_lookup(ctx.organization.id, shipment.id, code.("ZZ9"))
+
+    packs = [%{gtin: ctx.product.gtin, serial: "M1"}, %{gtin: ctx.product.gtin, serial: "M3"}]
+
+    assert {:ok, shipper} =
+             Distributor.create_break_bulk_shipper(ctx.organization.id, shipment.id, packs)
+
+    assert shipper.kind == "new_shipper"
+    assert length(shipper.items) == 2
+
+    assert {:error, :already_in_shipment} =
+             Distributor.break_bulk_lookup(ctx.organization.id, shipment.id, code.("M1"))
+
+    assert {:ok, _} =
+             Distributor.submit_packed_shipment(ctx.organization.id, ctx.user, shipment.id)
+
+    assert {:ok, _} = approve(ctx, shipment)
+
+    assert unit_status(ctx, first.sscc) == :disaggregated
+    assert unit_status(ctx, second.sscc) == :decommissioned
+    assert unit_status(ctx, pallet.sscc) == :disaggregated
+    assert serial_status(ctx, "M2") == :in_stock
   end
 end
