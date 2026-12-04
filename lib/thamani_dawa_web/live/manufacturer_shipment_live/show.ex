@@ -6,7 +6,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
+  alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
   alias ThamaniDawaWeb.ManufacturerSsccLive.Label
+  alias ThamaniDawaWeb.SerialLabelComponents
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -815,8 +817,17 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                                   {count_phrase(length(serials(sscc)), "serial")}
                                 </span>
                                 <div class="td-serials-list">
-                                  <%= for serial <- Enum.take(serials(sscc), 25) do %>
-                                    <span class="td-serial-chip td-mono">{serial}</span>
+                                  <%= for item <- Enum.take(serial_label_items(sscc), 25) do %>
+                                    <%= if item.batch && item.product do %>
+                                      <SerialLabelComponents.serial_label
+                                        id={"shipment-serial-label-#{sscc.id}-#{SerialLabelComponents.dom_key(item.serial.serial)}"}
+                                        product={item.product}
+                                        batch={item.batch}
+                                        serial={item.serial}
+                                      />
+                                    <% else %>
+                                      <span class="td-serial-chip td-mono">{item.serial.serial}</span>
+                                    <% end %>
                                   <% end %>
                                   <span :if={serials(sscc) == []} class="td-note">
                                     No serials recorded
@@ -927,6 +938,46 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
               </div>
             </section>
           </div>
+
+          <section
+            :if={@shipment.shipper_ssccs != []}
+            class="td-card"
+            id="packed-shipment-labels"
+          >
+            <.td_card_header
+              title="Labels"
+              subtitle="Pallet and shipper logistic labels with their GS1 DataMatrix codes"
+            />
+            <div class="td-pad flex flex-col gap-6">
+              <div :if={pallet_groups(@shipment) != []} id="shipment-pallet-labels">
+                <h3 class="mb-3 text-sm font-semibold">Pallet labels</h3>
+                <div class="flex flex-wrap gap-4">
+                  <div
+                    :for={group <- pallet_groups(@shipment)}
+                    id={"shipment-pallet-label-#{group.pallet.id}"}
+                  >
+                    <PalletLabel.sheet
+                      pallet={%{group.pallet | shipper_ssccs: group.shippers}}
+                      id_prefix={"shipment-pallet-label-#{group.pallet.id}"}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div id="shipment-shipper-labels">
+                <h3 class="mb-3 text-sm font-semibold">Shipper labels</h3>
+                <div class="flex flex-wrap gap-4">
+                  <div :for={sscc <- @shipment.shipper_ssccs} id={"shipment-shipper-label-#{sscc.id}"}>
+                    <Label.sheet
+                      sscc={sscc}
+                      product_name={shipper_product_name(sscc)}
+                      id_prefix={"shipment-label-#{sscc.id}"}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
 
@@ -1434,6 +1485,29 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
 
     if from_assoc == [], do: sscc.packed_serials || [], else: from_assoc
   end
+
+  defp serial_label_items(sscc) do
+    batches = List.wrap(sscc.batches)
+    by_id = Map.new(batches, &{&1.id, &1})
+    fallback = List.first(batches)
+
+    case Enum.reject(sscc.serials || [], &(&1.serial in [nil, ""])) do
+      [] ->
+        Enum.map(sscc.packed_serials || [], fn serial ->
+          serial_item(%{serial: serial}, fallback)
+        end)
+
+      serials ->
+        Enum.map(serials, fn serial ->
+          serial_item(serial, Map.get(by_id, serial.manufacturer_batch_id, fallback))
+        end)
+    end
+  end
+
+  defp serial_item(serial, %{product: %{gtin: gtin} = product} = batch) when is_binary(gtin),
+    do: %{serial: serial, batch: batch, product: product}
+
+  defp serial_item(serial, _batch), do: %{serial: serial, batch: nil, product: nil}
 
   defp shipper_product_name(sscc) do
     sscc.batches
