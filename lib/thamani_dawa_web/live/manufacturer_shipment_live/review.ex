@@ -207,20 +207,16 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
             </dl>
           </div>
 
-          <div class="grid gap-4 md:grid-cols-2">
-            <section class="td-card td-party-card">
-              <span class="td-k"><.td_icon name="factory" /> From</span>
-              <span class="td-v">{@shipment.origin_company || "—"}</span>
-              <span class="td-mono">GLN {@shipment.origin_gln || "—"}</span>
-              <span :if={@shipment.origin_address} class="td-a">{@shipment.origin_address}</span>
-            </section>
-            <section class="td-card td-party-card">
-              <span class="td-k"><.td_icon name="warehouse" /> To</span>
-              <span class="td-v">{@shipment.destination_company || "—"}</span>
-              <span class="td-mono">GLN {@shipment.destination_gln || "—"}</span>
-              <span :if={@shipment.destination_address} class="td-a">{@shipment.destination_address}</span>
-            </section>
-          </div>
+          <.td_route
+            id="shipment-route"
+            from_name={@shipment.origin_company}
+            from_gln={@shipment.origin_gln}
+            from_address={@shipment.origin_address}
+            to_name={@shipment.destination_company}
+            to_gln={@shipment.destination_gln}
+            to_address={@shipment.destination_address}
+            compact={false}
+          />
 
           <div class="td-detail-row">
             <div class="td-card" id="manufacturer-shippers">

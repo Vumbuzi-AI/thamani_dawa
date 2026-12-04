@@ -389,8 +389,12 @@ defmodule ThamaniDawa.Manufacturing.Generation do
     ]
 
     case dispatch_request(request, token, opts) do
-      {:ok, response} -> handle_create_success(request, response)
-      {:error, reason} -> handle_create_error(request, reason)
+      {:ok, response} ->
+        Organizations.invalidate_serialisation_balance(op.organization_id)
+        handle_create_success(request, response)
+
+      {:error, reason} ->
+        handle_create_error(request, reason)
     end
   end
 

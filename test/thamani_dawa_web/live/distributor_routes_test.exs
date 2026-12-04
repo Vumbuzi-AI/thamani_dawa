@@ -295,6 +295,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       assert has_element?(view, "#approval-sscc-count", "1")
       assert has_element?(view, "#approval-credit-count", "1")
       render_async(view, 1_000)
+      refute has_element?(view, "#confirm-approve-shipment[disabled]")
       assert has_element?(view, "#approval-current-allowance", "60")
       assert has_element?(view, "#approval-remaining-allowance", "59")
       refute has_element?(view, "#distributor-sscc-labels")

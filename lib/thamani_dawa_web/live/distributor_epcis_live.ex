@@ -45,7 +45,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
      |> assign(:epcis_path, epcis_path)
      |> assign(:page_title, "TNT reporting")
      |> assign(:inspecting_event, nil)
-     |> assign(:inspection_tab, :request)
+     |> assign(:inspection_tab, :overview)
      |> assign(:selected_status, "all")
      |> assign(:search_query, "")
      |> assign(:page, 1)
@@ -85,9 +85,9 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
 
     tab =
       cond do
-        params["tab"] == "diagnostics" -> :diagnostics
-        event.status in ["rejected", "dead"] -> :response
-        true -> :request
+        params["tab"] == "diagnostics" -> :issues
+        event.status in ["warning", "rejected", "dead"] -> :issues
+        true -> :overview
       end
 
     {:noreply, socket |> assign(:inspecting_event, event) |> assign(:inspection_tab, tab)}
@@ -98,7 +98,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
   end
 
   def handle_event("select_inspection_tab", %{"tab" => tab}, socket)
-      when tab in ["request", "response", "diagnostics"] do
+      when tab in ["overview", "issues", "delivery", "request", "response"] do
     {:noreply, assign(socket, :inspection_tab, String.to_existing_atom(tab))}
   end
 
@@ -226,7 +226,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
          |> put_flash(
            :info,
            if(mode == "automatic",
-             do: "Events will now be sent to PPB automatically as they're queued.",
+             do: "Events will now be sent to TNT automatically as they're queued.",
              else: "Events will now wait here until you send them manually."
            )
          )}
@@ -253,7 +253,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
          |> assign(:confirm_action, nil)
          |> put_flash(
            :info,
-           "Sending #{pending} pending event#{if pending == 1, do: "", else: "s"} to PPB now."
+           "Sending #{pending} pending event#{if pending == 1, do: "", else: "s"} to TNT now."
          )}
 
       true ->
@@ -266,7 +266,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
 
   defp submission_feedback({status, _updated}, event)
        when status in [:accepted, :duplicate],
-       do: {:info, "Event #{short_id(event.event_id)} sent to PPB."}
+       do: {:info, "Event #{short_id(event.event_id)} sent to TNT."}
 
   defp submission_feedback({:rejected, _updated}, event),
     do: {:error, "PPB rejected event #{short_id(event.event_id)}."}

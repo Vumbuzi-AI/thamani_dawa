@@ -10,6 +10,11 @@ defmodule ThamaniDawaWeb.OrgMobileUserLiveTest do
 
   defp log_in(conn, user), do: conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
 
+  defp await_users(view) do
+    render_async(view)
+    view
+  end
+
   defp with_gs1_key(admin) do
     {:ok, _organization} =
       admin.organization_id
@@ -140,9 +145,10 @@ defmodule ThamaniDawaWeb.OrgMobileUserLiveTest do
         "role" => "manufacturing"
       })
 
-    {:ok, view, html} = live(log_in(conn, admin), ~p"/org/mobile-users")
+    {:ok, view, _html} = live(log_in(conn, admin), ~p"/org/mobile-users")
+    await_users(view)
 
-    assert html =~ "Invite pending"
+    assert render(view) =~ "Invite pending"
     assert has_element?(view, "#mobile-user-#{id}", "Resend invite")
     refute has_element?(view, "#mobile-user-#{id}", "Resend PIN")
   end
@@ -163,10 +169,11 @@ defmodule ThamaniDawaWeb.OrgMobileUserLiveTest do
 
     refute has_element?(view, "#mobile-user-#{id}")
 
-    html = view |> element("#refresh-mobile-users") |> render_click()
+    view |> element("#refresh-mobile-users") |> render_click()
+    await_users(view)
 
     assert has_element?(view, "#mobile-user-#{id}")
-    assert html =~ "Mobile users refreshed."
+    assert render(view) =~ "Mobile users refreshed."
   end
 
   test "search narrows the table to matching users", %{conn: conn} do
@@ -210,6 +217,103 @@ defmodule ThamaniDawaWeb.OrgMobileUserLiveTest do
 
     assert html =~ "Searchable Sam"
     assert html =~ "Other Olive"
+  end
+
+  test "the static page shows a loading state when a GS1 key is set", %{conn: conn} do
+    admin = user_fixture() |> with_gs1_key()
+    conn = get(log_in(conn, admin), ~p"/org/mobile-users")
+    html = html_response(conn, 200)
+
+    assert html =~ "mobile-users-loading"
+    refute html =~ "No mobile users yet"
+  end
+
+  test "a failed refresh keeps the users already on the page", %{conn: conn} do
+    admin = user_fixture() |> with_gs1_key()
+    username = unique_username("keep")
+
+    {:ok, %{"mobile_user" => %{"id" => id}}} =
+      MemberApiStub.post_mobile_users("create", %{
+        "name" => "Keep User",
+        "username" => username,
+        "email" => "#{username}@example.com",
+        "role" => "manufacturing"
+      })
+
+    {:ok, view, _html} = live(log_in(conn, admin), ~p"/org/mobile-users")
+    await_users(view)
+    assert has_element?(view, "#mobile-user-#{id}")
+
+    :ok = MemberApiStub.fail_next_mobile_user_list(:unavailable)
+    view |> element("#refresh-mobile-users") |> render_click()
+    await_users(view)
+
+    assert has_element?(view, "#mobile-user-#{id}", "Keep User")
+    assert has_element?(view, "#mobile-users-error", "Showing the last successfully loaded users")
+  end
+
+  test "a user just created stays on the page when the reload fails", %{conn: conn} do
+    admin = user_fixture() |> with_gs1_key()
+    username = unique_username("created")
+
+    {:ok, view, _html} = live(log_in(conn, admin), ~p"/org/mobile-users/new")
+    await_users(view)
+
+    :ok = MemberApiStub.fail_next_mobile_user_list(:unavailable)
+
+    view
+    |> form("#mobile-user-modal-form",
+      mobile_user: %{
+        name: "Created User",
+        username: username,
+        email: "#{username}@example.com",
+        role: "manufacturing",
+        access_scope: "full"
+      }
+    )
+    |> render_submit()
+
+    await_users(view)
+
+    user = stub_user_by_username(username)
+    assert has_element?(view, "#mobile-user-#{user["id"]}", "Created User")
+    assert has_element?(view, "#mobile-users-error")
+  end
+
+  test "an edited name stays on the page when the reload fails", %{conn: conn} do
+    admin = user_fixture() |> with_gs1_key()
+    username = unique_username("rename")
+
+    {:ok, %{"mobile_user" => %{"id" => id}}} =
+      MemberApiStub.post_mobile_users("create", %{
+        "name" => "Old Name",
+        "username" => username,
+        "email" => "#{username}@example.com",
+        "role" => "manufacturing"
+      })
+
+    {:ok, view, _html} = live(log_in(conn, admin), ~p"/org/mobile-users")
+    await_users(view)
+
+    view |> element("#edit-mobile-user-#{id}") |> render_click()
+    :ok = MemberApiStub.fail_next_mobile_user_list(:unavailable)
+
+    view
+    |> form("#mobile-user-modal-form",
+      mobile_user: %{
+        name: "Renamed User",
+        username: username,
+        email: "#{username}@example.com",
+        role: "manufacturing"
+      }
+    )
+    |> render_submit()
+
+    await_users(view)
+
+    assert has_element?(view, "#mobile-user-#{id}", "Renamed User")
+    refute render(view) =~ "Old Name"
+    assert has_element?(view, "#mobile-users-error")
   end
 
   test "merge_users keeps users added this session when GS1's list has not returned them" do

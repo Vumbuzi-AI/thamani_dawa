@@ -14,6 +14,7 @@ defmodule ThamaniDawa.Organizations do
   alias ThamaniDawa.Organizations.OrganizationGs1Prefix
   alias ThamaniDawa.Ppb.VerificationWorker, as: PpbVerificationWorker
   alias ThamaniDawa.Products
+  alias ThamaniDawa.RegistryCache
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
@@ -315,14 +316,33 @@ defmodule ThamaniDawa.Organizations do
   member API can't be reached.
   """
   def list_member_gln_rows(%Organization{} = organization) do
-    with api_key when is_binary(api_key) <- gs1_api_key(organization),
-         {:ok, rows} <- MemberApi.list_glns(api_token: api_key) do
-      rows
-      |> Enum.filter(&(is_map(&1) and not blank?(Map.get(&1, "gln"))))
-      |> Enum.uniq_by(&Map.get(&1, "gln"))
-      |> Enum.sort_by(&String.downcase(to_string(member_gln_description(&1))))
-    else
-      _ -> []
+    case fetch_member_gln_rows(organization) do
+      {:ok, rows} -> rows
+      {:error, _reason} -> []
+    end
+  end
+
+  @doc "Fetches the member GLN directory, caching only successful responses briefly."
+  def fetch_member_gln_rows(%Organization{} = organization, opts \\ []) do
+    case gs1_api_key(organization) do
+      nil ->
+        {:ok, []}
+
+      api_key ->
+        RegistryCache.fetch(
+          {:gs1_member_glns, organization.id},
+          fn ->
+            with {:ok, rows} <- MemberApi.list_glns(api_token: api_key) do
+              {:ok,
+               rows
+               |> Enum.filter(&(is_map(&1) and not blank?(Map.get(&1, "gln"))))
+               |> Enum.uniq_by(&Map.get(&1, "gln"))
+               |> Enum.sort_by(&String.downcase(to_string(member_gln_description(&1))))}
+            end
+          end,
+          &RegistryCache.default_cacheable?/1,
+          ttl_ms: Keyword.get(opts, :ttl_ms, :timer.minutes(2))
+        )
     end
   end
 
@@ -506,9 +526,40 @@ defmodule ThamaniDawa.Organizations do
   Clearing falls back to the platform token for SSCC creation and fetching.
   """
   def set_gs1_api_key(%Organization{} = organization, key) do
-    organization
-    |> Organization.gs1_api_key_changeset(key)
-    |> Repo.update()
+    result =
+      organization
+      |> Organization.gs1_api_key_changeset(key)
+      |> Repo.update()
+
+    case result do
+      {:ok, updated} ->
+        invalidate_gs1_read_caches(updated.id)
+        result
+
+      {:error, _changeset} ->
+        result
+    end
+  end
+
+  @doc """
+  Drops the cached GS1 serialisation balance so the next read calls GS1.
+  Call this after the organization successfully issues serials or SSCCs.
+  """
+  def invalidate_serialisation_balance(organization_id) when is_integer(organization_id) do
+    RegistryCache.delete({:gs1_serialisation_balance, organization_id})
+    :ok
+  end
+
+  defp invalidate_gs1_read_caches(organization_id) do
+    for key <- [
+          {:gs1_products, organization_id},
+          {:gs1_mobile_users, organization_id},
+          {:gs1_member_glns, organization_id}
+        ] do
+      RegistryCache.delete(key)
+    end
+
+    invalidate_serialisation_balance(organization_id)
   end
 
   @doc "Dismisses the dashboard's 'Getting started' checklist for this organization."

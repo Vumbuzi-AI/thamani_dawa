@@ -29,11 +29,12 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
      |> assign(:epcis_path, epcis_path)
      |> assign(:page_title, "TNT reporting")
      |> assign(:inspecting_event, nil)
-     |> assign(:inspection_tab, :request)
+     |> assign(:inspection_tab, :overview)
      |> assign(:search_query, "")
      |> assign(:selected_status, "all")
      |> assign(:page, 1)
      |> assign(:site_filter, "")
+     |> assign(:site_gln, current_site_gln(socket.assigns.current_scope))
      |> assign(:confirm_action, nil)
      |> stream_configure(:batches, dom_id: fn batch -> "epcis-batch-#{batch.id}" end)
      |> reload()}
@@ -51,6 +52,10 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     {:noreply, socket |> assign(search_query: query, page: 1) |> reload()}
   end
 
+  def handle_event("set_site", _params, %{assigns: %{site_gln: site_gln}} = socket)
+      when is_binary(site_gln),
+      do: {:noreply, socket}
+
   def handle_event("set_site", %{"value" => gln}, socket) do
     {:noreply, socket |> assign(:site_filter, gln) |> assign(:page, 1) |> reload()}
   end
@@ -65,9 +70,9 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
 
     tab =
       cond do
-        params["tab"] == "diagnostics" -> :diagnostics
-        event.status in ["rejected", "dead"] -> :response
-        true -> :request
+        params["tab"] == "diagnostics" -> :issues
+        event.status in ["warning", "rejected", "dead"] -> :issues
+        true -> :overview
       end
 
     {:noreply, socket |> assign(:inspecting_event, event) |> assign(:inspection_tab, tab)}
@@ -78,7 +83,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   end
 
   def handle_event("select_inspection_tab", %{"tab" => tab}, socket)
-      when tab in ["request", "response", "diagnostics"] do
+      when tab in ["overview", "issues", "delivery", "request", "response"] do
     {:noreply, assign(socket, :inspection_tab, String.to_existing_atom(tab))}
   end
 
@@ -134,7 +139,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
          |> assign(:confirm_action, nil)
          |> put_flash(
            :info,
-           "Sending #{count} pending event#{if count == 1, do: "", else: "s"} for this batch to PPB now."
+           "Sending #{count} pending event#{if count == 1, do: "", else: "s"} for this batch to TNT now."
          )}
 
       _other ->
@@ -170,19 +175,24 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       |> Outbox.list_events(limit: 1000, tier: "manufacturer")
       |> filter_site(scope_gln)
 
-    events_by_batch = Enum.group_by(events, & &1.manufacturer_batch_id)
+    events = Enum.sort_by(events, &{DateTime.to_unix(&1.occurred_at), &1.id})
 
-    batch_ids =
+    links = Outbox.batch_ids_by_event(Enum.map(events, & &1.id))
+
+    events_by_batch =
       events
-      |> Enum.map(& &1.manufacturer_batch_id)
-      |> Enum.reject(&is_nil/1)
-      |> Enum.uniq()
+      |> Enum.flat_map(fn event -> Enum.map(Map.get(links, event.id, []), &{&1, event}) end)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-    unbatched_events = Map.get(events_by_batch, nil, [])
+    batch_ids = Map.keys(events_by_batch)
+
+    unbatched_events = Enum.reject(events, &Map.has_key?(links, &1.id))
+
+    batch_rows = Manufacturing.list_batches_for_epcis(organization_id, batch_ids)
+    batch_nos = Map.new(batch_rows, &{&1.id, &1.batch_no})
 
     batches =
-      organization_id
-      |> Manufacturing.list_batches_for_epcis(batch_ids)
+      batch_rows
       |> filter_batches_by_search(socket.assigns.search_query)
       |> Enum.map(fn row ->
         all_events = Map.get(events_by_batch, row.id, [])
@@ -199,6 +209,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
           product_name: row.product_name,
           gtin: row.gtin,
           events: batch_events,
+          also_in: also_in(batch_events, row.id, links, batch_nos),
           pending_count: Enum.count(all_events, &(&1.status == "pending"))
         }
       end)
@@ -239,9 +250,33 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     )
     |> assign(:status_counts, status_counts(organization_id, events, scope_gln))
     |> assign(:site_names, site_names)
-    |> assign(:site_options, site_options(socket.assigns.epcis_portal, site_names))
-    |> assign(:show_location?, is_nil(scope_gln))
+    |> assign(
+      :site_options,
+      if(socket.assigns.site_gln,
+        do: [],
+        else: site_options(socket.assigns.epcis_portal, site_names)
+      )
+    )
+    |> assign(
+      :show_location?,
+      socket.assigns.epcis_portal == :organization and is_nil(scope_gln) and
+        map_size(site_names) > 1
+    )
     |> stream(:batches, visible_batches, reset: true)
+  end
+
+  defp also_in(events, batch_id, links, batch_nos) do
+    Map.new(events, fn event ->
+      others =
+        links
+        |> Map.get(event.id, [])
+        |> Enum.reject(&(&1 == batch_id))
+        |> Enum.map(&Map.get(batch_nos, &1))
+        |> Enum.reject(&is_nil/1)
+        |> Enum.sort()
+
+      {event.id, others}
+    end)
   end
 
   defp unbatched_group(events, assigns) do
@@ -254,9 +289,10 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
       %{
         id: "unbatched",
         batch_no: nil,
-        product_name: "Shipper and pallet events not tied to a single batch",
+        product_name: "Events that could not be traced to a batch",
         gtin: nil,
         events: shown,
+        also_in: %{},
         pending_count: Enum.count(events, &(&1.status == "pending"))
       }
     end
@@ -297,10 +333,12 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   defp filter_site(events, nil), do: events
   defp filter_site(events, gln), do: Enum.filter(events, &(EpcisReporting.event_gln(&1) == gln))
 
+  defp scope_gln(%{assigns: %{site_gln: site_gln}}) when is_binary(site_gln), do: site_gln
   defp scope_gln(%{assigns: %{epcis_portal: :organization, site_filter: ""}}), do: nil
   defp scope_gln(%{assigns: %{epcis_portal: :organization, site_filter: gln}}), do: gln
+  defp scope_gln(_socket), do: nil
 
-  defp scope_gln(%{assigns: %{current_scope: scope}}) do
+  defp current_site_gln(scope) do
     with site_id when not is_nil(site_id) <- scope.current_site_id,
          %{gln: gln} <- Sites.get_site!(scope.organization_id, site_id) do
       gln

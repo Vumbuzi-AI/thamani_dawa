@@ -18,12 +18,12 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
      |> assign(:page_title, "Serial balance")
      |> assign(:portal, portal)
      |> assign(:keys_path, ~p"/manufacturer/settings?tab=integrations")
-     |> assign(:balance, nil)
+     |> SerialisationBalance.assign_defaults()
      |> SerialisationBalance.load_async()}
   end
 
   def handle_event("refresh", _params, socket),
-    do: {:noreply, socket |> assign(:balance, nil) |> SerialisationBalance.load_async()}
+    do: {:noreply, SerialisationBalance.refresh_async(socket)}
 
   def handle_async(:serialisation_balance, result, socket),
     do: {:noreply, SerialisationBalance.assign_result(socket, result)}
@@ -52,7 +52,8 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
             id="refresh-balance"
             label="Refresh"
             phx-click="refresh"
-            disabled={is_nil(@balance)}
+            phx-disable-with="Refreshing…"
+            disabled={@balance_refreshing?}
           />
           <.td_button
             id="manage-serialisation"
@@ -84,6 +85,14 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLive do
               />
             </div>
           <% {:ok, balance} -> %>
+            <p
+              :if={@balance_refresh_error}
+              id="balance-refresh-error"
+              class="td-note mb-4"
+              role="alert"
+            >
+              {SerialisationBalance.refresh_failure_note(@balance_refresh_error)}
+            </p>
             <div class="dashboard-stat-grid" id="serialisation-balance">
               <.stat_tile
                 id="balance-plan"

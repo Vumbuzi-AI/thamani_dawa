@@ -67,6 +67,56 @@ defmodule ThamaniDawaWeb.SerialisationBalanceLiveTest do
     assert has_element?(view, "#serialisation-balance")
   end
 
+  test "a failed refresh keeps the last balance", %{conn: conn} do
+    MemberApiStub.put_balance(
+      {:ok,
+       MemberApiStub.balance(%{
+         plan: "prepay",
+         quantity_limit: 100_000,
+         remaining: 75_000,
+         available: 75_100
+       })}
+    )
+
+    {:ok, view, _html} = live(log_in(conn, user_for(:manufacturer)), ~p"/manufacturer/billing")
+    render_async(view)
+    assert has_element?(view, "#balance-remaining", "75,000")
+
+    MemberApiStub.put_balance({:error, :unavailable})
+    view |> element("#refresh-balance") |> render_click()
+    render_async(view)
+
+    assert has_element?(view, "#balance-remaining", "75,000")
+    assert has_element?(view, "#balance-refresh-error", "Showing the last balance")
+    refute has_element?(view, "#balance-error")
+  end
+
+  test "org billing keeps the last balance when refresh fails", %{conn: conn} do
+    MemberApiStub.put_balance(
+      {:ok,
+       MemberApiStub.balance(%{
+         plan: "prepay",
+         quantity_limit: 100_000,
+         remaining: 75_000,
+         available: 75_100
+       })}
+    )
+
+    {:ok, view, _html} =
+      live(log_in(conn, user_for(:manufacturer)), ~p"/org/settings?tab=billing")
+
+    render_async(view)
+    assert has_element?(view, "#billing-balance", "75,000")
+
+    MemberApiStub.put_balance({:error, :unavailable})
+    view |> element("#billing-refresh") |> render_click()
+    render_async(view)
+
+    assert has_element?(view, "#billing-balance", "75,000")
+    assert has_element?(view, "#billing-refresh-error", "Showing the last balance")
+    refute has_element?(view, "#billing-error")
+  end
+
   test "billing sits under Org settings, never as its own menu item", %{conn: conn} do
     user = user_for(:manufacturer)
 

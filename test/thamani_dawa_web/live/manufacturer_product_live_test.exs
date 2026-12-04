@@ -68,6 +68,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     conn = log_in_user(conn, user)
 
     {:ok, lv, html} = live(conn, ~p"/manufacturer/products")
+    await_gs1(lv)
 
     assert html =~ "Products"
     assert has_element?(lv, "#manufacturer-products", product.gtin)
@@ -103,6 +104,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     ])
 
     {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products?serials=none")
+    await_gs1(lv)
     other_product = Manufacturing.get_product_by_gtin!(user.organization_id, other_gtin)
 
     assert has_element?(lv, "#manufacturer-product-search")
@@ -111,6 +113,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> form("#manufacturer-product-search", %{"search" => "western"})
     |> render_change()
 
+    await_gs1(lv)
+
     assert has_element?(lv, "#manufacturer-product-#{other_product.id}")
     refute has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#manufacturer-product-search input[value='western']")
@@ -118,6 +122,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-product-search", %{"search" => product.gtin})
     |> render_change()
+
+    await_gs1(lv)
 
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
     refute has_element?(lv, "#manufacturer-product-#{other_product.id}")
@@ -138,7 +144,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     conn = log_in_user(conn, user)
     {:ok, lv, _html} = live(conn, ~p"/manufacturer/products")
-    render_async(lv)
+    await_gs1(lv)
 
     assert has_element?(lv, "#product-#{product.id}-serial-count", "17")
     assert has_element?(lv, "#product-#{product.id}-serials", "View serials")
@@ -161,16 +167,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     ])
 
     {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products?serials=with")
+    await_gs1(lv)
 
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#product-#{product.id}-open[href*='return_to']")
 
     lv |> element("#manufacturer-product-search") |> render_change(%{"search" => "zzzz"})
+    await_gs1(lv)
 
     refute has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#manufacturer-products-empty", "Nothing matches")
 
     lv |> element("#products-clear-filters") |> render_click()
+    await_gs1(lv)
 
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
   end
@@ -190,12 +199,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     ])
 
     {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products")
+    await_gs1(lv)
 
     remote = Manufacturing.get_product_by_gtin!(organization.id, remote_gtin)
 
     assert has_element?(lv, "#manufacturer-product-#{remote.id}", "Western")
     assert has_element?(lv, "#product-#{remote.id}-serial-count", "4")
     refute has_element?(lv, "#manufacturer-product-#{local_only.id}")
+  end
+
+  test "shows the saved catalogue while the GS1 catalogue refreshes", %{conn: conn} do
+    %{user: user, product: product} = manufacturer_session(conn)
+
+    {:ok, lv, html} = live(log_in_user(conn, user), ~p"/manufacturer/products")
+
+    assert html =~ product.gtin
+    assert has_element?(lv, "#manufacturer-product-#{product.id}")
   end
 
   test "has no add-product flow; products come from GS1", %{conn: conn} do
@@ -1242,6 +1261,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(view, "#manufacturer-serial-0002", "0002")
     refute has_element?(view, "#manufacturer-serial-0002", "(01)")
     assert has_element?(view, "#manufacturer-serial-0002", batch.batch_no)
+
+    view |> element("#manufacturer-serial-0002") |> render_click()
+    assert has_element?(view, "#serial-preview-modal", "Serial 0002")
+    view |> element("#close-serial-preview") |> render_click()
+    refute has_element?(view, "#serial-preview-modal")
 
     view |> form("#manufacturer-serial-search-form", search: "nope") |> render_change()
     assert has_element?(view, "#view-serials-empty")

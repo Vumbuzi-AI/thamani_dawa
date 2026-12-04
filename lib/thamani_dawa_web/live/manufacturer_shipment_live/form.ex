@@ -18,33 +18,40 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
     contact_phone: :destination_contact_phone
   }
 
+  @page_size 50
+
+  @views [{"all", "All"}, {"batches", "Batches"}, {"pallets", "Pallets"}, {"shippers", "Shippers"}]
+
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
     origins = GlnLookup.search_origin(organization_id, "", 500)
     site_id = SiteScoping.default_site_id(socket.assigns.current_scope)
-    origin_gln = Enum.find_value(origins, fn site -> site.id == site_id && site.gln end)
+
+    origin_gln =
+      Enum.find_value(origins, fn site -> site.id == site_id && site.gln end) ||
+        Enum.find_value(origins, & &1.gln)
 
     {:ok,
      socket
      |> assign(:page_title, "New shipment")
      |> assign(:origins, origins)
-     |> assign(:destination_candidates, destination_candidates(organization_id))
-     |> assign(:destination, nil)
-     |> assign(:destination_result, nil)
-     |> assign(:destination_error, nil)
+     |> assign(:views, @views)
+     |> assign(:view, "all")
+     |> assign(:search, "")
+     |> assign(:limit, @page_size)
+     |> assign(:picker_open?, false)
+     |> assign(:order_open?, false)
+     |> assign(:selected, [])
+     |> assign(:manual_party, nil)
      |> assign(:address_mode?, false)
      |> assign(:address_field_map, @address_fields)
-     |> assign(:shipment, %Shipment{origin_gln: origin_gln})
-     |> assign(:form, shipment_form(origin_gln))
-     |> assign(:available, load_units(organization_id))
-     |> assign(:batches, Manufacturing.list_dispatch_batches(organization_id))
-     |> assign(:selections, [])
-     |> assign(:stock_tab, :pallets)
-     |> assign(:batch_id, "")
-     |> assign(:batch_feedback, nil)
+     |> assign(:destination_candidates, destination_candidates(organization_id))
+     |> assign(:destination_result, nil)
      |> assign(:scan_notice, nil)
      |> assign(:confirming?, false)
-     |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))}
+     |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))
+     |> assign(:form, shipment_form(%{"origin_gln" => origin_gln}))
+     |> load_units()}
   end
 
   def handle_params(_params, _url, %{assigns: %{live_action: :create}} = socket),
@@ -52,215 +59,502 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
 
   def handle_params(_params, _url, socket), do: {:noreply, socket}
 
-  def handle_event("validate", %{"shipment" => params}, socket) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: do_validate(socket, params),
+  def handle_event(event, params, socket) do
+    permission =
+      if event in ["open_dispatch", "confirm_dispatch"],
+        do: :mfg_shipment_dispatch,
+        else: :mfg_shipment_prepare
+
+    if LiveAuthorization.can?(socket, permission),
+      do: {:noreply, do_event(event, params, socket)},
       else: LiveAuthorization.deny(socket)
   end
-
-  def handle_event("validate", _params, socket), do: {:noreply, socket}
-
-  def handle_event("toggle_address_destination", _params, socket) do
-    address_mode? = not socket.assigns.address_mode?
-    country = if address_mode?, do: "KE", else: nil
-
-    attrs =
-      @address_fields
-      |> Map.values()
-      |> Map.new(&{Atom.to_string(&1), nil})
-      |> Map.merge(%{"destination_gln" => nil, "destination_country" => country})
-
-    {:noreply,
-     socket
-     |> assign(:address_mode?, address_mode?)
-     |> assign(:destination, nil)
-     |> assign(:destination_result, nil)
-     |> assign(:destination_error, nil)
-     |> assign(:form, rebuild_form(socket.assigns.form, socket.assigns.shipment, attrs))}
-  end
-
-  def handle_event("set_stock_tab", %{"tab" => tab}, socket)
-      when tab in ["pallets", "shippers"] do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do:
-        {:noreply,
-         assign(socket, :stock_tab, if(tab == "pallets", do: :pallets, else: :shippers))},
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("set_stock_tab", _params, socket), do: {:noreply, socket}
-
-  def handle_event("scan", %{"scan" => %{"code" => code}}, socket) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: do_scan(socket, code),
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("scan", _params, socket), do: {:noreply, socket}
-
-  def handle_event("add_pallet", %{"id" => id}, socket) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: do_add_pallet(socket, id),
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("add_pallet", _params, socket), do: {:noreply, socket}
-
-  def handle_event("add_selection", %{"type" => type, "id" => id}, socket)
-      when type in ["pallet", "shipper"] do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: do_add_selection(socket, type, id),
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("add_selection", _params, socket), do: {:noreply, socket}
-
-  def handle_event("remove_selection", %{"key" => key}, socket) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: do_remove_selection(socket, key),
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("remove_selection", _params, socket), do: {:noreply, socket}
-
-  def handle_event("add_batch", %{"shipment" => %{"batch_id" => batch_id}} = params, socket),
-    do: handle_event("add_batch", %{"batch_id" => Map.get(params, "batch_id", batch_id)}, socket)
-
-  def handle_event("add_batch", %{"batch_id" => batch_id}, socket) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: add_batch(socket, batch_id),
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("add_batch", _params, socket), do: {:noreply, socket}
-
-  def handle_event("open_dispatch", params, socket) when is_map(params) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_dispatch),
-      do: {:noreply, assign(socket, :confirming?, true)},
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("cancel_dispatch", params, socket) when is_map(params) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_dispatch),
-      do: {:noreply, assign(socket, :confirming?, false)},
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("open_dispatch", _params, socket), do: {:noreply, socket}
-  def handle_event("cancel_dispatch", _params, socket), do: {:noreply, socket}
-
-  def handle_event("save", %{"shipment" => params}, socket) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: create_consignment(socket, params, :draft),
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("confirm_dispatch", %{"shipment" => params}, socket) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_dispatch) and dispatch_ready?(socket),
-      do: create_consignment(socket, params, :dispatch),
-      else: LiveAuthorization.deny(socket)
-  end
-
-  def handle_event("save", _params, socket), do: {:noreply, socket}
-  def handle_event("confirm_dispatch", _params, socket), do: {:noreply, socket}
 
   def handle_info({:gln_selected, "destination-gln-search", party}, socket) do
-    gln = party && destination_gln(party)
-
-    form =
-      rebuild_form(socket.assigns.form, socket.assigns.shipment, %{
-        "destination_gln" => gln
-      })
-
-    socket =
-      socket
-      |> assign(:destination, party)
-      |> assign(:form, form)
-
-    {:noreply, maybe_resolve_destination(socket, gln)}
+    {:noreply,
+     socket
+     |> assign(:manual_party, party)
+     |> assign(:picker_open?, is_nil(party))
+     |> refresh_destination()}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp do_validate(socket, params) do
-    changeset =
-      Map.put(
-        rebuild_changeset(socket.assigns.form, socket.assigns.shipment, string_params(params)),
-        :action,
-        :validate
-      )
+  defp do_event("set_view", %{"tab" => view}, socket)
+       when view in ~w(all batches pallets shippers),
+       do: socket |> assign(:view, view) |> assign(:limit, @page_size)
 
-    form = to_form(changeset, as: :shipment)
-    socket = assign(socket, :form, form)
+  defp do_event("search_units", %{"search" => search}, socket) do
+    socket
+    |> assign(:search, String.trim(to_string(search)))
+    |> assign(:limit, @page_size)
+  end
 
-    if socket.assigns.address_mode? do
-      {:noreply, assign_address_result(socket)}
-    else
-      gln = form_value(form, :destination_gln) || ""
-      {:noreply, maybe_resolve_destination(socket, gln)}
+  defp do_event("show_more", _params, socket),
+    do: assign(socket, :limit, socket.assigns.limit + @page_size)
+
+  defp do_event("toggle_unit", %{"key" => key}, socket) do
+    if key in socket.assigns.selected,
+      do: deselect(socket, [key]),
+      else: select_units(socket, [key])
+  end
+
+  defp do_event("toggle_group", %{"key" => group_key}, socket) do
+    case Enum.find(groups(socket.assigns), &(&1.key == group_key)) do
+      nil ->
+        socket
+
+      group ->
+        keys = Enum.map(group.units, & &1.key)
+
+        if Enum.all?(keys, &(&1 in socket.assigns.selected)),
+          do: deselect(socket, keys),
+          else: select_units(socket, keys)
     end
   end
 
-  defp do_scan(socket, code) do
+  defp do_event("select_all", _params, socket) do
+    assigns = socket.assigns
+    keys = assigns |> visible_units() |> Enum.map(& &1.key)
+    open = assigns |> selectable_units() |> Enum.map(& &1.key)
+
+    if open == [],
+      do: deselect(socket, keys),
+      else: select_units(socket, keys)
+  end
+
+  defp do_event("open_picker", _params, socket), do: assign(socket, :picker_open?, true)
+  defp do_event("close_picker", _params, socket), do: assign(socket, :picker_open?, false)
+  defp do_event("open_order", _params, socket), do: assign(socket, :order_open?, true)
+
+  defp do_event("clear_selection", _params, socket),
+    do: socket |> assign(:selected, []) |> refresh_destination()
+
+  defp do_event("scan", %{"search" => code}, socket), do: scan(socket, String.trim(code))
+
+  defp do_event("toggle_address_destination", _params, socket) do
+    socket
+    |> assign(:address_mode?, not socket.assigns.address_mode?)
+    |> assign(:manual_party, nil)
+    |> assign(:form, rebuild_form(socket.assigns.form, blank_address()))
+    |> refresh_destination()
+  end
+
+  defp do_event("validate", %{"shipment" => params}, socket) do
+    socket = assign(socket, :form, rebuild_form(socket.assigns.form, params))
+    origin = form_value(socket.assigns.form, :origin_gln)
+
+    socket
+    |> assign(
+      :selected,
+      Enum.filter(socket.assigns.selected, fn key ->
+        unit = find_unit(socket.assigns, key)
+        unit && origin_match?(unit, origin)
+      end)
+    )
+    |> refresh_destination()
+  end
+
+  defp do_event("open_dispatch", _params, socket) do
+    if dispatch_ready?(socket.assigns),
+      do: assign(socket, :confirming?, true),
+      else: socket
+  end
+
+  defp do_event("cancel_dispatch", _params, socket), do: assign(socket, :confirming?, false)
+
+  defp do_event("confirm_dispatch", _params, socket) do
+    if dispatch_ready?(socket.assigns),
+      do: dispatch(socket),
+      else: assign(socket, :confirming?, false)
+  end
+
+  defp do_event(_event, _params, socket), do: socket
+
+  defp scan(socket, code) do
     organization_id = socket.assigns.current_scope.organization_id
 
     case Manufacturing.dispatch_unit_by_code(organization_id, code) do
       {:ok, {type, unit}} ->
-        {:noreply,
-         socket
-         |> add_selection(type, unit)
-         |> assign(:scan_notice, {:ok, unit_code(unit), "added to this consignment"})
-         |> push_event("consignment:scanned", %{})}
+        key = "#{type}:#{unit.id}"
+        socket = ensure_unit(socket, key)
+
+        case find_unit(socket.assigns, key) do
+          nil ->
+            assign(socket, :scan_notice, {:error, unit.code, "is not available to dispatch"})
+
+          found ->
+            case block_reason(found, socket.assigns) do
+              nil ->
+                socket
+                |> assign(:search, "")
+                |> select_units([key])
+                |> assign(:scan_notice, {:ok, found.code, "added"})
+                |> push_event("shipment:scanned", %{})
+
+              reason ->
+                assign(socket, :scan_notice, {:error, found.code, String.downcase(reason)})
+            end
+        end
 
       {:error, {:on_pallet, pallet}} ->
-        {:noreply,
-         assign(
-           socket,
-           :scan_notice,
-           {:pallet, unit_code(pallet), pallet.id, "is on this pallet"}
-         )}
+        assign(
+          socket,
+          :scan_notice,
+          {:error, to_string(code), "is on pallet #{pallet.code}. Scan or tick the pallet"}
+        )
+
+      {:error, :unreadable} ->
+        pick_single_match(socket, code)
 
       {:error, reason} ->
-        {:noreply, assign(socket, :scan_notice, {:error, to_string(code), scan_reason(reason)})}
+        assign(socket, :scan_notice, {:error, to_string(code), scan_reason(reason)})
     end
   end
 
-  defp do_add_pallet(socket, id) do
+  defp pick_single_match(socket, code) do
+    socket = assign(socket, :search, code)
+
+    case Enum.reject(visible_units(socket.assigns), &(&1.key in socket.assigns.selected)) do
+      [unit] ->
+        case block_reason(unit, socket.assigns) do
+          nil ->
+            socket
+            |> assign(:search, "")
+            |> select_units([unit.key])
+            |> assign(:scan_notice, {:ok, unit.code, "added"})
+            |> push_event("shipment:scanned", %{})
+
+          reason ->
+            assign(socket, :scan_notice, {:error, unit.code, String.downcase(reason)})
+        end
+
+      _many ->
+        assign(socket, :scan_notice, nil)
+    end
+  end
+
+  defp ensure_unit(socket, key) do
+    if find_unit(socket.assigns, key), do: socket, else: load_units(socket)
+  end
+
+  defp select_units(socket, keys) do
+    socket =
+      Enum.reduce(keys, socket, fn key, acc ->
+        unit = find_unit(acc.assigns, key)
+
+        if unit && key not in acc.assigns.selected && is_nil(block_reason(unit, acc.assigns)),
+          do: assign(acc, :selected, acc.assigns.selected ++ [key]),
+          else: acc
+      end)
+
+    socket
+    |> prefill_order_number()
+    |> refresh_destination()
+  end
+
+  defp deselect(socket, keys) do
+    socket
+    |> assign(:selected, Enum.reject(socket.assigns.selected, &(&1 in keys)))
+    |> refresh_destination()
+  end
+
+  defp prefill_order_number(socket) do
+    current = form_value(socket.assigns.form, :order_number)
+
+    order_number =
+      socket.assigns
+      |> selected_units()
+      |> Enum.find_value(&present(&1.order_number))
+
+    if is_nil(current) and order_number,
+      do: assign(socket, :form, rebuild_form(socket.assigns.form, %{"order_number" => order_number})),
+      else: socket
+  end
+
+  defp dispatch(socket) do
+    scope = socket.assigns.current_scope
+    organization_id = scope.organization_id
+    form = socket.assigns.form
+
+    destination_attrs =
+      case destination(socket.assigns) do
+        {:address, _result} -> Map.put(address_attrs(form), "destination_gln", "")
+        {_source, result} -> %{"destination_gln" => result.gln}
+      end
+
+    attrs =
+      Map.merge(destination_attrs, %{
+        "origin_gln" => form_value(form, :origin_gln),
+        "order_number" => form_value(form, :order_number)
+      })
+
+    selections =
+      socket.assigns
+      |> selected_units()
+      |> Enum.map(&{&1.type, &1.id})
+
+    with {:ok, shipment} <-
+           Manufacturing.create_shipment(scope, organization_id, scope.user, attrs, selections),
+         {:ok, _shipment} <-
+           Manufacturing.approve_shipment(scope, organization_id, scope.user, shipment.id) do
+      socket
+      |> put_flash(:info, "Shipment #{shipment.reference} dispatched.")
+      |> push_navigate(to: ~p"/manufacturer/shipments/#{shipment.id}")
+    else
+      {:error, %Ecto.Changeset{} = changeset} ->
+        socket
+        |> assign(:confirming?, false)
+        |> put_flash(:error, changeset_error(changeset))
+
+      {:error, reason} ->
+        socket
+        |> assign(:confirming?, false)
+        |> put_flash(:error, dispatch_error(reason))
+        |> load_units()
+    end
+  end
+
+  defp load_units(socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+    available = Manufacturing.list_dispatchable_units(organization_id)
+
+    units =
+      Enum.map(available.pallets, &pallet_unit/1) ++
+        Enum.map(available.shippers, &shipper_unit/1)
+
+    keys = MapSet.new(units, & &1.key)
+
+    socket
+    |> assign(:units, units)
+    |> assign(:selected, Enum.filter(Map.get(socket.assigns, :selected, []), &(&1 in keys)))
+    |> refresh_destination()
+  end
+
+  defp pallet_unit(pallet) do
+    shippers = pallet.shipper_ssccs || []
+    batches = shippers |> Enum.flat_map(&(&1.batches || [])) |> Enum.uniq_by(& &1.id)
+
+    %{
+      key: "pallet:#{pallet.id}",
+      dom_id: "pallet-#{pallet.id}",
+      type: :pallet,
+      id: pallet.id,
+      code: pallet.code,
+      batches: batches,
+      batch_key: batch_key(batches),
+      from_gln: present(pallet.from_gln),
+      to_gln: present(pallet.to_gln),
+      to_name: present(pallet.to_company_name),
+      order_number: pallet.order_number,
+      shipper_count: length(shippers),
+      shipper_codes: Enum.map(shippers, & &1.code),
+      packs: shippers |> Enum.map(&(&1.count_of_trade_items || 0)) |> Enum.sum()
+    }
+  end
+
+  defp shipper_unit(shipper) do
+    batches = shipper.batches || []
+
+    %{
+      key: "shipper:#{shipper.id}",
+      dom_id: "shipper-#{shipper.id}",
+      type: :shipper,
+      id: shipper.id,
+      code: shipper.code,
+      batches: batches,
+      batch_key: batch_key(batches),
+      from_gln: present(shipper.from_gln),
+      to_gln: present(shipper.to_gln),
+      to_name: present(shipper.to_company_name),
+      order_number: shipper.order_number,
+      shipper_count: 1,
+      shipper_codes: [],
+      packs: shipper.count_of_trade_items || 0
+    }
+  end
+
+  defp batch_key([]), do: "none"
+  defp batch_key(batches), do: batches |> Enum.map(& &1.id) |> Enum.sort() |> Enum.join(",")
+
+  defp find_unit(assigns, key), do: Enum.find(assigns.units, &(&1.key == key))
+
+  defp selected_units(assigns),
+    do: Enum.flat_map(assigns.selected, &List.wrap(find_unit(assigns, &1)))
+
+  defp selectable_units(assigns) do
+    assigns
+    |> visible_units()
+    |> Enum.filter(&(&1.key not in assigns.selected and is_nil(block_reason(&1, assigns))))
+  end
+
+  defp unit_destination(assigns),
+    do: assigns |> selected_units() |> Enum.find(& &1.to_gln)
+
+  defp locked_gln(assigns) do
+    case unit_destination(assigns) do
+      %{to_gln: gln} -> gln
+      nil -> assigns.manual_party && party_gln(assigns.manual_party)
+    end
+  end
+
+  defp block_reason(unit, assigns) do
+    gln = locked_gln(assigns)
+
+    cond do
+      unit.key in assigns.selected -> nil
+      not origin_match?(unit, form_value(assigns.form, :origin_gln)) -> "Packed at another site"
+      unit.to_gln && gln && unit.to_gln != gln -> "Other destination: ship separately"
+      unit.to_gln && assigns.address_mode? -> "Has a GLN destination: ship separately"
+      true -> nil
+    end
+  end
+
+  defp destination(assigns) do
+    cond do
+      unit = unit_destination(assigns) ->
+        {:unit, assigns.destination_result || %{gln: unit.to_gln, company: unit.to_name}}
+
+      assigns.address_mode? && assigns.destination_result ->
+        {:address, assigns.destination_result}
+
+      assigns.manual_party && assigns.destination_result ->
+        {:search, assigns.destination_result}
+
+      true ->
+        nil
+    end
+  end
+
+  defp refresh_destination(socket) do
+    assigns = socket.assigns
+
+    result =
+      cond do
+        Map.get(assigns, :units) == nil -> nil
+        unit = unit_destination(assigns) -> resolve(socket, unit.to_gln, unit.to_name)
+        assigns.address_mode? -> address_result(assigns.form)
+        assigns.manual_party -> resolve(socket, party_gln(assigns.manual_party), nil)
+        true -> nil
+      end
+
+    assign(socket, :destination_result, result)
+  end
+
+  defp resolve(_socket, nil, _fallback_name), do: nil
+
+  defp resolve(socket, gln, fallback_name) do
     organization_id = socket.assigns.current_scope.organization_id
 
-    case integer_id(id) do
-      {:ok, pallet_id} ->
-        pallet =
-          Enum.find(socket.assigns.available.pallets, &(&1.id == pallet_id)) ||
-            Manufacturing.get_pallet!(organization_id, pallet_id)
-
-        {:noreply,
-         socket
-         |> add_selection(:pallet, pallet)
-         |> assign(:scan_notice, {:ok, unit_code(pallet), "added to this consignment"})}
-
-      :error ->
-        {:noreply, socket}
+    case Manufacturing.resolve_shipment_destination(organization_id, gln) do
+      {:ok, result} -> Map.put(result, :gln, gln)
+      {:error, _reason} -> %{gln: gln, company: fallback_name || gln, transfer_kind: nil}
     end
   end
 
-  defp do_add_selection(socket, type, id) do
-    case integer_id(id) do
-      {:ok, unit_id} ->
-        unit = find_unit(socket.assigns.available, type, unit_id)
-        {:noreply, add_selection(socket, if(type == "pallet", do: :pallet, else: :shipper), unit)}
+  defp address_result(form) do
+    complete? =
+      Enum.all?(
+        [:destination_company, :destination_address, :destination_city],
+        &(form_value(form, &1) != nil)
+      )
 
-      :error ->
-        {:noreply, socket}
-    end
+    if complete?,
+      do: %{
+        gln: nil,
+        company: form_value(form, :destination_company),
+        address: form_value(form, :destination_address),
+        transfer_kind: "address"
+      }
   end
 
-  defp do_remove_selection(socket, key),
-    do:
-      {:noreply,
-       assign(socket, :selections, Enum.reject(socket.assigns.selections, &(&1.key == key)))}
+  defp party_gln(party), do: Map.get(party, :gln) || Map.get(party, :owning_party_gln)
+
+  defp dispatch_ready?(assigns) do
+    destination = destination(assigns)
+
+    assigns.selected != [] and destination != nil and
+      not (order_required?(destination) and is_nil(form_value(assigns.form, :order_number))) and
+      form_value(assigns.form, :origin_gln) != nil
+  end
+
+  defp order_required?({_source, %{transfer_kind: "external"}}), do: true
+  defp order_required?(_destination), do: false
+
+  defp visible_units(assigns) do
+    origin = form_value(assigns.form, :origin_gln)
+
+    assigns.units
+    |> Enum.filter(&origin_match?(&1, origin))
+    |> Enum.filter(&view_match?(&1, assigns.view))
+    |> Enum.filter(&search_match?(&1, assigns.search))
+  end
+
+  defp origin_match?(%{from_gln: nil}, _origin), do: true
+  defp origin_match?(_unit, nil), do: true
+  defp origin_match?(%{from_gln: gln}, origin), do: gln == origin
+
+  defp view_match?(%{type: :pallet}, "pallets"), do: true
+  defp view_match?(%{type: :shipper}, "shippers"), do: true
+  defp view_match?(_unit, view), do: view in ["all", "batches"]
+
+  defp search_match?(_unit, ""), do: true
+
+  defp search_match?(unit, search) do
+    term = String.downcase(search)
+
+    [unit.code, unit.to_name, unit.to_gln | unit.shipper_codes]
+    |> Enum.concat(Enum.flat_map(unit.batches, &[&1.batch_no, &1.gtin, product_name(&1)]))
+    |> Enum.any?(&(is_binary(&1) and String.contains?(String.downcase(&1), term)))
+  end
+
+  defp groups(assigns) do
+    assigns
+    |> visible_units()
+    |> Enum.group_by(&{&1.batch_key, &1.to_gln})
+    |> Enum.map(fn {{batch, gln}, units} ->
+      first = hd(units)
+
+      %{
+        key: "#{batch}|#{gln}",
+        dom_id: "group-#{String.replace(batch, ",", "-")}-#{gln || "none"}",
+        batches: first.batches,
+        to_gln: gln,
+        to_name: first.to_name,
+        units: units,
+        pallets: Enum.count(units, &(&1.type == :pallet)),
+        shippers: Enum.count(units, &(&1.type == :shipper)),
+        packs: units |> Enum.map(& &1.packs) |> Enum.sum()
+      }
+    end)
+    |> Enum.sort_by(&{batch_label(&1.batches), &1.to_name || "~"})
+  end
+
+  defp group_reason(group, assigns) do
+    if Enum.any?(group.units, &(&1.key in assigns.selected)),
+      do: nil,
+      else: group.units |> hd() |> block_reason(assigns)
+  end
 
   def render(assigns) do
+    assigns =
+      assigns
+      |> assign(:visible, visible_units(assigns))
+      |> assign(
+        :unit_rows,
+        assigns
+        |> visible_units()
+        |> Enum.take(assigns.limit)
+        |> Enum.map(&{&1, block_reason(&1, assigns)})
+      )
+      |> assign(:group_rows, Enum.map(groups(assigns), &{&1, group_reason(&1, assigns)}))
+      |> assign(:chosen, selected_units(assigns))
+      |> assign(:page_size, @page_size)
+      |> assign(:all_picked?, assigns.selected != [] and selectable_units(assigns) == [])
+      |> assign(:destination, destination(assigns))
+      |> assign(:unit_dest?, unit_destination(assigns) != nil)
+      |> assign(:ready?, dispatch_ready?(assigns))
+
     ~H"""
     <Layouts.manufacturer_shell
       flash={@flash}
@@ -270,354 +564,402 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
       crumb="New"
     >
       <.td_page_header
-        title="New consignment"
-        subtitle="Choose a route, then add whole pallets or free-standing shippers. Serials stay with the units you select."
+        title="New shipment"
+        subtitle="Scan, search or tick the pallets and shippers that are leaving, then dispatch. The destination comes from the first unit."
       />
 
-      <div class="td-recipe td-list-page td-pad td-stack" id="manufacturer-consignment">
-        <.form
-          for={@form}
-          id="manufacturer-consignment-form"
-          phx-change="validate"
-          phx-submit="save"
-        >
-          <section class="td-card" id="consignment-route">
-            <.td_card_header
-              title="Route"
-              subtitle="The destination GLN decides whether this is an own-site or external transfer."
+      <div
+        class="td-new-shipment grid items-start gap-5 p-5 lg:grid-cols-[minmax(0,1fr)_340px]"
+        id="manufacturer-new-shipment"
+      >
+        <section class="td-card min-w-0" id="shipment-units">
+          <form
+            id="shipment-scan-form"
+            class="border-b border-td-hairline p-4"
+            phx-change="search_units"
+            phx-submit="scan"
+            phx-hook=".ShipmentScan"
+            autocomplete="off"
+          >
+            <input
+              id="shipment-scan-input"
+              name="search"
+              type="search"
+              value={@search}
+              class="thamani-input w-full"
+              placeholder="Scan an SSCC, or search batch, product or destination"
+              aria-label="Scan or search units"
+              phx-debounce="150"
             />
-            <div class="td-card-body td-g2">
-              <.td_input
-                field={@form[:order_number]}
-                label="Order reference"
-                placeholder="Required for external destinations"
-              />
-              <.td_select
-                field={@form[:origin_gln]}
-                label="Ship from"
-                prompt="Choose one of your sites"
-                options={Enum.map(@origins, &{"#{&1.name} · #{&1.gln}", &1.gln})}
-                required
-              />
-              <div :if={not @address_mode?} class="td-field is-wide">
-                <.live_component
-                  module={GlnSearchField}
-                  id="destination-gln-search"
-                  name="shipment[destination_gln]"
-                  label="Destination GLN"
-                  selected={@destination}
-                  extra_results={@destination_candidates}
-                  api_token={@gs1_api_key}
-                  required
-                />
-              </div>
-              <DestinationAddress.address_fields
-                :if={@address_mode?}
-                id="shipment-destination-address"
-                form={@form}
-                fields={@address_field_map}
-              />
-              <DestinationAddress.address_toggle
-                id="shipment-address-toggle"
-                address_mode={@address_mode?}
-              />
-              <div id="destination-resolution" class="td-field-slot">
-                <%= cond do %>
-                  <% @destination_result && @address_mode? -> %>
-                    <.td_badge tone="warning" label={transfer_label("address")} />
-                    <span class="td-hint">
-                      PPB needs a destination GLN, so the shipping event will be recorded as blocked.
-                    </span>
-                  <% @destination_result -> %>
-                    <.td_badge
-                      tone="success"
-                      label={transfer_label(@destination_result.transfer_kind)}
-                    />
-                    <span class="td-hint">
-                      {@destination_result.company} · GLN {destination_gln(@destination_result)}
-                    </span>
-                  <% @destination_error -> %>
-                    <.td_badge tone="danger" label="GLN could not be verified" />
-                  <% true -> %>
-                    <.td_badge tone="neutral" label="Destination not resolved" />
-                <% end %>
-              </div>
-            </div>
-          </section>
-        </.form>
-
-        <section class="td-card" id="consignment-stock">
-          <.td_card_header
-            title="Stock on this consignment"
-            subtitle="Pallets are indivisible. A shipper on a pallet can only be added with its pallet."
-          />
-          <div class="td-card-body td-stack">
-            <form
-              id="manufacturer-consignment-scan-form"
-              phx-submit="scan"
-              phx-hook=".ConsignmentScan"
-              autocomplete="off"
-            >
-              <label for="manufacturer-consignment-scan-input" class="td-field-label">
-                Scan or type a pallet or shipper SSCC
-              </label>
-              <div class="mt-2 flex gap-2">
-                <input
-                  id="manufacturer-consignment-scan-input"
-                  name="scan[code]"
-                  type="text"
-                  class="thamani-input"
-                  placeholder="Scan a GS1 AI(00) or an 18-digit SSCC"
-                />
-                <.td_button id="consignment-scan-submit" type="submit" label="Add" />
-              </div>
-              <script :type={Phoenix.LiveView.ColocatedHook} name=".ConsignmentScan">
-                export default {
-                  mounted() {
-                    this.el.querySelector("input").focus()
-                    this.handleEvent("consignment:scanned", () => {
-                      this.el.querySelector("input").value = ""
-                    })
-                  }
+            <script :type={Phoenix.LiveView.ColocatedHook} name=".ShipmentScan">
+              export default {
+                mounted() {
+                  this.el.querySelector("input").focus()
+                  this.handleEvent("shipment:scanned", () => {
+                    const input = this.el.querySelector("input")
+                    input.value = ""
+                    input.focus()
+                  })
                 }
-              </script>
-            </form>
-
-            <div id="consignment-scan-notice" role="status" aria-live="polite">
-              <%= case @scan_notice do %>
-                <% {:ok, code, message} -> %>
-                  <p class="td-ban is-success"><span class="td-mono">{code}</span> {message}</p>
-                <% {:pallet, code, pallet_id, message} -> %>
-                  <p class="td-ban is-warning">
-                    <span class="td-mono">{code}</span> {message}
-                    <.td_button
-                      id={"consignment-add-pallet-#{pallet_id}"}
-                      label="Add pallet"
-                      phx-click="add_pallet"
-                      phx-value-id={pallet_id}
-                    />
-                  </p>
-                <% {:error, code, message} -> %>
-                  <p class="td-ban is-danger"><span class="td-mono">{code}</span> {message}</p>
-                <% nil -> %>
-              <% end %>
-            </div>
-
-            <div class="td-segmented" role="group" aria-label="Available stock">
-              <.td_button
-                id="stock-tab-pallets"
-                label="Pallets"
-                variant={if(@stock_tab == :pallets, do: "primary", else: "secondary")}
-                phx-click="set_stock_tab"
-                phx-value-tab="pallets"
+              }
+            </script>
+          </form>
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-td-hairline px-4 py-3">
+            <.td_segmented>
+              <.td_segment
+                :for={{value, label} <- @views}
+                id={"shipment-view-#{value}"}
+                label={label}
+                active={@view == value}
+                aria-pressed={to_string(@view == value)}
+                phx-click="set_view"
+                phx-value-tab={value}
               />
-              <.td_button
-                id="stock-tab-shippers"
-                label="Shippers"
-                variant={if(@stock_tab == :shippers, do: "primary", else: "secondary")}
-                phx-click="set_stock_tab"
-                phx-value-tab="shippers"
-              />
+            </.td_segmented>
+            <div class="flex items-center gap-3">
+              <span class="td-hint" id="shipment-unit-count">
+                {length(@visible)} not yet shipped
+              </span>
+              <span
+                :if={@chosen != []}
+                id="shipment-selected-count"
+                class="flex items-center gap-2 rounded-td-badge bg-td-accent-tint py-1 pl-3 pr-1 text-sm"
+              >
+                {length(@chosen)} selected
+                <.td_button
+                  id="shipment-clear-selection"
+                  label="Clear"
+                  phx-click="clear_selection"
+                />
+              </span>
             </div>
+          </div>
 
-            <div id="consignment-available" class="td-stack">
-              <%= if @stock_tab == :pallets do %>
-                <%= for pallet <- @available.pallets do %>
-                  <div id={"available-pallet-#{pallet.id}"} class="td-rowline">
-                    <div>
-                      <span class="td-mono">{pallet.code}</span>
-                      <span class="td-hint">{batch_labels(pallet.shipper_ssccs)}</span>
-                    </div>
-                    <.td_button
-                      id={"add-stock-pallet-#{pallet.id}"}
-                      label="Add pallet"
-                      phx-click="add_selection"
-                      phx-value-type="pallet"
-                      phx-value-id={pallet.id}
-                    />
-                  </div>
-                <% end %>
-                <p :if={@available.pallets == []} class="td-hint">No pallets are available.</p>
-              <% else %>
-                <%= for shipper <- @available.shippers do %>
-                  <div id={"available-shipper-#{shipper.id}"} class="td-rowline">
-                    <div>
-                      <span class="td-mono">{shipper.code}</span>
-                      <span class="td-hint">{batch_labels([shipper])}</span>
-                    </div>
-                    <.td_button
-                      id={"add-stock-shipper-#{shipper.id}"}
-                      label="Add shipper"
-                      phx-click="add_selection"
-                      phx-value-type="shipper"
-                      phx-value-id={shipper.id}
-                    />
-                  </div>
-                <% end %>
-                <p :if={@available.shippers == []} class="td-hint">
-                  No free-standing shippers are available.
-                </p>
-              <% end %>
-            </div>
-
-            <form id="consignment-batch-form" phx-submit="add_batch" class="td-rowline">
-              <label class="td-field" for="consignment-batch-id">
-                <span class="td-field-label">Add a whole batch</span>
-                <select
-                  id="consignment-batch-id"
-                  name="shipment[batch_id]"
-                  class="thamani-input"
-                >
-                  <option value="">Choose a batch</option>
-                  <option :for={{batch, product} <- @batches} value={batch.id}>
-                    {product.name} · {batch.batch_no}
-                  </option>
-                </select>
-              </label>
-              <.td_button id="consignment-add-batch" type="submit" label="Add batch" />
-            </form>
-
-            <%= if @batch_feedback do %>
-              <p id="consignment-batch-feedback" class="td-hint">
-                Added {@batch_feedback.shippers} shippers and {@batch_feedback.pallets} pallets. {@batch_feedback.unavailable} units were not available.
-              </p>
-              <div :for={pallet <- @batch_feedback.conflicts} id={"batch-conflict-#{pallet.id}"}>
-                <p class="td-ban is-warning">
-                  Mixed pallet {pallet.code} contains this batch and {batch_labels(
-                    pallet.shipper_ssccs
-                  )}. It is not added automatically.
-                  <.td_button
-                    id={"add-conflict-pallet-#{pallet.id}"}
-                    label="Add whole pallet"
-                    phx-click="add_pallet"
-                    phx-value-id={pallet.id}
-                  />
-                </p>
-              </div>
+          <div id="shipment-scan-notice" role="status" aria-live="polite">
+            <%= case @scan_notice do %>
+              <% {:ok, code, message} -> %>
+                <p class="td-ban is-success mx-4 mt-3"><span class="td-mono">{code}</span> {message}</p>
+              <% {:error, code, message} -> %>
+                <p class="td-ban is-danger mx-4 mt-3"><span class="td-mono">{code}</span> {message}</p>
+              <% nil -> %>
             <% end %>
           </div>
-        </section>
 
-        <section class="td-card" id="consignment-selection">
-          <.td_card_header
-            title="Selected units"
-            subtitle={"#{pallet_count(@selections)} pallets · #{shipper_count(@selections)} shippers · #{unit_count(@selections)} units"}
-          />
-          <div id="consignment-selected" class="td-pad td-stack">
-            <p :if={@selections == []} class="td-hint">No units selected yet.</p>
-            <%= for selection <- @selections do %>
-              <div id={selection.key} class="td-rowline">
-                <div>
-                  <span class="td-mono">{unit_code(selection.unit)}</span>
-                  <span class="td-hint">{selection_label(selection)}</span>
-                </div>
+          <div class="overflow-x-auto">
+            <%= if @view == "batches" do %>
+              <table class="td-rows" id="shipment-batch-groups">
+                <thead>
+                  <tr>
+                    <th class="w-11"></th>
+                    <th>Batch</th>
+                    <th>Remaining</th>
+                    <th class="is-num">Packs</th>
+                    <th>Destination</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    :for={{group, reason} <- @group_rows}
+                    id={group.dom_id}
+                    class={[
+                      Enum.all?(group.units, &(&1.key in @selected)) && "bg-td-accent-tint",
+                      reason && "opacity-50"
+                    ]}
+                  >
+                    <td>
+                      <input
+                        type="checkbox"
+                        id={"#{group.dom_id}-check"}
+                        class="size-[18px] accent-td-accent"
+                        checked={Enum.all?(group.units, &(&1.key in @selected))}
+                        disabled={reason != nil}
+                        phx-click="toggle_group"
+                        phx-value-key={group.key}
+                        aria-label={"Select #{batch_label(group.batches)}"}
+                      />
+                    </td>
+                    <td>
+                      <div class="font-medium">{batch_label(group.batches)}</div>
+                      <div class="td-hint">{batch_detail(group.batches)}</div>
+                    </td>
+                    <td>
+                      {count_phrase(group.pallets, "pallet")}, {count_phrase(group.shippers, "shipper")}
+                    </td>
+                    <td class="is-num">{group.packs}</td>
+                    <td>
+                      <.destination_cell
+                        to_gln={group.to_gln}
+                        to_name={group.to_name}
+                        reason={reason}
+                      />
+                    </td>
+                  </tr>
+                  <tr :if={@visible == []} id="shipment-batch-groups-empty">
+                    <td colspan="5" class="text-td-ink-2">Nothing matches.</td>
+                  </tr>
+                </tbody>
+              </table>
+            <% else %>
+              <table class="td-rows" id="shipment-unit-table">
+                <thead>
+                  <tr>
+                    <th class="w-11">
+                      <input
+                        type="checkbox"
+                        id="shipment-select-all"
+                        class="size-[18px] accent-td-accent"
+                        checked={@all_picked?}
+                        disabled={@visible == []}
+                        phx-click="select_all"
+                        aria-label="Select every unit shown for this destination"
+                      />
+                    </th>
+                    <th>Unit</th>
+                    <th>Batch</th>
+                    <th>Contents</th>
+                    <th>Destination</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    :for={{unit, reason} <- @unit_rows}
+                    id={"unit-#{unit.dom_id}"}
+                    class={[
+                      unit.key in @selected && "bg-td-accent-tint",
+                      reason && "opacity-50"
+                    ]}
+                  >
+                    <td>
+                      <input
+                        type="checkbox"
+                        id={"unit-#{unit.dom_id}-check"}
+                        class="size-[18px] accent-td-accent"
+                        checked={unit.key in @selected}
+                        disabled={reason != nil}
+                        phx-click="toggle_unit"
+                        phx-value-key={unit.key}
+                        aria-label={"Select #{unit.code}"}
+                      />
+                    </td>
+                    <td>
+                      <div class="td-mono">{unit.code}</div>
+                      <div class="td-hint">{type_label(unit.type)}</div>
+                    </td>
+                    <td>
+                      <div>{batch_label(unit.batches)}</div>
+                      <div class="td-hint">{batch_expiry(unit.batches)}</div>
+                    </td>
+                    <td class="text-td-ink-2">{contents(unit)}</td>
+                    <td>
+                      <.destination_cell
+                        to_gln={unit.to_gln}
+                        to_name={unit.to_name}
+                        reason={reason}
+                      />
+                    </td>
+                  </tr>
+                  <tr :if={@visible == []} id="shipment-unit-table-empty">
+                    <td colspan="5" class="text-td-ink-2">
+                      {if(@units == [],
+                        do: "No packed pallets or shippers are waiting to ship.",
+                        else: "Nothing matches."
+                      )}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+              <div
+                :if={length(@visible) > @limit}
+                id="shipment-show-more"
+                class="flex items-center justify-between gap-3 border-t border-td-hairline px-4 py-3"
+              >
+                <span class="td-hint">Showing {@limit} of {length(@visible)}</span>
                 <.td_button
-                  id={"remove-#{selection.key}"}
-                  variant="secondary"
-                  label="Remove"
-                  phx-click="remove_selection"
-                  phx-value-key={selection.key}
+                  id="shipment-show-more-button"
+                  label={"Show #{min(@page_size, length(@visible) - @limit)} more"}
+                  phx-click="show_more"
                 />
               </div>
             <% end %>
           </div>
         </section>
 
-        <section class="td-card" id="consignment-summary">
-          <.td_card_header
-            title="Consignment summary"
-            subtitle="Totals by product, batch and expiry."
-          />
-          <div class="td-pad td-stack">
-            <div
-              :for={warning <- batch_warnings(@selections, @current_scope.organization_id)}
-              id={"batch-warning-#{warning.id}"}
-              class="td-ban is-warning"
-            >
-              <span>{warning.label} is not complete yet: {Phoenix.Naming.humanize(warning.lifecycle)}.</span>
-            </div>
-            <table :if={@selections != []} class="td-rows">
-              <thead>
-                <tr>
-                  <th>Product</th><th>Batch</th><th>Expiry</th><th class="is-num">Units</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr :for={line <- summary_lines(@selections)} id={"summary-#{line.id}"}>
-                  <td>{line.product}</td><td>{line.batch}</td><td>{line.expiry}</td>
-                  <td class="is-num">{line.units}</td>
-                </tr>
-              </tbody>
-            </table>
-            <p :if={@selections == []} class="td-hint">Add stock to see the unit summary.</p>
-          </div>
-        </section>
+        <aside class="td-card td-ship-rail lg:sticky lg:top-4" id="shipment-summary">
+          <.form
+            for={@form}
+            id="shipment-summary-form"
+            phx-change="validate"
+            phx-submit="open_dispatch"
+          >
+            <input type="hidden" name={@form[:origin_gln].name} value={@form[:origin_gln].value} />
 
-        <div class="td-header-actions">
-          <.td_button
-            id="consignment-back"
-            variant="secondary"
-            label="Back to shipments"
-            navigate={~p"/manufacturer/shipments"}
-          />
-          <.td_button
-            id="save-draft"
-            type="submit"
-            form="manufacturer-consignment-form"
-            variant="secondary"
-            label="Save draft"
-            phx-disable-with="Saving…"
-          />
-          <.td_button
-            id="confirm-dispatch"
-            variant="primary"
-            label="Confirm dispatch"
-            phx-click="open_dispatch"
-            disabled={not dispatch_ready?(assigns)}
-            phx-disable-with="Preparing…"
-          />
-        </div>
+            <section class="td-ship-rail-sec" id="summary-headline">
+              <%= if @chosen == [] do %>
+                <p class="m-0 text-td-ink-2" id="summary-empty">
+                  Scan or tick the units that are leaving.
+                </p>
+              <% else %>
+                <div>
+                  <div class="text-[18px] font-medium" id="summary-counts">
+                    {count_phrase(pallet_total(@chosen), "pallet")} · {count_phrase(
+                      shipper_total(@chosen),
+                      "shipper"
+                    )} · {pack_total(@chosen)} packs
+                  </div>
+                  <div class="td-ship-rail-muted" id="summary-batch">
+                    {batch_label(chosen_batches(@chosen))}
+                  </div>
+                </div>
+              <% end %>
+            </section>
+
+            <section class="td-ship-rail-sec" id="summary-route">
+              <div class="td-ship-rail-line" id="summary-origin">
+                <span class="td-ship-rail-key">From</span>
+                <span class="min-w-0 truncate">{origin_name(@origins, @form)}</span>
+              </div>
+
+              <div class="td-ship-rail-line" id="summary-destination">
+                <span class="td-ship-rail-key">To</span>
+                <div class="min-w-0 flex-1">
+                  <%= case @destination do %>
+                    <% {source, result} -> %>
+                      <div class="font-medium">{result.company}</div>
+                      <div :if={result.gln} class="td-ship-rail-muted td-mono">{result.gln}</div>
+                      <div :if={is_nil(result.gln)} class="td-ship-rail-muted">
+                        No GLN, so TNT gets no shipping event
+                      </div>
+                      <div :if={source == :unit} class="td-ship-rail-muted">From the first unit</div>
+                    <% nil -> %>
+                      <span class="text-td-ink-3">Set by the first unit</span>
+                  <% end %>
+                </div>
+                <button
+                  :if={not @unit_dest? and not @picker_open?}
+                  type="button"
+                  id="summary-choose-destination"
+                  class="td-link text-sm"
+                  phx-click="open_picker"
+                >
+                  {if(@destination, do: "Change", else: "Choose")}
+                </button>
+              </div>
+
+              <div
+                :if={@picker_open? and not @unit_dest?}
+                id="summary-destination-picker"
+                class="flex flex-col gap-2"
+              >
+                <div :if={not @address_mode?}>
+                  <.live_component
+                    module={GlnSearchField}
+                    id="destination-gln-search"
+                    name="shipment[destination_gln]"
+                    label="Search the GS1 directory"
+                    selected={@manual_party}
+                    extra_results={@destination_candidates}
+                    api_token={@gs1_api_key}
+                  />
+                </div>
+                <DestinationAddress.address_fields
+                  :if={@address_mode?}
+                  id="shipment-destination-address"
+                  form={@form}
+                  fields={@address_field_map}
+                />
+                <div class="flex items-center justify-between gap-2">
+                  <DestinationAddress.address_toggle
+                    id="shipment-address-toggle"
+                    address_mode={@address_mode?}
+                  />
+                  <button
+                    type="button"
+                    id="summary-close-picker"
+                    class="td-link text-sm"
+                    phx-click="close_picker"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+
+              <%= cond do %>
+                <% order_required?(@destination) or @order_open? -> %>
+                  <.td_input
+                    field={@form[:order_number]}
+                    label={
+                      if(order_required?(@destination),
+                        do: "Order reference (required)",
+                        else: "Order reference"
+                      )
+                    }
+                  />
+                <% @chosen != [] -> %>
+                  <button
+                    type="button"
+                    id="summary-add-order"
+                    class="td-link self-start text-sm"
+                    phx-click="open_order"
+                  >
+                    Add order reference
+                  </button>
+                <% true -> %>
+              <% end %>
+            </section>
+
+            <section class="td-ship-rail-sec">
+              <.td_button
+                id="open-dispatch"
+                type="submit"
+                variant="primary"
+                size="lg"
+                label={dispatch_label(@chosen)}
+                disabled={not @ready?}
+              />
+              <button
+                :if={@chosen != []}
+                type="button"
+                id="clear-selection"
+                class="td-link self-center text-sm"
+                phx-click="clear_selection"
+              >
+                Clear selection
+              </button>
+            </section>
+          </.form>
+        </aside>
       </div>
 
       <.td_modal
-        :if={@confirming?}
-        id="consignment-dispatch-modal"
+        :if={@confirming? and @destination != nil}
+        id="shipment-dispatch-modal"
         show
-        title="Confirm dispatch"
+        title={"Dispatch #{count_phrase(length(@chosen), "unit")} to #{elem(@destination, 1).company}?"}
         subtitle={
-          if @address_mode?,
-            do: "This destination has no GLN, so PPB is not sent a shipping event.",
-            else: "This sends the EPCIS shipping event."
+          if(elem(@destination, 1).gln,
+            do:
+              "This creates the shipment and sends the EPCIS shipping event to TNT. Units can't be added afterwards.",
+            else:
+              "This destination has no GLN, so TNT is not sent a shipping event. Units can't be added afterwards."
+          )
         }
         on_cancel={JS.push("cancel_dispatch")}
       >
         <:body>
-          <p class="td-note">
-            Dispatch {consignment_phrase(@selections)} to {@destination_result.company}?
+          <p class="td-note" id="shipment-dispatch-summary">
+            {count_phrase(pallet_total(@chosen), "pallet")} and {count_phrase(
+              shipper_total(@chosen),
+              "shipper"
+            )} · {pack_total(@chosen)} packs
           </p>
-          <.form for={@form} id="consignment-dispatch-form" phx-submit="confirm_dispatch">
-            <input
-              :if={not @address_mode?}
-              type="hidden"
-              name="shipment[destination_gln]"
-              value={destination_gln(@destination_result)}
-            />
-            <DestinationAddress.address_hidden
-              :if={@address_mode?}
-              form={@form}
-              name="shipment"
-              fields={@address_field_map}
-            />
-          </.form>
         </:body>
         <:footer>
           <.td_button label="Cancel" phx-click="cancel_dispatch" />
           <.td_button
-            id="confirm-dispatch-submit"
-            type="submit"
-            form="consignment-dispatch-form"
+            id="confirm-dispatch"
             variant="primary"
-            label="Confirm dispatch"
+            label="Dispatch now"
+            phx-click="confirm_dispatch"
             phx-disable-with="Dispatching…"
           />
         </:footer>
@@ -626,384 +968,44 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
     """
   end
 
-  defp shipment_form(origin_gln),
-    do:
-      to_form(Manufacturing.change_shipment(%Shipment{}, %{origin_gln: origin_gln}),
-        as: :shipment
-      )
+  attr :to_gln, :string, default: nil
+  attr :to_name, :string, default: nil
+  attr :reason, :string, default: nil
 
-  defp string_params(params) do
-    Map.new(params, fn {key, value} -> {key, value} end)
+  defp destination_cell(assigns) do
+    ~H"""
+    <%= if @to_gln do %>
+      <div>{@to_name || @to_gln}</div>
+      <div :if={@to_name} class="td-hint td-mono">{@to_gln}</div>
+    <% else %>
+      <.td_badge tone="warning" label="No destination" />
+    <% end %>
+    <div :if={@reason} class="td-hint">{@reason}</div>
+    """
   end
 
-  defp form_value(form, field) do
-    value = form[field].value
+  defp shipment_form(attrs),
+    do: to_form(Manufacturing.change_shipment(%Shipment{}, attrs), as: :shipment)
 
-    if is_binary(value) and String.trim(value) != "",
-      do: value,
-      else: nil
+  defp rebuild_form(form, params) do
+    fields = [:origin_gln, :order_number | Map.values(@address_fields)]
+
+    current =
+      Map.new(fields, fn field -> {Atom.to_string(field), form_value(form, field)} end)
+
+    current
+    |> Map.merge(Map.take(params, Enum.map(fields, &Atom.to_string/1)))
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+    |> Map.new()
+    |> shipment_form()
   end
 
-  defp rebuild_form(form, shipment, attrs),
-    do: to_form(rebuild_changeset(form, shipment, attrs), as: :shipment)
-
-  defp rebuild_changeset(form, shipment, attrs) do
-    address =
-      @address_fields
-      |> Map.values()
-      |> Map.new(fn field ->
-        key = Atom.to_string(field)
-        {key, Map.get(attrs, key, form_value(form, field))}
-      end)
-
-    merged =
-      Map.merge(address, %{
-        "origin_gln" => Map.get(attrs, "origin_gln", form_value(form, :origin_gln)),
-        "order_number" => Map.get(attrs, "order_number", form_value(form, :order_number)),
-        "destination_gln" => Map.get(attrs, "destination_gln", form_value(form, :destination_gln))
-      })
-
-    merged =
-      merged
-      |> Enum.reject(fn {_key, value} -> is_nil(value) end)
-      |> Map.new()
-
-    shipment
-    |> Manufacturing.change_shipment(merged)
-  end
-
-  defp destination_candidates(organization_id) do
-    organization_id
-    |> Manufacturing.dispatch_destination_candidates()
-    |> Enum.map(&%{gln: &1.gln, company: &1.company, address: &1.address})
-  end
-
-  defp assign_address_result(socket) do
-    form = socket.assigns.form
-
-    complete? =
-      Enum.all?(
-        [:destination_company, :destination_address, :destination_city],
-        &(form_value(form, &1) != nil)
-      ) and not Keyword.has_key?(form.source.errors, :destination_contact_phone) and
-        not Keyword.has_key?(form.source.errors, :destination_country)
-
-    result =
-      if complete?,
-        do: %{
-          company: form_value(form, :destination_company),
-          address: form_value(form, :destination_address),
-          gln: nil,
-          transfer_kind: "address"
-        }
-
-    socket
-    |> assign(:destination_result, result)
-    |> assign(:destination_error, nil)
-  end
-
-  defp maybe_resolve_destination(socket, nil),
-    do: socket |> assign(:destination_result, nil) |> assign(:destination_error, :unresolved)
-
-  defp maybe_resolve_destination(socket, gln) when is_binary(gln) do
-    organization_id = socket.assigns.current_scope.organization_id
-
-    case Manufacturing.resolve_shipment_destination(organization_id, gln) do
-      {:ok, result} ->
-        socket |> assign(:destination_result, result) |> assign(:destination_error, nil)
-
-      {:error, _reason} ->
-        socket |> assign(:destination_result, nil) |> assign(:destination_error, :unresolved)
-    end
-  end
-
-  defp load_units(organization_id), do: Manufacturing.list_dispatchable_units(organization_id)
-
-  defp find_unit(%{pallets: pallets}, "pallet", id),
-    do: Enum.find(pallets, &(&1.id == id))
-
-  defp find_unit(%{shippers: shippers}, "shipper", id),
-    do: Enum.find(shippers, &(&1.id == id))
-
-  defp find_unit(_available, _type, _id), do: nil
-
-  defp integer_id(id) when is_integer(id), do: {:ok, id}
-
-  defp integer_id(id) when is_binary(id) do
-    case Integer.parse(String.trim(id)) do
-      {value, ""} -> {:ok, value}
-      _ -> :error
-    end
-  end
-
-  defp integer_id(_id), do: :error
-
-  defp add_selection(socket, _type, nil), do: socket
-
-  defp add_selection(socket, :pallet, pallet) do
-    key = "pallet:#{pallet.id}"
-    shippers = MapSet.new(Enum.map(pallet.shipper_ssccs || [], & &1.id))
-
-    kept =
-      Enum.reject(socket.assigns.selections, fn selection ->
-        selection.key == key or
-          (selection.type == :shipper and MapSet.member?(shippers, selection.id))
-      end)
-
-    selection = %{
-      key: key,
-      type: :pallet,
-      id: pallet.id,
-      unit: pallet,
-      label: "Pallet · #{count_phrase(length(pallet.shipper_ssccs || []), "shipper")}"
-    }
-
-    assign(socket, :selections, kept ++ [selection])
-  end
-
-  defp add_selection(socket, :shipper, shipper) do
-    key = "shipper:#{shipper.id}"
-
-    if Enum.any?(socket.assigns.selections, &(&1.key == key)) do
-      socket
-    else
-      selection = %{
-        key: key,
-        type: :shipper,
-        id: shipper.id,
-        unit: shipper,
-        label: "Shipper · #{count_phrase(shipper.count_of_trade_items || 0, "unit")}"
-      }
-
-      assign(socket, :selections, socket.assigns.selections ++ [selection])
-    end
-  end
-
-  defp add_batch(socket, batch_id) do
-    organization_id = socket.assigns.current_scope.organization_id
-
-    case integer_id(batch_id) do
-      {:ok, id} ->
-        case Manufacturing.dispatchable_units_for_batch(organization_id, id) do
-          {:ok, result} ->
-            socket =
-              Enum.reduce(result.shippers, socket, &add_selection(&2, :shipper, &1))
-
-            socket =
-              Enum.reduce(result.pallets, socket, &add_selection(&2, :pallet, &1))
-
-            {:noreply,
-             assign(socket, :batch_feedback, %{
-               shippers: length(result.shippers),
-               pallets: length(result.pallets),
-               unavailable: length(result.unavailable),
-               conflicts: result.conflict_pallets
-             })}
-
-          {:error, _reason} ->
-            {:noreply, put_flash(socket, :error, "That batch could not be found.")}
-        end
-
-      :error ->
-        {:noreply, assign(socket, :batch_feedback, nil)}
-    end
-  end
-
-  defp create_consignment(socket, params, mode) do
-    scope = socket.assigns.current_scope
-    organization_id = scope.organization_id
-
-    attrs =
-      params
-      |> Map.drop(["batch_id"])
-      |> string_params()
-      |> Map.put_new("origin_gln", form_value(socket.assigns.form, :origin_gln))
-      |> Map.put_new("order_number", form_value(socket.assigns.form, :order_number))
-
-    if socket.assigns.destination_result do
-      attrs =
-        if socket.assigns.address_mode?,
-          do:
-            Map.merge(address_attrs(socket.assigns.form), Map.put(attrs, "destination_gln", "")),
-          else:
-            Map.put(
-              attrs,
-              "destination_gln",
-              destination_gln(socket.assigns.destination_result)
-            )
-
-      selections = Enum.map(socket.assigns.selections, &{&1.type, &1.id})
-
-      case Manufacturing.create_shipment(scope, organization_id, scope.user, attrs, selections) do
-        {:ok, shipment} ->
-          finish_consignment(socket, shipment, mode)
-
-        {:error, %Ecto.Changeset{} = changeset} ->
-          {:noreply,
-           socket
-           |> assign(:form, to_form(changeset, as: :shipment))
-           |> put_flash(:error, changeset_error(changeset))}
-
-        {:error, reason} ->
-          {:noreply, put_flash(socket, :error, consignment_error(reason))}
-      end
-    else
-      {:noreply,
-       put_flash(
-         socket,
-         :error,
-         if(socket.assigns.address_mode?,
-           do: "Enter the destination company, address and town first.",
-           else: "Resolve the destination GLN first."
-         )
-       )}
-    end
-  end
-
-  defp finish_consignment(socket, shipment, :draft) do
-    {:noreply,
-     socket
-     |> put_flash(:info, "Draft #{shipment.reference} saved.")
-     |> push_navigate(to: ~p"/manufacturer/shipments/#{shipment.id}")}
-  end
-
-  defp finish_consignment(socket, shipment, :dispatch) do
-    scope = socket.assigns.current_scope
-
-    case Manufacturing.approve_shipment(scope, scope.organization_id, scope.user, shipment.id) do
-      {:ok, _shipment} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Shipment #{shipment.reference} dispatched.")
-         |> push_navigate(to: ~p"/manufacturer/shipments/#{shipment.id}")}
-
-      {:error, reason} ->
-        {:noreply, put_flash(socket, :error, consignment_error(reason))}
-    end
-  end
-
-  defp changeset_error(changeset) do
-    Enum.map_join(changeset.errors, ". ", fn {field, {message, _}} ->
-      "#{Phoenix.Naming.humanize(field)} #{message}"
-    end)
-  end
-
-  defp consignment_error(:no_ssccs), do: "Select at least one unit."
-  defp consignment_error(:partial_pallet), do: "A pallet cannot be split. Add the whole pallet."
-  defp consignment_error(:destination_changed), do: "Review the destination and try again."
-
-  defp consignment_error(:shipper_expired),
-    do: "A selected unit has expired and cannot be dispatched."
-
-  defp consignment_error({:ineligible, errors}) do
-    if Enum.any?(errors, &match?({_unit, :shipper_expired}, &1)),
-      do: consignment_error(:shipper_expired),
-      else: "One of the selected units is no longer available."
-  end
-
-  defp consignment_error(_reason), do: "The consignment could not be saved."
-
-  defp dispatch_ready?(%{assigns: assigns}), do: dispatch_ready?(assigns)
-
-  defp dispatch_ready?(assigns),
-    do:
-      Map.get(assigns, :selections, []) != [] and
-        not is_nil(Map.get(assigns, :destination_result))
-
-  defp selection_label(%{type: :pallet} = selection), do: selection.label
-  defp selection_label(_selection), do: "Standalone shipper"
-
-  defp unit_code(%{code: code}) when is_binary(code), do: code
-  defp unit_code(_unit), do: "—"
-
-  defp count_phrase(1, noun), do: "1 #{noun}"
-  defp count_phrase(count, noun), do: "#{count} #{noun}s"
-
-  defp pallet_count(selections), do: Enum.count(selections, &(&1.type == :pallet))
-
-  defp shipper_count(selections), do: Enum.count(selections, &(&1.type == :shipper))
-
-  defp unit_count(selections) do
-    selections
-    |> Enum.flat_map(&selection_shippers/1)
-    |> Enum.map(&(&1.count_of_trade_items || 0))
-    |> Enum.sum()
-  end
-
-  defp selection_shippers(%{type: :pallet, unit: pallet}), do: pallet.shipper_ssccs || []
-  defp selection_shippers(%{type: :shipper, unit: shipper}), do: [shipper]
-
-  defp batch_labels(shippers) do
-    shippers
-    |> Enum.flat_map(&(&1.batches || []))
-    |> Enum.map(fn batch ->
-      [batch.product && batch.product.name, batch.batch_no]
-      |> Enum.reject(&is_nil/1)
-      |> Enum.join(" · ")
-    end)
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.uniq()
-    |> Enum.join(", ")
-  end
-
-  defp summary_lines(selections) do
-    selections
-    |> Enum.flat_map(&selection_shippers/1)
-    |> Enum.flat_map(&shipper_summary_lines/1)
-    |> Enum.reduce(%{}, fn line, acc ->
-      Map.update(acc, line.id, line, fn existing ->
-        %{existing | units: existing.units + line.units}
-      end)
-    end)
+  defp blank_address do
+    @address_fields
     |> Map.values()
-    |> Enum.sort_by(&{&1.product, &1.batch})
+    |> Map.new(&{Atom.to_string(&1), nil})
+    |> Map.put("destination_country", "KE")
   end
-
-  defp shipper_summary_lines(shipper) do
-    batches = shipper.batches || []
-    units = shipper.count_of_trade_items || 0
-
-    if batches == [] do
-      [unbatched_summary_line(units)]
-    else
-      Enum.map(batches, &batch_summary_line(&1, units))
-    end
-  end
-
-  defp unbatched_summary_line(units),
-    do: %{id: "unbatched", product: "Unknown", batch: "—", expiry: "—", units: units}
-
-  defp batch_summary_line(batch, units) do
-    %{
-      id: "#{batch.id}-#{expiry_key(batch.expiry_date)}",
-      product: (batch.product && batch.product.name) || "Unknown",
-      batch: batch.batch_no || "—",
-      expiry: Date.to_iso8601(batch.expiry_date),
-      units: units
-    }
-  end
-
-  defp expiry_key(%Date{} = date), do: Date.to_iso8601(date)
-  defp expiry_key(_date), do: "none"
-
-  defp batch_warnings(selections, organization_id) do
-    selections
-    |> Enum.flat_map(&selection_shippers/1)
-    |> Enum.flat_map(&(&1.batches || []))
-    |> Enum.uniq_by(& &1.id)
-    |> Enum.reject(&(&1.manufacturing_completed_at != nil))
-    |> Enum.map(fn batch ->
-      %{
-        id: batch.id,
-        label: "#{(batch.product && batch.product.name) || "Batch"} #{batch.batch_no}",
-        lifecycle: Manufacturing.batch_lifecycle(organization_id, batch)
-      }
-    end)
-    |> Enum.reject(&(&1.lifecycle == :completed))
-  end
-
-  defp destination_gln(result),
-    do: Map.get(result, :gln) || Map.get(result, :owning_party_gln) || "—"
 
   defp address_attrs(form) do
     @address_fields
@@ -1011,10 +1013,99 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
     |> Map.new(&{Atom.to_string(&1), form_value(form, &1)})
   end
 
-  defp transfer_label("own_site"), do: "Own site"
-  defp transfer_label("address"), do: "Address · not reported to PPB"
-  defp transfer_label("external"), do: "Registered (GS1)"
-  defp transfer_label(_kind), do: "Destination"
+  defp form_value(form, field), do: present(form[field].value)
+
+  defp present(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp present(_value), do: nil
+
+  defp destination_candidates(organization_id) do
+    organization_id
+    |> Manufacturing.dispatch_destination_candidates()
+    |> Enum.map(&%{gln: &1.gln, company: &1.company, address: &1.address})
+  end
+
+  defp origin_name(origins, form) do
+    gln = form_value(form, :origin_gln)
+    Enum.find_value(origins, "Current site", &(&1.gln == gln && &1.name))
+  end
+
+  defp product_name(%{product: %{name: name}}), do: name
+  defp product_name(_batch), do: nil
+
+  defp chosen_batches(units),
+    do: units |> Enum.flat_map(& &1.batches) |> Enum.uniq_by(& &1.id)
+
+  defp batch_label([]), do: "No batch"
+  defp batch_label(batches), do: Enum.map_join(batches, ", ", &(&1.batch_no || "—"))
+
+  defp batch_detail([]), do: ""
+
+  defp batch_detail(batches) do
+    batches
+    |> Enum.map(fn batch ->
+      [product_name(batch), expiry_text(batch.expiry_date)]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" · ")
+    end)
+    |> Enum.uniq()
+    |> Enum.join(", ")
+  end
+
+  defp batch_expiry(batches) do
+    batches
+    |> Enum.map(&expiry_text(&1.expiry_date))
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Enum.join(", ")
+  end
+
+  defp expiry_text(%Date{} = date), do: "Exp #{Calendar.strftime(date, "%Y-%m")}"
+  defp expiry_text(_date), do: nil
+
+  defp type_label(:pallet), do: "Pallet"
+  defp type_label(:shipper), do: "Shipper"
+
+  defp contents(%{type: :pallet} = unit),
+    do: "#{count_phrase(unit.shipper_count, "shipper")} · #{unit.packs} packs"
+
+  defp contents(unit), do: "#{unit.packs} packs"
+
+  defp pallet_total(units), do: Enum.count(units, &(&1.type == :pallet))
+  defp shipper_total(units), do: units |> Enum.map(& &1.shipper_count) |> Enum.sum()
+  defp pack_total(units), do: units |> Enum.map(& &1.packs) |> Enum.sum()
+
+  defp dispatch_label([]), do: "Dispatch"
+  defp dispatch_label(units), do: "Dispatch #{count_phrase(length(units), "unit")}"
+
+  defp count_phrase(1, noun), do: "1 #{noun}"
+  defp count_phrase(count, noun), do: "#{count} #{noun}s"
+
+  defp changeset_error(changeset) do
+    Enum.map_join(changeset.errors, ". ", fn {field, {message, _}} ->
+      "#{Phoenix.Naming.humanize(field)} #{message}"
+    end)
+  end
+
+  defp dispatch_error(:no_ssccs), do: "Select at least one unit."
+  defp dispatch_error(:partial_pallet), do: "A pallet cannot be split. Add the whole pallet."
+  defp dispatch_error(:destination_changed), do: "Review the destination and try again."
+
+  defp dispatch_error(:shipper_expired),
+    do: "A selected unit has expired and cannot be dispatched."
+
+  defp dispatch_error({:ineligible, errors}) do
+    if Enum.any?(errors, &match?({_unit, :shipper_expired}, &1)),
+      do: dispatch_error(:shipper_expired),
+      else: "One of the selected units is no longer available. The list has been refreshed."
+  end
+
+  defp dispatch_error(_reason), do: "The shipment could not be dispatched."
 
   defp scan_reason(:unreadable), do: "could not be read"
   defp scan_reason(:not_found), do: "was not found"
@@ -1029,8 +1120,4 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   defp scan_reason(:pallet_not_completed), do: "pallet is not complete"
   defp scan_reason(:pallet_empty), do: "pallet has no shippers"
   defp scan_reason(reason), do: "is not available (#{Phoenix.Naming.humanize(reason)})"
-
-  defp consignment_phrase(selections),
-    do:
-      "#{pallet_count(selections)} pallets and #{shipper_count(selections)} shippers (#{unit_count(selections)} units)"
 end

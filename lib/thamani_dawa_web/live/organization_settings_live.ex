@@ -33,7 +33,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign(:gln_check, :idle)
      |> assign(:gln_check_value, nil)
      |> assign(:syncing_prefixes?, false)
-     |> assign(:balance, nil)
+     |> SerialisationBalance.assign_defaults()
      |> IntegrationKeys.assign_defaults()
      |> assign(
        :form,
@@ -63,6 +63,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   end
 
   attr :balance, :any, required: true
+  attr :balance_refreshing?, :boolean, default: false
+  attr :balance_refresh_error, :any, default: nil
 
   defp billing_tab(assigns) do
     assigns =
@@ -94,6 +96,14 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 <span>{SerialisationBalance.error_message(reason)}</span>
               </div>
             <% {:ok, balance} -> %>
+              <p
+                :if={@balance_refresh_error}
+                id="billing-refresh-error"
+                class="td-note mb-4"
+                role="alert"
+              >
+                {SerialisationBalance.refresh_failure_note(@balance_refresh_error)}
+              </p>
               <div class="td-billing-summary" id="billing-balance">
                 <div class="td-billing-metric">
                   <span class="td-billing-metric-icon" aria-hidden="true">
@@ -162,6 +172,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 label="Refresh"
                 glyph="arrows-clockwise"
                 phx-click="refresh_balance"
+                phx-disable-with="Refreshing…"
+                disabled={@balance_refreshing?}
               />
               <.td_button
                 :if={@invoices_url}
@@ -219,7 +231,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   end
 
   def handle_event("refresh_balance", _params, socket),
-    do: {:noreply, socket |> assign(:balance, nil) |> SerialisationBalance.load_async()}
+    do: {:noreply, SerialisationBalance.refresh_async(socket)}
 
   def handle_event("validate", %{"organization" => params} = raw_params, socket) do
     changeset =
@@ -283,7 +295,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
          |> put_flash(
            :info,
            if(mode == "automatic",
-             do: "EPCIS events will now be sent to PPB automatically.",
+             do: "EPCIS events will now be sent to TNT automatically.",
              else: "EPCIS events will now wait as pending until you approve and send them."
            )
          )}
@@ -597,7 +609,12 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               patch={@current_path <> "?tab=billing"}
             />
           </nav>
-          <.billing_tab :if={@tab == :billing} balance={@balance} />
+          <.billing_tab
+            :if={@tab == :billing}
+            balance={@balance}
+            balance_refreshing?={@balance_refreshing?}
+            balance_refresh_error={@balance_refresh_error}
+          />
           <div class="td-pad is-account">
             <.form
               :if={@tab == :general}
@@ -825,7 +842,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 title="How events are sent"
                 subtitle={
                   if @organization.epcis_submission_mode == :automatic,
-                    do: "Events go to PPB as soon as they are queued.",
+                    do: "Events go to TNT as soon as they are queued.",
                     else: "Events stay pending until someone approves and sends them."
                 }
               />

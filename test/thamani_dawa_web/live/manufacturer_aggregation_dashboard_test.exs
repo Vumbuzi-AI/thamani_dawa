@@ -99,6 +99,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     end
 
     unprepared = create_batch.(%{status: "prepared"})
+
     ready = create_batch.(%{status: "prepared", shipper_preparation_method: "during_packing"})
 
     aggregating =
@@ -146,8 +147,25 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
 
     assert has_element?(view, "#aggregation-batch-#{ready.id}", "Ready to pack")
     assert has_element?(view, "#aggregation-batch-#{aggregating.id}", "Packing in progress")
+
+    assert has_element?(
+             view,
+             "#aggregation-batch-#{aggregating.id} + #aggregation-batch-#{ready.id}"
+           )
+
     assert has_element?(view, "#prepare-shippers-#{ready.id}", "Create shippers")
     assert has_element?(view, "#prepare-shippers-#{aggregating.id}", "Continue packing")
+    assert has_element?(view, "#aggregation-active-batches-table th", "Created")
+    assert has_element?(view, "#aggregation-active-batches-table th", "GTIN")
+    assert has_element?(view, "#aggregation-active-batches-table th", "Packing progress")
+
+    assert has_element?(
+             view,
+             "#aggregation-batch-created-#{ready.id}",
+             ThamaniDawaWeb.TimeFormat.date(ready.inserted_at)
+           )
+
+    assert has_element?(view, "#aggregation-batch-progress-#{ready.id}", "0 of 0 packed")
     refute has_element?(view, "#aggregation-batch-#{completed.id}")
     refute has_element?(view, "#prepare-shippers-#{completed.id}")
     refute has_element?(view, "#aggregation-batch-#{packed.id}")

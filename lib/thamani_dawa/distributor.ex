@@ -318,23 +318,24 @@ defmodule ThamaniDawa.Distributor do
       |> filter_approved_from(opts[:approved_from])
       |> filter_approved_to(opts[:approved_to])
 
+    page_size = opts[:page_size] || @page_size
     total_entries = Repo.aggregate(query, :count, :id)
-    total_pages = max(ceil(total_entries / @page_size), 1)
+    total_pages = max(ceil(total_entries / page_size), 1)
     page_number = min(max(opts[:page] || 1, 1), total_pages)
 
     entries =
       Repo.all(
         from s in query,
           order_by: [desc: s.updated_at, desc: s.id],
-          limit: ^@page_size,
-          offset: ^((page_number - 1) * @page_size),
+          limit: ^page_size,
+          offset: ^((page_number - 1) * page_size),
           preload: [:assigned_to, :submitted_by, :approved_by, :created_by, shippers: :items]
       )
 
     %{
       entries: entries,
       page_number: page_number,
-      page_size: @page_size,
+      page_size: page_size,
       total_pages: total_pages,
       total_entries: total_entries
     }
@@ -2055,6 +2056,7 @@ defmodule ThamaniDawa.Distributor do
       shipper, :ok ->
         case mint_sscc(shipment, shipper, api_token) do
           {:ok, sscc} ->
+            Organizations.invalidate_serialisation_balance(shipment.organization_id)
             save_sscc!(shipper, sscc)
             {:cont, :ok}
 

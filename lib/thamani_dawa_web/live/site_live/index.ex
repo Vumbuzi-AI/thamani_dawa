@@ -59,6 +59,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     |> assign(:gln_check, nil)
     |> assign(:operating_models, organization.operating_models)
     |> assign(:gs1_glns, [])
+    |> assign(:gs1_glns_loading?, false)
+    |> assign(:gs1_glns_error, nil)
     |> assign(:taken_glns, MapSet.new())
     |> assign(:gln_query, "")
   end
@@ -69,6 +71,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     |> assign(:gln_check, nil)
     |> assign(:operating_models, [])
     |> assign(:gs1_glns, [])
+    |> assign(:gs1_glns_loading?, false)
+    |> assign(:gs1_glns_error, nil)
     |> assign(:taken_glns, MapSet.new())
     |> assign(:gln_query, "")
   end
@@ -214,6 +218,17 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     {:noreply, push_navigate(socket, to: ~p"/onboarding?complete=1")}
   end
 
+  def handle_async(:member_glns, {:ok, {:ok, rows}}, socket),
+    do: {:noreply, put_member_glns(socket, rows)}
+
+  def handle_async(:member_glns, _result, socket) do
+    {:noreply,
+     assign(socket,
+       gs1_glns_loading?: false,
+       gs1_glns_error: "GS1 GLNs could not be loaded. You can enter the GLN manually."
+     )}
+  end
+
   def handle_async(:gln_lookup, {:ok, {:ok, :verified, licence}}, socket) do
     name = Licence.name(licence)
     address = Licence.address(licence)
@@ -280,18 +295,41 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   end
 
   defp assign_member_glns(socket, organization) do
-    rows = Organizations.list_member_gln_rows(organization)
+    load_async? = connected?(socket) and is_binary(Organizations.gs1_api_key(organization))
 
+    socket
+    |> assign(
+      gs1_glns: [],
+      taken_glns: MapSet.new(),
+      gln_query: "",
+      gs1_glns_loading?: load_async?,
+      gs1_glns_error: nil
+    )
+    |> then(fn socket ->
+      if load_async? do
+        start_async(socket, :member_glns, fn ->
+          Organizations.fetch_member_gln_rows(organization)
+        end)
+      else
+        socket
+      end
+    end)
+  end
+
+  defp put_member_glns(socket, rows) do
     taken =
       rows
       |> Enum.map(& &1["gln"])
       |> Enum.filter(&Sites.gln_taken?/1)
       |> MapSet.new()
 
-    socket
-    |> assign(:gs1_glns, rows)
-    |> assign(:taken_glns, taken)
-    |> assign(:gln_query, "")
+    assign(socket,
+      gs1_glns: rows,
+      taken_glns: taken,
+      gln_query: "",
+      gs1_glns_loading?: false,
+      gs1_glns_error: nil
+    )
   end
 
   defp gln_active?(row), do: row["status"] in [true, "true", "active", "Active", 1, "1", nil]
@@ -696,29 +734,44 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   attr :gs1_glns, :list, default: []
   attr :taken_glns, :any, default: MapSet.new()
   attr :gln_query, :string, default: ""
+  attr :gs1_glns_loading?, :boolean, default: false
+  attr :gs1_glns_error, :string, default: nil
 
   defp site_form(assigns) do
     ~H"""
     <form id="site-form" phx-submit="save" phx-change="validate" class="td-modal-form">
       <%= if @gln_check do %>
-        <%= if @gs1_glns != [] do %>
-          <.gln_picker
-            form={@form}
-            gln_check={@gln_check}
-            rows={@gs1_glns}
-            taken={@taken_glns}
-            query={@gln_query}
-          />
-        <% else %>
-          <.td_input
-            id="site-gln"
-            field={@form[:gln]}
-            label="GS1 Global Location Number (GLN)"
-            placeholder="13-digit GLN issued by GS1"
-            inputmode="numeric"
-            phx-debounce="500"
-            required
-          />
+        <%= cond do %>
+          <% @gs1_glns_loading? -> %>
+            <div id="member-glns-loading" class="td-notice" role="status">
+              <.icon name="hero-arrow-path" class="size-4 animate-spin" />
+              <p class="td-note">Loading registered GLNs from GS1…</p>
+            </div>
+          <% @gs1_glns != [] -> %>
+            <.gln_picker
+              form={@form}
+              gln_check={@gln_check}
+              rows={@gs1_glns}
+              taken={@taken_glns}
+              query={@gln_query}
+            />
+          <% true -> %>
+            <p
+              :if={@gs1_glns_error}
+              id="member-glns-error"
+              class="td-note mb-3 text-red-700"
+            >
+              {@gs1_glns_error}
+            </p>
+            <.td_input
+              id="site-gln"
+              field={@form[:gln]}
+              label="GS1 Global Location Number (GLN)"
+              placeholder="13-digit GLN issued by GS1"
+              inputmode="numeric"
+              phx-debounce="500"
+              required
+            />
         <% end %>
 
         <%= case @gln_check do %>
@@ -1042,6 +1095,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           gs1_glns={@gs1_glns}
           taken_glns={@taken_glns}
           gln_query={@gln_query}
+          gs1_glns_loading?={@gs1_glns_loading?}
+          gs1_glns_error={@gs1_glns_error}
         />
       </:body>
       <:footer>
@@ -1117,6 +1172,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
               gs1_glns={@gs1_glns}
               taken_glns={@taken_glns}
               gln_query={@gln_query}
+              gs1_glns_loading?={@gs1_glns_loading?}
+              gs1_glns_error={@gs1_glns_error}
             />
           </:body>
           <:footer>

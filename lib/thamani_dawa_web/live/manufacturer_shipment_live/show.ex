@@ -1,6 +1,7 @@
 defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
@@ -15,8 +16,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
      |> maybe_subscribe()
      |> assign(:confirming?, false)
      |> assign(:change_destination, nil)
-     |> assign(:print, nil)
-     |> assign(:expanded_ssccs, MapSet.new())}
+     |> assign(:expanded_ssccs, MapSet.new())
+     |> assign(:doc, nil)}
   end
 
   @impl true
@@ -82,30 +83,28 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
       else: LiveAuthorization.deny(socket)
   end
 
-  def handle_event("cancel", params, socket) when is_map(params) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: do_cancel(socket),
+  def handle_event("retry_epcis", params, socket) when is_map(params) do
+    if LiveAuthorization.can?(socket, :integrations_retry),
+      do: do_retry_epcis(socket),
       else: LiveAuthorization.deny(socket)
   end
 
-  def handle_event("open_print", params, socket) when is_map(params) do
+  def handle_event("open_doc", %{"mode" => mode}, socket)
+      when mode in ["packing_list", "delivery_note"] do
     if LiveAuthorization.can?(socket, :mfg_view),
-      do: {:noreply, assign(socket, :print, %{url: nil})},
+      do: {:noreply, assign(socket, :doc, String.to_existing_atom(mode))},
       else: LiveAuthorization.deny(socket)
   end
 
-  def handle_event("close_print", params, socket) when is_map(params) do
-    if LiveAuthorization.can?(socket, :mfg_view),
-      do: {:noreply, assign(socket, :print, nil)},
-      else: LiveAuthorization.deny(socket)
-  end
+  def handle_event("open_doc", _params, socket), do: {:noreply, socket}
+
+  def handle_event("close_doc", _params, socket), do: {:noreply, assign(socket, :doc, nil)}
 
   def handle_event("confirm_print", params, socket) when is_map(params) do
     if LiveAuthorization.can?(socket, :mfg_view),
       do:
         {:noreply,
          socket
-         |> assign(:print, nil)
          |> push_event("td:print", %{url: nil})},
       else: LiveAuthorization.deny(socket)
   end
@@ -179,9 +178,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   def handle_event("open_dispatch", _params, socket), do: {:noreply, socket}
   def handle_event("cancel_dispatch", _params, socket), do: {:noreply, socket}
   def handle_event("dispatch", _params, socket), do: {:noreply, socket}
-  def handle_event("cancel", _params, socket), do: {:noreply, socket}
-  def handle_event("open_print", _params, socket), do: {:noreply, socket}
-  def handle_event("close_print", _params, socket), do: {:noreply, socket}
+  def handle_event("retry_epcis", _params, socket), do: {:noreply, socket}
   def handle_event("confirm_print", _params, socket), do: {:noreply, socket}
 
   defp do_dispatch(socket) do
@@ -290,23 +287,18 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   defp changeable_destination?(shipment),
     do: shipment.status in ["draft", "submitted"] and is_nil(shipment.partner_shipment_id)
 
-  defp do_cancel(socket) do
-    scope = socket.assigns.current_scope
+  defp do_retry_epcis(socket) do
+    case socket.assigns.reporting_event do
+      %{status: status} = event when status in ["rejected", "dead"] ->
+        Outbox.resubmit(event)
 
-    case Manufacturing.cancel_shipment(
-           scope,
-           scope.organization_id,
-           scope.user,
-           socket.assigns.shipment.id
-         ) do
-      {:ok, shipment} ->
         {:noreply,
          socket
-         |> assign_shipment(shipment)
-         |> put_flash(:info, "Draft #{shipment.reference} cancelled.")}
+         |> load(socket.assigns.shipment.id)
+         |> put_flash(:info, "Shipping event requeued for TNT.")}
 
-      {:error, _reason} ->
-        {:noreply, put_flash(socket, :error, "The draft could not be cancelled.")}
+      _ ->
+        {:noreply, put_flash(socket, :error, "Only a failed shipping event can be retried.")}
     end
   end
 
@@ -349,67 +341,22 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
       crumb="Packing list"
     >
       <div class="td-recipe td-list-page td-detail-page" id="manufacturer-packing-list-page">
-        <.td_back_link
-          id="packing-list-back"
-          to={~p"/manufacturer/shipments/#{@shipment.id}"}
-          label="Back to shipment"
-        />
-        <.td_page_header title="Packing list" subtitle={@shipment.reference}>
-          <:actions>
-            <.td_button
-              id="print-packing-list"
-              variant="primary"
-              glyph="printer"
-              label="Print"
-              phx-click="open_print"
-            />
-          </:actions>
-        </.td_page_header>
-        <div class="td-pad td-stack">
-          <div class="td-card">
-            <dl class="td-kv-grid is-pad is-4">
-              <.td_key_value label="Shipment" value={@shipment.reference} mono />
-              <.td_key_value label="Order" value={@shipment.order_number} />
-              <.td_key_value label="From" value={@shipment.origin_company || "—"} />
-              <.td_key_value label="To" value={@shipment.destination_company || "—"} />
-            </dl>
-          </div>
-          <div class="td-card">
-            <.td_card_header
-              title="Shippers"
-              subtitle={"#{count_phrase(length(@shipment.shipper_ssccs), "shipper")} on this consignment"}
-            />
-            <div :if={@shipment.shipper_ssccs == []} class="td-pad">
-              <.td_empty title="Nothing packed" hint="This consignment has no shippers." />
-            </div>
-            <table :if={@shipment.shipper_ssccs != []} class="td-rows" id="manufacturer-packing-list">
-              <thead>
-                <tr>
-                  <th>Shipper</th><th>Product &amp; batch</th><th>Expiry</th>
-                  <th>Pallet</th><th class="is-num">Units</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  :for={sscc <- @shipment.shipper_ssccs}
-                  id={"packing-line-#{sscc.id}"}
-                >
-                  <td><span class="td-mono">{sscc.code}</span></td>
-                  <td>{product_batch(sscc)}</td>
-                  <td>{formatted_date(sscc.expiry_date)}</td>
-                  <td class="td-mono">{pallet_label(sscc.pallet)}</td>
-                  <td class="is-num">{units_for([sscc])}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+        <div class="td-doc-toolbar">
+          <.td_back_link
+            id="packing-list-back"
+            to={~p"/manufacturer/shipments/#{@shipment.id}"}
+            label="Back to shipment"
+          />
+          <.td_button
+            id="print-packing-list"
+            variant="primary"
+            glyph="printer"
+            label="Print"
+            phx-click="confirm_print"
+          />
         </div>
+        <.shipment_paper kind={:packing_list} shipment={@shipment} unit_count={@unit_count} />
         <.td_browser_file id="packing-list-browser-file" />
-        <.td_print
-          :if={@print}
-          id="packing-list-print-dialog"
-          on_cancel={JS.push("close_print")}
-        />
       </div>
     </Layouts.manufacturer_shell>
     """
@@ -426,70 +373,22 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
       crumb="Delivery note"
     >
       <div class="td-recipe td-list-page td-detail-page" id="manufacturer-delivery-note-page">
-        <.td_back_link
-          id="delivery-note-back"
-          to={~p"/manufacturer/shipments/#{@shipment.id}"}
-          label="Back to shipment"
-        />
-        <.td_page_header title="Delivery note" subtitle={@shipment.reference}>
-          <:actions>
-            <.td_button
-              id="print-delivery-note"
-              variant="primary"
-              glyph="printer"
-              label="Print"
-              phx-click="open_print"
-            />
-          </:actions>
-        </.td_page_header>
-        <div class="td-pad td-stack">
-          <div class="td-card">
-            <dl class="td-kv-grid is-pad is-4">
-              <.td_key_value label="Shipment" value={@shipment.reference} mono />
-              <.td_key_value label="Order" value={@shipment.order_number} />
-              <.td_key_value label="Ship from" value={@shipment.origin_company || "—"} />
-              <.td_key_value label="Deliver to" value={@shipment.destination_company || "—"} />
-              <.td_key_value
-                label="Destination GLN"
-                value={@shipment.destination_gln || "No GLN (address)"}
-                mono
-              />
-              <.td_key_value label="Dispatched" value={eat(@shipment.shipped_at)} />
-            </dl>
-          </div>
-          <div class="td-card">
-            <.td_card_header
-              title="Delivered units"
-              subtitle={"#{count_phrase(length(@shipment.shipper_ssccs), "shipper")} · #{count_phrase(@unit_count, "unit")}"}
-            />
-            <div :if={@shipment.shipper_ssccs == []} class="td-pad">
-              <.td_empty title="Nothing dispatched" hint="This consignment has no shippers." />
-            </div>
-            <table :if={@shipment.shipper_ssccs != []} class="td-rows" id="manufacturer-delivery-note">
-              <thead>
-                <tr>
-                  <th>Shipper SSCC</th><th>Product &amp; batch</th><th class="is-num">Units</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  :for={sscc <- @shipment.shipper_ssccs}
-                  id={"delivery-line-#{sscc.id}"}
-                >
-                  <td><span class="td-mono">{sscc.code}</span></td>
-                  <td>{product_batch(sscc)}</td>
-                  <td class="is-num">{units_for([sscc])}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+        <div class="td-doc-toolbar">
+          <.td_back_link
+            id="delivery-note-back"
+            to={~p"/manufacturer/shipments/#{@shipment.id}"}
+            label="Back to shipment"
+          />
+          <.td_button
+            id="print-delivery-note"
+            variant="primary"
+            glyph="printer"
+            label="Print"
+            phx-click="confirm_print"
+          />
         </div>
+        <.shipment_paper kind={:delivery_note} shipment={@shipment} unit_count={@unit_count} />
         <.td_browser_file id="delivery-note-browser-file" />
-        <.td_print
-          :if={@print}
-          id="delivery-note-print-dialog"
-          on_cancel={JS.push("close_print")}
-        />
       </div>
     </Layouts.manufacturer_shell>
     """
@@ -510,11 +409,20 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
       />
       <.td_page_header
         title={@shipment.reference}
-        subtitle={header_sub(@shipment, @unit_count)}
+        subtitle={header_sub(@shipment)}
       >
         <:status>
           <div id="shipment-status" class="flex flex-wrap items-center gap-2">
-            <.td_badge tone={physical_tone(@shipment)} label={physical_status(@shipment)} />
+            <.td_badge
+              :if={@shipment.status != "approved" or @shipment.goods_receipt}
+              tone={physical_tone(@shipment)}
+              label={physical_status(@shipment)}
+            />
+            <.td_badge
+              :if={@shipment.status == "approved"}
+              tone={epcis_tone(@reporting_event)}
+              label={"EPCIS: " <> epcis_status_label(@reporting_event)}
+            />
           </div>
         </:status>
         <:actions>
@@ -526,29 +434,18 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
             phx-click="open_dispatch"
           />
           <.td_button
-            :if={@shipment.status == "draft"}
-            id="cancel-shipment"
-            variant="secondary"
-            label="Cancel draft"
-            phx-click="cancel"
-          />
-          <.td_button
             id="shipment-packing-list"
             variant="secondary"
             label="Packing list"
-            navigate={~p"/manufacturer/shipments/#{@shipment.id}/packing-list"}
+            phx-click="open_doc"
+            phx-value-mode="packing_list"
           />
           <.td_button
             id="shipment-delivery-note"
             variant="secondary"
             label="Delivery note"
-            navigate={~p"/manufacturer/shipments/#{@shipment.id}/delivery-note"}
-          />
-          <.td_button
-            :if={pallet_id(@shipment)}
-            id="packed-shipment-pallet"
-            label="Pallet"
-            navigate={~p"/manufacturer/aggregations/pallets/#{pallet_id(@shipment)}"}
+            phx-click="open_doc"
+            phx-value-mode="delivery_note"
           />
         </:actions>
       </.td_page_header>
@@ -564,6 +461,46 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
             <span>
               Nothing has shipped yet. Dispatch records the shipping event and locks this shipment.
             </span>
+          </div>
+
+          <div
+            :if={@shipment.status == "approved" and epcis_failed?(@reporting_event)}
+            id="epcis-failed-banner"
+            class="td-ban is-danger flex flex-wrap items-center gap-3"
+          >
+            <.td_icon name="warning" />
+            <span class="min-w-[220px] flex-1">
+              <b class="font-medium">TNT hasn't recorded this shipment.</b>
+              The stock has left the plant. {epcis_failure(@reporting_event)}
+            </span>
+            <.td_button
+              id="retry-epcis"
+              variant="primary"
+              label="Retry sending"
+              phx-click="retry_epcis"
+              phx-disable-with="Requeuing…"
+            />
+          </div>
+
+          <div
+            :if={@shipment.status == "approved" and match?(%{status: "blocked"}, @reporting_event)}
+            id="epcis-blocked-banner"
+            class="td-ban is-warning"
+          >
+            <.td_icon name="warning" />
+            <span>
+              TNT was not sent this shipment. {epcis_note(@reporting_event) ||
+                "The destination has no GLN."}
+            </span>
+          </div>
+
+          <div
+            :if={@shipment.status == "approved" and match?(%{status: "pending"}, @reporting_event)}
+            id="epcis-pending-banner"
+            class="td-ban is-info"
+          >
+            <.td_icon name="info" />
+            <span>Sending the shipping event to TNT…</span>
           </div>
 
           <div
@@ -616,7 +553,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                     GLN {@shipment.destination_gln}
                   </small>
                   <small :if={is_nil(@shipment.destination_gln)}>
-                    No GLN · not reported to PPB
+                    No GLN · not reported to TNT
                   </small>
                   <small :if={
                     ThamaniDawa.Manufacturing.Destination.address_line(
@@ -659,8 +596,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
             </div>
           </section>
 
+          <div class="grid grid-cols-2 gap-3 md:grid-cols-4" id="packed-shipment-totals">
+            <div :for={{label, value} <- totals(@shipment)} class="td-card px-4 py-3">
+              <div class="td-hint">{label}</div>
+              <div class="text-[22px] font-medium tabular-nums">{value}</div>
+            </div>
+          </div>
+
           <div class="td-shipment-split">
-            <section class="td-card" id="packed-shipment-packing">
+            <section class="td-card min-w-0" id="packed-shipment-packing">
               <div :if={@shipment.shipper_ssccs == []} class="td-pad">
                 <.td_empty
                   title="Nothing packed yet"
@@ -702,7 +646,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                             <.td_pid
                               id={"shipment-pallet-id-#{group.pallet.id}"}
                               label={pallet_label(group.pallet)}
-                              navigate={~p"/manufacturer/aggregations/pallets/#{group.pallet.id}"}
+                              navigate={
+                                ThamaniDawaWeb.ReturnTo.with_query(
+                                  ~p"/manufacturer/aggregations/pallets/#{group.pallet.id}",
+                                  ~p"/manufacturer/shipments/#{@shipment.id}"
+                                )
+                              }
                             >
                               <:peek>
                                 <.td_peek
@@ -735,7 +684,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                               id={"view-pallet-#{group.pallet.id}"}
                               variant="secondary"
                               label="View"
-                              navigate={~p"/manufacturer/aggregations/pallets/#{group.pallet.id}"}
+                              navigate={
+                                ThamaniDawaWeb.ReturnTo.with_query(
+                                  ~p"/manufacturer/aggregations/pallets/#{group.pallet.id}",
+                                  ~p"/manufacturer/shipments/#{@shipment.id}"
+                                )
+                              }
                             />
                           </td>
                         </tr>
@@ -809,7 +763,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                             <td :if={pallet_groups(@shipment) != []}>
                               <%= if sscc.pallet do %>
                                 <.link
-                                  navigate={~p"/manufacturer/aggregations/pallets/#{sscc.pallet.id}"}
+                                  navigate={
+                                    ThamaniDawaWeb.ReturnTo.with_query(
+                                      ~p"/manufacturer/aggregations/pallets/#{sscc.pallet.id}",
+                                      ~p"/manufacturer/shipments/#{@shipment.id}"
+                                    )
+                                  }
                                   class="td-table-link tabular-nums"
                                 >
                                   {pallet_label(sscc.pallet)}
@@ -881,8 +840,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
               </div>
             </section>
 
-            <section class="td-card td-shipment-aside" id="packed-shipment-lifecycle">
-              <.td_card_header title="Lifecycle" subtitle="Times in EAT" />
+            <section class="td-card td-shipment-aside flex min-w-0 flex-col" id="packed-shipment-lifecycle">
+              <.td_card_header title="Timeline" subtitle="Times in EAT" />
               <ol class="td-list">
                 <li class="td-li">
                   <.td_orb seed={actor(@shipment.created_by)} size={24} />
@@ -956,6 +915,16 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                   </div>
                 </li>
               </ol>
+              <div
+                :if={@reporting_event}
+                id="packed-shipment-event-id"
+                class="mt-auto border-t border-td-hairline px-4 py-3"
+              >
+                <div class="td-hint">EPCIS event ID</div>
+                <div class="td-mono select-all break-all text-[13px]">
+                  {@reporting_event.event_id}
+                </div>
+              </div>
             </section>
           </div>
         </div>
@@ -1072,19 +1041,242 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         </:footer>
       </.td_modal>
 
+      <.td_modal
+        :if={@doc}
+        id="shipment-document-modal"
+        class="td-doc-modal"
+        show
+        width={900}
+        title={if(@doc == :packing_list, do: "Packing list", else: "Delivery note")}
+        subtitle={@shipment.reference}
+        on_cancel={JS.push("close_doc")}
+      >
+        <:body>
+          <.shipment_paper kind={@doc} shipment={@shipment} unit_count={@unit_count} />
+        </:body>
+        <:footer>
+          <.td_button label="Close" phx-click="close_doc" />
+          <.td_button
+            id="shipment-document-print"
+            variant="primary"
+            glyph="printer"
+            label="Print"
+            phx-click="confirm_print"
+          />
+        </:footer>
+      </.td_modal>
+
       <.td_browser_file id="manufacturer-shipment-browser-file" />
-      <.td_print
-        :if={@print}
-        id="manufacturer-shipment-print-dialog"
-        on_cancel={JS.push("close_print")}
-      />
     </Layouts.manufacturer_shell>
     """
   end
 
-  defp pallet_id(shipment) do
-    Enum.find_value(shipment.shipper_ssccs, fn sscc -> sscc.pallet && sscc.pallet.id end)
+  attr :kind, :atom, required: true
+  attr :shipment, :map, required: true
+  attr :unit_count, :integer, required: true
+
+  defp shipment_paper(assigns) do
+    destination = ThamaniDawa.Manufacturing.Destination.from_shipment(assigns.shipment)
+
+    assigns =
+      assigns
+      |> assign(:title, if(assigns.kind == :packing_list, do: "Packing list", else: "Delivery note"))
+      |> assign(:to_address, ThamaniDawa.Manufacturing.Destination.address_line(destination))
+      |> assign(:to_contact, ThamaniDawa.Manufacturing.Destination.contact_line(destination))
+      |> assign(:lines, document_lines(assigns.shipment))
+      |> assign(:groups, packing_groups(assigns.shipment))
+      |> assign(:logistic_units, logistic_units(assigns.shipment))
+
+    ~H"""
+    <article class="td-paper td-print-doc" id={"shipment-#{@kind}-document"}>
+      <header class="td-paper-head">
+        <div>
+          <div class="td-paper-org">{@shipment.origin_company || "—"}</div>
+          <div :if={@shipment.origin_address} class="td-paper-muted">{@shipment.origin_address}</div>
+          <div class="td-paper-muted td-paper-mono">GLN {@shipment.origin_gln || "—"}</div>
+        </div>
+        <div class="td-paper-title">
+          <h1>{@title}</h1>
+          <dl class="td-paper-meta">
+            <dt>Shipment</dt>
+            <dd class="td-paper-mono">{@shipment.reference}</dd>
+            <dt>Order ref</dt>
+            <dd>{@shipment.order_number || "—"}</dd>
+            <dt>Dispatched</dt>
+            <dd>{paper_date(@shipment.shipped_at)}</dd>
+          </dl>
+        </div>
+      </header>
+
+      <section class="td-paper-parties">
+        <div>
+          <h2>Ship from</h2>
+          <p class="td-paper-strong">{@shipment.origin_company || "—"}</p>
+          <p :if={@shipment.origin_address}>{@shipment.origin_address}</p>
+          <p class="td-paper-mono">GLN {@shipment.origin_gln || "—"}</p>
+        </div>
+        <div>
+          <h2>Deliver to</h2>
+          <p class="td-paper-strong">{@shipment.destination_company || "—"}</p>
+          <p :if={@to_address}>{@to_address}</p>
+          <p :if={@to_contact}>Contact: {@to_contact}</p>
+          <p class="td-paper-mono">
+            {if(@shipment.destination_gln, do: "GLN #{@shipment.destination_gln}", else: "No GLN")}
+          </p>
+        </div>
+      </section>
+
+      <%= if @kind == :delivery_note do %>
+        <table class="td-paper-table" id="manufacturer-delivery-note">
+          <thead>
+            <tr>
+              <th class="is-n">#</th>
+              <th>Product</th>
+              <th>GTIN</th>
+              <th>Batch</th>
+              <th>Expiry</th>
+              <th class="is-num">Quantity</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={{line, index} <- Enum.with_index(@lines, 1)} id={"delivery-line-#{index}"}>
+              <td class="is-n">{index}</td>
+              <td>{line.product}</td>
+              <td class="td-paper-mono">{line.gtin}</td>
+              <td>{line.batch}</td>
+              <td>{line.expiry}</td>
+              <td class="is-num">{line.units}</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="5">Total units</td>
+              <td class="is-num">{@unit_count}</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <section class="td-paper-block">
+          <h2>Logistic units ({length(@logistic_units)})</h2>
+          <p class="td-paper-mono td-paper-codes">
+            <span :for={unit <- @logistic_units}>{unit}</span>
+          </p>
+        </section>
+
+        <section class="td-paper-sign">
+          <div id="delivery-note-dispatched-by">
+            <h2>Dispatched by</h2>
+            <div class="td-paper-line">
+              Name<b :if={@shipment.shipped_at}>{actor(@shipment.shipped_by)}</b>
+            </div>
+            <div class="td-paper-line">Signature</div>
+            <div class="td-paper-line">
+              Date<b :if={@shipment.shipped_at}>{eat(@shipment.shipped_at)}</b>
+            </div>
+          </div>
+          <div id="delivery-note-received-by">
+            <h2>Received by</h2>
+            <div class="td-paper-line">Name</div>
+            <div class="td-paper-line">Signature</div>
+            <div class="td-paper-line">Date</div>
+          </div>
+        </section>
+      <% else %>
+        <table class="td-paper-table" id="manufacturer-packing-list">
+          <thead>
+            <tr>
+              <th>Shipper SSCC</th>
+              <th>Product</th>
+              <th>Batch</th>
+              <th>Expiry</th>
+              <th class="is-num">Units</th>
+            </tr>
+          </thead>
+          <tbody :for={group <- @groups} id={"packing-group-#{group_key(group)}"}>
+            <tr class="td-paper-group">
+              <td colspan="4">
+                <%= if group.pallet do %>
+                  Pallet <span class="td-paper-mono">{pallet_label(group.pallet)}</span>
+                  · {count_phrase(length(group.shippers), "shipper")}
+                <% else %>
+                  Loose shippers · {length(group.shippers)}
+                <% end %>
+              </td>
+              <td class="is-num">{units_for(group.shippers)}</td>
+            </tr>
+            <tr :for={sscc <- group.shippers} id={"packing-line-#{sscc.id}"}>
+              <td class="td-paper-mono">{sscc.code}</td>
+              <td>{shipper_product_name(sscc) || "—"}</td>
+              <td>{batch_numbers(sscc)}</td>
+              <td>{formatted_date(sscc.expiry_date)}</td>
+              <td class="is-num">{units_for([sscc])}</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="4">
+                {count_phrase(length(pallet_groups(@shipment)), "pallet")} · {count_phrase(
+                  length(@shipment.shipper_ssccs),
+                  "shipper"
+                )}
+              </td>
+              <td class="is-num">{@unit_count}</td>
+            </tr>
+          </tfoot>
+        </table>
+      <% end %>
+
+      <footer class="td-paper-foot">
+        <span>{@shipment.reference} · {@title}</span>
+        <span>Printed from Thamani Dawa</span>
+      </footer>
+    </article>
+    """
   end
+
+  defp document_lines(shipment) do
+    shipment.shipper_ssccs
+    |> Enum.group_by(fn sscc -> {sscc.gtin, batch_numbers(sscc), sscc.expiry_date} end)
+    |> Enum.map(fn {{gtin, batch, expiry}, ssccs} ->
+      %{
+        product: shipper_product_name(hd(ssccs)) || "—",
+        gtin: gtin || "—",
+        batch: batch,
+        expiry: formatted_date(expiry),
+        units: units_for(ssccs)
+      }
+    end)
+    |> Enum.sort_by(&{&1.product, &1.batch})
+  end
+
+  defp logistic_units(shipment) do
+    shipment
+    |> packing_groups()
+    |> Enum.flat_map(fn
+      %{pallet: nil, shippers: shippers} -> Enum.map(shippers, & &1.code)
+      %{pallet: pallet} -> [pallet_label(pallet)]
+    end)
+  end
+
+  defp batch_numbers(sscc) do
+    numbers =
+      (sscc.batches || [])
+      |> Enum.map(& &1.batch_no)
+      |> Enum.reject(&(&1 in [nil, ""]))
+      |> Enum.uniq()
+
+    cond do
+      numbers != [] -> Enum.join(numbers, ", ")
+      is_binary(sscc.batch) and sscc.batch != "" -> sscc.batch
+      true -> "—"
+    end
+  end
+
+  defp group_key(%{pallet: nil}), do: "loose"
+  defp group_key(%{pallet: pallet}), do: pallet.id
+
+  defp paper_date(nil), do: "Not dispatched"
+  defp paper_date(datetime), do: eat(datetime)
 
   defp pallet_label(nil), do: "Standalone"
   defp pallet_label(%{code: code}) when is_binary(code) and code != "", do: code
@@ -1122,15 +1314,43 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   defp count_phrase(1, noun), do: "1 #{noun}"
   defp count_phrase(count, noun), do: "#{count} #{noun}s"
 
-  defp header_sub(shipment, unit_count) do
-    [
-      "Order #{shipment.order_number}",
-      count_phrase(length(shipment.shipper_ssccs), "shipper"),
-      count_phrase(unit_count, "unit"),
-      "Last updated #{eat(shipment.updated_at)}"
-    ]
+  defp header_sub(shipment) do
+    batches =
+      shipment.shipper_ssccs
+      |> Enum.map(&product_batch/1)
+      |> Enum.reject(&(&1 == "—"))
+      |> Enum.uniq()
+      |> Enum.join(", ")
+
+    dispatched =
+      if shipment.status == "approved",
+        do: "Dispatched #{eat(shipment.shipped_at)} by #{actor(shipment.shipped_by)}",
+        else: "Last updated #{eat(shipment.updated_at)}"
+
+    [batches, dispatched]
+    |> Enum.reject(&(&1 == ""))
     |> Enum.join(" · ")
   end
+
+  defp totals(shipment) do
+    standalone = Enum.count(shipment.shipper_ssccs, &is_nil(&1.manufacturer_pallet_id))
+
+    [
+      {"Pallets", length(pallet_groups(shipment))},
+      {"Loose shippers", standalone},
+      {"Packs", unit_count(shipment)},
+      {"Order ref", shipment.order_number || "—"}
+    ]
+  end
+
+  defp epcis_failed?(%{status: status}) when status in ["rejected", "dead"], do: true
+  defp epcis_failed?(_event), do: false
+
+  defp epcis_failure(%{http_status: code, attempts: attempts}) when is_integer(code),
+    do: "TNT returned HTTP #{code} after #{count_phrase(attempts || 1, "attempt")}."
+
+  defp epcis_failure(%{attempts: attempts}),
+    do: "Sending failed after #{count_phrase(attempts || 1, "attempt")}."
 
   defp status_label("draft"), do: "Draft"
   defp status_label("submitted"), do: "Ready to dispatch"
@@ -1158,11 +1378,16 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
 
   defp epcis_title(_), do: "EPCIS shipping event"
 
-  defp epcis_subtitle(nil), do: "Not reported to PPB yet"
+  defp epcis_subtitle(nil), do: "Not reported to TNT yet"
 
   defp epcis_subtitle(event), do: eat(event.updated_at || event.occurred_at)
 
   defp epcis_status_label(nil), do: "Not submitted"
+  defp epcis_status_label(%{status: "accepted"}), do: "Sent to TNT"
+  defp epcis_status_label(%{status: "warning"}), do: "Sent with warnings"
+  defp epcis_status_label(%{status: "pending"}), do: "Sending"
+  defp epcis_status_label(%{status: "blocked"}), do: "Blocked"
+  defp epcis_status_label(%{status: status}) when status in ["rejected", "dead"], do: "Failed"
   defp epcis_status_label(%{status: status}), do: Phoenix.Naming.humanize(status)
 
   defp epcis_tone(nil), do: "neutral"

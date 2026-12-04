@@ -343,42 +343,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
         </:body>
       </.td_detail_page>
 
-      <.td_modal
+      <ThamaniDawaWeb.ManufacturerSsccLive.SerialsModal.modal
         :if={@contents}
         id="product-shipper-serials-modal"
-        show
-        title="Shipper serials"
-        subtitle={"SSCC #{@contents.sscc.code} · Batch #{@contents.sscc.batch || "—"} · #{@contents.serial_count} #{if @contents.serial_count == 1, do: "unit", else: "units"}"}
+        id_prefix="product-shipper-serials"
+        sscc={@contents.sscc}
+        serials={@contents.serials}
+        serial_count={@contents.serial_count}
+        limit={@serial_preview_limit}
         on_cancel={JS.push("close_serials")}
-      >
-        <:body>
-          <p :if={@contents.serials == []} class="td-note">No serials recorded for this shipper.</p>
-          <div id="product-shipper-serials-list" class="flex max-h-80 flex-wrap gap-2 overflow-y-auto">
-            <span
-              :for={serial <- Enum.take(@contents.serials, @serial_preview_limit)}
-              class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
-            >
-              {serial}
-            </span>
-          </div>
-          <p
-            :if={@contents.serial_count > @serial_preview_limit}
-            id="product-shipper-serials-more"
-            class="td-note mt-3"
-          >
-            Showing {@serial_preview_limit} of {@contents.serial_count}. Export the CSV to see the rest.
-          </p>
-        </:body>
-        <:footer>
-          <.td_button
-            id="product-shipper-serials-export"
-            variant="primary"
-            glyph="download-simple"
-            label="Export XLSX"
-            href={~p"/manufacturer/sscc/#{@contents.sscc.id}/export"}
-          />
-        </:footer>
-      </.td_modal>
+      />
 
       <ThamaniDawaWeb.ManufacturerSsccLive.Label.modal
         :if={@label_sscc}

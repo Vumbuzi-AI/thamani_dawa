@@ -13,6 +13,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
      |> assign(:page_title, "Shipper SSCC")
      |> assign(:mode, nil)
      |> assign(:label?, false)
+     |> assign(:serials_open?, false)
      |> assign(:verified_gtin, nil)
      |> assign(:lookup_error, nil)
      |> assign(:bulk_status, :idle)
@@ -39,6 +40,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
   end
 
   def handle_event("cancel", _params, socket), do: {:noreply, assign(socket, :mode, nil)}
+
+  def handle_event("view_serials", _params, socket),
+    do: {:noreply, assign(socket, :serials_open?, true)}
+
+  def handle_event("close_serials", _params, socket),
+    do: {:noreply, assign(socket, :serials_open?, false)}
 
   def handle_event("print_label", _params, socket) do
     {:noreply, assign(socket, :label?, true)}
@@ -283,8 +290,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
   defp bulk_status_label(:verified), do: "Verified"
   defp bulk_status_label(:failed), do: "Not ready"
 
-  defp serial_count(batch),
-    do: Enum.count(batch.serials, &(!is_nil(&1.manufacturer_shipper_sscc_id)))
+  defp shipper_serials(sscc) do
+    sscc.batches
+    |> Enum.flat_map(& &1.serials)
+    |> Enum.filter(&(&1.manufacturer_shipper_sscc_id == sscc.id))
+    |> Enum.map(& &1.serial)
+  end
+
+  defp serial_count(batch, sscc_id),
+    do: Enum.count(batch.serials, &(&1.manufacturer_shipper_sscc_id == sscc_id))
 
   defp product_label(sscc) do
     case sscc.batches do
@@ -356,25 +370,39 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
             <thead>
               <tr>
                 <th>Product</th>
+                <th>GTIN</th>
                 <th>Batch</th>
                 <th>Production</th>
                 <th>Expiry</th>
-                <th class="td-num">Serials</th>
+                <th style="text-align: right">Serials</th>
+                <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               <tr :for={batch <- @sscc.batches} id={"sscc-batch-#{batch.id}"}>
-                <td>
-                  <div>{batch.product.name}</div>
-                  <div class="td-mono">{batch.product.gtin}</div>
-                </td>
+                <td>{batch.product.name}</td>
+                <td class="td-mono">{batch.product.gtin}</td>
                 <td class="td-mono">{batch.batch_no}</td>
                 <td>{ThamaniDawaWeb.TimeFormat.date(batch.production_date)}</td>
                 <td>{ThamaniDawaWeb.TimeFormat.date(batch.expiry_date)}</td>
-                <td class="td-num">{serial_count(batch)} serials</td>
+                <td class="td-num">{serial_count(batch, @sscc.id)}</td>
+                <td class="text-right">
+                  <.td_button
+                    id={"sscc-batch-#{batch.id}-serials"}
+                    variant="secondary"
+                    label="View serials"
+                    phx-click="view_serials"
+                  />
+                </td>
               </tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section id="sscc-label" class="td-card">
+        <div class="flex justify-center p-6">
+          <Label.sheet sscc={@sscc} product_name={product_label(@sscc)} id_prefix="sscc-inline-label" />
         </div>
       </section>
 
@@ -552,6 +580,16 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           </.form>
         </div>
       </.modal>
+
+      <ThamaniDawaWeb.ManufacturerSsccLive.SerialsModal.modal
+        :if={@serials_open?}
+        id="sscc-shipper-serials-modal"
+        id_prefix="sscc-shipper-serials"
+        sscc={@sscc}
+        serials={shipper_serials(@sscc)}
+        serial_count={length(shipper_serials(@sscc))}
+        on_cancel={JS.push("close_serials")}
+      />
 
       <Label.modal
         :if={@label?}

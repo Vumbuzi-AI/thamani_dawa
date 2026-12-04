@@ -46,6 +46,10 @@ defmodule ThamaniDawaWeb.ReturnTo do
   defp manufacturer_label("/inventory", _default), do: "Back to Inventory"
   defp manufacturer_label("/aggregations", _default), do: "Back to Aggregations"
   defp manufacturer_label("/shipments", _default), do: "Back to Shipments"
+  defp manufacturer_label("/shipments/" <> _rest, _default), do: "Back to shipment"
+  defp manufacturer_label("/batches/" <> _rest, _default), do: "Back to batch"
+  defp manufacturer_label("/aggregations/ssccs/" <> _rest, _default), do: "Back to shipper"
+  defp manufacturer_label("/sscc/" <> _rest, _default), do: "Back to shipper"
   defp manufacturer_label(_rest, default), do: default
 
   defp manufacturer_product_label(rest, default) do

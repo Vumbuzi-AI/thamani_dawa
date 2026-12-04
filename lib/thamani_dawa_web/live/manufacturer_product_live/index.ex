@@ -15,8 +15,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      |> assign(:page_number, 1)
      |> assign(:sync_error, nil)
      |> assign(:syncing?, false)
-     |> assign(:remote_counts, %{})
-     |> assign(:remote_counts_loaded?, false)
+     |> assign(:products_loading?, false)
+     |> assign(:page_info, empty_page(1))
+     |> assign(:rows, [])
      |> assign(:product, nil)}
   end
 
@@ -28,8 +29,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       |> assign(:page_number, DistributorPagination.page_number(params))
       |> assign(:search, Map.get(params, "search", socket.assigns.search))
       |> assign(:view_mode, view_mode(params, socket.assigns.view_mode))
-      |> load_products()
-      |> maybe_fetch_remote_counts(organization_id)
+      |> load_products(organization_id)
 
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
@@ -99,10 +99,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      )
      |> assign(:sync_error, nil)
      |> assign(:syncing?, false)
-     |> load_products()
-     |> start_async(:remote_counts, fn ->
-       Manufacturing.remote_product_counts(organization_id)
-     end)}
+     |> load_products(organization_id)}
   end
 
   def handle_async(:gs1_sync, {:ok, {:error, reason}}, socket) do
@@ -115,14 +112,34 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      socket |> assign(:syncing?, false) |> assign(:sync_error, sync_error_message(:unavailable))}
   end
 
-  def handle_async(:remote_counts, {:ok, {:ok, counts}}, socket) do
-    rows = merge_remote_counts(socket.assigns.page_info.entries, counts)
-    {:noreply, socket |> assign(:remote_counts, counts) |> assign(:rows, rows)}
+  def handle_async(:gs1_products, {:ok, {:ok, page_info}}, socket) do
+    socket =
+      socket
+      |> assign(:products_loading?, false)
+      |> assign(:sync_error, nil)
+
+    if page_info.entries == [] and socket.assigns.rows != [] do
+      {:noreply, socket}
+    else
+      {:noreply,
+       socket
+       |> assign(:page_info, page_info)
+       |> assign(:rows, page_info.entries)}
+    end
   end
 
-  def handle_async(:remote_counts, _result, socket) do
-    # Remote counts unavailable — keep whatever local counts are shown
-    {:noreply, socket}
+  def handle_async(:gs1_products, {:ok, {:error, reason}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:products_loading?, false)
+     |> assign(:sync_error, sync_error_message(reason))}
+  end
+
+  def handle_async(:gs1_products, {:exit, _reason}, socket) do
+    {:noreply,
+     socket
+     |> assign(:products_loading?, false)
+     |> assign(:sync_error, sync_error_message(:unavailable))}
   end
 
   def handle_info({:serials_issued, :inventory, count}, socket) do
@@ -135,7 +152,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def handle_info({:serials_issued, :products, count}, socket) do
     {:noreply,
      socket
-     |> assign(:remote_counts_loaded?, false)
      |> put_flash(:info, issued_stock_flash(count))
      |> push_patch(to: ~p"/manufacturer/products")}
   end
@@ -176,51 +192,30 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       "#{shipper_count} shipper SSCC#{if shipper_count == 1, do: "", else: "s"} generated."
   end
 
-  defp load_products(socket) do
-    organization_id = socket.assigns.current_scope.organization_id
+  defp load_products(socket, organization_id) do
+    page = socket.assigns.page_number
+    search = socket.assigns.search
 
-    case Manufacturing.paginate_gs1_products(organization_id,
-           page: socket.assigns.page_number,
-           search: socket.assigns.search
-         ) do
-      {:ok, page_info} ->
-        remote_counts = Map.get(socket.assigns, :remote_counts, %{})
-        page_info = %{page_info | entries: merge_remote_counts(page_info.entries, remote_counts)}
+    page_info =
+      Manufacturing.paginate_products_with_counts(organization_id,
+        page: page,
+        search: search
+      )
 
-        socket
-        |> assign(:sync_error, nil)
-        |> assign(:page_info, page_info)
-        |> assign(:rows, page_info.entries)
-
-      {:error, reason} ->
-        page_info = empty_page(socket.assigns.page_number)
-
-        socket
-        |> assign(:sync_error, sync_error_message(reason))
-        |> assign(:page_info, page_info)
-        |> assign(:rows, [])
-    end
-  end
-
-  defp maybe_fetch_remote_counts(socket, organization_id) do
-    if connected?(socket) and not socket.assigns.remote_counts_loaded? do
+    socket =
       socket
-      |> assign(:remote_counts_loaded?, true)
-      |> start_async(:remote_counts, fn ->
-        Manufacturing.remote_product_counts(organization_id)
+      |> assign(:page_info, page_info)
+      |> assign(:rows, page_info.entries)
+
+    if connected?(socket) do
+      socket
+      |> assign(:products_loading?, true)
+      |> start_async(:gs1_products, fn ->
+        Manufacturing.paginate_gs1_products(organization_id, page: page, search: search)
       end)
     else
       socket
     end
-  end
-
-  defp merge_remote_counts(entries, remote_counts) do
-    Enum.map(entries, fn %{product: product} = entry ->
-      case remote_counts[product.gtin] do
-        nil -> entry
-        counts -> Map.merge(entry, counts)
-      end
-    end)
   end
 
   defp empty_page(page_number) do
@@ -328,7 +323,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           />
         </div>
 
-        <div :if={@rows == []} id="manufacturer-products-empty" class="td-pad td-empty-wrap">
+        <div
+          :if={@products_loading? and @rows == []}
+          id="manufacturer-products-loading"
+          class="td-pad td-empty-wrap"
+          aria-live="polite"
+        >
+          <div class="td-card td-empty-card">
+            <.td_icon name="spinner-gap" class="size-5 animate-spin" />
+            <p class="td-empty-title">Loading products</p>
+            <p class="td-note">Checking your GS1 member catalogue.</p>
+          </div>
+        </div>
+
+        <div
+          :if={not @products_loading? and @rows == []}
+          id="manufacturer-products-empty"
+          class="td-pad td-empty-wrap"
+        >
           <div class="td-card td-empty-card">
             <%= if @search != "" do %>
               <p class="td-empty-title">Nothing matches</p>

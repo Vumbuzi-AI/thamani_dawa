@@ -62,7 +62,10 @@ export const SerialLabelsSvg = {
     if (!url) return JSON.parse(this.el.dataset.labels || "[]")
 
     try {
-      const response = await fetch(url, {headers: {accept: "application/json"}})
+      // This authenticated endpoint uses Phoenix's browser pipeline. Let fetch
+      // send its default */* Accept header so the request passes that pipeline;
+      // the endpoint itself still responds with application/json.
+      const response = await fetch(url)
       if (!response.ok) return []
       const body = await response.json()
       const production = body.production || ""

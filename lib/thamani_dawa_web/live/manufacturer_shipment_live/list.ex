@@ -5,26 +5,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawaWeb.DateRangeFilter
 
-  @tabs [
-    {"", "All"},
-    {"submitted", "Awaiting review"},
-    {"draft", "Drafts"},
-    {"approved", "Approved"},
-    {"rejected", "Rejected"},
-    {"cancelled", "Cancelled"}
-  ]
-
   def mount(_params, _session, socket) do
     {:ok,
      socket
      |> assign(:page_title, "Shipments")
-     |> assign(:tabs, @tabs)
      |> stream(:shipments, [])}
   end
 
   def handle_params(params, _url, socket) do
     filters = %{
-      "status" => valid_status(params["status"]),
       "search" => params["search"] || "",
       "date" => DateRangeFilter.valid_preset(params["date"]),
       "date_from" => params["date_from"] || "",
@@ -49,9 +38,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   def handle_event("search", %{"search" => search}, socket),
     do: {:noreply, push_patch(socket, to: filter_path(socket, %{"search" => search}))}
 
-  def handle_event("set_filter", %{"field" => "status", "value" => value}, socket),
-    do: {:noreply, push_patch(socket, to: filter_path(socket, %{"status" => value}))}
-
   def handle_event("set_date_preset", %{"value" => value}, socket) do
     {:noreply,
      push_patch(socket,
@@ -71,13 +57,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
      )}
   end
 
+  @page_size 20
+
   defp load_shipments(socket) do
     f = socket.assigns.filters
     organization_id = socket.assigns.current_scope.organization_id
     {date_from, date_to} = DateRangeFilter.resolve(f["date"], f["date_from"], f["date_to"])
 
     opts = %{
-      status: f["status"],
+      status: "approved",
       search: f["search"],
       date_from: date_from,
       date_to: date_to,
@@ -85,24 +73,35 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       page: socket.assigns.page
     }
 
-    packed = Manufacturing.list_shipments_page(organization_id, opts)
+    page = max(socket.assigns.page || 1, 1)
+    window = Map.merge(opts, %{page: 1, page_size: page * @page_size})
+    packed = Manufacturing.list_shipments_page(organization_id, window)
+    legacy = legacy_shipments(organization_id, window)
+
+    total_entries = packed.total_entries + legacy.total_entries
+    total_pages = max(ceil(total_entries / @page_size), 1)
+    page_number = min(page, total_pages)
 
     rows =
-      (Enum.map(packed.entries, &packed_row/1) ++
-         Enum.map(legacy_shipments(organization_id, opts), &legacy_row/1))
+      (Enum.map(packed.entries, &packed_row/1) ++ Enum.map(legacy.entries, &legacy_row/1))
       |> Enum.sort_by(& &1.updated_at, {:desc, DateTime})
+      |> Enum.slice((page_number - 1) * @page_size, @page_size)
 
     socket
-    |> assign(:page_info, Map.delete(packed, :entries))
+    |> assign(:page_info, %{
+      page_number: page_number,
+      page_size: @page_size,
+      total_pages: total_pages,
+      total_entries: total_entries
+    })
     |> stream(:shipments, rows, reset: true)
   end
 
-  defp legacy_shipments(_organization_id, %{shipped_since: %DateTime{}}), do: []
+  defp legacy_shipments(_organization_id, %{shipped_since: %DateTime{}}),
+    do: %{entries: [], total_entries: 0}
 
   defp legacy_shipments(organization_id, opts) do
-    opts = opts |> Map.put(:participant_tier, "manufacturer") |> Map.put(:page, 1)
-
-    Distributor.list_shipments(organization_id, opts).entries
+    Distributor.list_shipments(organization_id, Map.put(opts, :participant_tier, "manufacturer"))
   end
 
   defp packed_row(shipment) do
@@ -110,11 +109,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       id: "m-#{shipment.id}",
       reference: shipment.reference,
       order_number: shipment.order_number,
-      status: physical_status(shipment),
       legacy?: false,
-      origin_company: shipment.origin_company,
-      destination_company: shipment.destination_company,
-      shipper_count: length(shipment.shipper_ssccs),
+      batch: packed_batches(shipment.shipper_ssccs),
+      destination_company: shipment.destination_company || shipment.destination_gln,
+      destination_gln: shipment.destination_gln,
+      unit_count: packed_unit_count(shipment.shipper_ssccs),
+      shipped_at: shipment.shipped_at || shipment.updated_at,
       updated_at: shipment.updated_at,
       path: ~p"/manufacturer/shipments/#{shipment.id}"
     }
@@ -125,25 +125,33 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       id: "d-#{shipment.id}",
       reference: shipment.reference,
       order_number: shipment.order_number,
-      status: legacy_status(shipment.status),
       legacy?: true,
-      origin_company: shipment.origin_company,
+      batch: shipment.shippers |> Enum.map(& &1.batch) |> Enum.reject(&blank?/1) |> Enum.uniq() |> Enum.join(", "),
       destination_company: shipment.destination_company,
-      shipper_count: length(shipment.shippers),
+      destination_gln: nil,
+      unit_count: length(shipment.shippers),
+      shipped_at: shipment.updated_at,
       updated_at: shipment.updated_at,
       path: ~p"/manufacturer/shipments/legacy/#{shipment.id}"
     }
   end
 
-  defp physical_status(%{goods_receipt: %{number: number}})
-       when is_binary(number) and number != "",
-       do: "received"
+  defp packed_batches(shippers) do
+    shippers
+    |> Enum.flat_map(&(&1.batches || []))
+    |> Enum.map(& &1.batch_no)
+    |> Enum.reject(&blank?/1)
+    |> Enum.uniq()
+    |> Enum.join(", ")
+  end
 
-  defp physical_status(shipment), do: legacy_status(shipment.status)
+  defp packed_unit_count(shippers) do
+    pallets = shippers |> Enum.map(& &1.manufacturer_pallet_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    loose = Enum.count(shippers, &is_nil(&1.manufacturer_pallet_id))
+    length(pallets) + loose
+  end
 
-  defp legacy_status("submitted"), do: "ready to dispatch"
-  defp legacy_status("approved"), do: "dispatched"
-  defp legacy_status(status), do: status
+  defp blank?(value), do: is_nil(value) or String.trim(to_string(value)) == ""
 
   defp filter_path(socket, changes), do: shipment_path(Map.merge(socket.assigns.filters, changes))
   defp pagination_path(filters), do: shipment_path(filters)
@@ -151,11 +159,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   defp shipment_path(filters),
     do:
       ~p"/manufacturer/shipments?#{filters |> Enum.reject(fn {_k, v} -> v in [nil, ""] end) |> Map.new()}"
-
-  defp valid_status(status) when status in ~w(draft submitted approved rejected cancelled),
-    do: status
-
-  defp valid_status(_), do: ""
 
   defp page_number(params) do
     case Integer.parse(params["page"] || "1") do
@@ -175,7 +178,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     >
       <.td_list_page
         title="Shipments"
-        subtitle="Create a consignment from packed stock, then dispatch it when it leaves the plant."
+        subtitle="Stock that has left the plant."
       >
         <:actions>
           <.td_button
@@ -198,15 +201,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
             id="manufacturer-shipment-search"
             class="is-grow"
             value={@filters["search"]}
-            placeholder="Search order, reference, GLN, customer, GTIN or SSCC"
+            placeholder="Search shipment, order, destination or GLN"
             debounce="300"
-          />
-          <.td_filter_menu
-            id="manufacturer-shipments"
-            field="status"
-            label="Status"
-            value={@filters["status"]}
-            options={@tabs}
           />
           <.td_date_filter
             id="manufacturer-shipments-date"
@@ -226,56 +222,32 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
           id="manufacturer-shipments"
           rows={@streams.shipments}
           row_id={fn {id, _shipment} -> id end}
+          row_click={fn {_id, shipment} -> JS.navigate(shipment.path) end}
         >
-          <:col :let={{_id, shipment}} label="Order">
-            <.td_pid
-              id={"shipment-#{shipment.id}-order"}
-              label={shipment.order_number}
-              mono
+          <:col :let={{_id, shipment}} label="Shipment">
+            <.link
+              id={"shipment-#{shipment.id}-link"}
               navigate={shipment.path}
+              class="td-table-link td-mono"
             >
-              <:peek>
-                <.td_peek
-                  kind="Order"
-                  title={shipment.order_number}
-                  subtitle={shipment.reference}
-                  icon="clipboard-text"
-                >
-                  <:row label="From">{shipment.origin_company}</:row>
-                  <:row label="To">{shipment.destination_company}</:row>
-                  <:row label="Shippers">{shipment.shipper_count}</:row>
-                  <:action>
-                    <.td_button label="Review" navigate={shipment.path} />
-                  </:action>
-                </.td_peek>
-              </:peek>
-            </.td_pid>
+              {shipment.reference}
+            </.link>
+            <div :if={shipment.order_number} class="td-hint">{shipment.order_number}</div>
           </:col>
-          <:col :let={{_id, shipment}} label="Status">
-            <div class="flex flex-wrap items-center gap-2">
-              <.td_badge
-                tone={status_tone(shipment.status)}
-                label={Phoenix.Naming.humanize(shipment.status)}
-              />
-              <.td_badge :if={shipment.legacy?} tone="neutral" label="Legacy" />
+          <:col :let={{_id, shipment}} label="Batch">{present_or_dash(shipment.batch)}</:col>
+          <:col :let={{_id, shipment}} label="Destination">
+            <div>{present_or_dash(shipment.destination_company)}</div>
+            <div :if={shipment.destination_gln} class="td-hint td-mono">
+              {shipment.destination_gln}
             </div>
           </:col>
-          <:col :let={{_id, shipment}} label="From">{shipment.origin_company}</:col>
-          <:col :let={{_id, shipment}} label="To">{shipment.destination_company}</:col>
-          <:col :let={{_id, shipment}} label="Last updated">{date_time(shipment.updated_at)}</:col>
-          <:action :let={{_id, shipment}}>
-            <.td_button
-              id={"review-#{shipment.id}"}
-              variant="secondary"
-              label={if(shipment.legacy?, do: "View", else: "Review")}
-              navigate={shipment.path}
-            />
-          </:action>
+          <:col :let={{_id, shipment}} label="Units">{shipment.unit_count}</:col>
+          <:col :let={{_id, shipment}} label="Dispatched">{date_time(shipment.shipped_at)}</:col>
           <:empty>
             <.td_empty
               icon="truck"
-              title="No shipments here"
-              hint="Nothing matches this status and filter combination yet."
+              title="No shipments yet"
+              hint="Dispatched shipments show up here."
             >
               <:action>
                 <.td_button
@@ -294,11 +266,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     """
   end
 
-  defp status_tone("approved"), do: "success"
-  defp status_tone("received"), do: "success"
-  defp status_tone("dispatched"), do: "success"
-  defp status_tone("submitted"), do: "warning"
-  defp status_tone("ready to dispatch"), do: "warning"
-  defp status_tone("rejected"), do: "danger"
-  defp status_tone(_), do: "neutral"
+  defp present_or_dash(value) when is_binary(value) and value != "", do: value
+  defp present_or_dash(_value), do: "—"
 end

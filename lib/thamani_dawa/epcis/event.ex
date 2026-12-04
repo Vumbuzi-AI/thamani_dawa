@@ -303,7 +303,7 @@ defmodule ThamaniDawa.Epcis.Event do
   end
 
   @doc """
-  Manufacturer damage declaration — ObjectEvent OBSERVE/`inspecting`/
+  Manufacturer damage declaration — ObjectEvent DELETE/`decommissioning`/
   `damaged` for serials that were labelled but will not be packed. The
   declared serials were commissioned, so they stay in the `epcList`.
   """
@@ -318,8 +318,8 @@ defmodule ThamaniDawa.Epcis.Event do
          "eventTime" => event_time(args),
          "eventTimeZoneOffset" => @time_zone_offset,
          "epcList" => epcs,
-         "action" => "OBSERVE",
-         "bizStep" => "inspecting",
+         "action" => "DELETE",
+         "bizStep" => "decommissioning",
          "disposition" => "damaged",
          "readPoint" => %{"id" => biz_location},
          "bizLocation" => %{"id" => biz_location}

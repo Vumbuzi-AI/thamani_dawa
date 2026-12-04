@@ -89,6 +89,15 @@ window.addEventListener("phx:page-loading-start", _info => {
 })
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
+window.addEventListener("td:copy", ({target}) => {
+  const value = target.dataset.copy
+  if (value == null || !navigator.clipboard) return
+  navigator.clipboard.writeText(value).then(() => {
+    target.classList.add("is-copied")
+    setTimeout(() => target.classList.remove("is-copied"), 1200)
+  }, () => {})
+})
+
 window.addEventListener("phx:scroll-into-view", ({detail: {id}}) => {
   const target = document.getElementById(id)
   const scrollContainer = target?.closest(".td-ct")

@@ -2,6 +2,11 @@ defmodule ThamaniDawaWeb.PageControllerTest do
   use ThamaniDawaWeb.ConnCase
 
   import ThamaniDawa.AccountsFixtures
+  import ThamaniDawa.OrganizationsFixtures
+  import ThamaniDawa.SitesFixtures
+
+  alias ThamaniDawa.Accounts
+  alias ThamaniDawa.Accounts.Scope
 
   test "GET / unauthenticated shows Get started and Log in", %{conn: conn} do
     conn = get(conn, ~p"/")
@@ -42,6 +47,20 @@ defmodule ThamaniDawaWeb.PageControllerTest do
       |> get(~p"/")
 
     assert redirected_to(conn) == ~p"/org/dashboard"
+  end
+
+  test "GET / restores an admin's last selected site portal", %{conn: conn} do
+    organization = organization_fixture(%{operating_models: [:distributor]})
+    admin = user_fixture(%{organization_id: organization.id})
+    site = site_fixture(%{organization_id: organization.id, activities: [:distribution]})
+    {:ok, admin} = Accounts.switch_current_site(Scope.for_user(admin), site.id)
+
+    conn =
+      conn
+      |> log_in_user(admin)
+      |> get(~p"/")
+
+    assert redirected_to(conn) == ~p"/distributor"
   end
 
   test "GET /privacy", %{conn: conn} do

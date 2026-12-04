@@ -38,7 +38,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
     {:ok,
      socket
-     |> assign(:balance, nil)
+     |> SerialisationBalance.assign_defaults()
      |> assign(:problems, [])
      |> assign(:expanded, MapSet.new())
      |> assign(:approving?, false)
@@ -276,7 +276,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     do:
       {:noreply,
        socket
-       |> assign(approval_confirming?: true, balance: nil)
+       |> assign(approval_confirming?: true)
        |> assign_allowance()
        |> SerialisationBalance.load_async()}
 
@@ -431,7 +431,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
          socket
          |> assign(:serial_shortage?, true)
          |> load(shipment_id)
-         |> SerialisationBalance.load_async()}
+         |> SerialisationBalance.refresh_async()}
 
       {:ok, {:already_approved, _shipment}} ->
         {:noreply,
@@ -1535,6 +1535,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             </dd>
           </div>
         </dl>
+        <p
+          :if={@balance_refresh_error}
+          id="approval-balance-refresh-error"
+          class="td-note"
+          role="alert"
+        >
+          {SerialisationBalance.refresh_failure_note(@balance_refresh_error)}
+        </p>
         <div
           :if={@serial_shortage?}
           id="approval-not-enough-serials"
@@ -1588,7 +1596,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             label="Approve and issue SSCCs"
             phx-click="approve"
             phx-disable-with="Approving…"
-            disabled={@approving?}
+            disabled={@approving? or is_nil(@balance)}
           />
         </:footer>
       </.modal>

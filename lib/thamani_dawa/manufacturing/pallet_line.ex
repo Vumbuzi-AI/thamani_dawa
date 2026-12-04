@@ -99,7 +99,14 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
   end
 
   defp allocate(organization_id, id, order_number) do
-    case Operations.allocate_pallet_sscc(organization_id, id, order_number) do
+    attrs =
+      if is_binary(order_number) and String.trim(order_number) != "" do
+        %{order_number: order_number}
+      else
+        %{}
+      end
+
+    case Operations.allocate_pallet_sscc(organization_id, id, attrs) do
       {:ok, pallet} ->
         {:ok, pallet}
 

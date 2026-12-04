@@ -10,7 +10,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
     {:ok,
      socket
      |> assign(:page_title, "Manufacturer dashboard")
-     |> assign(:balance, nil)
+     |> SerialisationBalance.assign_defaults()
      |> SerialisationBalance.load_async()
      |> assign(:counts, Manufacturing.dashboard_counts(organization_id))
      |> assign(:summary, Manufacturing.dashboard_summary(organization_id))}

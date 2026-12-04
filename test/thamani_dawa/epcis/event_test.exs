@@ -336,8 +336,8 @@ defmodule ThamaniDawa.Epcis.EventTest do
                "urn:epc:id:sgtin:0614141.010734.1001",
                "urn:epc:id:sgtin:0614141.010734.1002"
              ],
-             "action" => "OBSERVE",
-             "bizStep" => "inspecting",
+             "action" => "DELETE",
+             "bizStep" => "decommissioning",
              "disposition" => "damaged",
              "readPoint" => %{"id" => "urn:epc:id:sgln:0614141.00001.0"},
              "bizLocation" => %{"id" => "urn:epc:id:sgln:0614141.00001.0"}

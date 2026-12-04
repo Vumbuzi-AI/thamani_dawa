@@ -52,6 +52,7 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       :prefixes,
       :glns,
       :mobile_users,
+      :mobile_user_list_failure,
       :balance
     ])
   end
@@ -280,6 +281,15 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       reason -> {:error, reason}
     end
   end
+
+  @impl true
+  def post_list_pallet_ssccs(_params) do
+    pallets = Process.get({__MODULE__, :pallets}, [])
+    {:ok, %{"pallets" => pallets, "total_pages" => 1}}
+  end
+
+  @doc "Sets the pallets `list_pallet_ssccs` returns in this process."
+  def put_pallets(pallets) when is_list(pallets), do: Process.put({__MODULE__, :pallets}, pallets)
 
   @doc "Bodies sent to `create_pallet_sscc` by this process, oldest first."
   def pallet_requests do
@@ -558,14 +568,25 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     end)
   end
 
+  def fail_next_mobile_user_list(reason) do
+    ensure_started()
+    owned_update(:mobile_user_list_failure, nil, fn _ -> reason end)
+  end
+
   @impl true
   def post_mobile_users("list", _params) do
     ensure_started()
 
-    users_by_id = owned_get(:mobile_users, %{})
-    users = users_by_id |> Map.values() |> Enum.sort_by(& &1["name"])
+    case take_mobile_user_list_failure() do
+      nil ->
+        users_by_id = owned_get(:mobile_users, %{})
+        users = users_by_id |> Map.values() |> Enum.sort_by(& &1["name"])
 
-    {:ok, %{"result" => "success", "count" => length(users), "mobile_users" => users}}
+        {:ok, %{"result" => "success", "count" => length(users), "mobile_users" => users}}
+
+      reason ->
+        {:error, reason}
+    end
   end
 
   def post_mobile_users("create", params) do
@@ -599,6 +620,16 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       put_mobile_user(id, user)
       {:ok, %{"result" => "success", "mobile_user" => user}}
     end
+  end
+
+  defp take_mobile_user_list_failure do
+    owner = owner()
+
+    Agent.get_and_update(__MODULE__, fn state ->
+      values = Map.get(state, :mobile_user_list_failure, %{})
+      {reason, values} = Map.pop(values, owner)
+      {reason, Map.put(state, :mobile_user_list_failure, values)}
+    end)
   end
 
   defp put_mobile_user(id, user) do

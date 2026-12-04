@@ -33,6 +33,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:batch, batch)
      |> assign(:product, product)
      |> assign(:tab, "overview")
+     |> assign(:label_sscc, nil)
      |> assign(:admin?, Scope.admin?(socket.assigns.current_scope))
      |> assign(:return_to, ~p"/manufacturer/inventory?tab=batches")
      |> assign(:serial_filter, "all")
@@ -355,6 +356,25 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   def handle_event("confirm_complete", _params, socket), do: {:noreply, socket}
 
+  def handle_event("open_shipper_label", %{"id" => id}, socket) do
+    with {shipper_id, ""} <- Integer.parse(id),
+         true <- Enum.any?(socket.assigns.shippers, &(&1.id == shipper_id)) do
+      org_id = socket.assigns.organization_id
+
+      sscc =
+        org_id
+        |> Manufacturing.get_sscc_group!(shipper_id)
+        |> then(&Manufacturing.ensure_shipper_parties(org_id, &1))
+
+      {:noreply, assign(socket, :label_sscc, sscc)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("close_shipper_label", _params, socket),
+    do: {:noreply, assign(socket, :label_sscc, nil)}
+
   def handle_info({:generation_updated, _operation_id}, socket), do: {:noreply, reload(socket)}
   def handle_info({:epcis_batch_updated, _batch_id}, socket), do: {:noreply, reload(socket)}
 
@@ -424,7 +444,12 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   defp prune_selection(socket) do
     declarable = MapSet.new(declarable_serials(socket))
-    assign(socket, :selected_serials, MapSet.intersection(socket.assigns.selected_serials, declarable))
+
+    assign(
+      socket,
+      :selected_serials,
+      MapSet.intersection(socket.assigns.selected_serials, declarable)
+    )
   end
 
   defp declarable_serials(socket) do
@@ -565,11 +590,19 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   defp row_badge(:retrying), do: {"warning", "Retrying"}
   defp row_badge(:rejected), do: {"danger", "Rejected"}
 
+  defp report_tone(%{state: :ongoing} = report),
+    do: if(caught_up?(report), do: :accepted, else: :sending)
+
+  defp report_tone(%{state: state}), do: state
+
+  defp caught_up?(%{accepted: accepted, total: total}), do: accepted >= total
+
   defp event_label("commissioning"), do: "Serials commissioned"
   defp event_label("packing"), do: "Shippers packed"
   defp event_label("pallet_packing"), do: "Pallets built"
+
   defp event_label("damaged"), do: "Damaged declared"
-  defp event_label("decommissioning"), do: "Damaged declared"
+  defp event_label("decommissioning"), do: "Unused declared"
   defp event_label("shipping"), do: "Shipped"
   defp event_label(type) when is_binary(type), do: Phoenix.Naming.humanize(type)
   defp event_label(_type), do: "Report"
@@ -587,11 +620,6 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       else: nil
   end
 
-  defp back_label("/manufacturer/products/" <> _ = path),
-    do: ThamaniDawaWeb.ReturnTo.label(path, "Back to batches")
-
-  defp back_label(_path), do: "Back to batches"
-
   defp batch_tab_path(batch_id, tab, return_to),
     do:
       ThamaniDawaWeb.ReturnTo.with_query(
@@ -606,8 +634,29 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         return_to
       )
 
-  defp batch_label_path(batch_id, return_to),
-    do: batch_aggregation_path(batch_id, return_to) <> "#prepare-shipper-labels"
+  defp lifecycle_steps, do: [:serials, :packing, :complete]
+
+  defp step_label(:serials), do: "Serials"
+  defp step_label(:packing), do: "Packing"
+  defp step_label(:complete), do: "Complete"
+
+  defp stage_step(:generating), do: 0
+
+  defp stage_step(stage) when stage in [:ready_to_pack, :packing, :ready_to_confirm_packing],
+    do: 1
+
+  defp stage_step(:ready_to_complete), do: 2
+  defp stage_step(:completed), do: 3
+
+  defp step_state(stage, step) do
+    index = Enum.find_index(lifecycle_steps(), &(&1 == step))
+
+    cond do
+      index < stage_step(stage) -> "done"
+      index == stage_step(stage) -> "current"
+      true -> "upcoming"
+    end
+  end
 
   defp lifecycle_label(:generating), do: "Generating"
   defp lifecycle_label(:ready_to_pack), do: "Ready to pack"
@@ -615,13 +664,6 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   defp lifecycle_label(:ready_to_confirm_packing), do: "Awaiting packing"
   defp lifecycle_label(:ready_to_complete), do: "Ready to complete"
   defp lifecycle_label(:completed), do: "Completed"
-
-  defp lifecycle_tone(:generating), do: "info"
-  defp lifecycle_tone(:ready_to_pack), do: "info"
-  defp lifecycle_tone(:packing), do: "warning"
-  defp lifecycle_tone(:ready_to_confirm_packing), do: "warning"
-  defp lifecycle_tone(:ready_to_complete), do: "success"
-  defp lifecycle_tone(:completed), do: "success"
 
   defp pre_assigned?(batch),
     do: batch.shipper_labels_requested and is_nil(batch.packing_confirmed_at)
@@ -652,7 +694,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     ctx = %{
       generated: status.reconciliation.generated,
       left: left,
-      hint: shipper_hint(batch.packs_per_shipper, shippers_needed(batch, left)),
+      hint: shipper_hint(batch.packs_per_shipper, left),
       pack_path: batch_aggregation_path(batch.id, return_to),
       check_path: ~p"/manufacturer/batches/#{batch.id}/pack",
       checked: checked_shippers(assigns.shippers)
@@ -661,16 +703,54 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     step_for(status.stage, admin?, ctx)
   end
 
-  defp shipper_hint(_per, nil), do: nil
-  defp shipper_hint(per, 1), do: "#{per} units per shipper · 1 more shipper needed"
-  defp shipper_hint(per, needed), do: "#{per} units per shipper · #{needed} shippers needed"
+  defp shipper_hint(per, left) when is_integer(per) and per > 0 and left > 0 do
+    case {div(left, per), rem(left, per)} do
+      {0, rest} -> "1 shipper of #{rest}"
+      {1, 0} -> "1 full shipper of #{per}"
+      {full, 0} -> "#{full} full shippers of #{per}"
+      {1, rest} -> "1 full shipper of #{per}, plus 1 of #{rest}"
+      {full, rest} -> "#{full} full shippers of #{per}, plus 1 of #{rest}"
+    end
+  end
+
+  defp shipper_hint(_per, _left), do: nil
+
+  defp shipper_total(batch, shippers, left) do
+    case shippers_needed(batch, left) do
+      nil -> nil
+      needed -> {sealed_count(shippers), sealed_count(shippers) + needed}
+    end
+  end
+
+  defp leftover?(%{status: status, serial_counts: counts, batch: batch}) do
+    r = status.reconciliation
+    per = batch.packs_per_shipper
+
+    status.lifecycle != :completed and Map.get(counts, "not_packed", 0) > 0 and
+      r.packed + r.damaged + r.unused > 0 and
+      (not is_integer(per) or r.outstanding < per)
+  end
+
+  defp expiry_note(nil), do: nil
+
+  defp expiry_note(%Date{} = date) do
+    days = Date.diff(date, Date.utc_today())
+
+    cond do
+      days < 0 -> "Expired"
+      days == 0 -> "Expires today"
+      days < 60 -> "in #{plural(days, "day")}"
+      days < 730 -> "in #{plural(div(days, 30), "month")}"
+      true -> "in #{plural(div(days, 365), "year")}"
+    end
+  end
 
   defp step_for(:generating, _admin?, _ctx),
     do: %{title: "Generating serials", hint: "This page updates when allocation finishes."}
 
   defp step_for(:ready_to_pack, _admin?, ctx),
     do: %{
-      title: "Pack #{plural(ctx.generated, "serial")} into shippers",
+      title: "Pack into shippers",
       hint: ctx.hint,
       label: "Create shippers",
       navigate: ctx.pack_path
@@ -681,7 +761,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   defp step_for(:packing, _admin?, ctx),
     do: %{
-      title: "Pack the remaining #{plural(ctx.left, "serial")}",
+      title: "Pack into shippers",
       hint: ctx.hint,
       label: "Continue packing",
       navigate: ctx.pack_path
@@ -727,6 +807,9 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     end
   end
 
+  defp share(_part, 0), do: 0
+  defp share(part, total), do: Float.round(part * 100 / total, 2)
+
   defp progress_percent(%{reconciliation: %{generated: 0}}), do: 0
 
   defp progress_percent(%{reconciliation: r}),
@@ -770,17 +853,20 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         &(&1.status in @sealed_shipper_statuses and is_nil(&1.manufacturer_pallet_id))
       )
 
-  defp ppb_summary(%{state: :before}), do: {"neutral", "TNT: not reported yet"}
-  defp ppb_summary(%{state: :sending}), do: {"info", "TNT: sending reports…"}
+  defp ppb_summary(%{state: :before}), do: {"neutral", "Not reported yet"}
+  defp ppb_summary(%{state: :sending}), do: {"info", "Sending reports…"}
+
+  defp ppb_summary(%{state: :ongoing, accepted: accepted, total: total}) when accepted >= total,
+    do: {"success", "Up to date"}
 
   defp ppb_summary(%{state: :ongoing, accepted: accepted, total: total}),
-    do: {"info", "TNT: #{accepted} of #{plural(total, "report")} sent so far"}
+    do: {"info", "#{accepted} of #{plural(total, "report")} sent"}
 
-  defp ppb_summary(%{state: :accepted}), do: {"success", "TNT: reported"}
-  defp ppb_summary(%{state: :paused}), do: {"warning", "TNT: reporting paused"}
+  defp ppb_summary(%{state: :accepted}), do: {"success", "Up to date"}
+  defp ppb_summary(%{state: :paused}), do: {"warning", "Reporting paused"}
 
   defp ppb_summary(%{state: :failed, failed: failed}),
-    do: {"danger", "TNT: #{plural(length(failed), "report")} need attention"}
+    do: {"danger", "#{plural(length(failed), "report")} need attention"}
 
   defp blocker_rows(assigns) do
     ~H"""
@@ -855,25 +941,24 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       current_path={~p"/manufacturer/batches/#{@batch.id}"}
       crumb="Batch"
       crumb_parent="Inventory"
+      back={~p"/manufacturer/inventory"}
+      back_label="Back to inventory"
     >
-      <.td_back_link id="batch-back" to={@return_to} label={back_label(@return_to)} />
-
       <section id="batch-detail" class="td-recipe td-list-page td-detail-page">
-        <.td_page_header
-          title={"#{@product.name} · #{@batch.batch_no}"}
-          subtitle={"GTIN #{@product.gtin} · produced #{ThamaniDawaWeb.TimeFormat.date(@batch.production_date)} · expires #{ThamaniDawaWeb.TimeFormat.date(@batch.expiry_date)}"}
-        >
+        <.td_page_header title={"Batch #{@batch.batch_no}"}>
           <:status>
-            <span id="batch-lifecycle">
-              <.td_badge
-                tone={lifecycle_tone(@status.stage)}
-                label={lifecycle_label(@status.stage)}
-              />
-            </span>
             <span :if={@status.needs_attention?} id="batch-attention">
               <.td_badge tone="warning" label="Needs attention" />
             </span>
           </:status>
+          <:meta>
+            <span id="batch-identity" class="td-batch-identity">
+              <.link navigate={~p"/manufacturer/products/#{@product.id}"} class="td-batch-product">
+                {@product.name}
+              </.link>
+              <span class="td-batch-code">GTIN {@product.gtin}</span>
+            </span>
+          </:meta>
           <:actions>
             <.td_button
               :if={@status.stage == :ready_to_confirm_packing}
@@ -882,12 +967,19 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               glyph="check-circle"
               phx-click="open_packing"
             />
-            <.td_button
-              id="batch-print-labels"
-              label="Print labels"
-              glyph="printer"
-              navigate={batch_label_path(@batch.id, @return_to)}
-            />
+            <div
+              id="batch-lifecycle"
+              class="td-steps"
+              aria-label={"Batch stage: #{lifecycle_label(@status.stage)}"}
+            >
+              <.td_step
+                :for={{step, index} <- Enum.with_index(lifecycle_steps(), 1)}
+                id={"batch-step-#{step}"}
+                number={index}
+                label={step_label(step)}
+                state={step_state(@status.stage, step)}
+              />
+            </div>
           </:actions>
         </.td_page_header>
 
@@ -1157,6 +1249,14 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           />
         </:footer>
       </.td_modal>
+
+      <ThamaniDawaWeb.ManufacturerSsccLive.Label.modal
+        :if={@label_sscc}
+        sscc={@label_sscc}
+        product_name={@product.name}
+        batch_count={length(@shippers)}
+        on_cancel={JS.push("close_shipper_label")}
+      />
     </Layouts.manufacturer_shell>
     """
   end
@@ -1169,15 +1269,16 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       |> assign(:checked, checked_shippers(assigns.shippers))
       |> then(&assign(&1, :percent, overview_percent(&1)))
       |> assign(:ppb, ppb_summary(assigns.report))
+      |> assign(:leftover?, leftover?(assigns))
+      |> then(&assign(&1, :shipper_total, shipper_total(&1.batch, &1.shippers, &1.left)))
 
     ~H"""
-    <div class="td-batch-section">
-      <section id="batch-next-step" class="td-batch-next">
-        <div class="td-batch-next-head">
+    <div class="td-batch-overview">
+      <section id="batch-next-step" class="td-batch-card td-batch-next">
+        <header class="td-batch-next-head">
           <div class="td-batch-next-copy">
-            <span class="td-batch-eyebrow">Next step</span>
             <h2 id="batch-next-title">{@next.title}</h2>
-            <p :if={@next[:hint]} id="batch-next-hint" class="td-note">{@next.hint}</p>
+            <p :if={@next[:hint]} id="batch-next-hint">{@next.hint}</p>
           </div>
           <%= cond do %>
             <% @next[:event] -> %>
@@ -1197,122 +1298,152 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               />
             <% true -> %>
           <% end %>
-        </div>
+        </header>
 
-        <div
-          :if={@r.generated > 0}
-          id="batch-pack-progress"
-          class="td-batch-progress"
-        >
-          <div
-            class="td-batch-progress-track"
-            role="progressbar"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            aria-valuenow={@percent}
-            aria-label={
-              if(pre_assigned?(@batch), do: "Shippers checked", else: "Serials accounted for")
-            }
-          >
-            <div class="td-batch-progress-fill" style={"width: #{@percent}%"}></div>
-          </div>
-          <div class="td-batch-progress-meta">
-            <span id="batch-progress-packed">
+        <div class="td-batch-next-body">
+          <div :if={@r.generated > 0} id="batch-pack-progress" class="td-batch-progress">
+            <div class="td-batch-stats">
+              <div id="batch-progress-packed" class="td-batch-stat">
+                <%= if pre_assigned?(@batch) do %>
+                  <span class="td-batch-stat-value">
+                    {elem(@checked, 0)}<small> of {elem(@checked, 1)}</small>
+                  </span>
+                  <span class="td-batch-stat-label">shippers checked</span>
+                <% else %>
+                  <span class="td-batch-stat-value">
+                    {@r.packed}<small> of {@r.generated}</small>
+                  </span>
+                  <span class="td-batch-stat-label">serials {packed_word(@batch)}</span>
+                <% end %>
+              </div>
+              <div
+                :if={@shipper_total && not pre_assigned?(@batch)}
+                id="batch-progress-shippers"
+                class="td-batch-stat is-end"
+              >
+                <span class="td-batch-stat-value">
+                  {elem(@shipper_total, 0)}<small> of {elem(@shipper_total, 1)}</small>
+                </span>
+                <span class="td-batch-stat-label">shippers sealed</span>
+              </div>
+            </div>
+            <div
+              class="td-batch-progress-track"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow={@percent}
+              aria-label={
+                if(pre_assigned?(@batch), do: "Shippers checked", else: "Serials accounted for")
+              }
+            >
               <%= if pre_assigned?(@batch) do %>
-                <b>{elem(@checked, 0)}</b> of {elem(@checked, 1)} shippers checked
+                <div class="td-batch-progress-fill" style={"width: #{@percent}%"}></div>
               <% else %>
-                <b>{@r.packed}</b> of {@r.generated} {packed_word(@batch)}
+                <div
+                  class="td-batch-progress-fill"
+                  style={"width: #{share(@r.packed, @r.generated)}%"}
+                >
+                </div>
+                <div
+                  class="td-batch-progress-fill is-damaged"
+                  style={"width: #{share(@r.damaged, @r.generated)}%"}
+                >
+                </div>
+                <div
+                  class="td-batch-progress-fill is-written-off"
+                  style={"width: #{share(@r.unused, @r.generated)}%"}
+                >
+                </div>
               <% end %>
-              <span :if={@r.damaged > 0}> · {@r.damaged} damaged</span>
-              <span :if={@r.unused > 0}> · {@r.unused} unused</span>
-            </span>
-            <span :if={@left > 0} id="batch-progress-left">{@left} left to pack</span>
+            </div>
+            <p
+              :if={@r.damaged + @r.unused > 0}
+              id="batch-progress-written-off"
+              class="td-batch-progress-legend"
+            >
+              <span class="td-batch-key is-packed"></span>
+              Packed <span :if={@r.damaged > 0} class="td-batch-key is-damaged"></span>
+              <span :if={@r.damaged > 0}>{@r.damaged} damaged</span>
+              <span :if={@r.unused > 0} class="td-batch-key is-unused"></span>
+              <span :if={@r.unused > 0}>{@r.unused} unused</span>
+            </p>
           </div>
-        </div>
 
-        <div
-          :if={@status.lifecycle != :completed and Map.get(@serial_counts, "not_packed", 0) > 0}
-          id="batch-outstanding"
-          class="td-batch-outstanding"
-        >
-          <div class="td-batch-next-copy">
-            <b>
-              {plural(Map.get(@serial_counts, "not_packed", 0), "serial")} not packed yet
-            </b>
-            <span class="td-note">
-              Pack them, or select them and mark them damaged or unused.
-            </span>
+          <div :if={@leftover?} id="batch-outstanding" class="td-batch-leftover">
+            <div class="td-batch-next-copy">
+              <b>{plural(Map.get(@serial_counts, "not_packed", 0), "serial")} not packed</b>
+              <span class="td-note">Pack them, or write them off as damaged or unused.</span>
+            </div>
+            <.td_button
+              id="batch-review-outstanding"
+              label={"Write off #{plural(Map.get(@serial_counts, "not_packed", 0), "serial")}"}
+              phx-click="review_outstanding"
+            />
           </div>
-          <.td_button
-            id="batch-review-outstanding"
-            label="Select serials to write off"
-            glyph="caret-right"
-            phx-click="review_outstanding"
-          />
-        </div>
 
-        <ul
-          :if={@r.open_sessions > 0 or @r.awaiting_verification > 0}
-          id="batch-attention-list"
-          class="td-batch-attention"
-        >
-          <li :if={@r.open_sessions > 0} id="batch-unresolved-open-sessions">
-            <.link navigate={batch_aggregation_path(@batch.id, @return_to)} class="td-table-link">
-              {plural(@r.open_sessions, "open shipper session")}
-            </.link>
-            <span class="td-note"> · finish and verify the shipper</span>
-          </li>
-          <li :if={@r.awaiting_verification > 0} id="batch-unresolved-awaiting">
-            <.link patch={batch_tab_path(@batch.id, "shippers", @return_to)} class="td-table-link">
-              {plural(@r.awaiting_verification, "shipper")} waiting for a label scan
-            </.link>
-          </li>
-        </ul>
+          <ul
+            :if={@r.open_sessions > 0 or @r.awaiting_verification > 0}
+            id="batch-attention-list"
+            class="td-batch-attention"
+          >
+            <li :if={@r.open_sessions > 0} id="batch-unresolved-open-sessions">
+              <.link navigate={batch_aggregation_path(@batch.id, @return_to)} class="td-table-link">
+                {plural(@r.open_sessions, "open shipper session")}
+              </.link>
+              <span class="td-note"> · finish and verify the shipper</span>
+            </li>
+            <li :if={@r.awaiting_verification > 0} id="batch-unresolved-awaiting">
+              <.link
+                patch={batch_tab_path(@batch.id, "shippers", @return_to)}
+                class="td-table-link"
+              >
+                {plural(@r.awaiting_verification, "shipper")} waiting for a label scan
+              </.link>
+            </li>
+          </ul>
+        </div>
       </section>
 
-      <section id="batch-summary" aria-labelledby="batch-summary-title">
-        <h2 id="batch-summary-title" class="td-batch-section-title">Details</h2>
-        <dl class="td-batch-details">
-          <div>
-            <dt>Destination</dt>
-            <dd>
-              {@batch.to_company_name || @batch.to_name || "Not set"}
-              <span :if={@batch.to_gln} class="td-note">
-                · GLN <span class="td-batch-code">{@batch.to_gln}</span>
-              </span>
-              <span
-                :if={ThamaniDawa.Manufacturing.Destination.address?(@batch)}
-                class="td-note"
-              >
-                · {ThamaniDawa.Manufacturing.Destination.address_line(@batch)} (no GLN)
-              </span>
+      <section id="batch-summary" class="td-batch-card" aria-labelledby="batch-summary-title">
+        <header class="td-card-header">
+          <h2 id="batch-summary-title">Details</h2>
+        </header>
+        <dl class="td-batch-facts">
+          <div id="batch-fact-expires">
+            <dt>Expires</dt>
+            <dd>{ThamaniDawaWeb.TimeFormat.date(@batch.expiry_date)}</dd>
+            <dd :if={expiry_note(@batch.expiry_date)} class="td-note">
+              {expiry_note(@batch.expiry_date)}
             </dd>
           </div>
-          <div>
+          <div id="batch-fact-produced">
+            <dt>Produced</dt>
+            <dd>{ThamaniDawaWeb.TimeFormat.date(@batch.production_date)}</dd>
+          </div>
+          <div :if={@batch.packs_per_shipper} id="batch-fact-pack-size">
+            <dt>Pack size</dt>
+            <dd>{@batch.packs_per_shipper} units per shipper</dd>
+          </div>
+          <div :if={@batch.order_number} id="batch-fact-order">
             <dt>Order</dt>
-            <dd class="td-batch-code">{@batch.order_number || "—"}</dd>
+            <dd class="td-batch-code">{@batch.order_number}</dd>
           </div>
           <div>
-            <dt>Quantity</dt>
+            <dt>TNT reporting</dt>
             <dd>
-              {if @batch.pack_quantity, do: "#{@batch.pack_quantity} units planned", else: "—"}
-              <span :if={@batch.packs_per_shipper}>
-                · {@batch.packs_per_shipper} per shipper
-              </span>
+              <.link
+                id="batch-ppb-line"
+                patch={batch_tab_path(@batch.id, "reporting", @return_to)}
+                class={["td-batch-ppb", "is-#{elem(@ppb, 0)}"]}
+              >
+                <.td_icon :if={elem(@ppb, 0) == "success"} name="check" class="size-3.5" />
+                <span>{elem(@ppb, 1)}</span>
+              </.link>
             </dd>
           </div>
         </dl>
       </section>
-
-      <.link
-        id="batch-ppb-line"
-        patch={batch_tab_path(@batch.id, "reporting", @return_to)}
-        class="td-batch-ppb-line"
-      >
-        <span class={["td-batch-dot", "is-#{elem(@ppb, 0)}"]} aria-hidden="true"></span>
-        <span>{elem(@ppb, 1)}</span>
-        <.td_icon name="caret-right" class="size-3.5" />
-      </.link>
     </div>
     """
   end
@@ -1400,7 +1531,9 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                     <input
                       id="batch-serial-select-page"
                       type="checkbox"
-                      checked={Enum.all?(@serial_page_declarable, &MapSet.member?(@selected_serials, &1))}
+                      checked={
+                        Enum.all?(@serial_page_declarable, &MapSet.member?(@selected_serials, &1))
+                      }
                       phx-click="toggle_serial_page"
                       aria-label="Select serials on this page"
                     />
@@ -1418,7 +1551,12 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               <tr
                 :for={{dom_id, row} <- @streams.serials}
                 id={dom_id}
-                class={["td-row-clickable", MapSet.member?(@selected_serials, row.serial) && "is-selected"]}
+                phx-click="preview_serial"
+                phx-value-id={row.id}
+                class={[
+                  "td-row-clickable",
+                  MapSet.member?(@selected_serials, row.serial) && "is-selected"
+                ]}
               >
                 <td :if={@declarable?} class="td-batch-check-col">
                   <label :if={row.state == "not_packed"} class="td-cb">
@@ -1526,6 +1664,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 <th>Units</th>
                 <th>Status</th>
                 <th>Pallet</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -1561,12 +1700,22 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                   </.link>
                   <span :if={!shipper.manufacturer_pallet_id} class="td-note">—</span>
                 </td>
+                <td class="text-right">
+                  <.td_button
+                    id={"batch-shipper-label-#{shipper.id}"}
+                    variant="secondary"
+                    glyph="printer"
+                    label="Shipper label"
+                    phx-click="open_shipper_label"
+                    phx-value-id={shipper.id}
+                  />
+                </td>
               </tr>
               <tr
                 :if={@status.lifecycle != :completed and @needed && @needed > 0}
                 id="batch-shippers-needed"
               >
-                <td colspan="4" class="td-note">
+                <td colspan="5" class="td-note">
                   {if @needed == 1, do: "1 more shipper", else: "#{@needed} more shippers"} needed for the {plural(
                     @left,
                     "serial"
@@ -1597,7 +1746,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         <.td_button
           :if={@ready > 0}
           id="batch-pallets-build"
-          variant="secondary"
+          variant="primary"
           label="Build pallet"
           navigate={~p"/manufacturer/aggregations/pallets/new"}
         />
@@ -1625,7 +1774,12 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               <tr :for={pallet <- @pallets} id={"batch-pallet-#{pallet.id}"}>
                 <td class="td-batch-code">
                   <.link
-                    navigate={~p"/manufacturer/aggregations/pallets/#{pallet.id}"}
+                    navigate={
+                      ThamaniDawaWeb.ReturnTo.with_query(
+                        ~p"/manufacturer/aggregations/pallets/#{pallet.id}",
+                        batch_tab_path(@batch.id, "pallets", @return_to)
+                      )
+                    }
                     class="td-table-link"
                   >
                     {pallet.code || "Draft pallet"}
@@ -1663,7 +1817,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         id="batch-reporting-status"
         class={[
           "td-batch-report",
-          "is-#{if @report.state == :ongoing, do: :sending, else: @report.state}"
+          "is-#{report_tone(@report)}"
         ]}
       >
         <span class="td-batch-report-icon" aria-hidden="true">
@@ -1671,7 +1825,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             case @report.state do
               :before -> "clock"
               :sending -> "arrows-clockwise"
-              :ongoing -> "arrows-clockwise"
+              :ongoing -> if(caught_up?(@report), do: "check", else: "arrows-clockwise")
               :accepted -> "check"
               :paused -> "pause"
               :failed -> "warning-circle"

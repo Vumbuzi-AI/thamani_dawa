@@ -458,7 +458,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     assign(socket,
       serial_page: page,
       serials_error: nil,
-      batch_fully_packed: stats.total > 0 and stats.packed >= stats.total,
+      batch_fully_packed: stats.total > 0 and stats.packed + stats.written_off >= stats.total,
       batch_serial_total: stats.total,
       batch_packed: stats.packed,
       label_serial: Manufacturing.first_issued_serial(org, batch.local_id)
@@ -1449,8 +1449,10 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       id={"manufacturer-serial-#{dom_key(@serial.serial)}"}
       class="cursor-pointer"
       title="Preview label"
+      phx-click="preview_serial"
+      phx-value-serial={@serial.serial}
     >
-      <td phx-click="preview_serial" phx-value-serial={@serial.serial}>
+      <td>
         <canvas
           id={"serial-dm-#{dom_key(@serial.serial)}"}
           phx-hook="DataMatrix"
@@ -1459,7 +1461,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           class="td-serial-dm"
         ></canvas>
       </td>
-      <td class="font-mono" phx-click="preview_serial" phx-value-serial={@serial.serial}>
+      <td class="font-mono">
         {@serial.serial}
       </td>
       <td :if={@full} class="font-mono">{@batch.batch_no}</td>
@@ -1476,7 +1478,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           :if={@shipper}
           id={"serial-sscc-#{dom_key(@serial.serial)}"}
           class="td-link font-mono"
-          navigate={~p"/manufacturer/sscc/#{@shipper.id}/serials?#{%{return_to: @return_to}}"}
+          phx-click={
+            JS.navigate(~p"/manufacturer/sscc/#{@shipper.id}/serials?#{%{return_to: @return_to}}")
+          }
           title={"Packed in SSCC #{@shipper.code}"}
         >
           {@shipper.code}

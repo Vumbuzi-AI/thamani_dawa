@@ -28,19 +28,87 @@ defmodule ThamaniDawa.Epcis.Outbox do
     Phoenix.PubSub.subscribe(ThamaniDawa.PubSub, batch_topic(batch_id))
   end
 
-  defp broadcast_batch(%OutboxEvent{manufacturer_batch_id: nil} = event), do: event
-
-  defp broadcast_batch(%OutboxEvent{manufacturer_batch_id: batch_id} = event) do
-    Phoenix.PubSub.broadcast(
-      ThamaniDawa.PubSub,
-      batch_topic(batch_id),
-      {:epcis_batch_updated, batch_id}
-    )
+  defp broadcast_batch(%OutboxEvent{} = event) do
+    event
+    |> linked_batch_ids()
+    |> Enum.each(fn batch_id ->
+      Phoenix.PubSub.broadcast(
+        ThamaniDawa.PubSub,
+        batch_topic(batch_id),
+        {:epcis_batch_updated, batch_id}
+      )
+    end)
 
     event
   end
 
+  defp linked_batch_ids(%OutboxEvent{id: id, manufacturer_batch_id: primary}) do
+    linked =
+      Repo.all(
+        from l in "epcis_outbox_event_batches",
+          where: l.outbox_event_id == ^id,
+          select: l.manufacturer_batch_id
+      )
+
+    Enum.uniq(Enum.reject([primary | linked], &is_nil/1))
+  end
+
+  @doc "Manufacturer batch ids of every unit in these shipper SSCCs."
+  def batch_ids_for_shippers([]), do: []
+
+  def batch_ids_for_shippers(shipper_ids) when is_list(shipper_ids) do
+    direct =
+      Repo.all(
+        from s in ThamaniDawa.Manufacturing.ShipperSscc,
+          where: s.id in ^shipper_ids and not is_nil(s.manufacturer_batch_id),
+          select: s.manufacturer_batch_id
+      )
+
+    serials =
+      Repo.all(
+        from s in ThamaniDawa.Manufacturing.Serial,
+          where: s.manufacturer_shipper_sscc_id in ^shipper_ids,
+          where: not is_nil(s.manufacturer_batch_id),
+          distinct: true,
+          select: s.manufacturer_batch_id
+      )
+
+    lots =
+      Repo.all(
+        from sb in ThamaniDawa.Manufacturing.SsccBatch,
+          where: sb.manufacturer_shipper_sscc_id in ^shipper_ids,
+          where: not is_nil(sb.manufacturer_batch_id),
+          select: sb.manufacturer_batch_id
+      )
+
+    (direct ++ serials ++ lots) |> Enum.uniq() |> Enum.sort()
+  end
+
+  defp event_batch_ids(attrs) do
+    explicit = Map.get(attrs, :manufacturer_batch_ids, [])
+
+    resolved =
+      case {Map.get(attrs, :source_type), Map.get(attrs, :source_id)} do
+        {"manufacturer_shipper_sscc", id} when is_integer(id) -> batch_ids_for_shippers([id])
+        _other -> []
+      end
+
+    [Map.get(attrs, :manufacturer_batch_id) | explicit ++ resolved]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+  end
+
+  defp link_batches(_event, []), do: :ok
+
+  defp link_batches(event, batch_ids) do
+    rows = Enum.map(batch_ids, &%{outbox_event_id: event.id, manufacturer_batch_id: &1})
+    Repo.insert_all("epcis_outbox_event_batches", rows, on_conflict: :nothing)
+    :ok
+  end
+
   def enqueue(attrs) when is_map(attrs) do
+    batch_ids = event_batch_ids(attrs)
+
     event =
       Repo.insert!(%OutboxEvent{
         organization_id: Map.fetch!(attrs, :organization_id),
@@ -53,8 +121,11 @@ defmodule ThamaniDawa.Epcis.Outbox do
         blocked_reason: Map.get(attrs, :blocked_reason),
         source_type: Map.get(attrs, :source_type),
         source_id: Map.get(attrs, :source_id),
-        manufacturer_batch_id: Map.get(attrs, :manufacturer_batch_id)
+        manufacturer_batch_id:
+          Map.get(attrs, :manufacturer_batch_id) || Enum.min(batch_ids, fn -> nil end)
       })
+
+    link_batches(event, batch_ids)
 
     if event.status == "pending" do
       job_attrs = %{
@@ -92,32 +163,40 @@ defmodule ThamaniDawa.Epcis.Outbox do
     )
   end
 
-  @doc "Pending manufacturer events tied to no batch (shipper and pallet events), oldest first."
+  @doc "Pending manufacturer events linked to no batch, oldest first."
   def pending_unbatched(organization_id) when is_integer(organization_id) do
     Repo.all(
       from e in OutboxEvent,
+        as: :event,
         where: e.organization_id == ^organization_id and is_nil(e.manufacturer_batch_id),
+        where:
+          not exists(
+            from l in "epcis_outbox_event_batches",
+              where: l.outbox_event_id == parent_as(:event).id,
+              select: 1
+          ),
         where: e.participant_tier == "manufacturer" and e.status == "pending",
         order_by: [asc: e.occurred_at, asc: e.id]
     )
   end
 
-  @doc "Pending events tied to one manufacturer batch, oldest first."
+  @doc "Pending events on one manufacturer batch's timeline, oldest first."
   def pending_for_batch(organization_id, batch_id)
       when is_integer(organization_id) and is_integer(batch_id) do
     Repo.all(
       from e in OutboxEvent,
-        where: e.organization_id == ^organization_id and e.manufacturer_batch_id == ^batch_id,
+        where: e.organization_id == ^organization_id,
+        where: e.id in subquery(batch_event_ids(batch_id)),
         where: e.status == "pending",
         order_by: [asc: e.occurred_at, asc: e.id]
     )
   end
 
   @doc """
-  Whether one participant tier is halted by a hard-rejected or dead event.
-  The manufacturer tier has explicit dependencies and never halts; the
-  distributor and facility tiers stay conservative and wait for a human to
-  resubmit or discard the failed event.
+  Whether one participant tier has a hard-rejected or dead event waiting for
+  a human to resubmit or discard it. Only the events that share goods with
+  it are held (`holding_failures/1`). The manufacturer tier has explicit
+  dependencies and never reports one here.
   """
   def halted?(_organization_id, "manufacturer"), do: false
 
@@ -130,6 +209,60 @@ defmodule ThamaniDawa.Epcis.Outbox do
         where: e.status in ["rejected", "dead"]
     )
   end
+
+  @doc """
+  The earlier rejected or dead events of the same distributor or facility
+  tier that hold this event back. Only failures that share an EPC with this
+  event hold it, so one bad event stops the goods it is about and nothing
+  else. An event, or a failure, that names no EPC is held conservatively
+  behind every earlier failure of its tier. Manufacturer events are ordered
+  by their explicit dependencies instead and are never held here.
+  """
+  def holding_failures(%OutboxEvent{participant_tier: "manufacturer"}), do: []
+
+  def holding_failures(%OutboxEvent{} = event) do
+    failures =
+      Repo.all(
+        from e in OutboxEvent,
+          where: e.organization_id == ^event.organization_id,
+          where: e.participant_tier == ^event.participant_tier,
+          where: e.status in ["rejected", "dead"],
+          where: e.id != ^event.id,
+          where: e.occurred_at <= ^event.occurred_at
+      )
+
+    own = epcs(event.payload)
+    Enum.filter(failures, &shares_goods?(own, epcs(&1.payload)))
+  end
+
+  defp shares_goods?(own, other) do
+    MapSet.size(own) == 0 or MapSet.size(other) == 0 or not MapSet.disjoint?(own, other)
+  end
+
+  @epc_list_keys ~w(epcList childEPCs inputEPCList outputEPCList)
+  @quantity_list_keys ~w(quantityList childQuantityList inputQuantityList outputQuantityList)
+
+  @doc "Every EPC and EPC class an EPCIS event payload names."
+  def epcs(payload), do: payload |> collect_epcs([]) |> MapSet.new()
+
+  defp collect_epcs(%{} = map, acc) do
+    Enum.reduce(map, acc, fn
+      {key, list}, acc when key in @epc_list_keys and is_list(list) ->
+        Enum.filter(list, &is_binary/1) ++ acc
+
+      {key, list}, acc when key in @quantity_list_keys and is_list(list) ->
+        for(%{"epcClass" => class} when is_binary(class) <- list, do: class) ++ acc
+
+      {"parentID", parent}, acc when is_binary(parent) ->
+        [parent | acc]
+
+      {_key, value}, acc ->
+        collect_epcs(value, acc)
+    end)
+  end
+
+  defp collect_epcs(list, acc) when is_list(list), do: Enum.reduce(list, acc, &collect_epcs/2)
+  defp collect_epcs(_value, acc), do: acc
 
   @doc "The prerequisite EPCIS events that must be accepted before this event can be submitted."
   def unsatisfied_dependencies(
@@ -509,6 +642,39 @@ defmodule ThamaniDawa.Epcis.Outbox do
     )
   end
 
+  defp batch_event_ids(batch_id) do
+    linked =
+      from l in "epcis_outbox_event_batches",
+        where: l.manufacturer_batch_id == ^batch_id,
+        select: l.outbox_event_id
+
+    from e in OutboxEvent,
+      where: e.manufacturer_batch_id == ^batch_id,
+      select: e.id,
+      union: ^linked
+  end
+
+  @doc "Batch ids linked to each of these events, keyed by event id."
+  def batch_ids_by_event(event_ids) when is_list(event_ids) do
+    linked =
+      Repo.all(
+        from l in "epcis_outbox_event_batches",
+          where: l.outbox_event_id in ^event_ids,
+          select: {l.outbox_event_id, l.manufacturer_batch_id}
+      )
+
+    primary =
+      Repo.all(
+        from e in OutboxEvent,
+          where: e.id in ^event_ids and not is_nil(e.manufacturer_batch_id),
+          select: {e.id, e.manufacturer_batch_id}
+      )
+
+    (primary ++ linked)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {id, ids} -> {id, Enum.uniq(ids)} end)
+  end
+
   defp tier_filter(opts) do
     case Keyword.get(opts, :tier) do
       nil -> dynamic(true)
@@ -522,7 +688,7 @@ defmodule ThamaniDawa.Epcis.Outbox do
     Repo.all(
       from e in OutboxEvent,
         where: e.organization_id == ^organization_id,
-        where: e.manufacturer_batch_id == ^batch_id,
+        where: e.id in subquery(batch_event_ids(batch_id)),
         order_by: [asc: e.occurred_at, asc: e.id]
     )
   end

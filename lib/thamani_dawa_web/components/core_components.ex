@@ -1556,7 +1556,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
       class={[
         "group block cursor-pointer rounded-xl border-2 px-3.5 py-3 transition-all hover:border-[var(--thamani-forest)] focus-within:ring-2 focus-within:ring-[var(--color-td-accent-tint)] focus-within:ring-offset-2",
         @selected &&
-          "border-[var(--thamani-forest)] bg-[color-mix(in_srgb,var(--color-td-accent-tint)_18%,white)]",
+          "border-[var(--thamani-forest)] bg-[color-mix(in_srgb,var(--color-td-accent-tint)_18%,var(--color-td-surface))]",
         !@selected && "border-[var(--thamani-stone)] bg-td-surface"
       ]}
     >
@@ -1564,7 +1564,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
       <div class="flex items-center gap-3">
         <span
           :if={@icon}
-          class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--color-td-accent-tint)_20%,white)] text-[var(--thamani-forest)]"
+          class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--color-td-accent-tint)_20%,var(--color-td-surface))] text-[var(--thamani-forest)]"
         >
           <.icon name={@icon} class="size-5" />
         </span>
@@ -1578,7 +1578,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
         </span>
         <span class={[
           "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
-          @selected && "border-[var(--thamani-forest)] bg-[var(--thamani-forest)] text-white",
+          @selected && "border-[var(--thamani-forest)] bg-[var(--thamani-forest)] text-td-on-accent",
           !@selected &&
             "border-[var(--thamani-stone)] bg-td-surface group-hover:border-[var(--thamani-forest)]"
         ]}>
@@ -1592,7 +1592,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
       class={[
         "group cursor-pointer rounded-xl border-2 p-4 transition-all hover:-translate-y-0.5 hover:border-[var(--thamani-forest)] focus-within:ring-2 focus-within:ring-[var(--color-td-accent-tint)] focus-within:ring-offset-2",
         @selected &&
-          "border-[var(--thamani-forest)] bg-[color-mix(in_srgb,var(--color-td-accent-tint)_18%,white)] shadow-md",
+          "border-[var(--thamani-forest)] bg-[color-mix(in_srgb,var(--color-td-accent-tint)_18%,var(--color-td-surface))] shadow-md",
         !@selected && "border-[var(--thamani-stone)] bg-td-surface"
       ]}
     >
@@ -1605,7 +1605,7 @@ defmodule ThamaniDawaWeb.CoreComponents do
         <.icon :if={@icon} name={@icon} class="size-5 text-[var(--thamani-forest)]" />
         <span class={[
           "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
-          @selected && "border-[var(--thamani-forest)] bg-[var(--thamani-forest)] text-white",
+          @selected && "border-[var(--thamani-forest)] bg-[var(--thamani-forest)] text-td-on-accent",
           !@selected &&
             "border-[var(--thamani-stone)] bg-td-surface group-hover:border-[var(--thamani-forest)]"
         ]}>

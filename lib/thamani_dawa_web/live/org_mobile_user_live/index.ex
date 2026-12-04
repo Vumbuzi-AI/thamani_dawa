@@ -11,9 +11,13 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
 
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
+  alias ThamaniDawa.RegistryCache
 
   @roles [{"Distribution", "distribution"}, {"Manufacturing", "manufacturing"}]
   @scopes [{"Full app", "full"}, {"Aggregation only", "aggregation_only"}]
+  @cache_ttl_ms :timer.seconds(30)
+  # After the fresh window, a failed read still returns the last successful list.
+  @stale_if_error_ms :timer.minutes(10)
 
   def mount(_params, _session, socket) do
     api_key = Organizations.gs1_api_key(socket.assigns.current_scope.organization_id)
@@ -26,12 +30,16 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
      |> assign(:pending_users, [])
      |> assign(:search, "")
      |> assign(:load_error, nil)
+     |> assign(:users_loading?, false)
+     |> assign(:refresh_requested?, false)
+     |> assign(:action_params, %{})
      |> assign(:deactivate_user, nil)
      |> assign(:resend_user, nil)
-     |> load_users()}
+     |> load_users_async()}
   end
 
   def handle_params(params, _url, socket) do
+    socket = assign(socket, :action_params, params)
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
 
@@ -40,6 +48,10 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
     |> assign(:editing, nil)
     |> assign(:form_errors, %{})
     |> assign(:form, user_form(%{"role" => "manufacturing", "access_scope" => "full"}))
+  end
+
+  defp apply_action(%{assigns: %{users_loading?: true}} = socket, :edit, _params) do
+    assign(socket, editing: nil, form: nil, form_errors: %{})
   end
 
   defp apply_action(socket, :edit, %{"id" => id}) do
@@ -80,8 +92,8 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
         {:noreply,
          socket
          |> put_flash(:info, save_flash(socket.assigns.editing, response))
-         |> remember_created_user(socket.assigns.editing, response)
-         |> load_users()
+         |> remember_saved_user(socket.assigns.editing, response)
+         |> load_users_async(true)
          |> push_patch(to: ~p"/org/mobile-users")}
 
       {:error, {:validation, errors}} ->
@@ -100,13 +112,10 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
   end
 
   def handle_event("refresh", _params, socket) do
-    socket = load_users(socket)
-
     {:noreply,
-     if(socket.assigns.load_error,
-       do: socket,
-       else: put_flash(socket, :info, "Mobile users refreshed.")
-     )}
+     socket
+     |> assign(:refresh_requested?, true)
+     |> load_users_async(true)}
   end
 
   def handle_event("ask_resend", %{"id" => id}, socket) do
@@ -168,30 +177,110 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
     case MemberApi.set_mobile_user_active(id, active?, api_token: socket.assigns.api_key) do
       {:ok, %{"mobile_user" => user}} ->
         verb = if active?, do: "reactivated", else: "deactivated and signed out"
-        {:noreply, socket |> put_flash(:info, "#{user["name"]} #{verb}.") |> load_users()}
+
+        {:noreply,
+         socket
+         |> put_flash(:info, "#{user["name"]} #{verb}.")
+         |> put_user(user)
+         |> load_users_async(true)}
 
       {:ok, _response} ->
-        {:noreply, load_users(socket)}
+        {:noreply, load_users_async(socket, true)}
 
       {:error, reason} ->
         {:noreply, put_flash(socket, :error, error_message(reason))}
     end
   end
 
-  defp load_users(%{assigns: %{api_key: nil}} = socket), do: socket
+  def handle_async(:mobile_users, {:ok, {:ok, users}}, socket) do
+    socket =
+      socket
+      |> assign(:users, merge_users(users, socket.assigns.pending_users))
+      |> assign(:load_error, nil)
+      |> assign(:users_loading?, false)
+      |> maybe_put_refresh_flash()
 
-  defp load_users(socket) do
-    case MemberApi.list_mobile_users(api_token: socket.assigns.api_key) do
-      {:ok, users} ->
-        socket
-        |> assign(:users, merge_users(users, socket.assigns.pending_users))
-        |> assign(:load_error, nil)
+    {:noreply, apply_action(socket, socket.assigns.live_action, socket.assigns.action_params)}
+  end
 
-      {:error, reason} ->
-        socket
-        |> assign(:users, socket.assigns.pending_users)
-        |> assign(:load_error, error_message(reason))
+  def handle_async(:mobile_users, {:ok, {:error, reason}}, socket) do
+    {:noreply, keep_loaded_users(socket, reason)}
+  end
+
+  def handle_async(:mobile_users, {:exit, _reason}, socket) do
+    {:noreply, keep_loaded_users(socket, :unavailable)}
+  end
+
+  defp load_users_async(socket, force? \\ false)
+
+  defp load_users_async(%{assigns: %{api_key: nil}} = socket, _force?), do: socket
+
+  defp load_users_async(socket, force?) do
+    organization_id = socket.assigns.current_scope.organization_id
+    cache_key = {:gs1_mobile_users, organization_id}
+
+    if force?, do: RegistryCache.delete(cache_key)
+
+    # The disconnected render must show the spinner too. The static page
+    # otherwise looks empty, then switches once the socket connects.
+    socket = assign(socket, :users_loading?, true)
+
+    if connected?(socket) do
+      api_key = socket.assigns.api_key
+
+      start_async(socket, :mobile_users, fn ->
+        RegistryCache.fetch(
+          cache_key,
+          fn -> MemberApi.list_mobile_users(api_token: api_key) end,
+          &RegistryCache.default_cacheable?/1,
+          ttl_ms: @cache_ttl_ms,
+          stale_if_error_ms: @stale_if_error_ms
+        )
+      end)
+    else
+      socket
     end
+  end
+
+  defp keep_loaded_users(socket, reason) do
+    socket =
+      socket
+      |> assign(:users, merge_users(socket.assigns.users, socket.assigns.pending_users))
+      |> assign(:load_error, error_message(reason))
+      |> assign(:users_loading?, false)
+      |> assign(:refresh_requested?, false)
+
+    reopen_edit(socket)
+  end
+
+  # Edit is deferred while the first load is in flight. Once that load fails,
+  # open the form from the users still on the page. Leave a form the user is
+  # already editing alone.
+  defp reopen_edit(%{assigns: %{live_action: :edit, editing: nil}} = socket) do
+    apply_action(socket, :edit, socket.assigns.action_params)
+  end
+
+  defp reopen_edit(socket), do: socket
+
+  defp maybe_put_refresh_flash(%{assigns: %{refresh_requested?: true}} = socket) do
+    socket
+    |> assign(:refresh_requested?, false)
+    |> put_flash(:info, "Mobile users refreshed.")
+  end
+
+  defp maybe_put_refresh_flash(socket), do: socket
+
+  defp put_user(socket, %{"id" => id} = user) do
+    users =
+      if Enum.any?(socket.assigns.users, &(&1["id"] == id)) do
+        Enum.map(socket.assigns.users, &if(&1["id"] == id, do: user, else: &1))
+      else
+        socket.assigns.users ++ [user]
+      end
+
+    pending = Enum.map(socket.assigns.pending_users, &if(&1["id"] == id, do: user, else: &1))
+
+    assign(socket, users: users, pending_users: pending)
   end
 
   defp filter_by_search(users, search) do
@@ -214,19 +303,30 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
     users ++ Enum.reject(pending_users, &MapSet.member?(listed_ids, &1["id"]))
   end
 
-  # GS1's list endpoint can lag behind a just-created user. Keep the user from
-  # the create response so the row is visible immediately and can be resent.
-  defp remember_created_user(socket, nil, %{"mobile_user" => %{"id" => id} = user})
+  # GS1's list endpoint can lag behind a just-created user, and the reload
+  # after save can fail. Put the create response on screen immediately, and
+  # keep it in pending_users so a failed reload does not drop the row.
+  defp remember_saved_user(socket, nil, response), do: remember_created_user(socket, response)
+
+  defp remember_saved_user(socket, _editing, %{"mobile_user" => user}) when is_map(user) do
+    put_user(socket, user)
+  end
+
+  defp remember_saved_user(socket, _editing, _response), do: socket
+
+  defp remember_created_user(socket, %{"mobile_user" => %{"id" => id} = user})
        when is_binary(id) do
-    users =
+    pending =
       socket.assigns.pending_users
       |> Enum.reject(&(&1["id"] == id))
       |> Kernel.++([user])
 
-    assign(socket, :pending_users, users)
+    socket
+    |> assign(:pending_users, pending)
+    |> assign(:users, merge_users(socket.assigns.users, [user]))
   end
 
-  defp remember_created_user(socket, _editing, _response), do: socket
+  defp remember_created_user(socket, _response), do: socket
 
   defp pending_invite?(user), do: is_nil(user["last_login_at"]) or user["last_login_at"] == ""
 
@@ -335,6 +435,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
             label="Refresh"
             phx-click="refresh"
             phx-disable-with="Refreshing…"
+            disabled={@users_loading?}
           />
           <.td_button
             :if={@api_key}
@@ -366,6 +467,11 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
                 </:action>
               </.td_empty>
             </div>
+          <% @users_loading? and @users == [] -> %>
+            <div id="mobile-users-loading" class="td-notice" role="status">
+              <.td_icon name="spinner-gap" class="size-5 animate-spin" />
+              <p class="td-note">Loading mobile users from GS1…</p>
+            </div>
           <% @users == [] and @load_error -> %>
             <p id="mobile-users-error" class="td-note" style="color: var(--color-td-danger);">
               {@load_error}
@@ -390,7 +496,7 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
           <% true -> %>
             <%= if @load_error do %>
               <p id="mobile-users-error" class="td-note mb-4" style="color: var(--color-td-danger);">
-                {@load_error} Showing users added in this session.
+                {@load_error} Showing the last successfully loaded users.
               </p>
             <% end %>
 
