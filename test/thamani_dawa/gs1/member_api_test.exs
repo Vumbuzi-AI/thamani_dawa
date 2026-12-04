@@ -234,6 +234,60 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
     end
   end
 
+  describe "create_pallet_sscc/2 adopting an existing pallet" do
+    test "returns the GS1 pallet that already holds exactly these shippers" do
+      ssccs = ["061600000000000021", "061600000000000022"]
+
+      stub_resp(fn conn ->
+        case conn.request_path do
+          "/activate/create_pallet_sscc" ->
+            conn
+            |> Plug.Conn.put_status(422)
+            |> Req.Test.json(%{
+              "result" => "These shipper SSCCs are already on a pallet: #{Enum.join(ssccs, ", ")}"
+            })
+
+          "/activate/list_pallet_ssccs" ->
+            Req.Test.json(conn, %{
+              "total_pages" => 1,
+              "pallets" => [
+                %{"sscc" => "061600000000000099", "shipper_ssccs" => ["061600000000000021"]},
+                %{"sscc" => "061600000000000030", "shipper_ssccs" => Enum.reverse(ssccs)}
+              ]
+            })
+        end
+      end)
+
+      assert MemberApi.create_pallet_sscc(%{"ssccs" => ssccs}, api_token: @token) ==
+               {:ok, "061600000000000030"}
+    end
+
+    test "keeps the GS1 error when no pallet holds exactly these shippers" do
+      message = "These shipper SSCCs are already on a pallet: 061600000000000021"
+
+      stub_resp(fn conn ->
+        case conn.request_path do
+          "/activate/create_pallet_sscc" ->
+            conn |> Plug.Conn.put_status(422) |> Req.Test.json(%{"result" => message})
+
+          "/activate/list_pallet_ssccs" ->
+            Req.Test.json(conn, %{
+              "total_pages" => 1,
+              "pallets" => [
+                %{
+                  "sscc" => "061600000000000099",
+                  "shipper_ssccs" => ["061600000000000021", "061600000000000055"]
+                }
+              ]
+            })
+        end
+      end)
+
+      assert MemberApi.create_pallet_sscc(%{"ssccs" => ["061600000000000021"]}, api_token: @token) ==
+               {:error, {:invalid, message}}
+    end
+  end
+
   describe "sscc_contents/2" do
     test "returns the API body on success" do
       body = %{"sscc" => "061600000000000019", "products" => [%{"gtin" => "614141000012"}]}

@@ -434,7 +434,12 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             <.td_button
               id="open-pallet"
               label="Open pallet"
-              navigate={~p"/manufacturer/aggregations/pallets/#{@sscc.pallet.id}"}
+              navigate={
+                ThamaniDawaWeb.ReturnTo.with_query(
+                  ~p"/manufacturer/aggregations/pallets/#{@sscc.pallet.id}",
+                  ~p"/manufacturer/sscc/#{@sscc.id}/serials"
+                )
+              }
             />
           </div>
           <div

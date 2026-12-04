@@ -49,6 +49,16 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
     end
   end
 
+  @doc "Points a fresh draft at a destination that already has pallets from this site, even with no ready shippers left."
+  def reopen_destination(%Scope{} = scope, organization_id, box_id, to_gln, owner)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :mfg_aggregate_pallet) do
+      edit_draft(organization_id, box_id, owner, fn box, site ->
+        choose_destination(organization_id, box, site, trim(to_gln), :reopen)
+      end)
+    end
+  end
+
   @doc false
   def clear_pallet(%Scope{} = scope, organization_id, box_id, owner)
       when scope.organization_id == organization_id do
@@ -183,16 +193,31 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
     end
   end
 
-  defp choose_destination(organization_id, box, site, to_gln) do
+  defp choose_destination(organization_id, box, site, to_gln, mode \\ :ready) do
     cond do
       box.scans != [] ->
         Repo.rollback(:destination_locked)
 
-      to_gln == "" or not ready_for_destination?(organization_id, site, to_gln) ->
+      to_gln == "" ->
+        Repo.rollback(:no_shippers_for_destination)
+
+      mode == :reopen and
+          Manufacturing.list_route_pallets(organization_id, site.gln, to_gln) != [] ->
+        box |> PalletBox.changeset(%{to_gln: to_gln}) |> Repo.update!()
+
+      not ready_for_destination?(organization_id, site, to_gln) ->
         Repo.rollback(:no_shippers_for_destination)
 
       true ->
         box |> PalletBox.changeset(%{to_gln: to_gln}) |> Repo.update!()
+    end
+  end
+
+  @doc "Whether any shipper at the owner's site is still ready to palletize for this destination."
+  def ready_shippers?(organization_id, owner, to_gln) do
+    case PalletSite.resolve(organization_id, owner) do
+      {:ok, site} -> ready_for_destination?(organization_id, site, trim(to_gln))
+      _ -> false
     end
   end
 
@@ -462,7 +487,8 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
                  shippers,
                  params,
                  Organizations.gs1_api_key(organization_id)
-               ) do
+               ),
+             :ok <- Organizations.invalidate_serialisation_balance(organization_id) do
           persist_saved_pallet(organization_id, box, shippers, parties, code, key, po, site)
         end
     end

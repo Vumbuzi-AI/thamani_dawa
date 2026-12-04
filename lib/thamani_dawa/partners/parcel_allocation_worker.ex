@@ -71,9 +71,16 @@ defmodule ThamaniDawa.Partners.ParcelAllocationWorker do
   end
 
   defp request(%{requested_sscc: nil}, domain, shipper, opts) do
-    domain
-    |> Distributor.partner_sscc_request(shipper)
-    |> MemberApi.create_sscc(Keyword.put(opts, :partner_allocation, true))
+    result =
+      domain
+      |> Distributor.partner_sscc_request(shipper)
+      |> MemberApi.create_sscc(Keyword.put(opts, :partner_allocation, true))
+
+    if match?({:ok, _sscc}, result) do
+      Organizations.invalidate_serialisation_balance(domain.organization_id)
+    end
+
+    result
   end
 
   defp request(%{requested_sscc: sscc}, _domain, shipper, opts) do

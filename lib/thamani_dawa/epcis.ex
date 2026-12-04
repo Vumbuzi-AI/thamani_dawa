@@ -865,7 +865,7 @@ defmodule ThamaniDawa.Epcis do
         occurred_at: args.event_time,
         source_type: "manufacturer_pallet",
         source_id: pallet.id,
-        manufacturer_batch_id: manufacturer_batch_id_for_shippers(Enum.map(shippers, & &1.id))
+        manufacturer_batch_ids: Outbox.batch_ids_for_shippers(Enum.map(shippers, & &1.id))
       })
     end
   end
@@ -900,8 +900,11 @@ defmodule ThamaniDawa.Epcis do
         occurred_at: args.event_time,
         source_type: "manufacturer_shipper_sscc",
         source_id: shipper_sscc.id,
-        manufacturer_batch_id:
-          manufacturer_batch_id_for_shipper(shipper_sscc.id, Enum.map(batches, &batch_id/1))
+        manufacturer_batch_ids:
+          Enum.reject(
+            Outbox.batch_ids_for_shippers([shipper_sscc.id]) ++ Enum.map(batches, &batch_id/1),
+            &is_nil/1
+          )
       })
     end
   end
@@ -939,7 +942,7 @@ defmodule ThamaniDawa.Epcis do
         occurred_at: args.event_time,
         source_type: "manufacturer_shipper_sscc",
         source_id: shipper_sscc.id,
-        manufacturer_batch_id: manufacturer_batch_id_for_shipper(shipper_sscc.id)
+        manufacturer_batch_ids: Outbox.batch_ids_for_shippers([shipper_sscc.id])
       })
     end
   end
@@ -994,7 +997,7 @@ defmodule ThamaniDawa.Epcis do
         occurred_at: occurred_at,
         source_type: "manufacturer_shipment",
         source_id: shipment_id,
-        manufacturer_batch_id: manufacturer_batch_id_for_shippers(shipper_ids)
+        manufacturer_batch_ids: Outbox.batch_ids_for_shippers(shipper_ids)
       })
     end
   end
@@ -1036,7 +1039,8 @@ defmodule ThamaniDawa.Epcis do
          occurred_at: declaration_time,
          source_type: event.source_type,
          source_id: event.source_id,
-         manufacturer_batch_id: event.manufacturer_batch_id
+         manufacturer_batch_id: event.manufacturer_batch_id,
+         manufacturer_batch_ids: Map.get(Outbox.batch_ids_by_event([event.id]), event.id, [])
        })}
     end
   end
@@ -1262,7 +1266,7 @@ defmodule ThamaniDawa.Epcis do
         occurred_at: now(),
         source_type: "manufacturer_shipment",
         source_id: shipment_id,
-        manufacturer_batch_id: manufacturer_batch_id_for_shippers(shipper_ids)
+        manufacturer_batch_ids: Outbox.batch_ids_for_shippers(shipper_ids)
       },
       blocked_reason(:address_destination)
     )
@@ -1317,38 +1321,6 @@ defmodule ThamaniDawa.Epcis do
   defp batch_id(%ManufacturerBatch{id: id}), do: id
   defp batch_id(%{id: id}), do: id
   defp batch_id(_batch), do: nil
-
-  defp manufacturer_batch_id_for_shipper(shipper_id, fallback_ids \\ []) do
-    ids =
-      Repo.all(
-        from s in ManufacturerSerial,
-          where: s.manufacturer_shipper_sscc_id == ^shipper_id,
-          where: not is_nil(s.manufacturer_batch_id),
-          select: s.manufacturer_batch_id,
-          distinct: true,
-          order_by: [asc: s.manufacturer_batch_id],
-          limit: 1
-      )
-
-    case ids do
-      [id | _] -> id
-      [] -> fallback_ids |> Enum.reject(&is_nil/1) |> Enum.min(fn -> nil end)
-    end
-  end
-
-  defp manufacturer_batch_id_for_shippers(shipper_ids) when shipper_ids == [], do: nil
-
-  defp manufacturer_batch_id_for_shippers(shipper_ids) do
-    Repo.one(
-      from s in ManufacturerSerial,
-        where: s.manufacturer_shipper_sscc_id in ^shipper_ids,
-        where: not is_nil(s.manufacturer_batch_id),
-        select: s.manufacturer_batch_id,
-        distinct: true,
-        order_by: [asc: s.manufacturer_batch_id],
-        limit: 1
-    )
-  end
 
   defp blocked_reason(:missing_gs1_company_prefix),
     do: "Organization has no GS1 company prefix configured."

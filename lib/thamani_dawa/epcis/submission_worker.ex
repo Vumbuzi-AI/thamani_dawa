@@ -7,9 +7,9 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
   dependants in a later pass of the same drain.
 
   Manufacturer events never halt the queue after a hard rejection because
-  their dependencies are explicit. Distributor and facility tiers keep a
-  conservative halt, scoped to the failing tier, until a human resubmits or
-  discards. A missing or refused API key pauses that tier until a working key
+  their dependencies are explicit. A distributor or facility event waits
+  behind an earlier rejected or dead event of its tier only when the two
+  share goods (an EPC), until a human resubmits or discards the failure. A missing or refused API key pauses that tier until a working key
   is saved, without consuming an event retry.
 
   An org whose `epcis_submission_mode` is `:manual` skips draining when the
@@ -139,7 +139,7 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
 
     cond do
       Organizations.epcis_tier_paused?(organization, tier) -> {progress?, skipped}
-      Outbox.halted?(organization.id, tier) -> {progress?, skipped}
+      Outbox.holding_failures(event) != [] -> {progress?, skipped}
       wait_seconds(event) > 0 -> {progress?, [%{event: event, dependencies: []} | skipped]}
       true -> handle_pass_dependencies(event, organization, progress?, skipped)
     end

@@ -288,7 +288,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     next =
       with {:ok, _status, draft} <- PalletPacking.start_pallet(organization_id, owner(socket)),
            :ok <-
-             PalletPacking.set_destination(
+             PalletPacking.reopen_destination(
                socket.assigns.current_scope,
                organization_id,
                draft.id,
@@ -296,11 +296,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                owner(socket)
              ) do
         {~p"/manufacturer/aggregations/pallets/drafts/#{draft.id}?#{%{tab: "pallets", pallet: pallet.id}}",
-         "Pallet SSCC #{saved.sscc} created."}
+         if(PalletPacking.ready_shippers?(organization_id, owner(socket), gln),
+           do: "Pallet SSCC #{saved.sscc} created.",
+           else:
+             "Pallet SSCC #{saved.sscc} created. Every ready shipper for this destination is now on a pallet."
+         )}
       else
         _ ->
           {~p"/manufacturer/aggregations/pallets/#{pallet.id}",
-           "Pallet SSCC #{saved.sscc} created. Every ready shipper for this destination is now on a pallet."}
+           "Pallet SSCC #{saved.sscc} created."}
       end
 
     {path, message} = next
@@ -1103,22 +1107,22 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                 type="button"
                 phx-click="choose_destination"
                 phx-value-to={card.gln}
-                class="rounded-td-tile border border-td-hairline bg-td-raised p-3.5 text-left transition-colors hover:border-td-accent hover:bg-td-accent-tint focus-visible:outline-2 focus-visible:outline-td-accent"
+                class="flex flex-col rounded-td-tile border border-td-hairline bg-td-raised p-4 text-left transition-colors hover:border-td-accent hover:bg-td-accent-tint focus-visible:outline-2 focus-visible:outline-td-accent"
               >
-                <p class="truncate text-sm font-medium">{card.name}</p>
-                <p class="td-mono">GLN {card.gln}</p>
-                <dl class="mt-3 flex gap-4">
-                  <div>
-                    <dt class="td-note text-xs">Ready shippers</dt>
-                    <dd class="text-sm font-medium">{length(card.rows)}</dd>
+                <p class="truncate text-sm font-medium" title={card.name}>{card.name}</p>
+                <p class="td-mono mt-1 text-xs">GLN {card.gln}</p>
+                <dl class="mt-4 grid grid-cols-3 gap-3 border-t border-td-hairline pt-3">
+                  <div class="min-w-0">
+                    <dt class="td-note truncate text-xs">Shippers</dt>
+                    <dd class="mt-1 text-base font-medium tabular-nums">{length(card.rows)}</dd>
                   </div>
-                  <div>
-                    <dt class="td-note text-xs">Units</dt>
-                    <dd class="text-sm font-medium">{card.units}</dd>
+                  <div class="min-w-0">
+                    <dt class="td-note truncate text-xs">Units</dt>
+                    <dd class="mt-1 text-base font-medium tabular-nums">{card.units}</dd>
                   </div>
-                  <div>
-                    <dt class="td-note text-xs">Products</dt>
-                    <dd class="text-sm font-medium">{card.products}</dd>
+                  <div class="min-w-0">
+                    <dt class="td-note truncate text-xs">Products</dt>
+                    <dd class="mt-1 text-base font-medium tabular-nums">{card.products}</dd>
                   </div>
                 </dl>
               </button>

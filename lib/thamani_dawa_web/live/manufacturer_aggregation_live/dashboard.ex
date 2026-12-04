@@ -188,8 +188,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
       <div :if={@tab == "shippers"} id="aggregation-shippers-panel" class="space-y-4 pt-4">
         <section id="aggregation-active-batches" class="td-card">
           <.td_card_header
-            title="Shipper aggregation"
-            subtitle="Batches ready for or in shipper packing."
+            title="Batches to pack"
+            subtitle="Batches with units not yet packed into shippers. Start or continue packing one."
           />
           <div class="td-toolbar">
             <.td_table_search
@@ -235,11 +235,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
           </div>
 
           <div :if={@matching_batches != []} id="aggregation-active-batches-table" class="td-table">
-            <table>
+            <table class="min-w-[960px]">
               <thead>
                 <tr>
                   <th>Batch</th>
+                  <th>Created</th>
                   <th>Product</th>
+                  <th>GTIN</th>
+                  <th>Packing progress</th>
                   <th>Status</th>
                   <th class="td-num"><span class="sr-only">Actions</span></th>
                 </tr>
@@ -249,13 +252,23 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
                   <td>
                     <.link
                       id={"aggregation-batch-link-#{row.batch.id}"}
-                      class="td-mono td-table-link"
+                      class="td-table-link font-medium"
                       navigate={~p"/manufacturer/batches/#{row.batch.id}"}
                     >
                       {row.batch.batch_no}
                     </.link>
                   </td>
+                  <td id={"aggregation-batch-created-#{row.batch.id}"}>
+                    {ThamaniDawaWeb.TimeFormat.date(row.batch.inserted_at)}
+                  </td>
                   <td>{row.product.name}</td>
+                  <td id={"aggregation-batch-gtin-#{row.batch.id}"} class="td-mono">
+                    {row.product.gtin}
+                  </td>
+                  <td id={"aggregation-batch-progress-#{row.batch.id}"}>
+                    <span class="font-medium">{row.packed_count} of {row.generated_count} packed</span>
+                    <span class="td-note ml-1">· {left_count(row)} left</span>
+                  </td>
                   <td><.td_badge tone={batch_tone(row)} label={batch_status(row)} /></td>
                   <td class="td-row-actions">
                     <.td_button
@@ -420,9 +433,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
   defp batch_progress(row) do
     cond do
       row.batch.status == "completed" -> :packed
-      row.generated_count > 0 and row.packed_count >= row.generated_count -> :packed
+      row.generated_count > 0 and left_count(row) == 0 -> :packed
       row.packed_count > 0 or row.batch.status == "aggregating" -> :packing_in_progress
       true -> :ready_to_pack
     end
   end
+
+  defp left_count(row),
+    do: max(row.generated_count - row.packed_count - Map.get(row, :written_off_count, 0), 0)
 end

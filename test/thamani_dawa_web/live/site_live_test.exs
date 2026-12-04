@@ -346,6 +346,7 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
 
     test "lists the member's GLNs and filters them by name", %{conn: conn, admin: admin} do
       {:ok, lv, _} = live(log_in_user(conn, admin), ~p"/org/sites/new")
+      render_async(lv)
 
       assert has_element?(lv, "#gln-option-0614141000784")
       assert has_element?(lv, "#gln-option-0614141000456")
@@ -467,6 +468,7 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
       admin: admin
     } do
       {:ok, lv, _} = live(log_in_user(conn, admin), ~p"/org/sites/new")
+      render_async(lv)
 
       lv |> element("#gln-option-0614141000784 button") |> render_click()
       render_async(lv, 5_000)

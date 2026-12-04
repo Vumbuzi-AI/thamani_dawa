@@ -495,40 +495,7 @@ defmodule ThamaniDawaWeb.PageComponents do
   def dashboard_path(nil), do: "/login"
   def dashboard_path(%Scope{user: nil}), do: "/login"
 
-  def dashboard_path(%Scope{} = scope) do
-    Enum.find_value(dashboard_routes(), fn {matches?, path_for} ->
-      if matches?.(scope), do: path_for.(scope)
-    end) || "/login"
-  end
+  def dashboard_path(%Scope{} = scope), do: ThamaniDawaWeb.Portals.default_path(scope)
 
   def dashboard_path(_), do: "/login"
-
-  defp dashboard_routes do
-    [
-      {&Scope.superadmin?/1, fn _scope -> "/platform" end},
-      {&Scope.admin?/1, fn _scope -> "/org/dashboard" end},
-      {&Scope.pharmacist?/1, fn _scope -> "/pharmacy" end},
-      {&Scope.lab_technician?/1, fn _scope -> "/lab" end},
-      {&Scope.distributor?/1, fn _scope -> "/distributor" end},
-      {&Scope.pharma_lab?/1, &pharma_lab_dashboard_path/1},
-      {&Scope.pharmacy_access?/1, fn _scope -> "/pharmacy" end},
-      {&Scope.lab_access?/1, fn _scope -> "/lab" end}
-    ]
-  end
-
-  defp pharma_lab_dashboard_path(scope) do
-    if site_lab_only?(scope), do: "/lab", else: "/pharmacy"
-  end
-
-  defp site_lab_only?(%Scope{current_site_id: nil}), do: false
-
-  defp site_lab_only?(%Scope{
-         current_site_id: site_id,
-         organization_id: org_id
-       }) do
-    site = ThamaniDawa.Sites.get_site!(org_id, site_id)
-    ThamaniDawa.Sites.Site.lab?(site) and not ThamaniDawa.Sites.Site.pharmacy?(site)
-  rescue
-    Ecto.NoResultsError -> false
-  end
 end

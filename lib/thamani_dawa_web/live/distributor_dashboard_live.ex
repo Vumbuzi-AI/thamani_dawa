@@ -20,7 +20,7 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
      socket
      |> assign(:auto_start_tour?, params["tour"] == "1")
      |> assign(:near_expiry_days, Inventory.near_days())
-     |> assign(:balance, nil)
+     |> SerialisationBalance.assign_defaults()
      |> SerialisationBalance.load_async()
      |> assign_analytics()
      |> assign_stock()}

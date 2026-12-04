@@ -609,9 +609,9 @@ defmodule ThamaniDawa.EpcisTest do
       assert event.manufacturer_batch_id == batch.id
       assert event.occurred_at == declared_at
 
-      assert event.payload["bizStep"] == "inspecting"
+      assert event.payload["bizStep"] == "decommissioning"
       assert event.payload["disposition"] == "damaged"
-      assert event.payload["action"] == "OBSERVE"
+      assert event.payload["action"] == "DELETE"
       assert length(event.payload["epcList"]) == 2
 
       assert [^event] = Outbox.list_events_for_batch(ctx.organization.id, batch.id)

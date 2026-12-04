@@ -12,15 +12,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches.{Batch, LogisticUnit}
   alias ThamaniDawa.Distributor
-
-  alias ThamaniDawa.Distributor.{
-    MobileInboundResolve,
-    MobileUser,
-    Shipment,
-    ShipmentJson,
-    Shipper
-  }
-
+  alias ThamaniDawa.Distributor.{MobileInboundResolve, MobileUser, Shipment, ShipmentJson}
   alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.GS1Encoder
@@ -299,11 +291,11 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     )
   end
 
+  defp serial_on_hand?(_, _, _), do: false
+
   defp gtin_variants(normalized, raw) do
     Enum.uniq([normalized, raw, String.trim_leading(raw, "0"), String.pad_leading(raw, 14, "0")])
   end
-
-  defp serial_on_hand?(_, _, _), do: false
 
   defp resolve_unit_stock(organization_id, site_id, raw) do
     with {:ok, parsed} <- GS1Decoder.parse(raw),
@@ -361,6 +353,15 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
+  defp import_stock_into_shipment(_mobile_user, _shipment, %{kind: "pallet"}),
+    do:
+      {:error,
+       {:invalid,
+        "Use import pallet for whole-pallet dispatch, or scan a case SSCC from the pallet."}}
+
+  defp import_stock_into_shipment(_mobile_user, _shipment, _other),
+    do: {:error, :invalid_scan}
+
   defp import_pallet_children(mobile_user, %Shipment{} = shipment, children)
        when is_list(children) do
     Enum.reduce_while(children, {:ok, shipment}, fn child, {:ok, current} ->
@@ -380,15 +381,6 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       {:ok, next}
     end
   end
-
-  defp import_stock_into_shipment(_mobile_user, _shipment, %{kind: "pallet"}),
-    do:
-      {:error,
-       {:invalid,
-        "Use import pallet for whole-pallet dispatch, or scan a case SSCC from the pallet."}}
-
-  defp import_stock_into_shipment(_mobile_user, _shipment, _other),
-    do: {:error, :invalid_scan}
 
   defp lookup_sscc(sscc, organization_id) do
     api_token = Organizations.gs1_api_key(organization_id)

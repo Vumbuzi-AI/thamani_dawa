@@ -954,8 +954,12 @@ defmodule ThamaniDawa.Batches do
       case MemberApi.create_sscc(mini_sscc_request(batch, group),
              api_token: ThamaniDawa.Organizations.gs1_api_key(batch.organization_id)
            ) do
-        {:ok, sscc} -> {:cont, {:ok, [sscc | acc]}}
-        {:error, reason} -> {:halt, {:error, {:gs1, reason}}}
+        {:ok, sscc} ->
+          ThamaniDawa.Organizations.invalidate_serialisation_balance(batch.organization_id)
+          {:cont, {:ok, [sscc | acc]}}
+
+        {:error, reason} ->
+          {:halt, {:error, {:gs1, reason}}}
       end
     end)
     |> case do
@@ -1342,7 +1346,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :damaged,
-      &Epcis.record_batch_status(&1, "damaged", "inspecting", "damaged", reference, "incident")
+      &Epcis.record_batch_status(&1, "damaged", "decommissioning", "damaged", reference, "incident")
     )
   end
 
@@ -1354,7 +1358,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :expired,
-      &Epcis.record_batch_status(&1, "expired", "inspecting", "expired", nil, nil)
+      &Epcis.record_batch_status(&1, "expired", "decommissioning", "expired", nil, nil)
     )
   end
 

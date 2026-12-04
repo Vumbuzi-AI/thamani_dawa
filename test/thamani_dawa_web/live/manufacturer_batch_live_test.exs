@@ -48,18 +48,17 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
 
-    assert has_element?(view, "#batch-lifecycle", "Ready to pack")
+    assert has_element?(view, "#batch-step-packing.is-current")
     refute has_element?(view, "#batch-progress")
     assert has_element?(view, "#batch-tab-overview.is-active")
     refute has_element?(view, "#batch-more")
-    assert has_element?(view, "#batch-next-title", "Pack 1 serial into shippers")
-    assert has_element?(view, "#batch-progress-packed", "0 of 1 packed")
-    assert has_element?(view, "#batch-progress-left", "1 left to pack")
-    assert has_element?(view, "#batch-ppb-line", "not reported yet")
+    assert has_element?(view, "#batch-next-title", "Pack into shippers")
+    assert has_element?(view, "#batch-progress-packed", "0 of 1 serials packed")
+    assert has_element?(view, "#batch-ppb-line", "Not reported yet")
     assert has_element?(view, "#batch-primary-action", "Create shippers")
     refute has_element?(view, "#batch-declare-damaged")
-    assert has_element?(view, "#batch-outstanding")
-    assert has_element?(view, "#batch-print-labels")
+    refute has_element?(view, "#batch-outstanding")
+    refute has_element?(view, "#batch-print-labels")
   end
 
   test "tabs switch through the URL and the More menu opens in place", %{
@@ -92,7 +91,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     assert has_element?(view, "#batch-reporting-status.is-before")
     assert has_element?(view, "#batch-reporting-preview")
 
-    assert has_element?(view, "#batch-print-labels")
+    refute has_element?(view, "#batch-print-labels")
   end
 
   test "serials tab lists every serial and filters by state", %{
@@ -200,7 +199,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
 
     view |> element("#batch-complete-confirm") |> render_click()
 
-    assert has_element?(view, "#batch-lifecycle", "Completed")
+    assert has_element?(view, "#batch-step-complete.is-done")
     refute has_element?(view, "#batch-complete-modal")
   end
 
@@ -221,7 +220,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
 
-    assert has_element?(view, "#batch-lifecycle", "Awaiting packing")
+    assert has_element?(view, "#batch-step-packing.is-current")
     assert has_element?(view, "#batch-progress-packed", "shippers checked")
     assert has_element?(view, "#batch-primary-action", "Scan shippers")
 
@@ -272,7 +271,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
 
-    assert has_element?(view, "#batch-lifecycle", "Ready to complete")
+    assert has_element?(view, "#batch-step-complete.is-current")
     refute has_element?(view, "#batch-primary-action")
   end
 
@@ -286,7 +285,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     {:ok, _organization} = Organizations.pause_epcis_tier(organization, "manufacturer", "bad key")
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
-    assert has_element?(view, "#batch-ppb-line", "reporting paused")
+    assert has_element?(view, "#batch-ppb-line", "Reporting paused")
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=reporting")
 
@@ -327,7 +326,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
 
-    view |> element("#batch-review-outstanding") |> render_click()
+    render_hook(view, "review_outstanding", %{})
     assert_patch(view)
 
     serial_1 = Repo.get_by!(Serial, organization_id: organization.id, serial: "DECLARE-1")
@@ -372,7 +371,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
 
-    refute has_element?(view, "#batch-lifecycle", "Generating")
+    refute has_element?(view, "#batch-step-serials.is-current")
 
     for code <- ["EXT-1", "EXT-2"] do
       serial = Repo.get_by!(Serial, organization_id: organization.id, serial: code)

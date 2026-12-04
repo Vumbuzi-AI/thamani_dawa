@@ -799,6 +799,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :subtitle, :string, default: nil
   attr :back, :any, default: nil
   slot :status, doc: "badge or meta beside the title"
+  slot :meta, doc: "rich line under the title, in place of subtitle"
   slot :actions
 
   def td_page_header(assigns) do
@@ -825,7 +826,8 @@ defmodule ThamaniDawaWeb.TDComponents do
             {render_slot(@status)}
           </div>
 
-          <p :if={@subtitle}>{@subtitle}</p>
+          <p :if={@subtitle && @meta == []}>{@subtitle}</p>
+          <div :if={@meta != []} class="td-page-meta">{render_slot(@meta)}</div>
         </div>
       </div>
 
@@ -922,6 +924,8 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :to_name, :string, default: nil
   attr :to_gln, :string, default: nil
   attr :to_fallback, :string, default: "Destination not selected"
+  attr :from_address, :string, default: nil
+  attr :to_address, :string, default: nil
   attr :compact, :boolean, default: true
   attr :class, :any, default: nil
   attr :rest, :global
@@ -942,6 +946,9 @@ defmodule ThamaniDawaWeb.TDComponents do
         <div>
           <span>Ship from</span> <strong id={"#{@id}-from"} title={@from_label}>{@from_label}</strong>
           <small :if={route_present(@from_gln)} class="td-mono">GLN {@from_gln}</small>
+          <small :if={route_present(@from_address)} id={"#{@id}-from-address"}>
+            {@from_address}
+          </small>
         </div>
       </div>
       <span class="td-receive-route-arrow" aria-hidden="true"><.td_icon name="arrow-right" /></span>
@@ -950,6 +957,9 @@ defmodule ThamaniDawaWeb.TDComponents do
         <div>
           <span>Ship to</span> <strong id={"#{@id}-to"} title={@to_label}>{@to_label}</strong>
           <small :if={route_present(@to_gln)} class="td-mono">GLN {@to_gln}</small>
+          <small :if={route_present(@to_address)} id={"#{@id}-to-address"}>
+            {@to_address}
+          </small>
         </div>
       </div>
     </div>
@@ -1017,7 +1027,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :count, :integer, default: 0
 
   attr :rest, :global,
-    include: ~w(href navigate patch type phx-click phx-value-status phx-value-section)
+    include: ~w(href navigate patch type phx-click phx-value-status phx-value-section phx-value-tab)
 
   def td_tab(assigns) do
     ~H"""
@@ -2640,6 +2650,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :class, :string, default: nil
   attr :rows, :list, required: true
   attr :row_id, :any, default: nil
+  attr :row_click, :any, default: nil
 
   slot :col, required: true do
     attr :label, :string
@@ -2670,7 +2681,12 @@ defmodule ThamaniDawaWeb.TDComponents do
             <td colspan={length(@col) + if(@action != [], do: 1, else: 0)}>{render_slot(@empty)}</td>
           </tr>
 
-          <tr :for={row <- @rows} id={@row_id && @row_id.(row)}>
+          <tr
+            :for={row <- @rows}
+            id={@row_id && @row_id.(row)}
+            class={@row_click && "cursor-pointer"}
+            phx-click={@row_click && @row_click.(row)}
+          >
             <td :for={col <- @col}>{render_slot(col, row)}</td>
 
             <td :if={@action != []}>{render_slot(@action, row)}</td>

@@ -10,7 +10,6 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Distributor.MobileUser
-  alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Batch
@@ -28,16 +27,18 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     Manufacturing.reconcile_untracked_serials(organization_id)
     drafts = drafts_by_batch_id(organization_id, mobile_user.id)
 
-    organization_id
-    |> local_batches()
-    |> Enum.map(&batch_payload(&1, drafts, nil, :summary))
+    batches = local_batches(organization_id)
+    written_off = written_off_counts(organization_id, Enum.map(batches, & &1.id))
+
+    Enum.map(batches, &batch_payload(&1, drafts, written_off, nil, :summary))
   end
 
   def get_batch(organization_id, id, %MobileUser{} = mobile_user) do
     with {:ok, batch} <- fetch_batch(organization_id, id) do
       batch = repair_issued(organization_id, batch)
       drafts = drafts_by_batch_id(organization_id, mobile_user.id)
-      {:ok, batch_payload(batch, drafts, mobile_user, :full)}
+      written_off = written_off_counts(organization_id, [batch.id])
+      {:ok, batch_payload(batch, drafts, written_off, mobile_user, :full)}
     end
   end
 
@@ -65,9 +66,10 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
     member_rows =
       if term == "" do
-        case MemberApi.list_glns(api_token: Organizations.gs1_api_key(organization_id)) do
-          {:ok, rows} -> rows
+        organization = Organizations.get_organization!(organization_id)
 
+        case Organizations.fetch_member_gln_rows(organization) do
+          {:ok, rows} -> rows
           {:error, _reason} -> nil
         end
       end
@@ -602,17 +604,37 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     Repo.all(
       from b in Batch,
         join: p in assoc(b, :product),
-        where: b.organization_id == ^organization_id and not coalesce(b.shipper_labels_requested, false),
+        where:
+          b.organization_id == ^organization_id and
+            not coalesce(b.shipper_labels_requested, false),
         order_by: [desc: b.inserted_at, desc: b.id],
         preload: [product: p]
     )
   end
 
-  defp batch_payload(batch, drafts, mobile_user, detail) do
+  defp written_off_counts(_organization_id, []), do: %{}
+
+  defp written_off_counts(organization_id, batch_ids) do
+    Repo.all(
+      from s in Serial,
+        where:
+          s.organization_id == ^organization_id and s.manufacturer_batch_id in ^batch_ids and
+            is_nil(s.manufacturer_shipper_sscc_id) and s.status in ["damaged", "unused"],
+        group_by: s.manufacturer_batch_id,
+        select: {s.manufacturer_batch_id, count(s.id)}
+    )
+    |> Map.new()
+  end
+
+  defp loose_count(batch, written_off) do
+    max(batch.issued_count - batch.packed_count - Map.get(written_off, batch.id, 0), 0)
+  end
+
+  defp batch_payload(batch, drafts, written_off, mobile_user, detail) do
     product = batch.product
     open_box_id = drafts |> Map.get(batch.id) |> then(&(&1 && &1.id))
     packed = batch.packed_count
-    unpacked = max(batch.issued_count - packed, 0)
+    unpacked = loose_count(batch, written_off)
 
     summary = %{
       id: to_string(batch.id),
@@ -681,7 +703,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     if existing_draft(batch.organization_id, mobile_user.id, batch.id) do
       :ok
     else
-      if batch.issued_count > batch.packed_count, do: :ok, else: {:error, :no_unpacked}
+      written_off = written_off_counts(batch.organization_id, [batch.id])
+      if loose_count(batch, written_off) > 0, do: :ok, else: {:error, :no_unpacked}
     end
   end
 

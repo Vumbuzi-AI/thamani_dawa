@@ -45,9 +45,23 @@ defmodule ThamaniDawa.RegistryCache do
   end
 
   defp fetch_cached(key, fun, cacheable?, opts) do
-    case get(key) do
-      {:ok, value} -> value
+    stale_if_error_ms = Keyword.get(opts, :stale_if_error_ms, 0)
+
+    case get(key, stale_if_error_ms) do
+      {:fresh, value} -> value
+      {:stale, stale_value} -> refresh_or_stale(key, stale_value, fun, cacheable?, opts)
       :miss -> cache_miss(key, fun, cacheable?, opts)
+    end
+  end
+
+  defp refresh_or_stale(key, stale_value, fun, cacheable?, opts) do
+    value = fun.()
+
+    if cacheable?.(value) do
+      put(key, value, Keyword.get(opts, :ttl_ms, @ttl_ms))
+      value
+    else
+      stale_value
     end
   end
 
@@ -63,7 +77,7 @@ defmodule ThamaniDawa.RegistryCache do
 
   @doc "Drops `key` from the cache, so the next `fetch/4` calls `fun` again."
   def delete(key) do
-    GenServer.cast(__MODULE__, {:delete, key})
+    GenServer.call(__MODULE__, {:delete, key})
   catch
     :exit, _reason -> :ok
   end
@@ -72,8 +86,8 @@ defmodule ThamaniDawa.RegistryCache do
   # ever fail because of — if the GenServer is momentarily unavailable
   # (e.g. a deploy rollover), treat it as a cache miss rather than crashing
   # the caller.
-  defp get(key) do
-    GenServer.call(__MODULE__, {:get, key})
+  defp get(key, stale_if_error_ms) do
+    GenServer.call(__MODULE__, {:get, key, stale_if_error_ms})
   catch
     :exit, _reason -> :miss
   end
@@ -93,13 +107,24 @@ defmodule ThamaniDawa.RegistryCache do
   def init(state), do: {:ok, state}
 
   @impl true
-  def handle_call({:get, key}, _from, state) do
-    state = prune(state)
+  def handle_call({:get, key, stale_if_error_ms}, _from, state) do
+    now = System.monotonic_time(:millisecond)
 
     case Map.fetch(state, key) do
-      {:ok, {value, _expires_at}} -> {:reply, {:ok, value}, state}
-      :error -> {:reply, :miss, state}
+      {:ok, {value, expires_at}} when expires_at > now ->
+        {:reply, {:fresh, value}, prune(state, now)}
+
+      {:ok, {value, expires_at}} when expires_at + stale_if_error_ms > now ->
+        {:reply, {:stale, value}, prune(state, now, key)}
+
+      _other ->
+        {:reply, :miss, prune(state, now)}
     end
+  end
+
+  @impl true
+  def handle_call({:delete, key}, _from, state) do
+    {:reply, :ok, Map.delete(state, key)}
   end
 
   @impl true
@@ -108,14 +133,10 @@ defmodule ThamaniDawa.RegistryCache do
     {:noreply, Map.put(state, key, {value, expires_at})}
   end
 
-  @impl true
-  def handle_cast({:delete, key}, state) do
-    {:noreply, Map.delete(state, key)}
-  end
-
-  defp prune(state) do
-    now = System.monotonic_time(:millisecond)
-    state |> Enum.filter(fn {_key, {_value, expires_at}} -> expires_at > now end) |> Map.new()
+  defp prune(state, now, keep_key \\ nil) do
+    state
+    |> Enum.filter(fn {key, {_value, expires_at}} -> key == keep_key or expires_at > now end)
+    |> Map.new()
   end
 
   defp enabled?, do: Application.get_env(:thamani_dawa, __MODULE__, [])[:enabled] != false

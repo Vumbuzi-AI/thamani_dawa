@@ -336,6 +336,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
     case MemberApi.create_serials(operation.serial_request_payload, api_token: token) do
       {:ok, response} ->
+        Organizations.invalidate_serialisation_balance(operation.organization_id)
         handle_serial_response(operation, response)
 
       {:error, :unavailable} ->
@@ -589,6 +590,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
     case MemberApi.create_shipper_sscc(payload, api_token: token) do
       {:ok, code} ->
+        Organizations.invalidate_serialisation_balance(operation.organization_id)
         persist_and_continue_generated_shipper(operation, code, payload)
 
       {:error, :unavailable} ->
@@ -860,6 +862,8 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
     case MemberApi.create_shipper_sscc(operation.sscc_request_payload, api_token: token) do
       {:ok, code} ->
+        Organizations.invalidate_serialisation_balance(operation.organization_id)
+
         transaction_result =
           Repo.transaction(fn ->
             persist_available_shipper!(operation, code, operation.sscc_request_payload)
@@ -1982,7 +1986,8 @@ defmodule ThamaniDawa.Manufacturing.Operations do
              shippers,
              params,
              Organizations.gs1_api_key(session.organization_id)
-           ) do
+           ),
+         :ok <- Organizations.invalidate_serialisation_balance(session.organization_id) do
       unwrap_transaction(
         Repo.transaction(fn ->
           session = locked_session!(session.organization_id, session.id, "pallet")
@@ -2247,6 +2252,13 @@ defmodule ThamaniDawa.Manufacturing.Operations do
             not is_nil(s.manufacturer_shipper_sscc_id),
         select: count(s.id)
 
+    written_off_counts =
+      from s in Serial,
+        where:
+          s.manufacturer_batch_id == parent_as(:batch).id and
+            is_nil(s.manufacturer_shipper_sscc_id) and s.status in ["damaged", "unused"],
+        select: count(s.id)
+
     Repo.all(
       from b in Batch,
         as: :batch,
@@ -2256,12 +2268,13 @@ defmodule ThamaniDawa.Manufacturing.Operations do
             b.shipper_preparation_method == "during_packing" and
             b.status in ["prepared", "aggregating", "completed"] and
             exists(serialized),
-        order_by: [asc: b.inserted_at],
+        order_by: [desc: b.inserted_at, desc: b.id],
         select: %{
           batch: b,
           product: p,
           generated_count: coalesce(subquery(generated_counts), 0),
-          packed_count: coalesce(subquery(packed_counts), 0)
+          packed_count: coalesce(subquery(packed_counts), 0),
+          written_off_count: coalesce(subquery(written_off_counts), 0)
         }
     )
   end

@@ -55,6 +55,19 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
     end
   end
 
+  defp nav_path("/manufacturer/inventory" <> _), do: ~p"/manufacturer/inventory"
+  defp nav_path("/manufacturer/batches" <> _), do: ~p"/manufacturer/inventory"
+  defp nav_path("/manufacturer/shipments" <> _), do: ~p"/manufacturer/shipments"
+  defp nav_path("/manufacturer/products" <> _), do: ~p"/manufacturer/products"
+  defp nav_path(_back_path), do: ~p"/manufacturer/aggregations"
+
+  defp batch_numbers(sscc) do
+    case Enum.map(sscc.batches || [], & &1.batch_no) do
+      [] -> sscc.batch || "—"
+      numbers -> numbers |> Enum.uniq() |> Enum.join(", ")
+    end
+  end
+
   defp batch_count(sscc) do
     batches = sscc.batches || []
     if batches == [], do: if(sscc.batch, do: 1, else: 0), else: length(batches)
@@ -65,9 +78,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
     <Layouts.manufacturer_shell
       flash={@flash}
       current_scope={@current_scope}
-      current_path={~p"/manufacturer/aggregations"}
+      current_path={nav_path(@back_path)}
     >
-      <.td_back_link id="pallet-back" to={@back_path} label="Back to Aggregation" />
+      <.td_back_link
+        id="pallet-back"
+        to={@back_path}
+        label={ReturnTo.label(@back_path, "Back to Aggregation")}
+      />
       <.td_page_header
         title={@pallet.code}
         subtitle={"Pallet SSCC · #{length(@pallet.shipper_ssccs)} shippers · #{@total_serials} serials"}
@@ -80,6 +97,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
             phx-click="print_label"
           />
           <.td_button
+            :if={@pallet.status == "completed"}
             id="ship-pallet"
             variant="primary"
             label="Ship this pallet"
@@ -90,20 +108,16 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
         </:actions>
       </.td_page_header>
 
-      <div class="grid gap-4 md:grid-cols-2" style="margin-bottom:16px">
-        <section class="td-card td-party-card">
-          <span class="td-k"><.td_icon name="factory" /> From</span>
-          <span class="td-v">{@pallet.from_company_name}</span>
-          <span class="td-mono">{@pallet.from_gln}</span>
-          <span class="td-a">{@pallet.from_address}</span>
-        </section>
-        <section class="td-card td-party-card">
-          <span class="td-k"><.td_icon name="warehouse" /> To</span>
-          <span class="td-v">{@pallet.to_company_name}</span>
-          <span class="td-mono">{@pallet.to_gln}</span>
-          <span class="td-a">{@pallet.to_address}</span>
-        </section>
-      </div>
+      <.td_route
+        id="pallet-route"
+        from_name={@pallet.from_company_name}
+        from_gln={@pallet.from_gln}
+        from_address={@pallet.from_address}
+        to_name={@pallet.to_company_name}
+        to_gln={@pallet.to_gln}
+        to_address={@pallet.to_address}
+        compact={false}
+      />
 
       <section id="pallet-shippers" class="td-card">
         <.td_card_header
@@ -122,17 +136,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
               <tr>
                 <th>Shipper SSCC</th>
                 <th>Product</th>
-                <th class="td-num">Batches</th>
-                <th></th>
+                <th>GTIN</th>
+                <th>Batch</th>
+                <th style="text-align: right">Units</th>
+                <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
               <tr :for={sscc <- @pallet.shipper_ssccs} id={"pallet-shipper-#{sscc.id}"}>
-                <td>
+                <td class="font-mono text-sm text-td-ink">
                   <.td_pid
                     id={"pallet-shipper-#{sscc.id}-code"}
                     label={sscc.code}
-                    mono
                     navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
                   >
                     <:peek>
@@ -149,37 +164,27 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
                     </:peek>
                   </.td_pid>
                 </td>
-                <td>
-                  <div>{product_label(sscc)}</div>
-                  <div :if={sscc.gtin} class="td-mono">{sscc.gtin}</div>
+                <td>{product_label(sscc)}</td>
+                <td class="td-mono">{sscc.gtin || "—"}</td>
+                <td id={"pallet-shipper-#{sscc.id}-batches"} class="td-mono">
+                  {batch_numbers(sscc)}
                 </td>
-                <td class="td-num">{batch_count(sscc)}</td>
+                <td class="text-right tabular-nums">{sscc.count_of_trade_items || 0}</td>
                 <td>
-                  <div class="td-key-row-actions">
-                    <.td_button
-                      id={"pallet-shipper-#{sscc.id}-open"}
-                      variant="secondary"
-                      label="Open"
-                      navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
-                    />
+                  <div class="td-key-row-actions justify-end">
                     <.td_button
                       id={"pallet-shipper-#{sscc.id}-serials"}
                       variant="secondary"
-                      label="Serials"
+                      label="View serials"
                       navigate={~p"/manufacturer/sscc/#{sscc.id}/serials"}
                     />
                     <.td_button
                       id={"pallet-shipper-#{sscc.id}-label"}
                       variant="secondary"
-                      label="Label"
+                      glyph="printer"
+                      label="Shipper label"
                       phx-click="open_shipper_label"
                       phx-value-id={sscc.id}
-                    />
-                    <.td_button
-                      id={"pallet-shipper-#{sscc.id}-export"}
-                      variant="secondary"
-                      label="Export CSV"
-                      href={~p"/manufacturer/sscc/#{sscc.id}/export"}
                     />
                   </div>
                 </td>

@@ -271,14 +271,21 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
         id="inventory-shippers-table"
         rows={@rows}
         row_id={fn row -> "inventory-shipper-#{row.shipper.id}" end}
+        row_click={
+          fn row ->
+            JS.navigate(
+              ~p"/manufacturer/aggregations/ssccs/#{row.shipper.id}?#{%{return_to: ~p"/manufacturer/inventory?tab=shippers"}}"
+            )
+          end
+        }
       >
         <:col :let={row} label="SSCC">
           <.link
             id={"inventory-shipper-detail-#{row.shipper.id}"}
             navigate={
-              ~p"/manufacturer/aggregations/ssccs/#{row.shipper.id}?#{%{return_to: ~p"/manufacturer/inventory"}}"
+              ~p"/manufacturer/aggregations/ssccs/#{row.shipper.id}?#{%{return_to: ~p"/manufacturer/inventory?tab=shippers"}}"
             }
-            class="td-mono"
+            class="td-table-link font-mono text-sm text-td-ink"
           >
             {row.shipper.code}
           </.link>
@@ -290,17 +297,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
           <span class="td-mono">{row.product_gtin || "—"}</span>
         </:col>
         <:col :let={row} label="Batch">
-          <.link
-            :if={present?(row.product_gtin) and present?(row.shipper.batch)}
-            id={"inventory-shipper-batch-#{row.shipper.id}"}
-            class="td-mono td-table-link"
-            navigate={
-              ~p"/manufacturer/products/#{row.product_gtin}/serials?#{%{batch: row.shipper.batch}}"
-            }
-          >
-            {row.shipper.batch}
-          </.link>
-          <span :if={not (present?(row.product_gtin) and present?(row.shipper.batch))} class="td-note">
+          <span id={"inventory-shipper-batch-#{row.shipper.id}"} class="td-mono">
             {row.shipper.batch || "—"}
           </span>
         </:col>
@@ -335,8 +332,25 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
         id="inventory-pallets-table"
         rows={@rows}
         row_id={fn row -> "inventory-pallet-#{row.pallet.id}" end}
+        row_click={
+          fn row ->
+            JS.navigate(
+              ~p"/manufacturer/aggregations/pallets/#{row.pallet.id}?#{%{return_to: "/manufacturer/inventory?tab=pallets"}}"
+            )
+          end
+        }
       >
-        <:col :let={row} label="SSCC"><span class="td-mono">{row.pallet.code}</span></:col>
+        <:col :let={row} label="SSCC">
+          <.link
+            id={"inventory-pallet-link-#{row.pallet.id}"}
+            class="td-table-link font-mono text-sm text-td-ink"
+            navigate={
+              ~p"/manufacturer/aggregations/pallets/#{row.pallet.id}?#{%{return_to: "/manufacturer/inventory?tab=pallets"}}"
+            }
+          >
+            {row.pallet.code}
+          </.link>
+        </:col>
         <:col :let={row} label="Shippers">{row.shipper_count}</:col>
         <:col :let={row} label="Composition">{pallet_composition(row)}</:col>
         <:col :let={row} label="Status">

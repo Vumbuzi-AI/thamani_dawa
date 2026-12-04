@@ -3,6 +3,12 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
 
   alias ThamaniDawa.{Accounts, Dashboards, Organizations, Reports, Sites}
 
+  def mount(_params, _session, %{assigns: %{current_scope: %{current_site_id: site_id}}} = socket)
+      when not is_nil(site_id) do
+    {:ok,
+     push_navigate(socket, to: ThamaniDawaWeb.Portals.default_path(socket.assigns.current_scope))}
+  end
+
   def mount(params, _session, socket) do
     {:ok,
      socket

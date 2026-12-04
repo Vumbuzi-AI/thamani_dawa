@@ -15,6 +15,7 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
   alias ThamaniDawa.Grp.Licence
   alias ThamaniDawa.GS1.GlnLocation
   alias ThamaniDawa.GS1.MemberApi
+  alias ThamaniDawa.RegistryCache
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
 
@@ -89,7 +90,15 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
     if String.length(query) < 2 do
       {:ok, []}
     else
-      with {:ok, glns} <- MemberApi.search_glns(query, api_token: api_token) do
+      cache_key = {:gs1_gln_search, token_fingerprint(api_token), String.downcase(query)}
+
+      with {:ok, glns} <-
+             RegistryCache.fetch(
+               cache_key,
+               fn -> MemberApi.search_glns(query, api_token: api_token) end,
+               &RegistryCache.default_cacheable?/1,
+               ttl_ms: :timer.seconds(30)
+             ) do
         {:ok, glns |> Enum.map(&directory_result/1) |> Enum.take(limit)}
       end
     end
@@ -115,6 +124,12 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
   end
 
   def resolve_destination(_api_token, _gln), do: {:error, :not_found}
+
+  defp token_fingerprint(token) when is_binary(token) do
+    token |> then(fn value -> :crypto.hash(:sha256, value) end) |> binary_part(0, 8)
+  end
+
+  defp token_fingerprint(_token), do: :unconfigured
 
   defp resolve_via_registry(gln) do
     case Grp.verify_gln(gln) do

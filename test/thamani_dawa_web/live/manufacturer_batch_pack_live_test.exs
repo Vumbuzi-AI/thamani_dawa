@@ -53,7 +53,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchPackLiveTest do
   test "batch overview sends combined batches to the scan check", %{conn: conn, batch: batch} do
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
 
-    assert has_element?(view, "#batch-lifecycle", "Awaiting packing")
+    assert has_element?(view, "#batch-step-packing.is-current")
     assert has_element?(view, "#batch-progress-packed", "0 of 2 shippers checked")
     assert has_element?(view, "#batch-primary-action", "Scan shippers")
     assert has_element?(view, "#batch-mark-packing-done")

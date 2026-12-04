@@ -363,9 +363,8 @@ defmodule ThamaniDawa.Manufacturing do
     search = opts |> Keyword.get(:search, "") |> to_string() |> String.trim() |> String.downcase()
     serials = Keyword.get(opts, :serials, "")
     sort = Keyword.get(opts, :sort, "name")
-    api_opts = [api_token: Organizations.gs1_api_key(organization_id)]
 
-    with {:ok, products} <- MemberApi.list_products(%{}, api_opts) do
+    with {:ok, products} <- fetch_gs1_products(organization_id) do
       products =
         products
         |> Enum.filter(&(is_binary(&1["gtin"]) and &1["gtin"] != ""))
@@ -414,6 +413,17 @@ defmodule ThamaniDawa.Manufacturing do
 
   defp product_rows_by_gtin(organization_id, gtins) do
     Repo.all(from p in Product, where: p.organization_id == ^organization_id and p.gtin in ^gtins)
+  end
+
+  defp fetch_gs1_products(organization_id) do
+    RegistryCache.fetch(
+      {:gs1_products, organization_id},
+      fn ->
+        MemberApi.list_products(%{}, api_token: Organizations.gs1_api_key(organization_id))
+      end,
+      &RegistryCache.default_cacheable?/1,
+      ttl_ms: @gs1_read_ttl_ms
+    )
   end
 
   defp api_product_serials_match?(product, "with"), do: api_product_serial_count(product) > 0
@@ -494,9 +504,15 @@ defmodule ThamaniDawa.Manufacturing do
   should prefer them over local counts whenever the member API is available.
   """
   def remote_product_counts(organization_id, opts \\ []) do
-    opts = Keyword.put_new(opts, :api_token, Organizations.gs1_api_key(organization_id))
+    fetch =
+      if opts == [] do
+        fetch_gs1_products(organization_id)
+      else
+        opts = Keyword.put_new(opts, :api_token, Organizations.gs1_api_key(organization_id))
+        MemberApi.list_products(%{}, opts)
+      end
 
-    with {:ok, products} <- MemberApi.list_products(%{}, opts) do
+    with {:ok, products} <- fetch do
       counts = Enum.reduce(products, %{}, &put_remote_product_count/2)
       {:ok, counts}
     end
@@ -564,6 +580,7 @@ defmodule ThamaniDawa.Manufacturing do
     case MemberApi.list_products(%{}, opts) do
       {:ok, products} when is_list(products) ->
         Enum.each(products, &upsert_synced_product(organization_id, &1))
+        RegistryCache.delete({:gs1_products, organization_id})
         {:ok, length(products)}
 
       {:error, _reason} = error ->
@@ -2362,6 +2379,7 @@ defmodule ThamaniDawa.Manufacturing do
            api_token: Organizations.gs1_api_key(organization_id)
          ) do
       {:ok, code} ->
+        Organizations.invalidate_serialisation_balance(organization_id)
         record_shipper(organization_id, product, batch, serials, code, party_fields, opts)
 
       {:error, _reason} = error ->
@@ -2681,6 +2699,22 @@ defmodule ThamaniDawa.Manufacturing do
   been written through, and counts rows when those counters are still 0.
   """
   def batch_serial_stats(organization_id, batch_id) do
+    organization_id
+    |> base_batch_serial_stats(batch_id)
+    |> Map.put(:written_off, written_off_serial_count(organization_id, batch_id))
+  end
+
+  defp written_off_serial_count(organization_id, batch_id) do
+    Repo.one(
+      from s in Serial,
+        where:
+          s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id and
+            is_nil(s.manufacturer_shipper_sscc_id) and s.status in ["damaged", "unused"],
+        select: count(s.id)
+    )
+  end
+
+  defp base_batch_serial_stats(organization_id, batch_id) do
     case Repo.get_by(Batch, id: batch_id, organization_id: organization_id) do
       %Batch{issued_count: issued, packed_count: packed} when is_integer(issued) and issued > 0 ->
         %{total: issued, packed: packed || 0}
@@ -2811,6 +2845,8 @@ defmodule ThamaniDawa.Manufacturing do
     api_token = Organizations.gs1_api_key(organization_id)
 
     with {:ok, result} <- MemberApi.create_serials(params, api_token: api_token) do
+      Organizations.invalidate_serialisation_balance(organization_id)
+
       Repo.transaction(fn ->
         persist_primary_serials(organization_id, product, batch_attrs, result)
       end)
@@ -3478,6 +3514,8 @@ defmodule ThamaniDawa.Manufacturing do
     api_token = Organizations.gs1_api_key(organization_id)
 
     with {:ok, code} <- MemberApi.create_sscc(params, api_token: api_token) do
+      Organizations.invalidate_serialisation_balance(organization_id)
+
       result =
         Repo.transaction(fn ->
           shipper_sscc =
@@ -3770,23 +3808,24 @@ defmodule ThamaniDawa.Manufacturing do
       |> filter_shipment_date_to(opts[:date_to])
       |> filter_shipped_since(opts[:shipped_since])
 
+    page_size = opts[:page_size] || 20
     total_entries = Repo.aggregate(query, :count, :id)
-    total_pages = max(ceil(total_entries / 20), 1)
+    total_pages = max(ceil(total_entries / page_size), 1)
     page_number = min(max(opts[:page] || 1, 1), total_pages)
 
     entries =
       Repo.all(
         from s in query,
           order_by: [desc: s.updated_at, desc: s.id],
-          limit: 20,
-          offset: ^((page_number - 1) * 20),
-          preload: [:goods_receipt, :shipper_ssccs]
+          limit: ^page_size,
+          offset: ^((page_number - 1) * page_size),
+          preload: [:goods_receipt, shipper_ssccs: [batches: :product]]
       )
 
     %{
       entries: entries,
       page_number: page_number,
-      page_size: 20,
+      page_size: page_size,
       total_pages: total_pages,
       total_entries: total_entries
     }
@@ -4347,6 +4386,18 @@ defmodule ThamaniDawa.Manufacturing do
     end
   end
 
+  defp pallet_shippable?(organization_id, pallet) do
+    shippers = pallet_shippers(pallet)
+
+    shippers != [] and
+      Enum.all?(shippers, fn shipper ->
+        verify_shipper_organization(organization_id, shipper) == :ok and
+          verify_shipper_status(shipper) == :ok and
+          verify_not_empty(shipper) == :ok and
+          verify_not_expired(shipper) == :ok
+      end)
+  end
+
   defp verify_pallet_shippers(organization_id, shippers, exclude_shipment_id) do
     Enum.reduce_while(shippers, :ok, fn shipper, _acc ->
       result =
@@ -4549,18 +4600,25 @@ defmodule ThamaniDawa.Manufacturing do
   def list_dispatchable_units(organization_id, opts \\ []) do
     search = opts |> Keyword.get(:search, "") |> to_string() |> String.trim()
 
-    all_pallets =
+    shipped =
+      from i in ShipmentItem,
+        join: sh in Shipment,
+        on: sh.id == i.manufacturer_shipment_id,
+        join: ss in ShipperSscc,
+        on: ss.id == i.manufacturer_shipper_sscc_id,
+        where: sh.organization_id == ^organization_id and sh.status != "cancelled",
+        where: not is_nil(ss.manufacturer_pallet_id),
+        select: ss.manufacturer_pallet_id
+
+    pallets =
       Repo.all(
         from p in Pallet,
           where: p.organization_id == ^organization_id and p.status == "completed",
+          where: p.id not in subquery(shipped),
           order_by: [desc: p.inserted_at, desc: p.id],
           preload: [shipper_ssccs: [batches: :product]]
       )
-
-    pallets =
-      Enum.filter(all_pallets, fn pallet ->
-        shipment_unit_eligibility(organization_id, pallet) == :ok
-      end)
+      |> Enum.filter(&pallet_shippable?(organization_id, &1))
 
     shippers = list_available_ssccs(organization_id)
 

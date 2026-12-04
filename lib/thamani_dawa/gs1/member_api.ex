@@ -35,6 +35,7 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @callback post_create_pallet_sscc(map()) :: {:ok, String.t()} | {:error, term()}
   @callback post_sscc_contents(String.t()) :: {:ok, map()} | {:error, term()}
   @callback post_pallet_shippers(String.t()) :: {:ok, map()} | {:error, term()}
+  @callback post_list_pallet_ssccs(map()) :: {:ok, map()} | {:error, term()}
   @callback post_create_serials(map()) :: {:ok, map()} | {:error, term()}
   @callback post_list_products(map()) :: {:ok, [map()]} | {:error, term()}
   @callback post_get_company_prefixes(map()) :: {:ok, [String.t()]} | {:error, term()}
@@ -70,9 +71,59 @@ defmodule ThamaniDawa.GS1.MemberApi do
   the GS1 side, so GS1 Kenya records which shippers are on the pallet. Every
   SSCC must be a shipper GS1 issued to this member and not yet on a pallet.
   Not retried, like `create_sscc`.
+
+  When GS1 answers that the shippers are already on a pallet, the pallet
+  holding exactly those shippers is looked up and returned instead, so a
+  pallet GS1 minted on an earlier attempt that was never saved locally is
+  adopted rather than left stuck.
   """
   def create_pallet_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
-    dispatch(:post_create_pallet_sscc, [params], opts)
+    case dispatch(:post_create_pallet_sscc, [params], opts) do
+      {:error, {:invalid, message}} = error when is_binary(message) ->
+        if already_on_pallet?(message),
+          do: adopt_existing_pallet(params, opts, error),
+          else: error
+
+      result ->
+        result
+    end
+  end
+
+  @adopt_max_pages 10
+  @adopt_per_page 100
+
+  defp already_on_pallet?(message),
+    do: String.contains?(String.downcase(message), "already on a pallet")
+
+  defp adopt_existing_pallet(%{"ssccs" => [_ | _] = ssccs}, opts, error) do
+    wanted = MapSet.new(ssccs)
+
+    Enum.reduce_while(1..@adopt_max_pages, error, fn page, acc ->
+      case dispatch(
+             :post_list_pallet_ssccs,
+             [%{"page" => page, "per_page" => @adopt_per_page}],
+             opts
+           ) do
+        {:ok, %{"pallets" => pallets} = body} when is_list(pallets) ->
+          case Enum.find(pallets, &(MapSet.new(&1["shipper_ssccs"] || []) == wanted)) do
+            %{"sscc" => sscc} when is_binary(sscc) -> {:halt, {:ok, sscc}}
+            nil -> if last_page?(body, page), do: {:halt, acc}, else: {:cont, acc}
+          end
+
+        _other ->
+          {:halt, acc}
+      end
+    end)
+  end
+
+  defp adopt_existing_pallet(_params, _opts, error), do: error
+
+  defp last_page?(%{"total_pages" => total}, page) when is_integer(total), do: page >= total
+  defp last_page?(%{"pallets" => pallets}, _page), do: length(pallets) < @adopt_per_page
+
+  @doc "The member's pallet SSCCs, newest first, each with its shipper SSCCs."
+  def list_pallet_ssccs(params \\ %{}, opts \\ []) when is_map(params) and is_list(opts) do
+    dispatch(:post_list_pallet_ssccs, [params], opts)
   end
 
   @doc "The shipper SSCCs GS1 Kenya holds on pallet `sscc`. Only the pallet's owner can read it."
@@ -347,6 +398,12 @@ defmodule ThamaniDawa.GS1.MemberApi do
     params
     |> post("/create_pallet_sscc", opts)
     |> decode_create_response()
+  end
+
+  def post_list_pallet_ssccs(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/list_pallet_ssccs", opts)
+    |> decode_contents_response()
   end
 
   def post_sscc_contents(sscc, opts \\ []) when is_binary(sscc) and is_list(opts) do

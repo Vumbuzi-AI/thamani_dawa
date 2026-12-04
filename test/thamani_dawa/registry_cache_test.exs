@@ -49,6 +49,52 @@ defmodule ThamaniDawa.RegistryCacheTest do
              end)
   end
 
+  test "delete is complete before the next fetch" do
+    key = {:test, System.unique_integer()}
+
+    assert {:ok, :old} = RegistryCache.fetch(key, fn -> {:ok, :old} end)
+    assert :ok = RegistryCache.delete(key)
+    assert {:ok, :new} = RegistryCache.fetch(key, fn -> {:ok, :new} end)
+  end
+
+  test "serves the last success when a refresh fails inside the stale window" do
+    key = {:test, System.unique_integer()}
+    {:ok, agent} = Agent.start_link(fn -> 0 end)
+
+    fun = fn ->
+      count = Agent.get_and_update(agent, &{&1 + 1, &1 + 1})
+      if count == 1, do: {:ok, :old}, else: {:error, :timeout}
+    end
+
+    assert {:ok, :old} =
+             RegistryCache.fetch(key, fun, &RegistryCache.default_cacheable?/1, ttl_ms: -1)
+
+    assert {:ok, :old} =
+             RegistryCache.fetch(key, fun, &RegistryCache.default_cacheable?/1,
+               ttl_ms: -1,
+               stale_if_error_ms: 60_000
+             )
+
+    assert Agent.get(agent, & &1) == 2
+  end
+
+  test "an expired entry is a miss when no stale window is set" do
+    key = {:test, System.unique_integer()}
+
+    assert {:ok, :old} =
+             RegistryCache.fetch(key, fn -> {:ok, :old} end, &RegistryCache.default_cacheable?/1,
+               ttl_ms: -1
+             )
+
+    assert {:error, :timeout} =
+             RegistryCache.fetch(
+               key,
+               fn -> {:error, :timeout} end,
+               &RegistryCache.default_cacheable?/1,
+               ttl_ms: -1
+             )
+  end
+
   test "bypasses the cache entirely when disabled" do
     Application.put_env(:thamani_dawa, RegistryCache, enabled: false)
     key = {:test, System.unique_integer()}

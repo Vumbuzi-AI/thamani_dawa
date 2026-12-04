@@ -214,23 +214,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
-  def handle_event("show_contents", %{"id" => id}, socket) do
-    shipper =
-      Enum.find(socket.assigns.shippers, fn candidate ->
-        Integer.to_string(candidate.id) == id
-      end)
+  def handle_event("toggle_shipper", %{"id" => id}, socket) do
+    case Integer.parse(id) do
+      {shipper_id, ""} ->
+        if socket.assigns.open_shipper_id == shipper_id do
+          {:noreply, open_shipper(socket, nil)}
+        else
+          {:noreply, open_shipper(socket, shipper_id)}
+        end
 
-    {:noreply,
-     socket
-     |> assign(:contents_shipper, shipper)
-     |> assign(:contents_serials, shipper_print_serials(shipper))}
-  end
-
-  def handle_event("close_contents", _params, socket) do
-    {:noreply,
-     socket
-     |> assign(:contents_shipper, nil)
-     |> assign(:contents_serials, [])}
+      _ ->
+        {:noreply, socket}
+    end
   end
 
   def handle_event("open_label", %{"id" => id}, socket) do
@@ -272,6 +267,21 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     {:noreply, socket |> load_page_data() |> schedule_refresh()}
   end
 
+  defp open_shipper(socket, nil),
+    do: socket |> assign(:open_shipper_id, nil) |> assign(:open_serials, [])
+
+  defp open_shipper(socket, shipper_id) do
+    case Enum.find(socket.assigns.shippers, &(&1.id == shipper_id)) do
+      nil ->
+        open_shipper(socket, nil)
+
+      shipper ->
+        socket
+        |> assign(:open_shipper_id, shipper.id)
+        |> assign(:open_serials, shipper_print_serials(shipper))
+    end
+  end
+
   defp prepare_socket(socket, params, product, batch, local_batch?) do
     organization_id = socket.assigns.current_scope.organization_id
     site = current_site(socket)
@@ -285,8 +295,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:local_batch?, local_batch?)
     |> assign(:completed?, batch_completed?(batch))
     |> assign(:return_to, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/aggregations"))
-    |> assign(:contents_shipper, nil)
-    |> assign(:contents_serials, [])
+    |> assign(:open_shipper_id, nil)
+    |> assign(:open_serials, [])
     |> assign(:label_shipper, nil)
     |> assign(:print_serials_shipper, nil)
     |> assign(:print_serials, [])
@@ -320,11 +330,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:destination_field_id, @destination_field_id)
     |> load_page_data(organization_id)
   end
-
-  defp show_shippers_when_all_packed(%{assigns: %{unpacked_serials: []}} = socket),
-    do: assign(socket, :section, "shippers")
-
-  defp show_shippers_when_all_packed(socket), do: socket
 
   defp current_site(socket) do
     scope = socket.assigns.current_scope
@@ -483,7 +488,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   end
 
   defp load_serial_rows(organization_id, true, batch, _product),
-    do: {Manufacturing.list_serials(organization_id, batch.id), nil}
+    do:
+      {organization_id
+       |> Manufacturing.list_serials(batch.id)
+       |> Enum.reject(&(&1.status in ["damaged", "unused"])), nil}
 
   defp load_serial_rows(organization_id, false, batch, product) do
     case Manufacturing.fetch_batch_serials(organization_id, product.gtin, batch.batch_no) do
@@ -778,7 +786,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      |> assign(:new_shipper_id, shipper.id)
      |> put_flash(:info, "Shipper #{shipper.code} created from #{count} serial(s).")
      |> load_page_data()
-     |> show_shippers_when_all_packed()}
+     |> open_shipper(shipper.id)
+     |> assign(:section, "shippers")}
   end
 
   def handle_async(:create_shipper, {:ok, {:error, :forbidden}}, socket),
@@ -879,6 +888,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
        do: div(length(serials) + packs_per_shipper - 1, packs_per_shipper)
 
   defp expected_shipper_count(_serials, _packs_per_shipper), do: nil
+
+  defp next_shipper_size(%{packs_per_shipper: packs, unpacked_serials: unpacked})
+       when is_integer(packs) and packs > 0,
+       do: min(packs, length(unpacked))
+
+  defp next_shipper_size(_assigns), do: 0
 
   def render(assigns) do
     ~H"""
@@ -1086,24 +1101,39 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           <.td_card_header
             title="Unpacked serials"
             subtitle={
-              if @packs_per_shipper,
-                do:
-                  "Pick up to #{@packs_per_shipper} serials, or select the next #{@packs_per_shipper} in batch order.",
-                else: "Set units per shipper before selecting serials."
+              cond do
+                is_nil(@packs_per_shipper) ->
+                  "Set units per shipper before selecting serials."
+
+                next_shipper_size(assigns) < @packs_per_shipper ->
+                  "Last shipper: holds the remaining #{next_shipper_size(assigns)} of #{@packs_per_shipper} units."
+
+                true ->
+                  "Pick up to #{@packs_per_shipper} serials, or select the next #{@packs_per_shipper} in batch order."
+              end
             }
           >
             <:actions>
               <span aria-live="polite">
                 <.td_badge
                   tone="neutral"
-                  label={"#{MapSet.size(@selected_serials)} of #{@packs_per_shipper || 0} selected"}
+                  label={"#{MapSet.size(@selected_serials)} of #{next_shipper_size(assigns)} selected"}
                 />
               </span>
               <.td_button
                 id="select-next-unpacked"
                 variant="secondary"
                 label={
-                  if @packs_per_shipper, do: "Select next #{@packs_per_shipper}", else: "Set quantity"
+                  cond do
+                    is_nil(@packs_per_shipper) ->
+                      "Set quantity"
+
+                    next_shipper_size(assigns) < @packs_per_shipper ->
+                      "Select remaining #{next_shipper_size(assigns)}"
+
+                    true ->
+                      "Select next #{@packs_per_shipper}"
+                  end
                 }
                 phx-click="select_next_unpacked"
                 disabled={is_nil(@packs_per_shipper)}
@@ -1234,9 +1264,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   <th class="td-num"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody :for={shipper <- @shippers} id={"prepared-shipper-group-#{shipper.id}"}>
                 <tr
-                  :for={shipper <- @shippers}
                   id={"prepared-shipper-#{shipper.id}"}
                   class={shipper.id == @new_shipper_id && "is-new-shipper"}
                 >
@@ -1275,14 +1304,23 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                       {shipper.blocked_reason}
                     </p>
                   </td>
-                  <td class="td-row-actions">
-                    <.td_button
-                      id={"contents-shipper-#{shipper.id}"}
-                      glyph="list-bullets"
-                      label="View shipper serials"
-                      phx-click="show_contents"
-                      phx-value-id={shipper.id}
-                    />
+                  <td class="td-row-actions whitespace-nowrap">
+                    <span
+                      id={"shipper-view-wrap-#{shipper.id}"}
+                      class={["td-expand-toggle", @open_shipper_id == shipper.id && "is-open"]}
+                    >
+                      <.td_button
+                        id={"contents-shipper-#{shipper.id}"}
+                        variant="secondary"
+                        aria-controls={"shipper-detail-panel-#{shipper.id}"}
+                        aria-expanded={to_string(@open_shipper_id == shipper.id)}
+                        phx-click="toggle_shipper"
+                        phx-value-id={shipper.id}
+                      >
+                        <span class="td-expand-view">View</span>
+                        <span class="td-expand-hide">Hide</span>
+                      </.td_button>
+                    </span>
                     <.td_button
                       id={"print-shipper-#{shipper.id}"}
                       glyph="printer"
@@ -1291,6 +1329,87 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                       phx-value-id={shipper.id}
                       tip="Print the 100 × 150 mm shipper label with the GS1 DataMatrix for this SSCC."
                     />
+                  </td>
+                </tr>
+                <tr id={"shipper-detail-#{shipper.id}"} class="td-expand-row">
+                  <td colspan="4">
+                    <div
+                      id={"shipper-detail-panel-#{shipper.id}"}
+                      class={["td-expand", @open_shipper_id == shipper.id && "is-open"]}
+                    >
+                      <div>
+                        <div
+                          :if={@open_shipper_id == shipper.id}
+                          class="grid items-start gap-4 bg-td-wash p-4 min-[1101px]:grid-cols-[minmax(0,1fr)_420px]"
+                        >
+                          <div class="td-card">
+                            <.td_card_header
+                              title="Serials in this shipper"
+                              subtitle={"#{length(@open_serials)} serials · batch #{shipper.batch}"}
+                            >
+                              <:actions>
+                                <.td_button
+                                  id={"export-shipper-serials-#{shipper.id}"}
+                                  glyph="download-simple"
+                                  label="Export XLSX"
+                                  href={~p"/manufacturer/sscc/#{shipper.id}/export"}
+                                />
+                                <.td_button
+                                  id={"print-shipper-serials-#{shipper.id}"}
+                                  glyph="printer"
+                                  label="Print serial labels"
+                                  phx-hook="PrintAllLabels"
+                                  data-print-target=".printable-serial-label"
+                                  data-label-size="50mm 25mm"
+                                  data-print-mode="clone"
+                                  disabled={@open_serials == []}
+                                />
+                              </:actions>
+                            </.td_card_header>
+                            <div class="td-kv-grid is-pad is-3">
+                              <div class="td-kv">
+                                <span class="td-kv-label">Product</span>
+                                <span class="td-kv-value">{@product.name}</span>
+                              </div>
+                              <div class="td-kv">
+                                <span class="td-kv-label">GTIN</span>
+                                <span class="td-kv-value is-mono">{@product.gtin}</span>
+                              </div>
+                              <div class="td-kv">
+                                <span class="td-kv-label">Batch</span>
+                                <span class="td-kv-value is-mono">{shipper.batch}</span>
+                              </div>
+                            </div>
+                            <div
+                              id={"prepare-shipper-contents-list-#{shipper.id}"}
+                              class="flex flex-wrap gap-2 px-4 pb-4"
+                            >
+                              <span
+                                :for={serial <- @open_serials}
+                                id={"prepare-shipper-content-#{shipper.id}-#{dom_key(serial.serial)}"}
+                                class="td-mono rounded-md border border-td-hairline bg-td-surface px-2 py-1 text-xs"
+                              >
+                                {serial.serial}
+                              </span>
+                            </div>
+                            <div class="td-print-sheet" aria-hidden="true">
+                              <.shipper_serial_label
+                                :for={serial <- @open_serials}
+                                id={"shipper-serial-label-#{shipper.id}-#{dom_key(serial.serial)}"}
+                                class="printable-serial-label"
+                                product={@product}
+                                serial={serial}
+                              />
+                            </div>
+                          </div>
+                          <ThamaniDawaWeb.ManufacturerSsccLive.Label.sheet
+                            sscc={shipper}
+                            product_name={@product.name}
+                            id_prefix="shipper-preview"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -1387,73 +1506,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               form="registry-shipper-setup-form"
               variant="primary"
               label="Save and start packing"
-            />
-          </:footer>
-        </.td_modal>
-
-        <.td_modal
-          :if={@contents_shipper}
-          id="prepare-shipper-contents-modal"
-          show
-          title="Shipper serials"
-          subtitle={"SSCC #{@contents_shipper.code} · #{length(@contents_serials)} serials"}
-          on_cancel={JS.push("close_contents")}
-        >
-          <:body>
-            <div id="prepare-shipper-contents-details" class="td-kv-grid is-pad is-3">
-              <div class="td-kv">
-                <span class="td-kv-label">SSCC</span>
-                <span class="td-kv-value is-mono">{@contents_shipper.code}</span>
-              </div>
-              <div class="td-kv">
-                <span class="td-kv-label">Batch</span>
-                <span class="td-kv-value is-mono">{@contents_shipper.batch}</span>
-              </div>
-              <div class="td-kv">
-                <span class="td-kv-label">GTIN</span>
-                <span class="td-kv-value is-mono">{@product.gtin}</span>
-              </div>
-            </div>
-            <div class="mt-3">
-              <p class="td-note mb-2">Serials</p>
-              <div id="prepare-shipper-contents-list" class="flex flex-wrap gap-2">
-                <span
-                  :for={serial <- @contents_serials}
-                  id={"prepare-shipper-content-#{@contents_shipper.id}-#{dom_key(serial.serial)}"}
-                  class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
-                >
-                  {serial.serial}
-                </span>
-              </div>
-            </div>
-            <div id="prepare-shipper-serials-sheet" class="td-print-sheet" aria-hidden="true">
-              <.shipper_serial_label
-                :for={serial <- @contents_serials}
-                id={"shipper-serial-label-#{@contents_shipper.id}-#{dom_key(serial.serial)}"}
-                class="printable-serial-label"
-                product={@product}
-                serial={serial}
-              />
-            </div>
-          </:body>
-          <:footer>
-            <.td_button id="close-shipper-contents" label="Close" phx-click="close_contents" />
-            <.td_button
-              id={"export-shipper-serials-#{@contents_shipper.id}"}
-              glyph="download-simple"
-              label="Export serials XLSX"
-              href={~p"/manufacturer/sscc/#{@contents_shipper.id}/export"}
-            />
-            <.td_button
-              id="print-shipper-serials"
-              variant="primary"
-              glyph="printer"
-              label={"Print #{length(@contents_serials)} serial labels"}
-              phx-hook="PrintAllLabels"
-              data-print-target=".printable-serial-label"
-              data-label-size="50mm 25mm"
-              data-print-mode="clone"
-              disabled={@contents_serials == []}
             />
           </:footer>
         </.td_modal>

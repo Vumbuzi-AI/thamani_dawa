@@ -68,6 +68,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     conn = log_in_user(conn, user)
 
     {:ok, lv, html} = live(conn, ~p"/manufacturer/products")
+    await_gs1(lv)
 
     assert html =~ "Products"
     render_async(lv)
@@ -223,7 +224,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     conn = log_in_user(conn, user)
     {:ok, lv, _html} = live(conn, ~p"/manufacturer/products")
-    render_async(lv)
+    await_gs1(lv)
 
     assert has_element?(lv, "#product-#{product.id}-serial-count", "17")
 
@@ -263,6 +264,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_click()
 
     assert_patch(lv, ~p"/manufacturer/products?serials=with")
+    await_gs1(lv)
     refute has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#manufacturer-products-empty", "Nothing matches")
 
@@ -270,6 +272,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> element("#manufacturer-products-serials-any")
     |> render_click()
 
+    await_gs1(lv)
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
 
     lv |> element("#manufacturer-product-search") |> render_change(%{"search" => "zzzz"})
@@ -1372,6 +1375,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(view, "#manufacturer-serial-0002", "0002")
     refute has_element?(view, "#manufacturer-serial-0002", "(01)")
     assert has_element?(view, "#manufacturer-serial-0002", batch.batch_no)
+
+    view |> element("#manufacturer-serial-0002") |> render_click()
+    assert has_element?(view, "#serial-preview-modal", "Serial 0002")
+    view |> element("#close-serial-preview") |> render_click()
+    refute has_element?(view, "#serial-preview-modal")
 
     view |> form("#manufacturer-serial-search-form", search: "nope") |> render_change()
     assert has_element?(view, "#view-serials-empty")

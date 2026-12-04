@@ -227,6 +227,63 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     assert length(EpcisClientStub.submitted_documents()) == 1
   end
 
+  test "a 400 holds back only later events for the same goods", %{organization: organization} do
+    base = DateTime.utc_now() |> DateTime.truncate(:second)
+    sscc = "urn:epc:id:sscc:0616000.0000000001"
+
+    bad =
+      enqueue(organization, %{
+        occurred_at: base,
+        payload: %{"eventID" => "urn:uuid:#{Ecto.UUID.generate()}", "epcList" => [sscc]}
+      })
+
+    same_goods =
+      enqueue(organization, %{
+        event_type: "shipping",
+        occurred_at: DateTime.add(base, 10),
+        payload: %{"eventID" => "urn:uuid:#{Ecto.UUID.generate()}", "parentID" => sscc}
+      })
+
+    other_goods =
+      enqueue(organization, %{
+        occurred_at: DateTime.add(base, 20),
+        payload: %{
+          "eventID" => "urn:uuid:#{Ecto.UUID.generate()}",
+          "epcList" => ["urn:epc:id:sscc:0616000.0000000002"]
+        }
+      })
+
+    EpcisClientStub.expect([
+      {:ok, 400, %{"errorCode" => "MISSING_NEEDED_FIELDS"}},
+      {:ok, 202, %{"status" => "ACCEPTED"}}
+    ])
+
+    assert :ok = perform(organization)
+
+    assert Repo.reload!(bad).status == "rejected"
+    assert Repo.reload!(same_goods).status == "pending"
+    assert Repo.reload!(other_goods).status == "accepted"
+    assert [%{id: bad_id}] = Outbox.holding_failures(Repo.reload!(same_goods))
+    assert bad_id == bad.id
+  end
+
+  test "epcs/1 collects EPCs, parents and EPC classes from a payload" do
+    payload = %{
+      "parentID" => "urn:epc:id:sscc:1",
+      "childEPCs" => ["urn:epc:id:sgtin:2"],
+      "epcList" => ["urn:epc:id:sscc:3"],
+      "childQuantityList" => [%{"epcClass" => "urn:epc:class:lgtin:4", "quantity" => 5}]
+    }
+
+    assert Outbox.epcs(payload) ==
+             MapSet.new([
+               "urn:epc:id:sscc:1",
+               "urn:epc:id:sgtin:2",
+               "urn:epc:id:sscc:3",
+               "urn:epc:class:lgtin:4"
+             ])
+  end
+
   test "resubmitting a rejected event reuses its eventID and unblocks the queue", %{
     organization: organization
   } do
