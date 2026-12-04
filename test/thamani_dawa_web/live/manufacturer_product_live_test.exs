@@ -340,6 +340,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(lv, "#serial-generation-shipper-later.is-selected")
     refute has_element?(lv, "#serial-generation-shipper-now.is-selected")
     assert has_element?(lv, "#serial-generation-summary", "20 serials")
+    assert has_element?(lv, "#serial-generation-starting[role='status']")
     assert has_element?(lv, "#serial-wizard-submit", "Generate serials")
 
     lv
@@ -1149,7 +1150,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(prepare, "#prepare-shipment-parties", site.gln)
     assert has_element?(prepare, "#prepare-shipment-parties-to", "Destination not selected")
     assert has_element?(prepare, "#registry-shipper-setup-modal", "Set up shipper packing")
-    assert has_element?(prepare, "#gs1-create-sscc-warning", "no destination GLN")
+    assert has_element?(prepare, "#gs1-create-sscc-warning[role='alert']", "Add a destination")
+
+    assert has_element?(
+             prepare,
+             "#gs1-create-sscc-warning",
+             "Choose a destination GLN or enter a delivery address"
+           )
+
+    assert has_element?(prepare, "#edit-missing-destination", "Edit destination")
     refute has_element?(prepare, "#shipper-quantity-form")
     assert has_element?(prepare, "#prepare-shipper-quantity", "Not set")
     assert has_element?(prepare, "#prepare-batch-shippers-count", "0 created")
@@ -1158,6 +1167,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(prepare, "#prepare-shipper-labels")
     assert has_element?(prepare, "#prepare-shippers-empty")
     refute has_element?(prepare, "#print-all-shipper-labels")
+
+    prepare
+    |> element("#registry-shipper-setup-modal button[aria-label='Close']")
+    |> render_click()
+
+    refute has_element?(prepare, "#registry-shipper-setup-modal")
+    prepare |> element("#edit-missing-destination") |> render_click()
+    assert has_element?(prepare, "#registry-shipper-setup-modal")
 
     prepare
     |> element("#prepare-destination-gln-input")

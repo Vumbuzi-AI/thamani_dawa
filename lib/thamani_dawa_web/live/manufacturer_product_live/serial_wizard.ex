@@ -1173,6 +1173,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
           {summary_line(@form.params, @destination)}
         </p>
 
+        <div
+          id="serial-generation-starting"
+          class="hidden items-start gap-3 rounded-lg border border-td-hairline bg-td-accent-tint p-3 phx-submit-loading:flex"
+          role="status"
+          aria-live="polite"
+        >
+          <.icon
+            name="hero-arrow-path"
+            class="mt-0.5 size-4 shrink-0 text-thamani-forest motion-safe:animate-spin"
+          />
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-thamani-forest">Starting serial generation…</p>
+            <p class="mt-1 text-xs leading-5 text-thamani-pewter">
+              You can keep working after this starts. We’ll generate the batch in the background.
+            </p>
+          </div>
+        </div>
+
         <div class="td-header-actions">
           <.td_button
             id="serial-wizard-prev-labels"
@@ -1187,7 +1205,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
             type="submit"
             variant="primary"
             label="Generate serials"
-            phx-disable-with="Generating"
+            phx-disable-with="Starting generation…"
           />
         </div>
       </.form>

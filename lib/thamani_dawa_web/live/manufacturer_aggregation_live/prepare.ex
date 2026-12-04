@@ -22,7 +22,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     if batch.shipper_labels_requested do
       {:ok,
        socket
-       |> put_flash(:info, "This batch's shippers were created with its serials. Check packing instead.")
+       |> put_flash(
+         :info,
+         "This batch's shippers were created with its serials. Check packing instead."
+       )
        |> push_navigate(to: ~p"/manufacturer/batches/#{batch.id}/pack")}
     else
       mount_local_batch(params, batch, socket)
@@ -725,6 +728,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp valid_gln?(gln) when is_binary(gln), do: Regex.match?(~r/^\d{13}$/, gln)
   defp valid_gln?(_), do: false
 
+  defp destination_missing?(assigns) do
+    not valid_gln?(Map.get(assigns, :to_gln)) and not Destination.address?(assigns.batch)
+  end
+
   defp gln_issue(%{assigns: assigns}), do: gln_issue(assigns)
 
   defp gln_issue(assigns) do
@@ -732,7 +739,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       not valid_gln?(Map.get(assigns, :from_gln)) ->
         "This batch has no valid ship-from GLN. Add a GLN to the current manufacturing site."
 
-      not valid_gln?(Map.get(assigns, :to_gln)) and not Destination.address?(assigns.batch) ->
+      destination_missing?(assigns) ->
         "This batch has no destination GLN or address. Set it in shipper setup, then try again."
 
       true ->
@@ -907,9 +914,39 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         />
 
         <div
-          :if={@local_batch? and not @completed? and gln_issue(assigns)}
+          :if={@local_batch? and not @completed? and destination_missing?(assigns)}
           id="gs1-create-sscc-warning"
-          class="td-bnr is-danger"
+          class="mx-4 my-5 flex flex-col gap-5 rounded-xl border border-td-danger/25 bg-td-danger/5 p-5 sm:flex-row sm:items-center sm:justify-between"
+          role="alert"
+        >
+          <div class="flex min-w-0 items-start gap-4">
+            <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-td-danger/10 text-td-danger">
+              <.td_icon name="warning-circle" class="size-5" />
+            </span>
+            <div class="space-y-1.5">
+              <h2 class="text-sm font-semibold text-td-ink">Add a destination to continue</h2>
+              <p class="max-w-2xl text-sm leading-6 text-td-ink-2">
+                Choose a destination GLN or enter a delivery address before creating shippers for this batch.
+              </p>
+            </div>
+          </div>
+          <button
+            id="edit-missing-destination"
+            type="button"
+            class="td-btn is-secondary w-full shrink-0 sm:w-auto"
+            phx-click="open_registry_setup"
+          >
+            <.td_icon name="pencil-simple" class="size-4" /> Edit destination
+          </button>
+        </div>
+
+        <div
+          :if={
+            @local_batch? and not @completed? and not is_nil(gln_issue(assigns)) and
+              not destination_missing?(assigns)
+          }
+          id="gs1-create-sscc-warning"
+          class="td-bnr is-danger mx-4 my-5"
         >
           <.td_icon name="warning-circle" class="size-4" />
           <p>{gln_issue(assigns)}</p>
@@ -1016,14 +1053,20 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         <div
           :if={@creating_shipper}
           id="creating-shipper-status"
-          class="td-bnr is-info"
+          class="mx-4 my-5 flex items-start gap-4 rounded-xl border border-td-info/25 bg-td-info/5 p-5 shadow-sm"
           role="status"
           aria-live="polite"
+          aria-busy="true"
         >
-          <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
-          <p>
-            Creating a shipper from {@creating_shipper} serial(s) and requesting its SSCC from GS1…
-          </p>
+          <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-td-info/10 text-td-info">
+            <.icon name="hero-arrow-path" class="size-5 motion-safe:animate-spin" />
+          </span>
+          <div class="min-w-0 space-y-1.5">
+            <h2 class="text-sm font-semibold text-td-ink">Creating your shipper</h2>
+            <p class="max-w-2xl text-sm leading-6 text-td-ink-2">
+              Packing {@creating_shipper} serial(s) and requesting an SSCC from GS1. This may take a moment.
+            </p>
+          </div>
         </div>
 
         <div
