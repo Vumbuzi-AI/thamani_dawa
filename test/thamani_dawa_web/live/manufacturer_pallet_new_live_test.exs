@@ -194,6 +194,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
     draft_path = latest_draft_path()
+
     view
     |> form("#pallet-destination-search-form", %{"q" => wanted_gln})
     |> render_change()
@@ -381,7 +382,12 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     organization: organization
   } do
     local = shipper!(organization.id, "SHIP-LOCAL", to_gln: Gln.generate!())
-    elsewhere = shipper!(organization.id, "SHIP-ELSEWHERE", from_gln: Gln.generate!(), to_gln: Gln.generate!())
+
+    elsewhere =
+      shipper!(organization.id, "SHIP-ELSEWHERE",
+        from_gln: Gln.generate!(),
+        to_gln: Gln.generate!()
+      )
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
 
@@ -444,7 +450,9 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     conn: conn,
     organization: organization
   } do
-    shippers = for index <- 1..10, do: shipper!(organization.id, "SHIP-PAGE-#{index}", to_gln: Gln.generate!())
+    shippers =
+      for index <- 1..10,
+          do: shipper!(organization.id, "SHIP-PAGE-#{index}", to_gln: Gln.generate!())
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
 

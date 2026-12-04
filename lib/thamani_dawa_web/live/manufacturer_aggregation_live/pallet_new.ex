@@ -967,7 +967,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
             {if @destination,
               do:
                 "Select shippers going to the same place and create a pallet. Each pallet gets its own SSCC and label.",
-              else: "Search a destination to see its loose shippers, then select the ones to palletize."}
+              else:
+                "Search a destination to see its loose shippers, then select the ones to palletize."}
           </p>
         </div>
       </div>
@@ -1053,6 +1054,23 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                 autofocus
               />
             </form>
+          </div>
+
+          <div :if={@feedback} id="pallet-selection-feedback" class="px-4 pb-3" role="status">
+            <p
+              :if={@feedback.status == :ok}
+              id="pallet-selection-success"
+              class="td-ban is-success"
+            >
+              <span><span class="td-mono">{@feedback.code}</span> · {@feedback.message}</span>
+            </p>
+            <p
+              :if={@feedback.status == :error}
+              id={"pallet-rejection-#{dom_id(@feedback.code)}"}
+              class="td-ban is-danger"
+            >
+              <span><span class="td-mono">{@feedback.code}</span> · {@feedback.message}</span>
+            </p>
           </div>
 
           <%= if !@destination do %>
@@ -1435,37 +1453,37 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                         id={"pallet-detail-panel-#{pallet.id}"}
                         class={["td-expand", @open_pallet == pallet.id && "is-open"]}
                       >
-                      <div>
-                      <div class="grid items-start gap-4 bg-td-wash p-4 min-[1101px]:grid-cols-[minmax(0,1fr)_420px]">
-                        <div class="td-card">
-                          <.td_card_header
-                            title="Shippers on this pallet"
-                            subtitle={"#{length(pallet.shipper_ssccs)} · #{pallet_units(pallet)} units"}
-                          />
-                          <div class="td-table">
-                            <table>
-                              <thead>
-                                <tr>
-                                  <th>Shipper SSCC</th>
-                                  <th>Product</th>
-                                  <th>Batch</th>
-                                  <th class="td-num">Units</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                <tr :for={shipper <- pallet.shipper_ssccs}>
-                                  <td><.sscc code={shipper.code} /></td>
-                                  <td>{shipper_product(shipper)}</td>
-                                  <td class="td-mono">{shipper.batch || "—"}</td>
-                                  <td class="td-num">{shipper.count_of_trade_items || 0}</td>
-                                </tr>
-                              </tbody>
-                            </table>
+                        <div>
+                          <div class="grid items-start gap-4 bg-td-wash p-4 min-[1101px]:grid-cols-[minmax(0,1fr)_420px]">
+                            <div class="td-card">
+                              <.td_card_header
+                                title="Shippers on this pallet"
+                                subtitle={"#{length(pallet.shipper_ssccs)} · #{pallet_units(pallet)} units"}
+                              />
+                              <div class="td-table">
+                                <table>
+                                  <thead>
+                                    <tr>
+                                      <th>Shipper SSCC</th>
+                                      <th>Product</th>
+                                      <th>Batch</th>
+                                      <th class="td-num">Units</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    <tr :for={shipper <- pallet.shipper_ssccs}>
+                                      <td><.sscc code={shipper.code} /></td>
+                                      <td>{shipper_product(shipper)}</td>
+                                      <td class="td-mono">{shipper.batch || "—"}</td>
+                                      <td class="td-num">{shipper.count_of_trade_items || 0}</td>
+                                    </tr>
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                            <PalletLabel.sheet pallet={pallet} id_prefix="pallet-preview" />
                           </div>
                         </div>
-                        <PalletLabel.sheet pallet={pallet} id_prefix="pallet-preview" />
-                      </div>
-                      </div>
                       </div>
                     </td>
                   </tr>
