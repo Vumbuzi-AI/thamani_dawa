@@ -26,6 +26,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
      socket
      |> assign(:page_title, "Mobile users")
      |> assign(:sites, sites)
+     |> assign(:resend_user, nil)
      |> assign(:deactivate_user, nil)
      |> load_users()}
   end
@@ -103,9 +104,25 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
      |> put_flash(:info, "Mobile users refreshed.")}
   end
 
-  def handle_event("resend_pin", %{"id" => id}, socket) do
+  def handle_event("ask_resend", %{"id" => id}, socket) do
+    mobile_user = Distributor.get_mobile_user!(socket.assigns.current_scope.organization_id, id)
+    {:noreply, assign(socket, :resend_user, mobile_user)}
+  end
+
+  def handle_event("cancel_resend", _params, socket) do
+    {:noreply, assign(socket, :resend_user, nil)}
+  end
+
+  def handle_event("confirm_resend", _params, %{assigns: %{resend_user: nil}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event("confirm_resend", _params, socket) do
     scope = socket.assigns.current_scope
-    mobile_user = Distributor.get_mobile_user!(scope.organization_id, id)
+
+    mobile_user =
+      Distributor.get_mobile_user!(scope.organization_id, socket.assigns.resend_user.id)
+
+    socket = assign(socket, :resend_user, nil)
 
     case Distributor.resend_mobile_user_pin(scope, mobile_user) do
       {:ok, mobile_user} ->
@@ -240,8 +257,9 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
               />
               <.td_button
                 variant="secondary"
+                id={"resend-pin-#{mobile_user.id}"}
                 label="Resend PIN"
-                phx-click="resend_pin"
+                phx-click="ask_resend"
                 phx-value-id={mobile_user.id}
               />
               <.td_button
@@ -321,6 +339,16 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
         </.form>
       </.td_overlay_form>
 
+      <.td_confirm
+        :if={@resend_user}
+        id="resend-manufacturer-mobile-user-pin"
+        title={"Send #{@resend_user.name} a new PIN?"}
+        body={"A new PIN will be emailed to #{@resend_user.email}. Their current PIN will stop working and they will be signed out of the app."}
+        confirm="Send new PIN"
+        confirm_id="confirm-resend-manufacturer-mobile-user-pin"
+        confirm_click="confirm_resend"
+        on_cancel={JS.push("cancel_resend")}
+      />
       <.td_confirm
         :if={@deactivate_user}
         id="deactivate-manufacturer-mobile-user"

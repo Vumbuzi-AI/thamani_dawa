@@ -1097,7 +1097,6 @@ defmodule ThamaniDawaWeb.Layouts do
   end
 
   defp nav_capability("/org/team"), do: :org_team_view
-  defp nav_capability("/org/mobile-users"), do: :org_team_manage
   defp nav_capability("/org/sites"), do: :org_settings
   defp nav_capability("/org/epcis"), do: :integrations_view
   defp nav_capability("/org/settings"), do: :integrations_manage
@@ -1132,8 +1131,7 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Products", "hero-cube", ~p"/org/products"},
          {"Suppliers", "hero-truck", ~p"/org/suppliers"},
          {"Team", "hero-user-group", ~p"/org/team"},
-         {"Roles", "hero-shield-check", ~p"/org/roles"},
-         {"Mobile users", "hero-device-phone-mobile", ~p"/org/mobile-users"}
+         {"Roles", "hero-shield-check", ~p"/org/roles"}
        ]},
       {"Account",
        [

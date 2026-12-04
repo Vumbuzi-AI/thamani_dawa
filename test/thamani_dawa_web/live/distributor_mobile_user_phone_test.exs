@@ -16,6 +16,46 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
     %{conn: conn, distributor: distributor}
   end
 
+  test "resend PIN requires an in-app confirmation and cancellation changes nothing", %{
+    conn: conn,
+    distributor: distributor
+  } do
+    mobile_user =
+      mobile_user_fixture(distributor.organization_id, %{
+        "capabilities" =>
+          ThamaniDawa.Authorization.Catalog.default_mobile_capabilities(:distributor)
+      })
+
+    original_hash = mobile_user.pin_hash
+    {:ok, view, _} = live(conn, ~p"/distributor/mobile-users")
+    refute has_element?(view, "[data-confirm]")
+    render_click(view, "confirm_resend")
+
+    assert Distributor.get_mobile_user!(mobile_user.organization_id, mobile_user.id).pin_hash ==
+             original_hash
+
+    view |> element("#resend-pin-#{mobile_user.id}") |> render_click()
+    assert has_element?(view, "#resend-distributor-mobile-user-pin", mobile_user.email)
+    assert has_element?(view, "#resend-distributor-mobile-user-pin", "signed out")
+
+    assert Distributor.get_mobile_user!(mobile_user.organization_id, mobile_user.id).pin_hash ==
+             original_hash
+
+    view |> element("#resend-distributor-mobile-user-pin button", "Cancel") |> render_click()
+    refute has_element?(view, "#resend-distributor-mobile-user-pin")
+
+    assert Distributor.get_mobile_user!(mobile_user.organization_id, mobile_user.id).pin_hash ==
+             original_hash
+
+    view |> element("#resend-pin-#{mobile_user.id}") |> render_click()
+    view |> element("#confirm-resend-distributor-mobile-user-pin") |> render_click()
+    refute has_element?(view, "#resend-distributor-mobile-user-pin")
+    assert render(view) =~ "A new PIN was emailed"
+
+    refute Distributor.get_mobile_user!(mobile_user.organization_id, mobile_user.id).pin_hash ==
+             original_hash
+  end
+
   test "create form shows an inline phone error and does not create an invalid user", %{
     conn: conn,
     distributor: distributor
@@ -47,7 +87,12 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
   test "refresh reloads the mobile users table", %{conn: conn, distributor: distributor} do
     {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users")
 
-    mobile_user = mobile_user_fixture(distributor.organization_id)
+    mobile_user =
+      mobile_user_fixture(distributor.organization_id, %{
+        "capabilities" =>
+          ThamaniDawa.Authorization.Catalog.default_mobile_capabilities(:distributor)
+      })
+
     refute has_element?(view, "#mobile-user-actions-#{mobile_user.id}")
 
     html = view |> element("#refresh-distributor-mobile-users") |> render_click()
@@ -57,8 +102,19 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
   end
 
   test "search narrows the table to matching users", %{conn: conn, distributor: distributor} do
-    searchable = mobile_user_fixture(distributor.organization_id, %{"name" => "Searchable Sam"})
-    other = mobile_user_fixture(distributor.organization_id, %{"name" => "Other Olive"})
+    searchable =
+      mobile_user_fixture(distributor.organization_id, %{
+        "name" => "Searchable Sam",
+        "capabilities" =>
+          ThamaniDawa.Authorization.Catalog.default_mobile_capabilities(:distributor)
+      })
+
+    other =
+      mobile_user_fixture(distributor.organization_id, %{
+        "name" => "Other Olive",
+        "capabilities" =>
+          ThamaniDawa.Authorization.Catalog.default_mobile_capabilities(:distributor)
+      })
 
     {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users")
 
@@ -93,7 +149,12 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
   end
 
   test "edit form rejects an invalid phone", %{conn: conn, distributor: distributor} do
-    mobile_user = mobile_user_fixture(distributor.organization_id)
+    mobile_user =
+      mobile_user_fixture(distributor.organization_id, %{
+        "capabilities" =>
+          ThamaniDawa.Authorization.Catalog.default_mobile_capabilities(:distributor)
+      })
+
     {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users/#{mobile_user.id}/edit")
 
     html =

@@ -13,7 +13,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
     {:ok,
      socket
      |> assign(:batch, batch)
-     |> assign(:serials_expanded, false)
+     |> assign(:section, "details")
      |> assign(:split_open, false)
      |> assign(:split_step, :size)
      |> assign(:split_size, 1)
@@ -23,9 +23,15 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
      |> load_trail(batch)}
   end
 
-  def handle_event("toggle_batch_serials", _params, socket) do
-    {:noreply, assign(socket, :serials_expanded, not socket.assigns.serials_expanded)}
+  def handle_params(params, _url, socket) do
+    section =
+      if params["section"] in ~w(details serials trail), do: params["section"], else: "details"
+
+    {:noreply, assign(socket, :section, section)}
   end
+
+  defp section_path(batch, section),
+    do: ~p"/distributor/batches/#{batch.id}?#{[section: section]}"
 
   def handle_event("open_split", _params, socket) do
     remaining = socket.assigns.batch.remaining_quantity
@@ -318,8 +324,10 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
         </span>
         <span :if={!@last?} class="mt-1 w-px flex-1 bg-thamani-stone"></span>
       </div>
+
       <div class={["min-w-0 pt-1", !@last? && "pb-5"]}>
         <p class="text-sm font-medium text-thamani-forest">{@title}</p>
+
         <div class="mt-1 text-sm text-thamani-pewter">
           {render_slot(@inner_block)}
         </div>
@@ -349,52 +357,92 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
           >
             <.icon name="hero-square-2-stack" class="size-4" /> Break bulk
           </.button>
+
           <.button variant="ghost" navigate={~p"/distributor/inventory"}>
             <.icon name="hero-arrow-left" class="size-4" /> All batches
           </.button>
         </:actions>
+
         <:body>
-          <section
-            :if={@batch.logistic_unit && length(@case_lines) > 1}
-            id="case-contents"
-            class="mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6"
+          <nav
+            id="distributor-batch-sections"
+            class="td-tabs overflow-x-auto"
+            aria-label="Batch sections"
           >
-            <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 class="text-sm font-semibold text-thamani-forest">Case contents</h2>
-              <p class="font-mono text-xs text-thamani-subtle">SSCC {@batch.logistic_unit.sscc}</p>
-            </div>
-            <p class="mt-1 text-sm text-thamani-subtle">
-              This case holds {count_phrase(length(@case_lines), "product")}.
-              <.link
-                navigate={~p"/distributor/cases/#{@batch.logistic_unit_id}"}
-                class="font-semibold text-thamani-forest hover:underline"
-              >
-                Break the whole case
-              </.link>
-              to split every line into mini-SSCCs at once and retire its SSCC.
-            </p>
-            <ul class="mt-4 divide-y divide-thamani-stone">
-              <li
-                :for={line <- @case_lines}
-                class="flex items-center justify-between gap-3 py-2.5 text-sm"
-              >
-                <span class={[line.id == @batch.id && "font-semibold text-thamani-forest"]}>
-                  {product_name(line.product)}
-                  <span class="text-thamani-subtle">· {line.batch_no}</span>
-                </span>
+            <.td_tab
+              :for={
+                {section, label} <- [
+                  {"details", "Batch details"},
+                  {"serials", "Serials"},
+                  {"trail", "Trail"}
+                ]
+              }
+              id={"distributor-batch-tab-#{section}"}
+              label={label}
+              count={if section == "serials", do: length(@batch.serials), else: 0}
+              active={@section == section}
+              aria-current={@section == section && "page"}
+              aria-controls={
+                if section == "details",
+                  do: "distributor-batch-details-panel distributor-batch-summary",
+                  else: "distributor-batch-#{section}-panel"
+              }
+              patch={section_path(@batch, section)}
+            />
+          </nav>
+
+          <div
+            id="distributor-batch-details-panel"
+            hidden={@section != "details"}
+            class={[@section != "details" && "hidden"]}
+          >
+            <section
+              :if={@batch.logistic_unit && length(@case_lines) > 1}
+              id="case-contents"
+              class="mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6"
+            >
+              <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 class="text-sm font-semibold text-thamani-forest">Case contents</h2>
+
+                <p class="font-mono text-xs text-thamani-subtle">SSCC {@batch.logistic_unit.sscc}</p>
+              </div>
+
+              <p class="mt-1 text-sm text-thamani-subtle">
+                This case holds {count_phrase(length(@case_lines), "product")}.
                 <.link
-                  :if={line.id != @batch.id}
-                  navigate={~p"/distributor/batches/#{line.id}"}
-                  class="shrink-0 font-semibold text-thamani-forest hover:underline"
+                  navigate={~p"/distributor/cases/#{@batch.logistic_unit_id}"}
+                  class="font-semibold text-thamani-forest hover:underline"
                 >
-                  Open
+                  Break the whole case
                 </.link>
-                <span :if={line.id == @batch.id} class="shrink-0 text-xs text-thamani-subtle">
-                  Viewing
-                </span>
-              </li>
-            </ul>
-          </section>
+                to split every line into mini-SSCCs at once and retire its SSCC.
+              </p>
+
+              <ul class="mt-4 divide-y divide-thamani-stone">
+                <li
+                  :for={line <- @case_lines}
+                  class="flex items-center justify-between gap-3 py-2.5 text-sm"
+                >
+                  <span class={[line.id == @batch.id && "font-semibold text-thamani-forest"]}>
+                    {product_name(line.product)}
+                    <span class="text-thamani-subtle">· {line.batch_no}</span>
+                  </span>
+
+                  <.link
+                    :if={line.id != @batch.id}
+                    navigate={~p"/distributor/batches/#{line.id}"}
+                    class="shrink-0 font-semibold text-thamani-forest hover:underline"
+                  >
+                    Open
+                  </.link>
+
+                  <span :if={line.id == @batch.id} class="shrink-0 text-xs text-thamani-subtle">
+                    Viewing
+                  </span>
+                </li>
+              </ul>
+            </section>
+          </div>
 
           <section
             :if={@minted_mini_ssccs != []}
@@ -402,9 +450,11 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
             class="mt-5 rounded-2xl border border-thamani-forest/20 bg-thamani-canvas p-5 sm:p-6"
           >
             <h2 class="text-sm font-semibold text-thamani-forest">New mini-SSCCs</h2>
+
             <p class="mt-1 text-sm text-thamani-subtle">
               Print each code on the physical carton. These units are in storage and can be shipped or split again.
             </p>
+
             <ul class="mt-4 grid gap-3 sm:grid-cols-2">
               <li
                 :for={child <- @minted_mini_ssccs}
@@ -413,9 +463,11 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                 <p class="font-mono text-sm font-semibold tracking-wide text-thamani-ink">
                   {child.sscc}
                 </p>
+
                 <p class="mt-1 text-sm text-thamani-subtle">
                   {child.batch_no} · {Products.format_unit_count(child.quantity)}
                 </p>
+
                 <.link
                   navigate={~p"/distributor/batches/#{child.id}"}
                   class="mt-3 inline-flex text-sm font-semibold text-thamani-forest hover:underline"
@@ -454,14 +506,15 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                       )}
                     </span>
                   </div>
+
                   <div class="td-split-source-total">
-                    <strong>{@batch.remaining_quantity}</strong>
-                    <span>units</span>
+                    <strong>{@batch.remaining_quantity}</strong> <span>units</span>
                   </div>
                 </div>
 
                 <div>
                   <p class="td-field-label">Units per carton</p>
+
                   <div class="td-split-size-row">
                     <div :if={split_presets(@batch.remaining_quantity) != []} class="td-segmented">
                       <button
@@ -475,6 +528,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                         {preset}
                       </button>
                     </div>
+
                     <div class="td-split-stepper">
                       <button
                         type="button"
@@ -485,6 +539,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                       >
                         <.td_icon name="minus" />
                       </button>
+
                       <form
                         id="split-size-form"
                         phx-change="set_split_size"
@@ -502,6 +557,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                           phx-debounce="250"
                         />
                       </form>
+
                       <button
                         type="button"
                         id="split-size-up"
@@ -517,6 +573,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
 
                 <div class="td-split-preview" id="split-preview">
                   <p class="td-split-preview-head">{plan_summary(plan)}</p>
+
                   <div class="td-split-cartons">
                     <div
                       :for={{quantity, index} <- Enum.with_index(plan, 1)}
@@ -547,23 +604,30 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                 <dl class="td-kv-list">
                   <div>
                     <dt>From</dt>
+
                     <dd>{split_source_title(@batch)} · {@batch.remaining_quantity} units</dd>
                   </div>
+
                   <div>
                     <dt>Into</dt>
+
                     <dd>{plan_summary(plan)}</dd>
                   </div>
+
                   <div>
                     <dt>New SSCC labels</dt>
+
                     <dd>{length(plan)}</dd>
                   </div>
                 </dl>
+
                 <div class="td-ban is-warning" id="split-warning">
                   <.td_icon name="warning" />
                   <span :if={source_sscc(@batch)}>
                     The case SSCC <span class="td-mono">{source_sscc(@batch)}</span>
                     stops being valid. Remove or cover its label.
                   </span>
+
                   <span :if={!source_sscc(@batch)}>
                     Batch {@batch.batch_no} will only ship as these cartons from now on.
                   </span>
@@ -580,6 +644,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                     <span>{Products.format_unit_count(carton.quantity)}</span>
                   </li>
                 </ul>
+
                 <div id="split-labels" class="td-split-labels" aria-hidden="true">
                   <div
                     :for={carton <- @split_cartons}
@@ -593,8 +658,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                       data-gs1-text={"(00)#{carton.sscc}"}
                     ></canvas>
                     <div>
-                      <strong>{product_name(@batch.product)}</strong>
-                      <span>SSCC {carton.sscc}</span>
+                      <strong>{product_name(@batch.product)}</strong> <span>SSCC {carton.sscc}</span>
                       <span>GTIN {@batch.gtin} · Batch {carton.batch_no}</span>
                       <span>Exp {date_or_dash(@batch.expiry_date)} · {carton.quantity} units</span>
                     </div>
@@ -602,6 +666,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                 </div>
               </div>
             </:body>
+
             <:footer>
               <%= case @split_step do %>
                 <% :size -> %>
@@ -643,62 +708,86 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
             </:footer>
           </.td_modal>
 
-          <section class="mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6">
+          <section
+            id="distributor-batch-summary"
+            hidden={@section != "details"}
+            class={[
+              "mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6",
+              @section != "details" && "hidden"
+            ]}
+          >
             <dl class="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">GTIN</dt>
+
                 <dd class="mt-1 text-sm text-thamani-ink">{@batch.gtin}</dd>
               </div>
+
               <div :if={@batch.sscc}>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">SSCC</dt>
+
                 <dd id="batch-sscc" class="mt-1 text-sm text-thamani-ink">{@batch.sscc}</dd>
               </div>
+
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Manufacturer
                 </dt>
+
                 <dd class="mt-1 text-sm text-thamani-ink">
                   {@batch.manufacturer || @batch.product.manufacturer || "—"}
                 </dd>
               </div>
+
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Manufactured
                 </dt>
+
                 <dd class="mt-1 text-sm text-thamani-ink">{date_or_dash(@batch.manufacture_date)}</dd>
               </div>
+
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Expiry
                 </dt>
+
                 <dd class="mt-1 text-sm text-thamani-ink">{date_or_dash(@batch.expiry_date)}</dd>
               </div>
+
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Warehouse
                 </dt>
+
                 <dd class="mt-1 text-sm text-thamani-ink">{@batch.site.name}</dd>
               </div>
+
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Received
                 </dt>
+
                 <dd class="mt-1 text-sm text-thamani-ink">
                   {Products.format_unit_count(@batch.quantity)}
                 </dd>
               </div>
+
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   On hand
                 </dt>
+
                 <dd id="batch-on-hand" class="mt-1 text-sm text-thamani-ink">
                   {Products.format_unit_count(@batch.remaining_quantity)}
                 </dd>
               </div>
+
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Goods receipt
                 </dt>
+
                 <dd class="mt-1 text-sm text-thamani-ink">
                   <.link
                     :if={@batch.goods_receipt}
@@ -710,107 +799,131 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                   <span :if={is_nil(@batch.goods_receipt)}>Legacy receipt</span>
                 </dd>
               </div>
+
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Serials
                 </dt>
+
                 <dd class="mt-1 text-sm text-thamani-ink">
-                  <button
-                    type="button"
-                    phx-click={@batch.serials != [] && "toggle_batch_serials"}
-                    disabled={@batch.serials == []}
-                    class="flex items-center gap-1 text-sm font-semibold text-thamani-forest disabled:cursor-default"
-                    aria-expanded={to_string(@serials_expanded)}
-                  >
+                  <.link patch={section_path(@batch, "serials")} class="td-table-link">
                     {if @batch.serials == [], do: "Not serialised", else: length(@batch.serials)}
-                    <.icon
-                      :if={@batch.serials != []}
-                      name="hero-chevron-down"
-                      class={[
-                        "size-3.5 transition-transform duration-200",
-                        @serials_expanded && "rotate-180"
-                      ]}
-                    />
-                  </button>
+                  </.link>
                 </dd>
               </div>
             </dl>
-
-            <div
-              :if={@batch.serials != [] and @serials_expanded}
-              class="mt-5 grid gap-1.5 border-t border-thamani-stone pt-4 sm:grid-cols-3 lg:grid-cols-4"
-            >
-              <span
-                :for={serial <- @batch.serials}
-                class="truncate rounded border border-thamani-stone bg-td-surface px-2 py-1 font-mono text-xs font-medium text-thamani-forest"
-                title={serial}
-              >
-                {serial}
-              </span>
-            </div>
           </section>
 
           <section
-            id="batch-trail"
-            class="mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6"
+            id="distributor-batch-serials-panel"
+            hidden={@section != "serials"}
+            class={["td-card", @section != "serials" && "hidden"]}
+            aria-label="Serials"
           >
-            <h2 class="text-base font-medium tracking-tight text-thamani-forest">Trail</h2>
-            <ol class="mt-4">
-              <.trail_step icon="hero-arrow-down-tray" title="Received">
-                <%= if receipt = @batch.goods_receipt do %>
-                  <p class="font-medium text-thamani-evergreen">
-                    {receipt.origin_company || "Unknown origin"}
-                  </p>
-                  <p :if={receipt.origin_gln} class="mt-0.5 tracking-tight tabular-nums">
-                    GLN {receipt.origin_gln}
-                  </p>
-                  <p class="mt-0.5">{ThamaniDawaWeb.TimeFormat.date(receipt.received_at)}</p>
-                  <.link
-                    navigate={~p"/distributor/receiving/#{receipt.id}"}
-                    class="mt-1 inline-flex font-medium text-thamani-forest hover:underline"
-                  >
-                    {receipt.number}
-                  </.link>
-                <% else %>
-                  No goods receipt on record for this batch.
-                <% end %>
-              </.trail_step>
-              <.trail_step icon="hero-truck" title="Shipped">
-                <p :if={@trail_shipments == []}>This batch hasn't been shipped onward.</p>
-                <ul :if={@trail_shipments != []} class="space-y-3">
-                  <li :for={%{shipment: shipment, unit_count: unit_count} <- @trail_shipments}>
-                    <.link
-                      navigate={~p"/distributor/shipments/#{shipment.id}"}
-                      class="font-medium text-thamani-forest hover:underline"
-                    >
-                      {shipment.destination_company || "Unknown destination"}
-                    </.link>
-                    <p class="mt-0.5">
-                      {count_phrase(unit_count, "unit")} · {Phoenix.Naming.humanize(shipment.status)}
-                    </p>
-                    <p :if={shipment.destination_gln} class="mt-0.5 tracking-tight tabular-nums">
-                      GLN {shipment.destination_gln}
-                    </p>
-                  </li>
-                </ul>
-              </.trail_step>
-              <.trail_step icon="hero-clock" title="Status" last?={true}>
-                <p :if={@trail_events == []}>No status changes recorded yet.</p>
-                <ul :if={@trail_events != []} class="space-y-3">
-                  <li :for={event <- @trail_events}>
-                    <p class="font-medium text-thamani-evergreen">
-                      {humanize_step(event.payload["bizStep"])}
-                    </p>
-                    <p class="mt-0.5">
-                      {humanize_step(event.payload["disposition"])} · {ThamaniDawaWeb.TimeFormat.date(
-                        event.occurred_at
-                      )}
-                    </p>
-                  </li>
-                </ul>
-              </.trail_step>
-            </ol>
+            <.td_card_header
+              title="Serials"
+              subtitle={"#{length(@batch.serials)} serials recorded for this batch"}
+            />
+            <.td_empty
+              :if={@batch.serials == []}
+              title="No serials recorded"
+              hint="This batch has no serial numbers recorded in its receiving record."
+            />
+            <div :if={@section == "serials" and @batch.serials != []} class="td-table">
+              <table id="distributor-batch-serials-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Serial</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  <tr :for={serial <- @batch.serials}>
+                    <td class="font-mono break-all">{serial}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </section>
+
+          <div
+            id="distributor-batch-trail-panel"
+            hidden={@section != "trail"}
+            class={[@section != "trail" && "hidden"]}
+          >
+            <section
+              id="batch-trail"
+              class="mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6"
+            >
+              <h2 class="text-base font-medium tracking-tight text-thamani-forest">Trail</h2>
+
+              <ol class="mt-4">
+                <.trail_step icon="hero-arrow-down-tray" title="Received">
+                  <%= if receipt = @batch.goods_receipt do %>
+                    <p class="font-medium text-thamani-evergreen">
+                      {receipt.origin_company || "Unknown origin"}
+                    </p>
+
+                    <p :if={receipt.origin_gln} class="mt-0.5 tracking-tight tabular-nums">
+                      GLN {receipt.origin_gln}
+                    </p>
+
+                    <p class="mt-0.5">{ThamaniDawaWeb.TimeFormat.date(receipt.received_at)}</p>
+
+                    <.link
+                      navigate={~p"/distributor/receiving/#{receipt.id}"}
+                      class="mt-1 inline-flex font-medium text-thamani-forest hover:underline"
+                    >
+                      {receipt.number}
+                    </.link>
+                  <% else %>
+                    No goods receipt on record for this batch.
+                  <% end %>
+                </.trail_step>
+
+                <.trail_step icon="hero-truck" title="Shipped">
+                  <p :if={@trail_shipments == []}>This batch hasn't been shipped onward.</p>
+
+                  <ul :if={@trail_shipments != []} class="space-y-3">
+                    <li :for={%{shipment: shipment, unit_count: unit_count} <- @trail_shipments}>
+                      <.link
+                        navigate={~p"/distributor/shipments/#{shipment.id}"}
+                        class="font-medium text-thamani-forest hover:underline"
+                      >
+                        {shipment.destination_company || "Unknown destination"}
+                      </.link>
+
+                      <p class="mt-0.5">
+                        {count_phrase(unit_count, "unit")} · {Phoenix.Naming.humanize(shipment.status)}
+                      </p>
+
+                      <p :if={shipment.destination_gln} class="mt-0.5 tracking-tight tabular-nums">
+                        GLN {shipment.destination_gln}
+                      </p>
+                    </li>
+                  </ul>
+                </.trail_step>
+
+                <.trail_step icon="hero-clock" title="Status" last?={true}>
+                  <p :if={@trail_events == []}>No status changes recorded yet.</p>
+
+                  <ul :if={@trail_events != []} class="space-y-3">
+                    <li :for={event <- @trail_events}>
+                      <p class="font-medium text-thamani-evergreen">
+                        {humanize_step(event.payload["bizStep"])}
+                      </p>
+
+                      <p class="mt-0.5">
+                        {humanize_step(event.payload["disposition"])} · {ThamaniDawaWeb.TimeFormat.date(
+                          event.occurred_at
+                        )}
+                      </p>
+                    </li>
+                  </ul>
+                </.trail_step>
+              </ol>
+            </section>
+          </div>
         </:body>
       </.td_detail_page>
     </Layouts.distributor_shell>

@@ -43,6 +43,7 @@ defmodule ThamaniDawa.Manufacturing do
   alias ThamaniDawa.Manufacturing.Shipment
   alias ThamaniDawa.Manufacturing.ShipmentDestinationChange
   alias ThamaniDawa.Manufacturing.ShipmentItem
+  alias ThamaniDawa.Manufacturing.ShipperRepack
   alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Manufacturing.SsccBatch
   alias ThamaniDawa.Organizations
@@ -130,6 +131,14 @@ defmodule ThamaniDawa.Manufacturing do
     with :ok <- Authorization.authorize(scope, :mfg_aggregate_shipper) do
       pack_serials_into_shipper(organization_id, product, batch, serials, attrs, opts)
     end
+  end
+
+  @doc """
+  Unpacks selected serials from a minted manufacturer shipper into a new SSCC
+  via GS1, then records the unpack and pack events for PPB.
+  """
+  def repack_shipper(%Scope{} = scope, source_id, serials, reason) do
+    ShipperRepack.run(scope, source_id, serials, reason)
   end
 
   @doc false
@@ -352,6 +361,8 @@ defmodule ThamaniDawa.Manufacturing do
   """
   def list_gs1_products(organization_id, opts \\ []) do
     search = opts |> Keyword.get(:search, "") |> to_string() |> String.trim() |> String.downcase()
+    serials = Keyword.get(opts, :serials, "")
+    sort = Keyword.get(opts, :sort, "name")
     api_opts = [api_token: Organizations.gs1_api_key(organization_id)]
 
     with {:ok, products} <- MemberApi.list_products(%{}, api_opts) do
@@ -362,7 +373,12 @@ defmodule ThamaniDawa.Manufacturing do
 
       Enum.each(products, &upsert_synced_product(organization_id, &1))
 
-      products = Enum.filter(products, &api_product_matches?(&1, search))
+      products =
+        products
+        |> Enum.filter(&api_product_matches?(&1, search))
+        |> Enum.filter(&api_product_serials_match?(&1, serials))
+        |> sort_api_products(sort)
+
       gtins = Enum.map(products, & &1["gtin"])
 
       local_by_gtin =
@@ -398,6 +414,30 @@ defmodule ThamaniDawa.Manufacturing do
 
   defp product_rows_by_gtin(organization_id, gtins) do
     Repo.all(from p in Product, where: p.organization_id == ^organization_id and p.gtin in ^gtins)
+  end
+
+  defp api_product_serials_match?(product, "with"), do: api_product_serial_count(product) > 0
+  defp api_product_serials_match?(product, "none"), do: api_product_serial_count(product) == 0
+  defp api_product_serials_match?(_product, _filter), do: true
+
+  defp api_product_serial_count(product) do
+    case product["serial_count"] do
+      count when is_integer(count) -> count
+      count when is_binary(count) -> String.to_integer(count)
+      _other -> 0
+    end
+  rescue
+    ArgumentError -> 0
+  end
+
+  defp sort_api_products(products, "serials") do
+    Enum.sort_by(products, &{-api_product_serial_count(&1), String.downcase(&1["name"] || "")})
+  end
+
+  defp sort_api_products(products, "newest"), do: products
+
+  defp sort_api_products(products, _sort) do
+    Enum.sort_by(products, &String.downcase(&1["name"] || ""))
   end
 
   defp api_product_matches?(_product, ""), do: true

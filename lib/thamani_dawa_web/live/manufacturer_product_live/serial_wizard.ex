@@ -1123,7 +1123,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
         <fieldset id="serial-generation-label-options" class="td-oc-set">
           <legend class="thamani-label">Shipper labels</legend>
-          <div class="grid gap-3 md:grid-cols-2">
+          <div class={["grid gap-3", not @destination_missing? && "md:grid-cols-2"]}>
             <.td_option_card
               id="serial-generation-shipper-later"
               title="Print shipper labels later"
@@ -1134,29 +1134,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
               phx-target={@myself}
             />
             <.td_option_card
+              :if={not @destination_missing?}
               id="serial-generation-shipper-now"
               title="Print shipper labels now"
               body="Print each shipper's label with its product labels, then pack to match."
               selected={create_shippers?(@form.params)}
-              disabled={@destination_missing?}
               phx-click="select_shipper_labels"
               phx-value-mode="now"
               phx-target={@myself}
             />
           </div>
-          <%= if @destination_missing? do %>
-            <p id="serial-generation-print-now-hint" class="td-note">
-              Add a destination to print labels now
-            </p>
-            <.td_button
-              id="serial-generation-back-to-order"
-              type="button"
-              variant="secondary"
-              label="Back to order details"
-              phx-click="prev_step"
-              phx-target={@myself}
-            />
-          <% end %>
           <span
             :for={error <- field_errors(@form[:shipper_quantity])}
             id="serial-generation-divisibility-error"
@@ -1173,6 +1160,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
           {summary_line(@form.params, @destination)}
         </p>
 
+        <div
+          id="serial-generation-starting"
+          class="hidden items-start gap-3 rounded-lg border border-td-hairline bg-td-accent-tint p-3 phx-submit-loading:flex"
+          role="status"
+          aria-live="polite"
+        >
+          <.icon
+            name="hero-arrow-path"
+            class="mt-0.5 size-4 shrink-0 text-thamani-forest motion-safe:animate-spin"
+          />
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-thamani-forest">Starting serial generation…</p>
+            <p class="mt-1 text-xs leading-5 text-thamani-pewter">
+              You can keep working after this starts. We’ll generate the batch in the background.
+            </p>
+          </div>
+        </div>
+
         <div class="td-header-actions">
           <.td_button
             id="serial-wizard-prev-labels"
@@ -1187,7 +1192,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
             type="submit"
             variant="primary"
             label="Generate serials"
-            phx-disable-with="Generating"
+            phx-disable-with="Starting generation…"
           />
         </div>
       </.form>

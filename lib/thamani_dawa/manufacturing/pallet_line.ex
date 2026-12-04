@@ -48,7 +48,10 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
 
   def scan(organization_id, id, raw) do
     with {:ok, id} <- parse_id(id),
-         {:ok, _} <- Operations.capture_shipper_scan(organization_id, id, raw) do
+         {:ok, _} <-
+           Operations.capture_shipper_scan(organization_id, id, raw,
+             require_destination_gln: true
+           ) do
       {:ok, payload(organization_id, id)}
     end
   end
@@ -56,6 +59,7 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
   def mint(organization_id, id, order_number \\ nil) do
     result =
       with {:ok, id} <- parse_id(id),
+           :ok <- require_destination_gln(organization_id, id),
            :ok <- finish_if_scanning(organization_id, id),
            {:ok, _} <- allocate(organization_id, id, order_number) do
         {:ok, payload(organization_id, id)}
@@ -63,6 +67,13 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
 
     Logger.info("pallet-line mint org=#{organization_id} id=#{id} #{note(result)}")
     result
+  end
+
+  def release(organization_id, id) do
+    with {:ok, id} <- parse_id(id),
+         {:ok, _} <- Operations.cancel_pallet_session(organization_id, id) do
+      :ok
+    end
   end
 
   def verify(organization_id, id, raw) do
@@ -76,6 +87,24 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
     case find_open(organization_id) do
       %AggregationSession{id: id} -> {:ok, payload(organization_id, id)}
       nil -> {:error, :active_session_exists}
+    end
+  end
+
+  defp require_destination_gln(organization_id, id) do
+    case get(organization_id, id) do
+      {:ok, %{shippers: []}} ->
+        {:error, :no_shippers_captured}
+
+      {:ok, %{to_gln: gln, shippers: shippers}} when is_binary(gln) and gln != "" ->
+        if Enum.all?(shippers, &(&1.to_gln == gln)),
+          do: :ok,
+          else: {:error, :different_destination}
+
+      {:ok, _pallet} ->
+        {:error, :missing_destination}
+
+      {:error, _reason} = error ->
+        error
     end
   end
 
@@ -99,7 +128,7 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
   end
 
   defp allocate(organization_id, id, order_number) do
-    case Operations.allocate_pallet_sscc(organization_id, id, order_number) do
+    case Operations.allocate_pallet_sscc(organization_id, id, %{order_number: order_number}) do
       {:ok, pallet} ->
         {:ok, pallet}
 

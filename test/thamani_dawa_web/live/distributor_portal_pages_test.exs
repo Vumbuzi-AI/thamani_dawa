@@ -79,6 +79,8 @@ defmodule ThamaniDawaWeb.DistributorPortalPagesTest do
 
   test "new shipment can switch to an address destination", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/distributor/shipments/new")
+
+    assert has_element?(view, ".td-detail-body #distributor-shipment-form")
     view |> element("#shipment-address-toggle") |> render_click()
     assert has_element?(view, "#shipment-destination-address")
   end

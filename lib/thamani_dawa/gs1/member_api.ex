@@ -31,6 +31,7 @@ defmodule ThamaniDawa.GS1.MemberApi do
 
   @callback post_create_sscc(map()) :: {:ok, String.t()} | {:error, term()}
   @callback post_create_shipper_sscc(map()) :: {:ok, String.t()} | {:error, term()}
+  @callback post_unpack_shipper_sscc(map()) :: {:ok, map()} | {:error, term()}
   @callback post_create_pallet_sscc(map()) :: {:ok, String.t()} | {:error, term()}
   @callback post_sscc_contents(String.t()) :: {:ok, map()} | {:error, term()}
   @callback post_pallet_shippers(String.t()) :: {:ok, map()} | {:error, term()}
@@ -323,6 +324,25 @@ defmodule ThamaniDawa.GS1.MemberApi do
     |> decode_create_response()
   end
 
+  @doc """
+  Moves all or some serials from an existing shipper into a newly minted
+  shipper SSCC (`POST /unpack_shipper_sscc`). Returns the create-shipper
+  body plus `source_sscc` and `source_remaining_count`.
+  """
+  def unpack_shipper_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
+    dispatch(
+      :post_unpack_shipper_sscc,
+      [params],
+      with_idempotency_key(opts, "unpack-shipper", params)
+    )
+  end
+
+  def post_unpack_shipper_sscc(params, opts \\ []) do
+    params
+    |> post("/unpack_shipper_sscc", opts)
+    |> decode_unpack_response()
+  end
+
   def post_create_pallet_sscc(params, opts \\ []) when is_map(params) and is_list(opts) do
     params
     |> post("/create_pallet_sscc", opts)
@@ -409,6 +429,27 @@ defmodule ThamaniDawa.GS1.MemberApi do
   def decode_create_response({:ok, _status, _body}), do: {:error, :unavailable}
   def decode_create_response({:error, :unconfigured}), do: {:error, :unconfigured}
   def decode_create_response({:error, _reason}), do: {:error, :unavailable}
+
+  @doc false
+  def decode_unpack_response({:ok, status, body}) when status in 200..299 do
+    decode_unpack_body(body)
+  end
+
+  def decode_unpack_response({:ok, status, body}) when status in [401, 403],
+    do: {:error, auth_error(status, body)}
+
+  def decode_unpack_response({:ok, status, %{"result" => message}})
+      when status in [400, 402, 404, 422] and is_binary(message),
+      do: {:error, {:invalid, message}}
+
+  def decode_unpack_response({:ok, 404, _body}), do: {:error, :not_found}
+
+  def decode_unpack_response({:ok, 400, _body}),
+    do: {:error, {:invalid, "GS1 rejected the unpack request"}}
+
+  def decode_unpack_response({:ok, _status, _body}), do: {:error, :unavailable}
+  def decode_unpack_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_unpack_response({:error, _reason}), do: {:error, :unavailable}
 
   @doc false
   def decode_contents_response({:ok, status, body}) when status in 200..299, do: {:ok, body}
@@ -629,6 +670,25 @@ defmodule ThamaniDawa.GS1.MemberApi do
     }
   end
 
+  defp decode_unpack_body(body) when is_map(body) do
+    serials = body["primary_serials"] || body["serials"]
+    source = body["source_sscc"]
+
+    with {:ok, sscc} <- extract_sscc(body),
+         true <- is_binary(source) and source != "",
+         true <- is_list(serials) do
+      {:ok,
+       body
+       |> Map.put("sscc", sscc)
+       |> Map.put("source_sscc", source)
+       |> Map.put("primary_serials", Enum.filter(serials, &is_binary/1))}
+    else
+      _ -> {:error, {:invalid, "GS1 did not return the new shipper"}}
+    end
+  end
+
+  defp decode_unpack_body(_body), do: {:error, {:invalid, "GS1 did not return the new shipper"}}
+
   defp extract_sscc(%{"sscc" => %{"sscc" => sscc}}) when is_binary(sscc) and sscc != "",
     do: {:ok, sscc}
 
@@ -822,6 +882,9 @@ defmodule ThamaniDawa.GS1.MemberApi do
         [{"authorization", "Bearer " <> token}]
     end
   end
+
+  defp retry_options("/unpack_shipper_sscc", opts),
+    do: retry_options("/create_shipper_sscc", opts)
 
   defp retry_options("/create_" <> _path, opts) do
     if Keyword.get(opts, :idempotency_key) in [nil, ""] do

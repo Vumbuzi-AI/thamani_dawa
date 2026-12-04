@@ -339,6 +339,42 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     end
   end
 
+  @impl true
+  def post_unpack_shipper_sscc(params) when is_map(params) do
+    ensure_started()
+    Process.put({__MODULE__, :unpacks}, [params | Process.get({__MODULE__, :unpacks}, [])])
+
+    case Process.delete({__MODULE__, :fail}) do
+      nil ->
+        source = params["sscc"]
+        packed = Process.get({__MODULE__, :packed}, %{})
+        present = for {serial, sscc} <- packed, sscc == source, do: serial
+        moved = List.wrap(params["serials"] || present)
+        sscc = mint_sscc()
+        record_packed(moved, sscc)
+
+        {:ok,
+         %{
+           "result" => "success",
+           "sscc" => sscc,
+           "source_sscc" => source,
+           "source_remaining_count" => max(length(present) - length(moved), 0),
+           "primary_count" => length(moved),
+           "primary_serials" => moved
+         }}
+
+      reason ->
+        {:error, reason}
+    end
+  end
+
+  @doc "Bodies sent to `unpack_shipper_sscc` by this process, oldest first."
+  def unpack_requests do
+    {__MODULE__, :unpacks}
+    |> Process.get([])
+    |> Enum.reverse()
+  end
+
   defp record_packed(serials, sscc) do
     packed = Process.get({__MODULE__, :packed}, %{})
     Process.put({__MODULE__, :packed}, Enum.reduce(serials, packed, &Map.put(&2, &1, sscc)))

@@ -262,10 +262,11 @@ defmodule ThamaniDawaWeb.LayoutsTest do
     test "an admin keeps every management link and Org settings", %{conn: conn, admin: admin} do
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/dashboard")
 
-      for path <- ~w(/org/team /org/mobile-users /org/epcis /org/settings) do
+      for path <- ~w(/org/team /org/epcis /org/settings) do
         assert has_element?(lv, "a.td-nav-item[href='#{path}']")
       end
 
+      refute has_element?(lv, "a[href='/org/mobile-users']")
       assert has_element?(lv, "#account-org-settings[href='/org/settings']")
     end
   end

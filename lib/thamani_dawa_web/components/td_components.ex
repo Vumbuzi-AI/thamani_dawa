@@ -2573,7 +2573,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       </.td_page_header>
 
       <div :if={@inner_block != []} class="td-kv-grid">{render_slot(@inner_block)}</div>
-      {render_slot(@body)}
+      <div :if={@body != []} class="td-detail-body">{render_slot(@body)}</div>
     </section>
     """
   end

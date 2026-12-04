@@ -205,6 +205,33 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
       assert MemberApi.create_pallet_sscc(%{}, api_token: @token) ==
                {:error, {:invalid, "already on a pallet"}}
     end
+
+    test "unpack_shipper_sscc posts serials and returns the new shipper body" do
+      params = %{"sscc" => "261661661661636004", "serials" => ["serial-A"]}
+
+      body = %{
+        "sscc" => "261661661661637018",
+        "source_sscc" => "261661661661636004",
+        "source_remaining_count" => 22,
+        "primary_serials" => ["serial-A"]
+      }
+
+      stub_post("/activate/unpack_shipper_sscc", params, 201, body)
+
+      assert MemberApi.unpack_shipper_sscc(params, api_token: @token) == {:ok, body}
+    end
+
+    test "unpack_shipper_sscc maps missing-shipper and auth failures" do
+      stub_json(404, %{"result" => "Shipper SSCC was not found on your account."})
+
+      assert MemberApi.unpack_shipper_sscc(%{"sscc" => "x"}, api_token: @token) ==
+               {:error, {:invalid, "Shipper SSCC was not found on your account."}}
+
+      stub_json(401, %{})
+
+      assert MemberApi.unpack_shipper_sscc(%{"sscc" => "x"}, api_token: @token) ==
+               {:error, :unauthorized}
+    end
   end
 
   describe "sscc_contents/2" do

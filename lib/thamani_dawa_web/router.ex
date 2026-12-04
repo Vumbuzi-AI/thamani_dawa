@@ -294,10 +294,12 @@ defmodule ThamaniDawaWeb.Router do
 
     post "/pallets", ManufacturerPalletController, :open
     get "/pallets/current", ManufacturerPalletController, :current
+    get "/pallets/destinations", ManufacturerPalletController, :destinations
     get "/pallets/:id", ManufacturerPalletController, :show
     post "/pallets/:id/scans", ManufacturerPalletController, :scan
     post "/pallets/:id/mint", ManufacturerPalletController, :mint
     post "/pallets/:id/verify", ManufacturerPalletController, :verify
+    delete "/pallets/:id", ManufacturerPalletController, :release
   end
 
   scope "/", ThamaniDawaWeb do
@@ -385,9 +387,6 @@ defmodule ThamaniDawaWeb.Router do
       ] do
       live "/org/team/new", TeamLive.Index, :new
       live "/org/team/:id/edit", TeamLive.Index, :edit
-      live "/org/mobile-users", OrgMobileUserLive.Index, :index
-      live "/org/mobile-users/new", OrgMobileUserLive.Index, :new
-      live "/org/mobile-users/:id/edit", OrgMobileUserLive.Index, :edit
     end
 
     live_session :organization_stock_takes,

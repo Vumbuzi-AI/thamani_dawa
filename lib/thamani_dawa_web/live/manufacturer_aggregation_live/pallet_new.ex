@@ -541,8 +541,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       term ->
         Enum.filter(cards, fn card ->
           String.contains?(String.downcase(card.name || ""), term) or
-            String.contains?(card.gln || "", term) or
-            Enum.any?(card.rows, &String.contains?(&1.code, term))
+            String.contains?(card.gln || "", term)
         end)
     end
   end
@@ -968,7 +967,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
             {if @destination,
               do:
                 "Select shippers going to the same place and create a pallet. Each pallet gets its own SSCC and label.",
-              else: "Pick where it's going, then select the shippers to put on it."}
+              else:
+                "Search a destination to see its loose shippers, then select the ones to palletize."}
           </p>
         </div>
       </div>
@@ -1032,77 +1032,51 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
             :if={!@destination}
             class="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-3"
           >
-            <p class="text-sm font-medium">Where is this pallet going?</p>
-            <p class="td-note">Shippers can only share a pallet if they have the same destination.</p>
+            <p class="text-sm font-medium">Find loose shippers by destination</p>
+            <p class="td-note">The pallet inherits the destination shared by its shippers.</p>
           </div>
 
-          <div class={["px-4 py-3", @destination && "border-t border-td-hairline"]}>
+          <div :if={!@destination} class="px-4 py-3">
             <form
-              id="pallet-scan-form"
+              id="pallet-destination-search-form"
               phx-change="search"
-              phx-submit="scan"
-              phx-hook=".PalletScan"
               autocomplete="off"
             >
-              <label for="pallet-scan-input" class="sr-only">Scan a shipper SSCC or search</label>
-              <div class="flex items-center gap-2">
-                <input
-                  id="pallet-scan-input"
-                  type="text"
-                  name="q"
-                  value={@query}
-                  phx-debounce="150"
-                  class="h-10 w-full rounded-lg border border-td-field-edge bg-transparent px-3 text-sm text-td-ink outline-none transition-colors focus:border-td-accent"
-                  placeholder={
-                    if(@destination,
-                      do: "Scan a shipper SSCC, or search SSCC, product, batch, order number",
-                      else: "Scan a shipper SSCC, or search destination name or GLN"
-                    )
-                  }
-                  autofocus
-                />
-                <.td_button
-                  type="submit"
-                  id="pallet-scan-submit"
-                  size="lg"
-                  variant="primary"
-                  label={if(@destination, do: "Add", else: "Go")}
-                />
-              </div>
+              <label for="pallet-destination-search" class="sr-only">Search destinations</label>
+              <input
+                id="pallet-destination-search"
+                type="search"
+                name="q"
+                value={@query}
+                phx-debounce="150"
+                class="h-10 w-full rounded-lg border border-td-field-edge bg-transparent px-3 text-sm text-td-ink outline-none transition-colors focus:border-td-accent"
+                placeholder="Search destination name or GLN"
+                autofocus
+              />
             </form>
-            <script :type={Phoenix.LiveView.ColocatedHook} name=".PalletScan">
-              export default {
-                mounted() {
-                  const input = this.el.querySelector("input")
-                  this.handleEvent("pallet:scanned", () => {
-                    input.value = ""
-                    input.focus()
-                  })
-                }
-              }
-            </script>
-            <div id="pallet-scan-feedback" role="status" aria-live="polite">
-              <p
-                :if={@feedback && @feedback.status == :ok}
-                id="pallet-scan-success"
-                class="td-ban is-success mt-2"
-              >
-                <span><span class="font-mono">{@feedback.code}</span> · {@feedback.message}</span>
-              </p>
-              <p
-                :if={@feedback && @feedback.status == :error}
-                id={"pallet-rejection-#{dom_id(@feedback.code)}"}
-                class="td-ban is-danger mt-2"
-              >
-                <span><span class="font-mono">{@feedback.code}</span> · {@feedback.message}</span>
-              </p>
-            </div>
+          </div>
+
+          <div :if={@feedback} id="pallet-selection-feedback" class="px-4 pb-3" role="status">
+            <p
+              :if={@feedback.status == :ok}
+              id="pallet-selection-success"
+              class="td-ban is-success"
+            >
+              <span><span class="td-mono">{@feedback.code}</span> · {@feedback.message}</span>
+            </p>
+            <p
+              :if={@feedback.status == :error}
+              id={"pallet-rejection-#{dom_id(@feedback.code)}"}
+              class="td-ban is-danger"
+            >
+              <span><span class="td-mono">{@feedback.code}</span> · {@feedback.message}</span>
+            </p>
           </div>
 
           <%= if !@destination do %>
             <div class="flex items-center gap-3 px-4 pb-3 text-xs text-td-ink-3">
               <span class="h-px flex-1 bg-td-hairline"></span>
-              or choose a destination <span class="h-px flex-1 bg-td-hairline"></span>
+              destinations with loose shippers <span class="h-px flex-1 bg-td-hairline"></span>
             </div>
             <.td_empty
               :if={@pick_list == []}
@@ -1356,7 +1330,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               </div>
 
               <p :if={@scanned == []} id="pallet-builder-empty" class="td-note px-5 pb-5">
-                Scan shippers or tick them in the list. They'll add up here.
+                Select shippers from the list. They'll add up here.
               </p>
 
               <div :if={@summary.mixed?} id="pallet-builder-mixed" class="td-ban is-warning mx-5 mb-4">
@@ -1479,37 +1453,37 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                         id={"pallet-detail-panel-#{pallet.id}"}
                         class={["td-expand", @open_pallet == pallet.id && "is-open"]}
                       >
-                      <div>
-                      <div class="grid items-start gap-4 bg-td-wash p-4 min-[1101px]:grid-cols-[minmax(0,1fr)_420px]">
-                        <div class="td-card">
-                          <.td_card_header
-                            title="Shippers on this pallet"
-                            subtitle={"#{length(pallet.shipper_ssccs)} · #{pallet_units(pallet)} units"}
-                          />
-                          <div class="td-table">
-                            <table>
-                              <thead>
-                                <tr>
-                                  <th>Shipper SSCC</th>
-                                  <th>Product</th>
-                                  <th>Batch</th>
-                                  <th class="td-num">Units</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                <tr :for={shipper <- pallet.shipper_ssccs}>
-                                  <td><.sscc code={shipper.code} /></td>
-                                  <td>{shipper_product(shipper)}</td>
-                                  <td class="td-mono">{shipper.batch || "—"}</td>
-                                  <td class="td-num">{shipper.count_of_trade_items || 0}</td>
-                                </tr>
-                              </tbody>
-                            </table>
+                        <div>
+                          <div class="grid items-start gap-4 bg-td-wash p-4 min-[1101px]:grid-cols-[minmax(0,1fr)_420px]">
+                            <div class="td-card">
+                              <.td_card_header
+                                title="Shippers on this pallet"
+                                subtitle={"#{length(pallet.shipper_ssccs)} · #{pallet_units(pallet)} units"}
+                              />
+                              <div class="td-table">
+                                <table>
+                                  <thead>
+                                    <tr>
+                                      <th>Shipper SSCC</th>
+                                      <th>Product</th>
+                                      <th>Batch</th>
+                                      <th class="td-num">Units</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    <tr :for={shipper <- pallet.shipper_ssccs}>
+                                      <td><.sscc code={shipper.code} /></td>
+                                      <td>{shipper_product(shipper)}</td>
+                                      <td class="td-mono">{shipper.batch || "—"}</td>
+                                      <td class="td-num">{shipper.count_of_trade_items || 0}</td>
+                                    </tr>
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                            <PalletLabel.sheet pallet={pallet} id_prefix="pallet-preview" />
                           </div>
                         </div>
-                        <PalletLabel.sheet pallet={pallet} id_prefix="pallet-preview" />
-                      </div>
-                      </div>
                       </div>
                     </td>
                   </tr>

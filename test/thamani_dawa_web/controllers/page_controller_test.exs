@@ -9,6 +9,12 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ "Every batch tracked. Every branch connected."
     assert html =~ "Log in"
     assert html =~ "Get started"
+    assert html =~ "Medicine Traceability &amp; Pharmacy Operations · Thamani Dawa</title>"
+    assert html =~ ~s(name="robots" content="index, follow")
+    assert html =~ ~s(rel="canonical" href="#{ThamaniDawaWeb.Endpoint.url()}/")
+    assert html =~ ~s(property="og:title")
+    assert html =~ ~s(property="og:image")
+    assert html =~ ~s(name="twitter:card" content="summary_large_image")
   end
 
   test "GET / authenticated as pharmacist redirects to /pharmacy", %{conn: conn} do
