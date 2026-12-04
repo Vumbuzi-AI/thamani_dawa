@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
+  alias ThamaniDawaWeb.ReturnTo
   alias ThamaniDawaWeb.SiteScoping
 
   @address_fields %{
@@ -44,13 +45,21 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
      |> assign(:batch_feedback, nil)
      |> assign(:scan_notice, nil)
      |> assign(:confirming?, false)
+     |> assign(:return_to, ~p"/manufacturer/shipments")
      |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))}
   end
 
-  def handle_params(_params, _url, %{assigns: %{live_action: :create}} = socket),
-    do: {:noreply, push_navigate(socket, to: ~p"/manufacturer/shipments/new")}
+  def handle_params(params, _url, %{assigns: %{live_action: :create}} = socket),
+    do:
+      {:noreply,
+       push_navigate(socket, to: ~p"/manufacturer/shipments/new?#{dispatch_params(params)}")}
 
-  def handle_params(_params, _url, socket), do: {:noreply, socket}
+  def handle_params(params, _url, socket) do
+    {:noreply,
+     socket
+     |> assign(:return_to, ReturnTo.path(params, ~p"/manufacturer/shipments"))
+     |> seed_dispatch_unit(params)}
+  end
 
   def handle_event("validate", %{"shipment" => params}, socket) do
     if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
@@ -149,19 +158,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   def handle_event("open_dispatch", _params, socket), do: {:noreply, socket}
   def handle_event("cancel_dispatch", _params, socket), do: {:noreply, socket}
 
-  def handle_event("save", %{"shipment" => params}, socket) do
-    if LiveAuthorization.can?(socket, :mfg_shipment_prepare),
-      do: create_consignment(socket, params, :draft),
-      else: LiveAuthorization.deny(socket)
-  end
-
   def handle_event("confirm_dispatch", %{"shipment" => params}, socket) do
     if LiveAuthorization.can?(socket, :mfg_shipment_dispatch) and dispatch_ready?(socket),
       do: create_consignment(socket, params, :dispatch),
       else: LiveAuthorization.deny(socket)
   end
 
-  def handle_event("save", _params, socket), do: {:noreply, socket}
   def handle_event("confirm_dispatch", _params, socket), do: {:noreply, socket}
 
   def handle_info({:gln_selected, "destination-gln-search", party}, socket) do
@@ -244,6 +246,33 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
     end
   end
 
+  defp seed_dispatch_unit(socket, %{"pallet_id" => id}) do
+    seed_dispatch_unit(socket, :pallet, id)
+  end
+
+  defp seed_dispatch_unit(socket, %{"shipper_id" => id}) do
+    seed_dispatch_unit(socket, :shipper, id)
+  end
+
+  defp seed_dispatch_unit(socket, _params), do: socket
+
+  defp seed_dispatch_unit(%{assigns: %{selections: [_ | _]}} = socket, _type, _id), do: socket
+
+  defp seed_dispatch_unit(socket, type, id) do
+    with {:ok, parsed_id} <- integer_id(id),
+         unit when not is_nil(unit) <-
+           Enum.find(Map.fetch!(socket.assigns.available, unit_key(type)), &(&1.id == parsed_id)) do
+      add_selection(socket, type, unit)
+    else
+      _ -> put_flash(socket, :error, "That SSCC is no longer available to ship.")
+    end
+  end
+
+  defp unit_key(:pallet), do: :pallets
+  defp unit_key(:shipper), do: :shippers
+
+  defp dispatch_params(params), do: Map.take(params, ["pallet_id", "shipper_id", "return_to"])
+
   defp do_add_selection(socket, type, id) do
     case integer_id(id) do
       {:ok, unit_id} ->
@@ -279,7 +308,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
           for={@form}
           id="manufacturer-consignment-form"
           phx-change="validate"
-          phx-submit="save"
         >
           <section class="td-card" id="consignment-route">
             <.td_card_header
@@ -557,16 +585,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
           <.td_button
             id="consignment-back"
             variant="secondary"
-            label="Back to shipments"
-            navigate={~p"/manufacturer/shipments"}
-          />
-          <.td_button
-            id="save-draft"
-            type="submit"
-            form="manufacturer-consignment-form"
-            variant="secondary"
-            label="Save draft"
-            phx-disable-with="Saving…"
+            label="Back"
+            navigate={@return_to}
           />
           <.td_button
             id="confirm-dispatch"
@@ -858,13 +878,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
          )
        )}
     end
-  end
-
-  defp finish_consignment(socket, shipment, :draft) do
-    {:noreply,
-     socket
-     |> put_flash(:info, "Draft #{shipment.reference} saved.")
-     |> push_navigate(to: ~p"/manufacturer/shipments/#{shipment.id}")}
   end
 
   defp finish_consignment(socket, shipment, :dispatch) do

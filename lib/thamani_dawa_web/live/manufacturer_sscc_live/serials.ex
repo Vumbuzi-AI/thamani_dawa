@@ -265,6 +265,16 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             />
           </nav>
           <.td_button
+            :if={!@sscc.pallet and @sscc.status == "completed"}
+            id="ship-sscc"
+            variant="primary"
+            glyph="truck"
+            label="Ship this SSCC"
+            navigate={
+              ~p"/manufacturer/shipments/new?#{%{shipper_id: @sscc.id, return_to: ~p"/manufacturer/sscc/#{@sscc.id}/serials"}}"
+            }
+          />
+          <.td_button
             :if={@sscc.pallet}
             id="sscc-export"
             glyph="download-simple"

@@ -354,6 +354,8 @@ defmodule ThamaniDawa.Manufacturing do
     page = max(Keyword.get(opts, :page, 1), 1)
     page_size = Keyword.get(opts, :page_size, @product_page_size)
     search = opts |> Keyword.get(:search, "") |> to_string() |> String.trim() |> String.downcase()
+    serials = Keyword.get(opts, :serials, "")
+    sort = Keyword.get(opts, :sort, "name")
     api_opts = [api_token: Organizations.gs1_api_key(organization_id)]
 
     with {:ok, products} <- MemberApi.list_products(%{}, api_opts) do
@@ -364,7 +366,12 @@ defmodule ThamaniDawa.Manufacturing do
 
       Enum.each(products, &upsert_synced_product(organization_id, &1))
 
-      products = Enum.filter(products, &api_product_matches?(&1, search))
+      products =
+        products
+        |> Enum.filter(&api_product_matches?(&1, search))
+        |> Enum.filter(&api_product_serials_match?(&1, serials))
+        |> sort_api_products(sort)
+
       total_entries = length(products)
       total_pages = max(ceil(total_entries / page_size), 1)
       page = min(page, total_pages)
@@ -390,6 +397,30 @@ defmodule ThamaniDawa.Manufacturing do
          total_pages: total_pages
        }}
     end
+  end
+
+  defp api_product_serials_match?(product, "with"), do: api_product_serial_count(product) > 0
+  defp api_product_serials_match?(product, "none"), do: api_product_serial_count(product) == 0
+  defp api_product_serials_match?(_product, _filter), do: true
+
+  defp api_product_serial_count(product) do
+    case product["serial_count"] do
+      count when is_integer(count) -> count
+      count when is_binary(count) -> String.to_integer(count)
+      _other -> 0
+    end
+  rescue
+    ArgumentError -> 0
+  end
+
+  defp sort_api_products(products, "serials") do
+    Enum.sort_by(products, &{-api_product_serial_count(&1), String.downcase(&1["name"] || "")})
+  end
+
+  defp sort_api_products(products, "newest"), do: products
+
+  defp sort_api_products(products, _sort) do
+    Enum.sort_by(products, &String.downcase(&1["name"] || ""))
   end
 
   defp api_product_matches?(_product, ""), do: true

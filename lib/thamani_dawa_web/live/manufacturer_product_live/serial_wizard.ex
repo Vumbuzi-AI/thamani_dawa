@@ -1123,7 +1123,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
         <fieldset id="serial-generation-label-options" class="td-oc-set">
           <legend class="thamani-label">Shipper labels</legend>
-          <div class="grid gap-3 md:grid-cols-2">
+          <div class={["grid gap-3", not @destination_missing? && "md:grid-cols-2"]}>
             <.td_option_card
               id="serial-generation-shipper-later"
               title="Print shipper labels later"
@@ -1134,29 +1134,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
               phx-target={@myself}
             />
             <.td_option_card
+              :if={not @destination_missing?}
               id="serial-generation-shipper-now"
               title="Print shipper labels now"
               body="Print each shipper's label with its product labels, then pack to match."
               selected={create_shippers?(@form.params)}
-              disabled={@destination_missing?}
               phx-click="select_shipper_labels"
               phx-value-mode="now"
               phx-target={@myself}
             />
           </div>
-          <%= if @destination_missing? do %>
-            <p id="serial-generation-print-now-hint" class="td-note">
-              Add a destination to print labels now
-            </p>
-            <.td_button
-              id="serial-generation-back-to-order"
-              type="button"
-              variant="secondary"
-              label="Back to order details"
-              phx-click="prev_step"
-              phx-target={@myself}
-            />
-          <% end %>
           <span
             :for={error <- field_errors(@form[:shipper_quantity])}
             id="serial-generation-divisibility-error"

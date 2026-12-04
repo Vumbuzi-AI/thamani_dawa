@@ -44,10 +44,6 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
   defp selected?(view, shipper), do: has_element?(view, "#pallet-select-#{shipper.id}[checked]")
 
-  defp scan(view, code) do
-    view |> form("#pallet-scan-form", %{"q" => code}) |> render_submit()
-  end
-
   test "selects shippers for a destination, mints a pallet SSCC, and lists it with its label", %{
     conn: conn,
     organization: organization
@@ -198,10 +194,13 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
     draft_path = latest_draft_path()
-    view |> form("#pallet-scan-form", %{"q" => wanted_gln}) |> render_change()
+    view
+    |> form("#pallet-destination-search-form", %{"q" => wanted_gln})
+    |> render_change()
+
     refute has_element?(view, "#pallet-destination-#{other.to_gln}")
 
-    scan(view, wanted_gln)
+    choose(view, wanted_gln)
 
     assert has_element?(view, "#pallet-parties", wanted_gln)
     assert has_element?(view, "#pallet-builder-empty")
@@ -214,7 +213,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     refute has_element?(remounted, "#pallet-row-#{other.id}")
   end
 
-  test "scanning selects a shipper, sets the destination, and explains a rejection", %{
+  test "the only search is destination search and shipper SSCCs are selected from the list", %{
     conn: conn,
     organization: organization
   } do
@@ -223,22 +222,26 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
 
-    scan(view, first.code)
+    assert has_element?(view, "#pallet-destination-search-form")
+    refute has_element?(view, "#pallet-scan-form")
+
+    view
+    |> form("#pallet-destination-search-form", %{"q" => first.code})
+    |> render_change()
+
+    refute has_element?(view, "#pallet-destination-#{first.to_gln}")
+
+    view
+    |> form("#pallet-destination-search-form", %{"q" => first.to_gln})
+    |> render_change()
+
+    choose(view, first.to_gln)
+    toggle(view, first)
 
     assert selected?(view, first)
     assert has_element?(view, "#pallet-parties", first.to_gln)
-    assert has_element?(view, "#pallet-scan-success", first.code)
-    assert_push_event(view, "pallet:scanned", %{})
-
-    scan(view, other.code)
-
-    assert has_element?(
-             view,
-             "#pallet-rejection-#{dom_id(other.code)}",
-             "Different destination"
-           )
-
     refute has_element?(view, "#pallet-row-#{other.id}")
+    refute has_element?(view, "#pallet-destination-search-form")
   end
 
   test "select all, group toggles, and clear selection keep the destination", %{
@@ -456,7 +459,9 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
     assert has_element?(view, "#pallet-destination-#{hidden.to_gln}")
 
-    view |> form("#pallet-scan-form", %{"q" => hidden.to_gln}) |> render_change()
+    view
+    |> form("#pallet-destination-search-form", %{"q" => hidden.to_gln})
+    |> render_change()
 
     assert has_element?(view, "#pallet-destination-#{hidden.to_gln}")
     refute has_element?(view, "#pallet-destination-pagination")

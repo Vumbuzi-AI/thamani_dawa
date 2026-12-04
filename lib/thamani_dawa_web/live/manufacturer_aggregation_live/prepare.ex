@@ -1134,6 +1134,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 <tr>
                   <th class="w-12">Pack</th>
                   <th class="w-16">#</th>
+                  <th class="w-24">DataMatrix</th>
                   <th>Serial</th>
                 </tr>
               </thead>
@@ -1160,6 +1161,19 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                     />
                   </td>
                   <td class="td-mono text-xs">{index}</td>
+                  <td>
+                    <div class="flex size-16 items-center justify-center rounded-lg border border-td-hairline bg-white p-1.5 shadow-sm">
+                      <canvas
+                        id={"serial-datamatrix-#{dom_key(serial.serial)}"}
+                        phx-hook="DataMatrix"
+                        phx-update="ignore"
+                        data-gs1-text={serial_gs1_text(@product, serial, @batch)}
+                        class="block size-full"
+                        role="img"
+                        aria-label={"GS1 DataMatrix for serial #{serial.serial}"}
+                      ></canvas>
+                    </div>
+                  </td>
                   <td class="td-mono">{serial.serial}</td>
                 </tr>
               </tbody>
@@ -1214,6 +1228,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <thead>
                 <tr>
                   <th>SSCC</th>
+                  <th class="w-24">DataMatrix</th>
                   <th class="td-num">Units</th>
                   <th>Status</th>
                   <th class="td-num"><span class="sr-only">Actions</span></th>
@@ -1230,6 +1245,21 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                     <span :if={shipper.id == @new_shipper_id} id={"new-shipper-badge-#{shipper.id}"}>
                       <.td_badge tone="success" label="Just created" />
                     </span>
+                  </td>
+                  <td>
+                    <div class="flex size-16 items-center justify-center rounded-lg border border-td-hairline bg-white p-1.5 shadow-sm">
+                      <canvas
+                        id={"shipper-datamatrix-#{shipper.id}"}
+                        phx-hook="DataMatrix"
+                        phx-update="ignore"
+                        data-barcode={
+                          ThamaniDawaWeb.ManufacturerSsccLive.Label.barcode_payload(shipper)
+                        }
+                        class="block size-full"
+                        role="img"
+                        aria-label={"GS1 DataMatrix for shipper SSCC #{shipper.code}"}
+                      ></canvas>
+                    </div>
                   </td>
                   <td class="td-num">{shipper.count_of_trade_items || 0}</td>
                   <td>
@@ -1468,6 +1498,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp serial_gs1_text(product, serial) do
     "(01)#{gtin14(product)}(10)#{serial.batch}(11)#{date_ai(serial.production_date)}(17)#{date_ai(serial.expiry_date)}(21)#{serial.serial}"
+  end
+
+  defp serial_gs1_text(product, serial, batch) do
+    "(01)#{gtin14(product)}(10)#{batch.batch_no}(11)#{date_ai(batch.production_date)}(17)#{date_ai(batch.expiry_date)}(21)#{serial.serial}"
   end
 
   defp gtin14(product), do: String.pad_leading(product.gtin, 14, "0")

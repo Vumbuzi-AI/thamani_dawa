@@ -72,6 +72,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert html =~ "Products"
     assert has_element?(lv, "#manufacturer-products", product.gtin)
     assert has_element?(lv, "#manufacturer-products", product.name)
+    assert has_element?(lv, "#manufacturer-products-chip-serials", "All products")
+    assert has_element?(lv, "#manufacturer-products-chip-sort", "Product name")
+    assert has_element?(lv, "#manufacturer-products-chip-size", "25 per page")
     # No serials yet: Generate serials only. View serials appears once a batch exists.
     refute has_element?(lv, "#product-#{product.id}-serials")
     assert has_element?(lv, "#product-#{product.id}-ssccs")
@@ -141,13 +144,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     render_async(lv)
 
     assert has_element?(lv, "#product-#{product.id}-serial-count", "17")
+
+    assert has_element?(
+             lv,
+             "#product-#{product.id}-serial-count[href='/manufacturer/products/#{product.gtin}/serials']"
+           )
+
     assert has_element?(lv, "#product-#{product.id}-serials", "View serials")
     assert has_element?(lv, "#product-#{product.id}-add-serial", "Generate serials")
     assert has_element?(lv, "#product-#{product.id}-sscc-count", "3")
     refute has_element?(lv, "#manufacturer-number-generated")
   end
 
-  test "ignores old serials filter links and clears a search with no matches", %{conn: conn} do
+  test "filters by serialization state and clears a search with no matches", %{conn: conn} do
     %{user: user, product: product} = manufacturer_session(conn)
 
     ThamaniDawa.GS1.MemberApiStub.put_products([
@@ -160,10 +169,25 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       }
     ])
 
-    {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products?serials=with")
+    {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products")
 
     assert has_element?(lv, "#manufacturer-product-#{product.id}")
     assert has_element?(lv, "#product-#{product.id}-open[href*='return_to']")
+    assert has_element?(lv, "#manufacturer-product-result-count", "1 product")
+
+    lv
+    |> element("#manufacturer-products-serials-with")
+    |> render_click()
+
+    assert_patch(lv, ~p"/manufacturer/products?serials=with")
+    refute has_element?(lv, "#manufacturer-product-#{product.id}")
+    assert has_element?(lv, "#manufacturer-products-empty", "Nothing matches")
+
+    lv
+    |> element("#manufacturer-products-serials-any")
+    |> render_click()
+
+    assert has_element?(lv, "#manufacturer-product-#{product.id}")
 
     lv |> element("#manufacturer-product-search") |> render_change(%{"search" => "zzzz"})
 
@@ -768,43 +792,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(lv, "#serial-wizard-subtitle", "Labels")
     assert has_element?(lv, "#serial-wizard-step-labels.is-current")
     assert has_element?(lv, "#serial-generation-shipper-later.is-selected")
-    refute has_element?(lv, "#serial-generation-shipper-now.is-selected")
-    assert has_element?(lv, "#serial-generation-shipper-now[disabled]")
-
-    assert has_element?(
-             lv,
-             "#serial-generation-print-now-hint",
-             "Add a destination to print labels now"
-           )
-
-    assert has_element?(lv, "#serial-generation-back-to-order", "Back to order details")
+    refute has_element?(lv, "#serial-generation-shipper-now")
+    refute has_element?(lv, "#serial-generation-print-now-hint")
+    assert has_element?(lv, "#serial-wizard-prev-labels", "Back")
     assert has_element?(lv, "#serial-generation-summary", "1,000 serials")
 
     lv
-    |> element("#manufacturer-serial-generation-form")
-    |> render_submit(%{
-      "serial_generation" => %{
-        "create_shippers" => "true",
-        "order_number" => "PO-2026-0200"
-      }
-    })
-
-    assert has_element?(
-             lv,
-             "#serial-generation-to-gln-error",
-             "A destination GLN is needed to create shipper labels."
-           )
-
-    assert Manufacturing.list_batches(organization.id, product.id) == []
-
-    refute ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
-             organization.id,
-             product.id,
-             "LOT-2026-SHIP-INTENT"
-           )
-
-    lv
-    |> element("#serial-generation-back-to-order")
+    |> element("#serial-wizard-prev-labels")
     |> render_click()
 
     assert has_element?(lv, "#serial-wizard-step-order.is-current")
@@ -830,8 +824,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_submit()
 
     assert has_element?(lv, "#serial-wizard-step-labels.is-current")
-    refute has_element?(lv, "#serial-generation-shipper-now[disabled]")
+    assert has_element?(lv, "#serial-generation-shipper-now")
     refute has_element?(lv, "#serial-generation-print-now-hint")
+
+    lv
+    |> element("#serial-generation-shipper-now")
+    |> render_click()
+
     assert has_element?(lv, "#serial-generation-shipper-now.is-selected")
 
     assert has_element?(
@@ -929,7 +928,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(lv, "#serial-generation-shipper-later.is-selected")
 
     lv
-    |> element("#serial-generation-back-to-order")
+    |> element("#serial-wizard-prev-labels")
     |> render_click()
 
     lv

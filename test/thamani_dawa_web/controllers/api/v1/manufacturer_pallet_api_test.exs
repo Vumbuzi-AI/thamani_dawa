@@ -53,6 +53,30 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
     assert shown["shippers"] == []
   end
 
+  test "destinations groups only loose eligible shippers and searches destination fields", %{
+    token: token,
+    shipper: shipper
+  } do
+    response =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/destinations?search=Warehouse")
+      |> json_response(200)
+      |> get_in(["data", "destinations"])
+
+    assert [%{"gln" => gln, "shipper_count" => 1, "shippers" => [row]}] = response
+    assert gln == shipper.to_gln
+    assert row["sscc"] == shipper.code
+
+    no_sscc_search =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/destinations?search=#{shipper.code}")
+      |> json_response(200)
+
+    assert no_sscc_search["data"]["destinations"] == []
+  end
+
   test "scan claims a shipper and repeats safely", %{token: token, shipper: shipper} do
     box_id = open_pallet(token)
 

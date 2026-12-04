@@ -126,6 +126,20 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
     end
   end
 
+  @doc "Groups loose pallet-eligible shippers at the packer's site by destination."
+  def list_destination_groups(organization_id, owner, search \\ "") do
+    with {:ok, site} <- PalletSite.resolve(organization_id, owner) do
+      organization_id
+      |> list_eligible_shippers(%PalletBox{site_id: site.id})
+      |> Enum.group_by(&Destination.key/1)
+      |> Enum.map(&destination_group/1)
+      |> filter_destination_groups(search)
+      |> Enum.sort_by(&{-&1.shipper_count, String.downcase(&1.name || "")})
+    else
+      {:error, _reason} -> []
+    end
+  end
+
   @doc "Chooses the destination of an empty draft before any shipper is added."
   def set_destination(organization_id, box_id, to_gln, owner) do
     edit_draft(organization_id, box_id, owner, fn box, site ->
@@ -355,6 +369,43 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
         s.count_of_trade_items > 0 or
           fragment("coalesce(cardinality(?), 0) > 0", s.packed_serials),
       order_by: [desc: s.inserted_at, desc: s.id]
+  end
+
+  defp destination_group({_key, [first | _] = shippers}) do
+    %{
+      gln: first.to_gln,
+      name: first.to_company_name || first.to_gln || first.to_address,
+      address: first.to_address,
+      city: first.to_city,
+      country: first.to_country,
+      shipper_count: length(shippers),
+      unit_count: Enum.sum(Enum.map(shippers, &(&1.count_of_trade_items || 0))),
+      shippers:
+        Enum.map(shippers, fn shipper ->
+          %{
+            id: shipper.id,
+            sscc: shipper.code,
+            gtin: shipper.gtin,
+            batch: shipper.batch,
+            order_number: shipper.order_number,
+            unit_count: shipper.count_of_trade_items || 0
+          }
+        end)
+    }
+  end
+
+  defp filter_destination_groups(groups, search) do
+    term = search |> to_string() |> String.trim() |> String.downcase()
+
+    if term == "" do
+      groups
+    else
+      Enum.filter(groups, fn group ->
+        Enum.any?([group.name, group.gln, group.address, group.city, group.country], fn value ->
+          String.contains?(String.downcase(value || ""), term)
+        end)
+      end)
+    end
   end
 
   defp shipped_shipper_ids(organization_id) do
