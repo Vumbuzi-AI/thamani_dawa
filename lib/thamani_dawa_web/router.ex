@@ -294,6 +294,7 @@ defmodule ThamaniDawaWeb.Router do
 
     post "/pallets", ManufacturerPalletController, :open
     get "/pallets/current", ManufacturerPalletController, :current
+    get "/pallets/destinations", ManufacturerPalletController, :destinations
     get "/pallets/:id", ManufacturerPalletController, :show
     post "/pallets/:id/scans", ManufacturerPalletController, :scan
     post "/pallets/:id/mint", ManufacturerPalletController, :mint

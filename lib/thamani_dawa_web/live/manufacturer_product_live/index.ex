@@ -11,6 +11,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      socket
      |> assign(:page_title, "Products")
      |> assign(:search, "")
+     |> assign(:serials_filter, "")
+     |> assign(:sort, "name")
+     |> assign(:page_size, 25)
      |> assign(:view_mode, "list")
      |> assign(:page_number, 1)
      |> assign(:sync_error, nil)
@@ -28,6 +31,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       socket
       |> assign(:page_number, DistributorPagination.page_number(params))
       |> assign(:search, Map.get(params, "search", socket.assigns.search))
+      |> assign(:serials_filter, serials_filter(params))
+      |> assign(:sort, product_sort(params))
+      |> assign(:page_size, page_size(params))
       |> assign(:view_mode, view_mode(params, socket.assigns.view_mode))
       |> load_products(organization_id)
 
@@ -60,6 +66,21 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      socket
      |> assign(:search, "")
      |> push_patch(to: ~p"/manufacturer/products")}
+  end
+
+  def handle_event("set_product_filter", %{"field" => field, "value" => value}, socket)
+      when field in ["serials", "sort", "size"] do
+    overrides =
+      case field do
+        "serials" -> [serials: value, page: nil]
+        "sort" -> [sort: value, page: nil]
+        "size" -> [size: value, page: nil]
+      end
+
+    {:noreply,
+     push_patch(socket,
+       to: ~p"/manufacturer/products?#{product_query(socket, overrides)}"
+     )}
   end
 
   def handle_event("set_view", %{"view" => mode}, socket) when mode in ["list", "grid"] do
@@ -118,7 +139,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       |> assign(:products_loading?, false)
       |> assign(:sync_error, nil)
 
-    if page_info.entries == [] and socket.assigns.rows != [] do
+    if page_info.entries == [] and socket.assigns.rows != [] and
+         socket.assigns.serials_filter == "" do
       {:noreply, socket}
     else
       {:noreply,
@@ -193,13 +215,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   end
 
   defp load_products(socket, organization_id) do
-    page = socket.assigns.page_number
-    search = socket.assigns.search
+    opts = [
+      page: socket.assigns.page_number,
+      page_size: socket.assigns.page_size,
+      search: socket.assigns.search,
+      serials: socket.assigns.serials_filter,
+      sort: socket.assigns.sort
+    ]
 
     page_info =
       Manufacturing.paginate_products_with_counts(organization_id,
-        page: page,
-        search: search
+        page: opts[:page],
+        page_size: opts[:page_size],
+        search: opts[:search]
       )
 
     socket =
@@ -211,7 +239,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       socket
       |> assign(:products_loading?, true)
       |> start_async(:gs1_products, fn ->
-        Manufacturing.paginate_gs1_products(organization_id, page: page, search: search)
+        Manufacturing.paginate_gs1_products(organization_id, opts)
       end)
     else
       socket
@@ -219,7 +247,28 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   end
 
   defp empty_page(page_number) do
-    %{entries: [], page_number: page_number, page_size: 10, total_entries: 0, total_pages: 1}
+    %{entries: [], page_number: page_number, page_size: 25, total_entries: 0, total_pages: 1}
+  end
+
+  defp serials_filter(params) do
+    case Map.get(params, "serials", "") do
+      filter when filter in ["with", "none"] -> filter
+      _other -> ""
+    end
+  end
+
+  defp product_sort(params) do
+    case Map.get(params, "sort", "name") do
+      sort when sort in ["name", "serials", "newest"] -> sort
+      _other -> "name"
+    end
+  end
+
+  defp page_size(params) do
+    case Integer.parse(Map.get(params, "size", "25")) do
+      {size, ""} when size in [25, 50, 100] -> size
+      _other -> 25
+    end
   end
 
   defp view_mode(params, fallback) do
@@ -237,10 +286,17 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     [
       search: Keyword.get(overrides, :search, assigns.search),
       serials: Keyword.get(overrides, :serials, Map.get(assigns, :serials_filter)),
+      sort: Keyword.get(overrides, :sort, Map.get(assigns, :sort)),
+      size: Keyword.get(overrides, :size, Map.get(assigns, :page_size)),
       view: Keyword.get(overrides, :view, assigns.view_mode),
       page: Keyword.get(overrides, :page, assigns.page_number)
     ]
-    |> Enum.reject(fn {_key, value} -> value in [nil, "", 1] end)
+    |> Enum.reject(fn
+      {:sort, "name"} -> true
+      {:size, size} when size in [25, "25"] -> true
+      {:view, "list"} -> true
+      {_key, value} -> value in [nil, "", 1]
+    end)
   end
 
   defp generation_error(%Ecto.Changeset{}),
@@ -307,6 +363,41 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             placeholder="Search GTINs or product names"
             class="is-full"
           />
+          <div class="td-filter-row" id="manufacturer-product-filters">
+            <.td_filter_menu
+              id="manufacturer-products"
+              field="serials"
+              label="Serialization"
+              value={@serials_filter}
+              event="set_product_filter"
+              options={[{"", "All products"}, {"with", "With serials"}, {"none", "No serials"}]}
+            />
+            <.td_filter_menu
+              id="manufacturer-products"
+              field="sort"
+              label="Sort"
+              value={@sort}
+              event="set_product_filter"
+              options={[
+                {"name", "Product name"},
+                {"serials", "Most serials"},
+                {"newest", "GS1 order"}
+              ]}
+            />
+            <.td_filter_menu
+              id="manufacturer-products"
+              field="size"
+              label="Rows"
+              value={Integer.to_string(@page_size)}
+              event="set_product_filter"
+              options={[{"25", "25 per page"}, {"50", "50 per page"}, {"100", "100 per page"}]}
+            />
+          </div>
+          <p id="manufacturer-product-result-count" class="td-note whitespace-nowrap">
+            {@page_info.total_entries} {if @page_info.total_entries == 1,
+              do: "product",
+              else: "products"}
+          </p>
         </:filters>
 
         <div :if={@sync_error} id="products-sync-error" class="td-ban is-danger mb-3">
@@ -342,11 +433,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           class="td-pad td-empty-wrap"
         >
           <div class="td-card td-empty-card">
-            <%= if @search != "" do %>
+            <%= if @search != "" or @serials_filter != "" do %>
               <p class="td-empty-title">Nothing matches</p>
 
-              <p class="td-note">Try a different search.</p>
-              <.td_button id="products-clear-filters" phx-click="reset" label="Clear search" />
+              <p class="td-note">Try a different search or clear the active filters.</p>
+              <.td_button id="products-clear-filters" phx-click="reset" label="Clear filters" />
             <% else %>
               <p class="td-empty-title">No products yet</p>
 
@@ -441,7 +532,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                 </td>
 
                 <td class="is-num">
-                  <span id={"product-#{product.id}-serial-count"}>{serials}</span>
+                  <.link
+                    :if={serials > 0}
+                    id={"product-#{product.id}-serial-count"}
+                    navigate={~p"/manufacturer/products/#{product.gtin}/serials"}
+                    class="td-link"
+                    aria-label={"View #{serials} serials for #{product.name}"}
+                  >
+                    {serials}
+                  </.link>
+                  <span :if={serials == 0} id={"product-#{product.id}-serial-count"}>0</span>
                 </td>
 
                 <td class="is-num">

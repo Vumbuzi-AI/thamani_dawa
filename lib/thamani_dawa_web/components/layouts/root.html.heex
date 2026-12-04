@@ -5,11 +5,73 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
     <meta
+      name="description"
+      content={
+        assigns[:meta_description] ||
+          "Thamani Dawa is a connected platform for pharmacy, laboratory, pharmaceutical distribution and GS1 medicine traceability operations."
+      }
+    />
+    <meta name="robots" content={assigns[:meta_robots] || "noindex, nofollow"} />
+    <meta name="theme-color" content="#ffffff" />
+    <link :if={assigns[:canonical_url]} rel="canonical" href={assigns[:canonical_url]} />
+
+    <meta property="og:site_name" content="Thamani Dawa" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:title"
+      content={
+        if assigns[:page_title],
+          do: "#{assigns[:page_title]} · Thamani Dawa",
+          else: "Thamani Dawa · Connected Medicine Operations"
+      }
+    />
+    <meta
+      property="og:description"
+      content={
+        assigns[:meta_description] ||
+          "Connected pharmacy, laboratory, distribution and GS1 medicine traceability operations."
+      }
+    />
+    <meta :if={assigns[:canonical_url]} property="og:url" content={assigns[:canonical_url]} />
+    <meta
+      :if={assigns[:social_image_url]}
+      property="og:image"
+      content={assigns[:social_image_url]}
+    />
+    <meta
+      :if={assigns[:social_image_url]}
+      property="og:image:alt"
+      content="Pharmacy staff using Thamani Dawa to track medicine inventory"
+    />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content={
+        if assigns[:page_title],
+          do: "#{assigns[:page_title]} · Thamani Dawa",
+          else: "Thamani Dawa · Connected Medicine Operations"
+      }
+    />
+    <meta
+      name="twitter:description"
+      content={
+        assigns[:meta_description] ||
+          "Connected pharmacy, laboratory, distribution and GS1 medicine traceability operations."
+      }
+    />
+    <meta
+      :if={assigns[:social_image_url]}
+      name="twitter:image"
+      content={assigns[:social_image_url]}
+    />
+    <meta
       name="google-maps-api-key"
       content={Application.get_env(:thamani_dawa, :google_maps)[:api_key]}
     />
-    <.live_title default="Thamani Dawa · Pharmacy, Lab & Distribution" suffix="" phx-no-format>{if assigns[:page_title], do: "#{assigns[:page_title]} · Thamani Dawa"}</.live_title>
-    <link rel="icon" type="image/png" href={~p"/favicon.png"} />
+    <.live_title default="Thamani Dawa · Connected Medicine Operations" suffix="" phx-no-format>{if assigns[:page_title], do: "#{assigns[:page_title]} · Thamani Dawa"}</.live_title>
+    <link rel="icon" type="image/png" sizes="128x128" href={~p"/favicon.png"} />
+    <link rel="shortcut icon" href={~p"/favicon.ico"} />
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

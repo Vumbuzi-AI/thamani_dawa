@@ -342,6 +342,16 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
       >
         <:actions>
           <.td_button
+            :if={!@sscc.pallet and @sscc.status == "completed"}
+            id="ship-sscc"
+            variant="primary"
+            label="Ship this SSCC"
+            glyph="truck"
+            navigate={
+              ~p"/manufacturer/shipments/new?#{[shipper_id: @sscc.id, return_to: ~p"/manufacturer/aggregations/ssccs/#{@sscc.id}"]}"
+            }
+          />
+          <.td_button
             id="print-sscc-label"
             variant="secondary"
             label="Print label"

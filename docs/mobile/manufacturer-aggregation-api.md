@@ -297,6 +297,52 @@ no cancellation or confirmation route.
 
 ## Pallets (packer flow)
 
+Before opening or resuming a pallet, the mobile client should show destinations
+derived from loose, pallet-eligible shippers at the packer's site. The user
+searches destination fields only; the client must not offer an independent
+destination picker or search by SSCC, product, or batch.
+
+```http
+GET /api/v1/manufacturer/pallets/destinations?search=warehouse
+```
+
+```json
+{
+  "data": {
+    "destinations": [
+      {
+        "gln": "6164000000018",
+        "name": "Example Warehouse",
+        "address": "Industrial Area",
+        "city": "Nairobi",
+        "country": "KE",
+        "shipper_count": 2,
+        "unit_count": 20,
+        "shippers": [
+          {
+            "id": 41,
+            "sscc": "061640000000000018",
+            "gtin": "06164000000015",
+            "batch": "BATCH-A",
+            "order_number": "PO-EXAMPLE",
+            "unit_count": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Each group contains only completed shippers from the current site that have
+contents and are not already on a pallet, shipment, another active pallet
+draft, or another pallet session. An empty `search` returns every eligible
+destination. Search matches destination name, GLN, address, city, or country;
+it intentionally does not match a shipper SSCC. Once the user chooses a group,
+show its `shippers` for selection. The first accepted shipper supplies the
+pallet destination, and every later shipper is required by the server to share
+that same destination.
+
 The packer flow keeps one owned draft per mobile user. Only Save reads
 `Idempotency-Key`; create, scan, and delete rely on the server's draft state and
 are repeatable as described below. Start the draft once and reuse the returned

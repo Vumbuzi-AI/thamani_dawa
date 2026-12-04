@@ -178,7 +178,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     >
       <.td_list_page
         title="Shipments"
-        subtitle="Stock that has left the plant."
+        subtitle="Shipments are added when a packed pallet or shipper SSCC is dispatched."
       >
         <:actions>
           <.td_button
@@ -188,12 +188,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
             label="Refresh"
             phx-click="refresh"
             phx-disable-with="Refreshing…"
-          />
-          <.td_button
-            id="create-manufacturer-shipment-from-ssccs"
-            variant="primary"
-            label="New shipment"
-            navigate={~p"/manufacturer/shipments/create"}
           />
         </:actions>
         <:filters>
@@ -246,18 +240,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
           <:empty>
             <.td_empty
               icon="truck"
-              title="No shipments yet"
-              hint="Dispatched shipments show up here."
-            >
-              <:action>
-                <.td_button
-                  id="empty-create-manufacturer-shipment-from-ssccs"
-                  variant="primary"
-                  label="New shipment"
-                  navigate={~p"/manufacturer/shipments/create"}
-                />
-              </:action>
-            </.td_empty>
+              title="No shipments here"
+              hint="Ship a packed pallet or shipper SSCC to add it here."
+            />
           </:empty>
         </.td_data_table>
       </.td_list_page>

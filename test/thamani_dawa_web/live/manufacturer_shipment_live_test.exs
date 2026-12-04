@@ -93,6 +93,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments")
 
+    refute has_element?(view, "#create-manufacturer-shipment-from-ssccs")
+    refute has_element?(view, "#empty-create-manufacturer-shipment-from-ssccs")
     assert has_element?(view, "#manufacturer-shipments-chip-status")
     assert has_element?(view, "#manufacturer-shipments-date-chip")
     refute has_element?(view, "#filter-dates")
@@ -169,10 +171,14 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     shipper = linked_shipper(organization, batch)
     pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-PALLET")
 
-    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
+    {:ok, view, _html} =
+      live(
+        log_in_user(conn, user),
+        ~p"/manufacturer/shipments/new?#{[pallet_id: pallet.id]}"
+      )
 
     assert has_element?(view, "#manufacturer-consignment-form")
-    assert has_element?(view, "#save-draft[form='manufacturer-consignment-form']")
+    refute has_element?(view, "#save-draft")
     assert has_element?(view, "#consignment-stock")
     assert has_element?(view, "#stock-tab-pallets")
     assert has_element?(view, "#stock-tab-shippers")
@@ -180,7 +186,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     assert has_element?(view, "#consignment-summary")
     refute has_element?(view, "#consignment-submit")
 
-    view |> element("#add-stock-pallet-#{pallet.id}") |> render_click()
     assert has_element?(view, "#consignment-selected", pallet.code)
 
     select_destination(view, destination.gln)

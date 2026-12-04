@@ -1,11 +1,24 @@
 defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletController do
   use ThamaniDawaWeb, :controller
 
-  alias ThamaniDawa.Manufacturing.PalletLine
+  alias ThamaniDawa.Manufacturing.{PalletLine, PalletPacking}
   alias ThamaniDawaWeb.Api.FallbackController
   alias ThamaniDawaWeb.Api.Response
 
   action_fallback FallbackController
+
+  def destinations(conn, params) do
+    mobile_user = conn.assigns.current_mobile_user
+
+    destinations =
+      PalletPacking.list_destination_groups(
+        mobile_user.organization_id,
+        {:mobile_user, mobile_user},
+        params["search"] || ""
+      )
+
+    Response.data(conn, %{destinations: destinations})
+  end
 
   def current(conn, _params) do
     {:ok, pallet} = PalletLine.current(org_id(conn))

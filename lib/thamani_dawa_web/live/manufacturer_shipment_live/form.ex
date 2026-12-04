@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
+  alias ThamaniDawaWeb.ReturnTo
   alias ThamaniDawaWeb.SiteScoping
 
   @address_fields %{
@@ -49,15 +50,43 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
      |> assign(:destination_result, nil)
      |> assign(:scan_notice, nil)
      |> assign(:confirming?, false)
+     |> assign(:return_to, ~p"/manufacturer/shipments")
      |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))
      |> assign(:form, shipment_form(%{"origin_gln" => origin_gln}))
      |> load_units()}
   end
 
-  def handle_params(_params, _url, %{assigns: %{live_action: :create}} = socket),
-    do: {:noreply, push_navigate(socket, to: ~p"/manufacturer/shipments/new")}
+  def handle_params(params, _url, %{assigns: %{live_action: :create}} = socket),
+    do:
+      {:noreply,
+       push_navigate(socket, to: ~p"/manufacturer/shipments/new?#{dispatch_params(params)}")}
 
-  def handle_params(_params, _url, socket), do: {:noreply, socket}
+  def handle_params(params, _url, socket) do
+    {:noreply,
+     socket
+     |> assign(:return_to, ReturnTo.path(params, ~p"/manufacturer/shipments"))
+     |> seed_dispatch_unit(params)}
+  end
+
+  defp seed_dispatch_unit(socket, %{"pallet_id" => id}), do: seed_dispatch_unit(socket, "pallet", id)
+
+  defp seed_dispatch_unit(socket, %{"shipper_id" => id}),
+    do: seed_dispatch_unit(socket, "shipper", id)
+
+  defp seed_dispatch_unit(socket, _params), do: socket
+
+  defp seed_dispatch_unit(%{assigns: %{selected: [_ | _]}} = socket, _type, _id), do: socket
+
+  defp seed_dispatch_unit(socket, type, id) do
+    key = "#{type}:#{String.trim(to_string(id))}"
+    socket = select_units(socket, [key])
+
+    if key in socket.assigns.selected,
+      do: socket,
+      else: put_flash(socket, :error, "That SSCC is no longer available to ship.")
+  end
+
+  defp dispatch_params(params), do: Map.take(params, ["pallet_id", "shipper_id", "return_to"])
 
   def handle_event(event, params, socket) do
     permission =
@@ -563,6 +592,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
       crumb_parent="Shipments"
       crumb="New"
     >
+      <.td_back_link
+        id="new-shipment-back"
+        to={@return_to}
+        label={ReturnTo.label(@return_to, "Back to Shipments")}
+      />
+
       <.td_page_header
         title="New shipment"
         subtitle="Scan, search or tick the pallets and shippers that are leaving, then dispatch. The destination comes from the first unit."

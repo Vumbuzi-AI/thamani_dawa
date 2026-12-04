@@ -5,7 +5,7 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
   import ThamaniDawa.AccountsFixtures
   import ThamaniDawa.ManufacturerFixtures
 
-  alias ThamaniDawa.Manufacturing.Serial
+  alias ThamaniDawa.Manufacturing.{Serial, ShipperSscc}
   alias ThamaniDawa.Repo
 
   setup %{conn: conn} do
@@ -41,7 +41,7 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
       end
     )
 
-    %{conn: log_in_user(conn, admin), batch: batch}
+    %{conn: log_in_user(conn, admin), batch: batch, product: product}
   end
 
   test "serials and shippers sit on separate tabs and serials are paged", %{
@@ -52,6 +52,12 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
 
     assert has_element?(view, "#prepare-tab-serials.is-active")
     assert has_element?(view, "#serial-row-PREP001")
+
+    assert has_element?(
+             view,
+             "#serial-datamatrix-PREP001[phx-hook='DataMatrix'][data-gs1-text]"
+           )
+
     refute has_element?(view, "#serial-row-PREP051")
     assert has_element?(view, "#unpacked-serials-pagination")
 
@@ -67,5 +73,33 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     assert has_element?(view, "#prepare-tab-shippers.is-active")
     assert has_element?(view, "#serial-shipper-selection.hidden")
     refute has_element?(view, "#prepare-shipper-labels.hidden")
+  end
+
+  test "created shippers include a compact SSCC DataMatrix preview", %{
+    conn: conn,
+    batch: batch,
+    product: product
+  } do
+    %ShipperSscc{
+      organization_id: batch.organization_id,
+      manufacturer_batch_id: batch.id,
+      code: "106141410007817643",
+      gtin: product.gtin,
+      batch: batch.batch_no,
+      production_date: batch.production_date,
+      expiry_date: batch.expiry_date,
+      count_of_trade_items: 6,
+      status: "completed"
+    }
+    |> Repo.insert!()
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
+
+    view |> element("#prepare-tab-shippers") |> render_click()
+
+    assert has_element?(
+             view,
+             "#prepared-shippers-table canvas[phx-hook='DataMatrix'][data-barcode]"
+           )
   end
 end
