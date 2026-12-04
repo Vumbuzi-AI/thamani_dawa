@@ -4,10 +4,12 @@ defmodule ThamaniDawa.Partners.Integration do
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @roles [:distributor, :manufacturer]
-  @common_grants ~w(orders:read orders:write shipments:read shipments:write shipments:dispatch jobs:read)
+  @common_grants ~w(orders:read orders:write shipments:read shipments:write shipments:dispatch jobs:read
+                    locations:read gs1:read events:read webhooks:manage)
 
   schema "partner_integrations" do
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    has_many :credentials, ThamaniDawa.Partners.Credential
     field :namespace, :string
     field :role, Ecto.Enum, values: @roles
     field :site_ids, {:array, :integer}
@@ -18,12 +20,18 @@ defmodule ThamaniDawa.Partners.Integration do
     timestamps(type: :utc_datetime)
   end
 
-  def allowed_grants(:distributor), do: @common_grants ++ ~w(imports:write)
+  def roles, do: @roles
+
+  def allowed_grants(:distributor),
+    do:
+      @common_grants ++
+        ~w(imports:write receipts:read receipts:write stock:read disposals:read disposals:write)
 
   def allowed_grants(:manufacturer),
     do:
       @common_grants ++
-        ~w(serial_batches:read serial_batches:write logistic_units:read logistic_units:write)
+        ~w(serial_batches:read serial_batches:write logistic_units:read logistic_units:write
+           products:read)
 
   def changeset(integration, attrs) do
     integration

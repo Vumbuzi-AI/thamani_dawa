@@ -7,9 +7,9 @@ defmodule ThamaniDawaWeb.Partner.V1.ShipmentController do
   alias ThamaniDawaWeb.Partner.V1.ErrorJSON
 
   plug :require_grant, "shipments:read" when action in [:show, :index]
-  plug :require_grant, "shipments:write" when action == :create
+  plug :require_grant, "shipments:write" when action in [:create, :cancel]
   plug :require_grant, "shipments:dispatch" when action == :dispatch
-  plug :require_key when action in [:create, :dispatch]
+  plug :require_key when action in [:create, :dispatch, :cancel]
 
   def create(conn, %{"order_id" => order_id}) do
     with {:ok, module} <- fulfilment(conn) do
@@ -25,6 +25,18 @@ defmodule ThamaniDawaWeb.Partner.V1.ShipmentController do
     else
       {:error, reason} -> ErrorJSON.send(conn, reason)
     end
+  end
+
+  def cancel(conn, %{"id" => id}) do
+    reply(
+      conn,
+      ThamaniDawa.Partners.Cancellation.cancel(
+        integration(conn),
+        conn.assigns.partner_idempotency_key,
+        id,
+        conn.body_params
+      )
+    )
   end
 
   def dispatch(conn, %{"id" => id}) do

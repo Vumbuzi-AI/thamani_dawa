@@ -163,7 +163,11 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
 
   defp check_order_quantities(order, parcels) do
     existing =
-      Repo.all(from s in Shipment, where: s.order_id == ^order.id, select: s.manifest)
+      Repo.all(
+        from s in Shipment,
+          where: s.order_id == ^order.id and s.physical_state != "cancelled",
+          select: s.manifest
+      )
       |> Enum.flat_map(& &1["parcels"])
 
     requested =
@@ -189,7 +193,7 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
            valid_reference?(reference) ||
              invalid("parcels.#{index}.external_parcel_id", "Provide a stable parcel reference."),
          true <-
-           is_nil(sscc) or Sscc.valid?(sscc) ||
+           (is_nil(sscc) or Sscc.valid?(sscc)) ||
              invalid("parcels.#{index}.sscc", "Use a valid SSCC."),
          {:ok, items} <- collect(items, &item(&1, "parcels.#{index}.items.#{&2}")) do
       {:ok,
@@ -321,7 +325,9 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
           )
           |> Repo.update!()
 
-        {:ok, 200, %{"data" => public(dispatched, integration)}, nil}
+        data = public(dispatched, integration)
+        {:ok, _} = ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
+        {:ok, 200, %{"data" => data}, nil}
     end
   end
 

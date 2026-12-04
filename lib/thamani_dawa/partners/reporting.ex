@@ -17,12 +17,16 @@ defmodule ThamaniDawa.Partners.Reporting do
     |> state()
   end
 
-  defp state(nil), do: "not_started"
-  defp state(%{status: "pending"}), do: "queued"
-  defp state(%{status: status}) when status in ["blocked", "rejected"], do: "rejected"
+  @doc """
+  Maps an outbox row to the partner-facing `epcis_state`: `not_started`,
+  `queued`, `rejected`, `confirmed` (Hub stored it, HTTP 201) or `unknown`.
+  """
+  def state(nil), do: "not_started"
+  def state(%{status: "pending"}), do: "queued"
+  def state(%{status: status}) when status in ["blocked", "rejected"], do: "rejected"
 
-  defp state(%{status: status, http_status: 201}) when status in ["accepted", "warning"],
+  def state(%{status: status, http_status: 201}) when status in ["accepted", "warning"],
     do: "confirmed"
 
-  defp state(_event), do: "unknown"
+  def state(_event), do: "unknown"
 end

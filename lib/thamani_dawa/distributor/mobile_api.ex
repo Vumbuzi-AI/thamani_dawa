@@ -7,12 +7,18 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   require Logger
 
-  alias ThamaniDawa.Accounts.Scope
-  alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches.{Batch, LogisticUnit}
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Distributor.{MobileInboundResolve, MobileUser, Shipment, ShipmentJson}
+
+  alias ThamaniDawa.Distributor.{
+    Inbound,
+    MobileInboundResolve,
+    MobileUser,
+    Shipment,
+    ShipmentJson
+  }
+
   alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.GS1Encoder
@@ -158,15 +164,20 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   def resolve_outbound_stock(%MobileUser{} = mobile_user, raw) do
     with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
          %Site{id: site_id} <- site!(mobile_user) do
-      raw = String.trim(raw || "")
+      resolve_stock_at(mobile_user.organization_id, site_id, raw)
+    end
+  end
 
-      case GS1Decoder.extract_sscc(raw) do
-        {:ok, sscc} ->
-          resolve_sscc_stock(mobile_user.organization_id, site_id, sscc)
+  @doc """
+  Resolves a scan (SSCC label or unit DataMatrix) to the stock it represents
+  at one site. Channel-neutral: also used by the Partner API.
+  """
+  def resolve_stock_at(organization_id, site_id, raw) do
+    raw = String.trim(raw || "")
 
-        :error ->
-          resolve_unit_stock(mobile_user.organization_id, site_id, raw)
-      end
+    case GS1Decoder.extract_sscc(raw) do
+      {:ok, sscc} -> resolve_sscc_stock(organization_id, site_id, sscc)
+      :error -> resolve_unit_stock(organization_id, site_id, raw)
     end
   end
 
@@ -382,15 +393,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
-  defp lookup_sscc(sscc, organization_id) do
-    api_token = Organizations.gs1_api_key(organization_id)
-
-    case Distributor.lookup_shipper_by_sscc(sscc, api_token: api_token) do
-      {:ok, shipper} -> {:ok, shipper}
-      {:error, :not_found} -> {:error, :not_found}
-      {:error, _} -> {:error, :unavailable}
-    end
-  end
+  defp lookup_sscc(sscc, organization_id), do: Inbound.lookup(organization_id, sscc)
 
   defp lookup_sscc_for_receipt(%MobileUser{} = mobile_user, sscc) do
     case MobileInboundResolve.get(mobile_user.id, sscc) do
@@ -402,38 +405,10 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
-  defp receive_scope(%MobileUser{} = mobile_user) do
-    with {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
-      user = %User{
-        id: actor_id,
-        organization_id: mobile_user.organization_id,
-        is_active: true,
-        roles: []
-      }
+  defp receive_scope(%MobileUser{} = mobile_user),
+    do: Inbound.receive_scope(mobile_user.organization_id, mobile_user.site_id)
 
-      {:ok,
-       %Scope{
-         user: user,
-         organization_id: mobile_user.organization_id,
-         current_site_id: mobile_user.site_id,
-         capabilities: MapSet.new([:dist_receive, :dist_view])
-       }}
-    end
-  end
-
-  defp receive_scope(_), do: {:error, :account_inactive}
-
-  defp receipt_actor_id(organization_id) do
-    actor =
-      Repo.one(
-        from u in User,
-          where: u.organization_id == ^organization_id and u.is_active,
-          order_by: [desc: :id],
-          limit: 1
-      )
-
-    if actor, do: {:ok, actor.id}, else: {:error, :account_inactive}
-  end
+  defp receipt_actor_id(organization_id), do: Inbound.receipt_actor_id(organization_id)
 
   defp site!(%MobileUser{site: %Site{} = site, site_id: id}) when not is_nil(id), do: site
 
@@ -453,41 +428,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
-  defp sealed_items(shipper, site_id) do
-    if (shipper.items == [] and shipper.unit_count) && shipper.gtin do
-      attrs = %{
-        "product_id" => nil,
-        "site_id" => site_id,
-        "gtin" => shipper.gtin,
-        "batch_no" => shipper.batch,
-        "manufacture_date" => shipper.production_date,
-        "expiry_date" => shipper.expiry_date,
-        "quantity" => shipper.unit_count,
-        "sscc" => shipper.sscc,
-        "serials" => []
-      }
-
-      {:ok, [%{attrs: attrs}]}
-    else
-      items =
-        Enum.map(shipper.items, fn item ->
-          %{
-            attrs: %{
-              "site_id" => site_id,
-              "gtin" => item.gtin,
-              "batch_no" => item.batch,
-              "manufacture_date" => item.production_date,
-              "expiry_date" => item.expiry_date,
-              "quantity" => 1,
-              "serial" => item.serial,
-              "sscc" => shipper.sscc
-            }
-          }
-        end)
-
-      if items == [], do: {:error, :unavailable}, else: {:ok, items}
-    end
-  end
+  defp sealed_items(shipper, site_id), do: Inbound.receipt_items(shipper, site_id)
 
   defp inbound_shipper_json(shipper, mobile_user) do
     platform = manufacturer_platform_shipper(shipper.sscc)
@@ -597,35 +538,9 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
-  defp receipt_origin(shipper, sscc) do
-    cond do
-      shipper.shipment ->
-        %{
-          gln: shipper.shipment.origin_gln,
-          company: shipper.shipment.origin_company,
-          address: shipper.shipment.origin_address,
-          po_box: shipper.shipment.origin_po_box,
-          site_id: shipper.shipment.origin_site_id
-        }
+  defp receipt_origin(shipper, sscc), do: Inbound.origin(shipper, sscc)
 
-      true ->
-        case manufacturer_platform_shipper(sscc) do
-          %ManufacturerShipperSscc{from_gln: gln} = platform when is_binary(gln) and gln != "" ->
-            %{
-              gln: gln,
-              company: platform.from_company_name,
-              address: platform.from_address
-            }
-
-          _ ->
-            nil
-        end
-    end
-  end
-
-  defp manufacturer_platform_shipper(sscc) when is_binary(sscc) do
-    Repo.one(from s in ManufacturerShipperSscc, where: s.code == ^sscc, limit: 1)
-  end
+  defp manufacturer_platform_shipper(sscc), do: Inbound.platform_shipper(sscc)
 
   defp local_sscc_stock(organization_id, site_id, sscc) do
     items =

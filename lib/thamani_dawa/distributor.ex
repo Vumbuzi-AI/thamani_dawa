@@ -2283,6 +2283,39 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def partner_sscc_request(shipment, shipper), do: sscc_request(shipment, shipper)
 
+  @doc """
+  Withdraws a partner-owned shipment before dispatch: releases its serial
+  reservations and closes it. The domain workflow has no cancelled status,
+  so it is closed as `rejected` with the reason recorded. Must run inside
+  the caller's transaction.
+  """
+  def cancel_partner_shipment!(integration, partner_id, reason) do
+    shipment =
+      Repo.one!(
+        from s in Shipment,
+          where:
+            s.organization_id == ^integration.organization_id and
+              s.partner_shipment_id == ^partner_id,
+          lock: "FOR UPDATE"
+      )
+
+    if shipment.status != "submitted", do: Repo.rollback(:state_conflict)
+
+    Repo.delete_all(from r in SerialReservation, where: r.shipment_id == ^shipment.id)
+
+    shipment =
+      shipment
+      |> Ecto.Changeset.change(status: "rejected", rejection_reason: reason, rejected_at: now())
+      |> Repo.audited_update!()
+
+    log_event!(shipment, "rejected",
+      details: %{reason: reason, partner_integration_id: integration.id}
+    )
+
+    broadcast(shipment, "rejected")
+    shipment
+  end
+
   @doc false
   def dispatch_partner_shipment!(integration, partner_id, event_time) do
     shipment =

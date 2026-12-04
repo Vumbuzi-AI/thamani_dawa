@@ -258,7 +258,12 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
               |> Ecto.Changeset.change(physical_state: "dispatched", event_time: timestamp)
               |> Repo.update!()
 
-            {:ok, 200, %{"data" => public(updated, integration)}, nil}
+            data = public(updated, integration)
+
+            {:ok, _} =
+              ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
+
+            {:ok, 200, %{"data" => data}, nil}
 
           {:error, reason} ->
             domain_error(reason)
@@ -508,7 +513,11 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
     expected = Map.new(order.lines, &{&1["gtin"], &1["quantity"]})
 
     accumulated =
-      Repo.all(from s in Shipment, where: s.order_id == ^order.id, select: s.manifest)
+      Repo.all(
+        from s in Shipment,
+          where: s.order_id == ^order.id and s.physical_state != "cancelled",
+          select: s.manifest
+      )
       |> Enum.reduce(quantities, fn manifest, acc ->
         Map.merge(acc, manifest["quantities"] || %{}, fn _gtin, a, b -> a + b end)
       end)
@@ -541,19 +550,11 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
   defp dispatch_params(_params),
     do: invalid("dispatch", "Provide event_time and confirmed SSCCs.")
 
-  defp encode_cursor(id), do: Base.url_encode64(Integer.to_string(id), padding: false)
-  defp decode_cursor(nil), do: {:ok, 0}
+  defp encode_cursor(id), do: ThamaniDawa.Partners.Cursor.encode(id)
 
-  defp decode_cursor(value) when is_binary(value) and byte_size(value) <= 26 do
-    with {:ok, integer} <- Base.url_decode64(value, padding: false),
-         {id, ""} when id in 1..9_223_372_036_854_775_807 <- Integer.parse(integer) do
-      {:ok, id}
-    else
-      _ -> invalid("cursor", "Use the cursor from the previous page.")
-    end
+  defp decode_cursor(value) do
+    with {:ok, id} <- ThamaniDawa.Partners.Cursor.decode(value), do: {:ok, id || 0}
   end
-
-  defp decode_cursor(_value), do: invalid("cursor", "Use the cursor from the previous page.")
 
   defp reference?(value) when is_binary(value) and byte_size(value) in 1..128,
     do: String.trim(value) == value and not String.contains?(value, <<0>>)

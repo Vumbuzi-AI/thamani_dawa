@@ -718,8 +718,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     Enum.uniq(packed ++ mirrored)
   end
 
-  defp shipper_print_serials(nil), do: []
-
   defp shipper_print_serials(shipper) do
     shipper
     |> shipper_contents()

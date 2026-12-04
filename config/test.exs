@@ -157,3 +157,7 @@ config :phoenix,
 config :thamani_dawa, Oban, testing: :manual
 
 config :thamani_dawa, ThamaniDawa.Epcis.Client, client: ThamaniDawa.EpcisClientStub
+
+config :thamani_dawa, ThamaniDawa.Partners.Webhooks,
+  allow_insecure_urls: true,
+  req_options: [plug: {Req.Test, ThamaniDawa.Partners.Webhooks}]

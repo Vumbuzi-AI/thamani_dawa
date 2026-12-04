@@ -70,8 +70,10 @@
       content={Application.get_env(:thamani_dawa, :google_maps)[:api_key]}
     />
     <.live_title default="Thamani Dawa · Connected Medicine Operations" suffix="" phx-no-format>{if assigns[:page_title], do: "#{assigns[:page_title]} · Thamani Dawa"}</.live_title>
+    <link rel="icon" type="image/png" sizes="32x32" href={~p"/favicon-32x32.png"} />
     <link rel="icon" type="image/png" sizes="128x128" href={~p"/favicon.png"} />
     <link rel="shortcut icon" href={~p"/favicon.ico"} />
+    <link rel="apple-touch-icon" sizes="180x180" href={~p"/apple-touch-icon.png"} />
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

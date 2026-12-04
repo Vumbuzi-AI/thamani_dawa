@@ -41,7 +41,6 @@ Configuration source: `config/runtime.exs` when `config_env() == :prod`.
 | --- | --- | --- | --- |
 | `DATABASE_URL` | Yes | none | Ecto database URL, e.g. `ecto://USER:PASS@HOST/DATABASE` |
 | `SECRET_KEY_BASE` | Yes | none | Signs/encrypts cookies and LiveView data |
-| `PHX_HOST` | No | `example.com` | Host used in endpoint URL |
 | `PORT` | No | `4000` | HTTP listen port |
 | `POOL_SIZE` | No | `10` | Repo connection pool size |
 | `ECTO_IPV6` | No | false | Enables IPv6 socket options when `true` or `1` |
@@ -51,6 +50,8 @@ Configuration source: `config/runtime.exs` when `config_env() == :prod`.
 | `POSTAL_API_URL` | No | `https://postalmail.mailsafi.com/api/v1/send/message` | Full send endpoint or bare Postal base URL |
 | `POSTAL_FROM_ADDRESS` | No | `noreply@thamanidawa.example` | From address on outgoing mail |
 | `POSTAL_FROM_NAME` | No | `Thamani Dawa` | From name on outgoing mail |
+
+The production endpoint URL is fixed to `https://thamanidawa.com`.
 
 Production also enables SSL forcing in `config/prod.exs`, sends mail through MailSafi Postal via `Swoosh.Adapters.Postal` with `Swoosh.ApiClient.Req`, and expects static assets to be digested with `mix assets.deploy`.
 

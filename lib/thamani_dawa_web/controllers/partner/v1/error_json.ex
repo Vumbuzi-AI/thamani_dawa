@@ -66,6 +66,36 @@ defmodule ThamaniDawaWeb.Partner.V1.ErrorJSON do
   defp describe({:invalid, _problems}),
     do: {409, "stock_conflict", "A serialized item is already reserved.", %{}}
 
+  defp describe(:gs1_unconfigured),
+    do:
+      {409, "gs1_unconfigured",
+       "The organization has no GS1 member API key. Add it in the portal settings.", %{}}
+
+  defp describe(%Ecto.Changeset{} = changeset) do
+    fields =
+      Ecto.Changeset.traverse_errors(changeset, fn {message, opts} ->
+        Enum.reduce(opts, message, fn {key, value}, acc ->
+          String.replace(acc, "%{#{key}}", to_string(value))
+        end)
+      end)
+      |> Map.new(fn {field, [message | _]} -> {to_string(field), message} end)
+
+    {422, "validation_failed", "The request failed validation.", %{fields: fields}}
+  end
+
+  defp describe(:allocation_in_progress),
+    do:
+      {409, "allocation_in_progress",
+       "GS1 label allocation is still running. Retry once allocation_state settles.", %{}}
+
+  defp describe({:receipt_rejected, reason}),
+    do:
+      {422, "receipt_rejected", "The goods receipt could not be posted.",
+       %{reason: to_string(reason)}}
+
+  defp describe(:upstream_unavailable),
+    do: {503, "upstream_unavailable", "GS1 could not be reached. Retry later.", %{}}
+
   defp describe(:reporting_unbuildable),
     do:
       {422, "reporting_unbuildable", "The configured identifiers cannot produce dispatch events.",

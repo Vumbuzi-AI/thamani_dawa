@@ -79,14 +79,16 @@ config :thamani_dawa, Oban,
     ppb: 1,
     kmlttb: 1,
     partner_intake: 2,
-    partner_allocation: 2
+    partner_allocation: 2,
+    partner_webhooks: 5
   ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 30},
     {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(15)},
     {Oban.Plugins.Cron,
      crontab: [
-       {"*/2 * * * *", ThamaniDawa.Manufacturing.GenerationSweepWorker}
+       {"*/2 * * * *", ThamaniDawa.Manufacturing.GenerationSweepWorker},
+       {"* * * * *", ThamaniDawa.Partners.Webhooks.JobSweep}
      ]}
   ]
 

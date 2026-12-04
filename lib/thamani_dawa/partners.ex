@@ -73,6 +73,11 @@ defmodule ThamaniDawa.Partners do
 
   def fetch_site(%Integration{}, _gln), do: {:error, :not_found}
 
+  @doc "Active sites this integration may act from, ordered by name."
+  def list_sites(%Integration{} = integration) do
+    Repo.all(from site in scoped_sites(integration), order_by: [asc: site.name, asc: site.id])
+  end
+
   defp active_credential(id) do
     Repo.one(
       from c in Credential,

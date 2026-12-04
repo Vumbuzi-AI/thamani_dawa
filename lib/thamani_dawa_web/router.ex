@@ -54,6 +54,34 @@ defmodule ThamaniDawaWeb.Router do
     get "/serial-batches/:id/serials", SerialBatchController, :serials
     post "/logistic-units", LogisticUnitController, :create
     get "/logistic-units/:id", LogisticUnitController, :show
+
+    get "/me", DirectoryController, :me
+    get "/locations", DirectoryController, :locations
+    get "/products", DirectoryController, :products
+    get "/products/:gtin", DirectoryController, :product
+    get "/gs1/gtin/:gtin", DirectoryController, :gtin
+    get "/gs1/gln/:gln", DirectoryController, :gln
+    post "/gs1/parse", DirectoryController, :parse
+    get "/events", EventController, :index
+    get "/events/:id", EventController, :show
+    get "/gs1/balance", DirectoryController, :balance
+    get "/ssccs/:sscc", DirectoryController, :sscc
+
+    post "/shipments/:id/cancel", ShipmentController, :cancel
+    get "/receipts/incoming", WarehouseController, :incoming
+    post "/receipts", WarehouseController, :receive
+    get "/stock", WarehouseController, :stock
+    post "/stock/resolve", WarehouseController, :resolve
+    post "/disposals", WarehouseController, :create_disposal
+    get "/disposals/:id", WarehouseController, :show_disposal
+
+    get "/webhooks", WebhookController, :index
+    post "/webhooks", WebhookController, :create
+    get "/webhooks/:id", WebhookController, :show
+    patch "/webhooks/:id", WebhookController, :update
+    delete "/webhooks/:id", WebhookController, :delete
+    get "/webhook-deliveries", WebhookController, :deliveries
+    post "/webhook-deliveries/:id/redeliver", WebhookController, :redeliver
   end
 
   scope "/", ThamaniDawaWeb do
@@ -421,6 +449,10 @@ defmodule ThamaniDawaWeb.Router do
       ] do
       live "/onboarding/api-keys", OnboardingKeysLive, :index
       live "/org/settings", OrganizationSettingsLive, :index
+      live "/org/partner-api", PartnerApiLive, :index
+      live "/org/partner-api/new", PartnerApiLive, :new
+      live "/org/partner-api/docs", PartnerApiLive, :docs
+      live "/org/partner-api/:id/webhooks", PartnerApiLive, :webhooks
     end
 
     live_session :organization_epcis,

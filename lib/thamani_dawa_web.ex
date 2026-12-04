@@ -17,7 +17,9 @@ defmodule ThamaniDawaWeb do
   those modules here.
   """
 
-  def static_paths, do: ~w(assets fonts images uploads favicon.ico favicon.png robots.txt)
+  def static_paths,
+    do:
+      ~w(assets fonts images uploads favicon.ico favicon.png favicon-32x32.png apple-touch-icon.png robots.txt)
 
   def router do
     quote do

@@ -539,9 +539,6 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
     Enum.join(parts, " · ")
   end
 
-  defp present?(value) when is_binary(value), do: String.trim(value) != ""
-  defp present?(_), do: false
-
   defp search_placeholder("batches"), do: "Search product, GTIN, or batch"
   defp search_placeholder("shippers"), do: "Search SSCC, product, batch, or pallet"
   defp search_placeholder("pallets"), do: "Search SSCC or batch"

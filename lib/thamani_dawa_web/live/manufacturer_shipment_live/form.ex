@@ -1142,7 +1142,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
 
   defp dispatch_error(_reason), do: "The shipment could not be dispatched."
 
-  defp scan_reason(:unreadable), do: "could not be read"
   defp scan_reason(:not_found), do: "was not found"
   defp scan_reason(:unknown_shipper), do: "was not found"
   defp scan_reason(:shipper_not_completed), do: "is not packed"

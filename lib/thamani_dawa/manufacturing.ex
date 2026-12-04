@@ -1072,7 +1072,6 @@ defmodule ThamaniDawa.Manufacturing do
              ) do
           {:ok, _event} -> :ok
           {:error, reason} -> Repo.rollback({:epcis_unbuildable, reason})
-          other -> Repo.rollback({:epcis_unbuildable, other})
         end
     end
   end
@@ -5127,6 +5126,31 @@ defmodule ThamaniDawa.Manufacturing do
       Repo.transaction(fn -> approve_shipment_in_transaction(organization_id, user, id) end)
 
     broadcast_shipment_result(result)
+  end
+
+  @doc """
+  Cancels a partner-owned shipment before dispatch, freeing its units for
+  another shipment. Must run inside the caller's transaction.
+  """
+  def cancel_partner_shipment!(integration, partner_id) do
+    shipment =
+      Repo.one!(
+        from s in Shipment,
+          where:
+            s.organization_id == ^integration.organization_id and
+              s.partner_shipment_id == ^partner_id,
+          lock: "FOR UPDATE"
+      )
+
+    if shipment.status not in ["draft", "submitted"], do: Repo.rollback(:state_conflict)
+
+    from(i in ShipmentItem, where: i.manufacturer_shipment_id == ^shipment.id)
+    |> Repo.all()
+    |> Enum.each(&Repo.audited_delete/1)
+
+    shipment
+    |> Ecto.Changeset.change(status: "cancelled", cancelled_at: DateTime.utc_now(:second))
+    |> Repo.audited_update!()
   end
 
   @doc false

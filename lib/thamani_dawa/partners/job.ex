@@ -16,6 +16,7 @@ defmodule ThamaniDawa.Partners.Job do
     field :result, :map
     field :external_reference, :string
     field :input, :map
+    field :notified_state, :string
     belongs_to :generation_operation, ThamaniDawa.Manufacturing.GenerationOperation
     belongs_to :aggregation_session, ThamaniDawa.Manufacturing.AggregationSession
     timestamps(type: :utc_datetime)

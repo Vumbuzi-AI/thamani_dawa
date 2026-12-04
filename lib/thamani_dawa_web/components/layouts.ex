@@ -1100,6 +1100,7 @@ defmodule ThamaniDawaWeb.Layouts do
   defp nav_capability("/org/sites"), do: :org_settings
   defp nav_capability("/org/epcis"), do: :integrations_view
   defp nav_capability("/org/settings"), do: :integrations_manage
+  defp nav_capability("/org/partner-api"), do: :integrations_manage
   defp nav_capability("/distributor/mobile-users"), do: :org_team_manage
   defp nav_capability("/distributor/epcis"), do: :integrations_view
   defp nav_capability("/distributor/settings"), do: :integrations_manage
@@ -1117,6 +1118,10 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Reference data",
        [
          {"Sites", "buildings", ~p"/org/sites"}
+       ]},
+      {"Developers",
+       [
+         {"Partner API", "hero-code-bracket", ~p"/org/partner-api"}
        ]}
     ]
   end
@@ -1136,6 +1141,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Account",
        [
          {"TNT reporting", "broadcast", ~p"/org/epcis"},
+         {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
          {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
        ]}
     ]

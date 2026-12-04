@@ -709,10 +709,14 @@ defmodule ThamaniDawa.Epcis.Outbox do
   end
 
   defp update!(event, changes) do
-    event
-    |> Ecto.Changeset.change(changes)
-    |> Repo.update!()
-    |> broadcast_batch()
+    {:ok, updated} =
+      Repo.transact(fn ->
+        updated = event |> Ecto.Changeset.change(changes) |> Repo.update!()
+        ThamaniDawa.Partners.Events.notify_status_change(event, updated)
+        {:ok, updated}
+      end)
+
+    broadcast_batch(updated)
   end
 
   defp warnings?(%{"warnings" => [_ | _]}), do: true
