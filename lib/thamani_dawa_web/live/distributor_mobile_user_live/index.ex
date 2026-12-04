@@ -290,9 +290,16 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               required
             />
             <div class="grid gap-x-4 sm:grid-cols-2">
-              <.input field={@form[:email]} type="email" label="Email (receives the PIN)" required />
+              <.input
+                field={@form[:email]}
+                type="email"
+                label="Email (receives the PIN)"
+                phx-debounce="blur"
+                required
+              />
               <.input
                 field={@form[:phone]}
+                phx-debounce="blur"
                 type="tel"
                 label="Phone"
                 pattern="(?=.*[0-9])\\+?[0-9 ()-]+"
@@ -307,7 +314,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               options={Enum.map(@sites, &{&1.name, &1.id, &1.gln})}
               prompt="Leave blank to allow this account to see shipments from any of your warehouses."
             />
-
             <.button id="save-distributor-mobile-user" class="mt-3 w-full" variant="primary">
               {if @live_action == :new, do: "Add and email PIN", else: "Save changes"}
             </.button>

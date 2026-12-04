@@ -205,6 +205,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
             patch={~p"/manufacturer/mobile-users/new"}
           />
         </:actions>
+
         <.td_data_table
           id="manufacturer-mobile-users"
           class="td-mobile-users-table"
@@ -214,18 +215,22 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
           <:col :let={{_id, mobile_user}} label="Name">
             <.td_key_value label={mobile_user.name} value={"@#{mobile_user.username}"} mono />
           </:col>
+
           <:col :let={{_id, mobile_user}} label="Status">
             <.td_badge
               tone={if mobile_user.active, do: "success", else: "neutral"}
               label={if mobile_user.active, do: "Active", else: "Inactive"}
             />
           </:col>
+
           <:col :let={{_id, mobile_user}} label="Contact">
             <.td_key_value label={mobile_user.email} value={mobile_user.phone || "—"} />
           </:col>
+
           <:col :let={{_id, mobile_user}} label="Last sign-in">
             {date_time(mobile_user.last_login_at)}
           </:col>
+
           <:action :let={{_id, mobile_user}}>
             <div class="td-mobile-user-actions">
               <.td_button
@@ -256,6 +261,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
               />
             </div>
           </:action>
+
           <:empty>
             <.td_empty
               icon="user"
@@ -298,8 +304,13 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
             autocapitalize="none"
             required
           />
-          <.td_input field={@form[:email]} type="email" label="Email (receives the PIN)" required />
-          <.td_input field={@form[:phone]} type="tel" label="Phone" optional />
+          <.td_input
+            field={@form[:email]}
+            type="email"
+            label="Email (receives the PIN)"
+            phx-debounce="blur"
+            required
+          /> <.td_input field={@form[:phone]} type="tel" label="Phone" phx-debounce="blur" optional />
           <.td_select
             field={@form[:site_id]}
             label="Home site"

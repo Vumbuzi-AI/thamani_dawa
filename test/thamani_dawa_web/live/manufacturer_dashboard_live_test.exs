@@ -28,7 +28,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLiveTest do
            )
   end
 
-  test "recent serial jobs list the latest batches with a product link", %{conn: conn} do
+  test "recent serial jobs open the selected batch in the serial workspace", %{conn: conn} do
     %{conn: conn, organization: organization} = manufacturer_conn(conn)
     product = manufacturer_product_fixture(organization.id)
     batch = manufacturer_batch_fixture(organization.id, product.id)
@@ -41,5 +41,12 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLiveTest do
     assert has_element?(view, "#serial-job-#{batch.id}", product.gtin)
     assert has_element?(view, "#serial-job-#{batch.id}", "No serials yet")
     assert has_element?(view, ".td-card-header", "Recent batches")
+
+    view |> element("#serial-job-#{batch.id}") |> render_click()
+
+    assert_redirect(
+      view,
+      ~p"/manufacturer/products/#{product.gtin}/serials?#{%{batch: batch.batch_no}}"
+    )
   end
 end

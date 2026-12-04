@@ -4400,6 +4400,13 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-modal .td-select-pop:not(.hidden) { position: relative; top: auto; bottom: auto; margin-top: 4px; }
 .td-modal .td-select-pop-list { max-height: min(520px, 55dvh); }
 
+/* Search feedback begins with the keystroke, before LiveView's debounce. */
+.td-list-page[data-search-pending="true"] #manufacturer-products-empty,
+.td-list-page[data-search-pending="true"] #manufacturer-products-error,
+.td-list-page[data-search-pending="true"] #manufacturer-products tbody:not(#manufacturer-products-loading) { display: none; }
+.td-list-page[data-search-pending="true"] #manufacturer-product-results { display: block !important; }
+.td-list-page[data-search-pending="true"] #manufacturer-products-loading { display: table-row-group !important; }
+
 /* filter drawer panel: right-aligned to its trigger by default, left-aligned when that would run under the sidebar */
 .td-fd .td-fd-panel { right: 0; transform-origin: top right; }
 .td-fd.is-left .td-fd-panel { right: auto; left: 0; transform-origin: top left; }

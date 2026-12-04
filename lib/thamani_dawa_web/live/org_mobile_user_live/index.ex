@@ -498,8 +498,8 @@ defmodule ThamaniDawaWeb.OrgMobileUserLive.Index do
         >
           <.td_input field={@form[:name]} label="Name" required />
           <.td_input field={@form[:username]} label="Username" required />
-          <.td_input field={@form[:email]} type="email" label="Email" required />
-          <.td_input field={@form[:phone]} label="Phone (optional)" />
+          <.td_input field={@form[:email]} type="email" label="Email" phx-debounce="blur" required />
+          <.td_input field={@form[:phone]} type="tel" label="Phone (optional)" phx-debounce="blur" />
           <.td_select field={@form[:role]} label="Role" options={roles()} />
           <%= if @form[:role].value != "distribution" do %>
             <.td_select

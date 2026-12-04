@@ -163,7 +163,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     {:noreply, socket}
   end
 
-  def handle_async(:gs1_products, {:exit, _reason}, %{assigns: %{products_status: :loading}} = socket) do
+  def handle_async(
+        :gs1_products,
+        {:exit, _reason},
+        %{assigns: %{products_status: :loading}} = socket
+      ) do
     {:noreply, fail_products(socket, :unavailable)}
   end
 
@@ -383,6 +387,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             debounce="300"
             placeholder="Search GTINs or product names"
             class="is-full"
+            phx-hook="ProductSearchFeedback"
+            data-query={@search}
+            data-status={@products_status}
           />
         </:filters>
 
@@ -452,6 +459,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
         </div>
 
         <div
+          id="manufacturer-product-results"
           class="td-list-table"
           hidden={@products_status == :error or (@products_status == :ready and @rows == [])}
         >
@@ -476,7 +484,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
               </tr>
             </thead>
 
-            <tbody :if={@products_status == :loading} id="manufacturer-products-loading">
+            <tbody hidden={@products_status != :loading} id="manufacturer-products-loading">
               <tr class="sr-only">
                 <td colspan="6">Loading products from GS1</td>
               </tr>

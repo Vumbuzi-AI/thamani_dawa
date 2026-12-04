@@ -22,6 +22,7 @@ export const TdSelect = {
     }
   },
   destroyed() {
+    this.modalAnimation?.cancel()
     document.removeEventListener("click", this.onDocClick)
     document.removeEventListener("keydown", this.onKey)
   },
@@ -178,6 +179,7 @@ export const TdSelect = {
     this.dropdown.classList.contains("hidden") ? this.open() : this.close()
   },
   open() {
+    const before = this.modalBounds()
     if (this.search) this.search.value = ""
     this.renderList("")
     this.dropdown.classList.remove("hidden")
@@ -189,16 +191,36 @@ export const TdSelect = {
     }
     this.trigger.setAttribute("aria-expanded", "true")
     this.el.dataset.state = "focus"
+    this.animateModal(before)
     if (this.chevron) this.chevron.style.transform = "rotate(180deg)"
     setTimeout(() => {
       this.focusNoScroll(this.search)
     }, 10)
   },
   close() {
+    const before = this.modalBounds()
     this.dropdown.classList.add("hidden")
     this.trigger.setAttribute("aria-expanded", "false")
     if (this.chevron) this.chevron.style.transform = ""
     if (this.search) this.search.value = ""
     this.syncDisplay()
+    this.animateModal(before)
+  },
+  modalBounds() {
+    const modal = this.el.closest(".td-modal")
+    const bounds = modal?.getBoundingClientRect()
+    this.modalAnimation?.cancel()
+    return bounds
+  },
+  animateModal(before) {
+    const modal = this.el.closest(".td-modal")
+    if (!modal || !before || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const after = modal.getBoundingClientRect()
+    if (Math.abs(before.height - after.height) < 1) return
+    // Animate from the visible size, including when a selection reverses an opening.
+    this.modalAnimation = modal.animate(
+      [{height: `${before.height}px`}, {height: `${after.height}px`}],
+      {duration: 300, easing: "cubic-bezier(0.2, 0, 0, 1)"},
+    )
   },
 }
