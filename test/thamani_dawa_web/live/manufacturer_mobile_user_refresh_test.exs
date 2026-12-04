@@ -8,6 +8,51 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserRefreshTest do
   alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Distributor
 
+  test "resend PIN requires an in-app confirmation and cancellation changes nothing", %{
+    conn: conn
+  } do
+    organization = manufacturer_organization_fixture()
+    site = manufacturing_site_fixture(organization.id)
+
+    user =
+      manufacturer_user_fixture(%{
+        organization_id: organization.id,
+        site_id: site.id,
+        roles: [:admin, :manufacturer]
+      })
+
+    conn = log_in_user(conn, user)
+    mobile_user = mobile_user_fixture(organization.id)
+    original_hash = mobile_user.pin_hash
+    {:ok, view, _} = live(conn, ~p"/manufacturer/mobile-users")
+    refute has_element?(view, "[data-confirm]")
+    render_click(view, "confirm_resend")
+
+    assert Distributor.get_mobile_user!(mobile_user.organization_id, mobile_user.id).pin_hash ==
+             original_hash
+
+    view |> element("#resend-pin-#{mobile_user.id}") |> render_click()
+    assert has_element?(view, "#resend-manufacturer-mobile-user-pin", mobile_user.email)
+    assert has_element?(view, "#resend-manufacturer-mobile-user-pin", "signed out")
+
+    assert Distributor.get_mobile_user!(mobile_user.organization_id, mobile_user.id).pin_hash ==
+             original_hash
+
+    view |> element("#resend-manufacturer-mobile-user-pin button", "Cancel") |> render_click()
+    refute has_element?(view, "#resend-manufacturer-mobile-user-pin")
+
+    assert Distributor.get_mobile_user!(mobile_user.organization_id, mobile_user.id).pin_hash ==
+             original_hash
+
+    view |> element("#resend-pin-#{mobile_user.id}") |> render_click()
+    view |> element("#confirm-resend-manufacturer-mobile-user-pin") |> render_click()
+    refute has_element?(view, "#resend-manufacturer-mobile-user-pin")
+    assert render(view) =~ "A new PIN was emailed"
+
+    refute Distributor.get_mobile_user!(mobile_user.organization_id, mobile_user.id).pin_hash ==
+             original_hash
+  end
+
   test "refresh reloads the mobile users table", %{conn: conn} do
     organization = manufacturer_organization_fixture()
     site = manufacturing_site_fixture(organization.id)
@@ -94,5 +139,35 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserRefreshTest do
 
     assert Enum.sort(mobile_user.capabilities) ==
              Catalog.default_mobile_capabilities(:manufacturer)
+  end
+
+  test "home site options include each site GLN", %{conn: conn} do
+    organization = manufacturer_organization_fixture()
+    plant = manufacturing_site_fixture(organization.id, %{name: "North Plant"})
+    other = manufacturing_site_fixture(organization.id, %{name: "South Plant"})
+
+    user =
+      manufacturer_user_fixture(%{
+        organization_id: organization.id,
+        site_id: plant.id,
+        roles: [:admin, :manufacturer]
+      })
+
+    {:ok, _view, html} = live(log_in_user(conn, user), ~p"/manufacturer/mobile-users/new")
+
+    options = home_site_options(html)
+
+    assert [plant.name, to_string(plant.id), plant.gln] in options
+    assert [other.name, to_string(other.id), other.gln] in options
+  end
+
+  defp home_site_options(html) do
+    [json] =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#mobile_user_site_id")
+      |> LazyHTML.attribute("data-options")
+
+    Jason.decode!(json)
   end
 end

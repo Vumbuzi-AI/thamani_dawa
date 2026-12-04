@@ -411,8 +411,58 @@ defmodule ThamaniDawa.GoodsReceipts do
   end
 
   defp consignment_product!(organization_id, gtin) do
-    Repo.get_by(Product, organization_id: organization_id, gtin: gtin) ||
-      create_consignment_product!(organization_id, gtin)
+    forms = gtin_forms(gtin)
+
+    product_for_gtin(organization_id, forms) ||
+      create_consignment_product!(organization_id, storage_gtin(forms, gtin))
+  end
+
+  # Canonical GTIN-14, the same code with leading zeros removed (13-digit
+  # GTIN-13, and shorter GTIN-12/8 forms), and the raw scan. Lookup and insert
+  # must agree: a 13-digit scan missed the stored GTIN-14 row, then
+  # `Product.changeset` padded the insert and collided on
+  # `products_organization_id_gtin_index`.
+  defp gtin_forms(gtin) when is_binary(gtin) do
+    canonical =
+      case ThamaniDawa.Gtin.normalize(gtin) do
+        {:ok, normalized} -> normalized
+        {:error, _} -> nil
+      end
+
+    short =
+      case canonical do
+        value when is_binary(value) ->
+          case String.trim_leading(value, "0") do
+            "" -> nil
+            trimmed -> trimmed
+          end
+
+        _ ->
+          nil
+      end
+
+    [canonical, gtin, short]
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.uniq()
+  end
+
+  defp gtin_forms(_gtin), do: []
+
+  defp storage_gtin(forms, raw) do
+    Enum.find(forms, &(is_binary(&1) and String.length(&1) == 14)) || raw
+  end
+
+  defp product_for_gtin(_organization_id, []), do: nil
+
+  defp product_for_gtin(organization_id, forms) do
+    products =
+      Repo.all(
+        from p in Product,
+          where: p.organization_id == ^organization_id and p.gtin in ^forms,
+          order_by: [asc: p.id]
+      )
+
+    Enum.find(products, &(String.length(&1.gtin) == 14)) || List.first(products)
   end
 
   defp create_consignment_product!(organization_id, gtin) do
@@ -429,9 +479,23 @@ defmodule ThamaniDawa.GoodsReceipts do
     }
 
     case Products.create_product(organization_id, attrs) do
-      {:ok, product} -> product
-      {:error, changeset} -> Repo.rollback(changeset)
+      {:ok, product} ->
+        product
+
+      {:error, changeset} ->
+        if gtin_taken?(changeset) do
+          product_for_gtin(organization_id, gtin_forms(gtin)) || Repo.rollback(changeset)
+        else
+          Repo.rollback(changeset)
+        end
     end
+  end
+
+  defp gtin_taken?(%Ecto.Changeset{} = changeset) do
+    Enum.any?(changeset.errors, fn
+      {:gtin, {_message, opts}} -> Keyword.get(opts, :constraint) == :unique
+      _ -> false
+    end)
   end
 
   defp with_consignment_lines(%GoodsReceipt{manufacturer_shipment_id: nil} = receipt), do: receipt
@@ -911,33 +975,59 @@ defmodule ThamaniDawa.GoodsReceipts do
       when is_list(items) and is_binary(posting_key) do
     Repo.transaction(fn ->
       case Repo.get_by(GoodsReceipt, organization_id: organization_id, posting_key: posting_key) do
-        %GoodsReceipt{} = receipt -> preload_receipt(receipt)
-        nil -> create_and_post(organization_id, user_id, items, posting_key, origin, return_opts)
+        %GoodsReceipt{} = receipt ->
+          preload_receipt(receipt)
+
+        nil ->
+          case received_sscc_receipt(organization_id, items) do
+            %GoodsReceipt{} = receipt -> preload_receipt(receipt)
+            nil -> create_and_post(organization_id, user_id, items, posting_key, origin, return_opts)
+          end
       end
     end)
+  end
+
+  # A repeat scan of SSCCs already stored for this organization is the receipt
+  # that first took them in. Creating another receipt would hit
+  # `logistic_units_organization_id_sscc_index` or add the same units twice.
+  defp received_sscc_receipt(_organization_id, []), do: nil
+
+  defp received_sscc_receipt(organization_id, items) do
+    ssccs = items |> Enum.map(&item_sscc/1) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    if ssccs == [] do
+      nil
+    else
+      by_sscc =
+        organization_id
+        |> logistic_units_for_ssccs(ssccs)
+        |> Map.new(&{&1.sscc, &1})
+
+      with true <-
+             Enum.all?(ssccs, fn sscc ->
+               match?(%LogisticUnit{goods_receipt_id: id} when is_integer(id), by_sscc[sscc])
+             end),
+           %LogisticUnit{goods_receipt_id: receipt_id} <- by_sscc[hd(ssccs)] do
+        Repo.get(GoodsReceipt, receipt_id)
+      else
+        _ -> nil
+      end
+    end
+  end
+
+  defp logistic_units_for_ssccs(organization_id, ssccs) do
+    Repo.all(
+      from u in LogisticUnit,
+        where: u.organization_id == ^organization_id and u.sscc in ^ssccs
+    )
   end
 
   defp create_and_post(organization_id, user_id, items, posting_key, origin, return_opts) do
     if items == [], do: Repo.rollback(:empty_delivery)
 
-    changeset =
-      %GoodsReceipt{}
-      |> GoodsReceipt.changeset(%{
-        number: next_number!(organization_id),
-        posting_key: posting_key,
-        received_at: DateTime.utc_now() |> DateTime.truncate(:second),
-        received_by_id: user_id,
-        is_return: Map.get(return_opts, :is_return, false)
-      })
-      |> Ecto.Changeset.put_change(:organization_id, organization_id)
-      |> maybe_put_origin(origin)
-
     items = maybe_tag_return_status(items, return_opts)
 
-    case Repo.audited_insert(changeset,
-           on_conflict: :nothing,
-           conflict_target: [:organization_id, :posting_key]
-         ) do
+    case insert_posted_receipt(organization_id, user_id, posting_key, origin, return_opts) do
       {:ok, %GoodsReceipt{id: nil}} ->
         organization_id
         |> receipt_for_posting_key!(posting_key)
@@ -958,6 +1048,42 @@ defmodule ThamaniDawa.GoodsReceipts do
     end
   end
 
+  defp insert_posted_receipt(organization_id, user_id, posting_key, origin, return_opts, attempts \\ 2) do
+    changeset =
+      %GoodsReceipt{}
+      |> GoodsReceipt.changeset(%{
+        number: next_number!(organization_id),
+        posting_key: posting_key,
+        received_at: DateTime.utc_now() |> DateTime.truncate(:second),
+        received_by_id: user_id,
+        is_return: Map.get(return_opts, :is_return, false)
+      })
+      |> Ecto.Changeset.put_change(:organization_id, organization_id)
+      |> maybe_put_origin(origin)
+
+    case Repo.audited_insert(changeset,
+           on_conflict: :nothing,
+           conflict_target: [:organization_id, :posting_key]
+         ) do
+      {:error, changeset} = error ->
+        if attempts > 0 and constraint_taken?(changeset, :number) do
+          insert_posted_receipt(
+            organization_id,
+            user_id,
+            posting_key,
+            origin,
+            return_opts,
+            attempts - 1
+          )
+        else
+          error
+        end
+
+      result ->
+        result
+    end
+  end
+
   defp maybe_tag_return_status(items, %{status: status}) when is_binary(status) do
     Enum.map(items, fn item -> %{item | attrs: Map.put(item.attrs, "status", status)} end)
   end
@@ -967,13 +1093,23 @@ defmodule ThamaniDawa.GoodsReceipts do
   defp maybe_put_origin(changeset, nil), do: changeset
 
   defp maybe_put_origin(changeset, origin) do
-    Ecto.Changeset.change(changeset, %{
+    attrs = %{
       origin_gln: origin.gln,
       origin_company: origin.company,
       origin_address: origin.address,
-      origin_po_box: origin.po_box,
-      origin_site_id: origin.site_id
-    })
+      origin_site_id: Map.get(origin, :site_id)
+    }
+
+    attrs =
+      case Map.get(origin, :po_box) do
+        po_box when is_binary(po_box) and po_box != "" ->
+          Map.put(attrs, :origin_po_box, po_box)
+
+        _missing_or_blank ->
+          attrs
+      end
+
+    Ecto.Changeset.change(changeset, attrs)
   end
 
   defp next_number!(organization_id) do
@@ -1048,28 +1184,24 @@ defmodule ThamaniDawa.GoodsReceipts do
 
   defp post_item!(organization_id, user_id, receipt_id, %{attrs: attrs} = item, units) do
     attrs = Map.put(attrs, "goods_receipt_id", receipt_id)
+    unit_id = item_sscc(item) && Map.get(units, item_sscc(item))
 
     attrs =
-      case item_sscc(item) do
-        nil -> attrs
-        sscc -> Map.put(attrs, "logistic_unit_id", Map.get(units, sscc))
-      end
+      if is_integer(unit_id),
+        do: Map.put(attrs, "logistic_unit_id", unit_id),
+        else: attrs
 
     result =
-      if attrs["site_id"] in [nil, ""] do
-        Batches.receive_into_org_stock(organization_id, Map.delete(attrs, "site_id"))
-      else
-        attrs =
-          if attrs["product_id"] in [nil, ""] do
-            Map.put(attrs, "product_id", consignment_product!(organization_id, attrs["gtin"]).id)
-          else
-            attrs
-          end
+      cond do
+        already_posted_unit?(organization_id, unit_id, receipt_id) ->
+          {:ok, :already_posted}
 
-        case Batches.create_batch(organization_id, attrs) do
-          {:ok, batch} -> Batches.receive_batch(batch, user_id)
-          error -> error
-        end
+        attrs["site_id"] in [nil, ""] ->
+          post_org_batch!(organization_id, Map.delete(attrs, "site_id"))
+
+        true ->
+          attrs = ensure_line_product!(organization_id, attrs)
+          post_site_batch!(organization_id, user_id, attrs)
       end
 
     case result do
@@ -1077,6 +1209,316 @@ defmodule ThamaniDawa.GoodsReceipts do
       {:error, changeset} -> Repo.rollback(changeset)
     end
   end
+
+  defp ensure_line_product!(organization_id, attrs) do
+    if attrs["product_id"] in [nil, ""] do
+      Map.put(attrs, "product_id", consignment_product!(organization_id, attrs["gtin"]).id)
+    else
+      attrs
+    end
+  end
+
+  # `on_conflict: :nothing` keeps the logistic unit that already owns this
+  # SSCC. Its goods receipt is the one that posted the stock; adding the
+  # quantity again would double the lot.
+  defp already_posted_unit?(_organization_id, nil, _receipt_id), do: false
+
+  defp already_posted_unit?(organization_id, unit_id, receipt_id) do
+    case Repo.get_by(LogisticUnit, id: unit_id, organization_id: organization_id) do
+      %LogisticUnit{goods_receipt_id: other_id} when is_integer(other_id) and other_id != receipt_id ->
+        true
+
+      _unit ->
+        false
+    end
+  end
+
+  defp post_site_batch!(organization_id, user_id, attrs) do
+    product_id = attr_id(attrs, "product_id")
+    site_id = attr_id(attrs, "site_id")
+    batch_no = line_batch_no(attrs)
+    status = line_status(attrs)
+
+    case lock_site_batch(organization_id, product_id, site_id, batch_no, status) do
+      %Batch{} = batch ->
+        merge_or_reject_duplicate_site_batch!(organization_id, user_id, batch, attrs)
+
+      nil ->
+        case Batches.create_batch(organization_id, attrs) do
+          {:ok, batch} ->
+            Batches.receive_batch(batch, user_id)
+
+          {:error, changeset} = error ->
+            if constraint_taken?(changeset, :batch_no, "batches_org_product_site_batch_no_status_index") do
+              case lock_site_batch(organization_id, product_id, site_id, batch_no, status) do
+                %Batch{} = batch -> merge_or_reject_duplicate_site_batch!(organization_id, user_id, batch, attrs)
+                nil -> error
+              end
+            else
+              error
+            end
+        end
+    end
+  end
+
+  defp post_org_batch!(organization_id, attrs) do
+    attrs = ensure_line_product!(organization_id, attrs)
+    product_id = attr_id(attrs, "product_id")
+    batch_no = line_batch_no(attrs)
+    status = line_status(attrs)
+
+    case lock_org_batch(organization_id, product_id, batch_no) do
+      %Batch{status: ^status} = batch ->
+        merge_or_reject_duplicate_org_batch!(organization_id, batch, attrs)
+
+      %Batch{} ->
+        {:error, :lot_conflict}
+
+      nil ->
+        case Batches.receive_into_org_stock(organization_id, attrs) do
+          {:ok, _batch} = ok ->
+            ok
+
+          {:error, changeset} = error ->
+            if constraint_taken?(changeset, :batch_no, "batches_org_product_batch_no_undispatched_index") do
+              case lock_org_batch(organization_id, product_id, batch_no) do
+                %Batch{status: ^status} = batch -> merge_or_reject_duplicate_org_batch!(organization_id, batch, attrs)
+                _missing_or_other_status -> error
+              end
+            else
+              error
+            end
+        end
+    end
+  end
+
+  defp merge_or_reject_duplicate_site_batch!(organization_id, user_id, batch, attrs) do
+    if merge_received_line?(batch, attrs) do
+      add_received_batch!(batch, user_id, attrs)
+    else
+      case Batches.create_batch(organization_id, attrs) do
+        {:ok, created} -> Batches.receive_batch(created, user_id)
+        {:error, _} = error -> error
+      end
+    end
+  end
+
+  defp merge_or_reject_duplicate_org_batch!(organization_id, batch, attrs) do
+    if merge_received_line?(batch, attrs) do
+      add_received_batch!(batch, nil, attrs)
+    else
+      Batches.receive_into_org_stock(organization_id, attrs)
+    end
+  end
+
+  # A later delivery of the same lot adds onto the site batch. A sealed case
+  # also posts one line per serial against the receipt that just created that
+  # batch; the unique index cannot store those as separate rows, so a new
+  # serial joins the row. A second line with no new serial still fails the
+  # insert and rolls the receipt back.
+  defp merge_received_line?(batch, attrs) do
+    incoming_merges_into_receipt_batch?(batch, attrs) or new_serials_for_batch?(batch, attrs)
+  end
+
+  defp incoming_merges_into_receipt_batch?(batch, attrs) do
+    case attr_id(attrs, "goods_receipt_id") do
+      receipt_id when is_integer(receipt_id) -> batch.goods_receipt_id != receipt_id
+      _ -> true
+    end
+  end
+
+  defp new_serials_for_batch?(batch, attrs) do
+    existing = known_serials(batch)
+    Enum.any?(line_serials(attrs), &(&1 not in existing))
+  end
+
+  defp known_serials(%Batch{serial: serial, serials: serials}) do
+    [serial | serials || []]
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.uniq()
+  end
+
+  defp lock_site_batch(organization_id, product_id, site_id, batch_no, status)
+       when is_integer(product_id) and is_integer(site_id) and is_binary(batch_no) do
+    Repo.one(
+      from b in Batch,
+        where:
+          b.organization_id == ^organization_id and b.product_id == ^product_id and
+            b.site_id == ^site_id and b.batch_no == ^batch_no and b.status == ^status,
+        lock: "FOR UPDATE"
+    )
+  end
+
+  defp lock_site_batch(_organization_id, _product_id, _site_id, _batch_no, _status), do: nil
+
+  defp lock_org_batch(organization_id, product_id, batch_no)
+       when is_integer(product_id) and is_binary(batch_no) do
+    Repo.one(
+      from b in Batch,
+        where:
+          b.organization_id == ^organization_id and is_nil(b.site_id) and
+            b.product_id == ^product_id and b.batch_no == ^batch_no,
+        lock: "FOR UPDATE"
+    )
+  end
+
+  defp lock_org_batch(_organization_id, _product_id, _batch_no), do: nil
+
+  # Same org, product, site, batch number, and status — the key behind
+  # `batches_org_product_site_batch_no_status_index`. A different site or a
+  # different status is a different row and is inserted, not folded in.
+  # A different expiry on that same key cannot be stored beside it, so it
+  # stays an error instead of mixing two lots.
+  defp add_received_batch!(%Batch{} = batch, user_id, attrs) do
+    incoming_expiry = line_date(attrs, "expiry_date")
+    same_site? = is_nil(batch.site_id) or batch.site_id == attr_id(attrs, "site_id")
+
+    cond do
+      not same_site? or batch.status != line_status(attrs) ->
+        {:error, :lot_conflict}
+
+      not is_nil(incoming_expiry) and batch.expiry_date != incoming_expiry ->
+        {:error, :lot_conflict}
+
+      true ->
+        merge_received_batch!(batch, user_id, attrs)
+    end
+  end
+
+  defp merge_received_batch!(%Batch{} = batch, user_id, attrs) do
+    quantity = line_quantity(attrs)
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    changes = %{
+      quantity: batch.quantity + quantity,
+      remaining_quantity: (batch.remaining_quantity || 0) + quantity,
+      serials: Enum.uniq(known_serials(batch) ++ line_serials(attrs)),
+      goods_receipt_id: attr_id(attrs, "goods_receipt_id") || batch.goods_receipt_id,
+      logistic_unit_id: attr_id(attrs, "logistic_unit_id") || batch.logistic_unit_id,
+      sscc: normalize_sscc(Map.get(attrs, "sscc") || Map.get(attrs, :sscc)) || batch.sscc,
+      approver_id: batch.approver_id || user_id,
+      received_at: batch.received_at || now
+    }
+
+    batch
+    |> Ecto.Changeset.change(changes)
+    |> Repo.audited_update()
+  end
+
+  defp constraint_taken?(%Ecto.Changeset{} = changeset, field, constraint_name \\ nil) do
+    Enum.any?(changeset.errors, fn
+      {^field, {_message, opts}} ->
+        Keyword.get(opts, :constraint) == :unique and
+          (is_nil(constraint_name) or Keyword.get(opts, :constraint_name) == constraint_name)
+
+      _other ->
+        false
+    end)
+  end
+
+  defp attr_id(attrs, key) do
+    atom_key =
+      case key do
+        key when is_atom(key) -> key
+        key when is_binary(key) ->
+          try do
+            String.to_existing_atom(key)
+          rescue
+            ArgumentError -> nil
+          end
+      end
+
+    raw = Map.get(attrs, key) || (atom_key && Map.get(attrs, atom_key))
+
+    case raw do
+      id when is_integer(id) -> id
+      id when is_binary(id) ->
+        case Integer.parse(id) do
+          {parsed, ""} -> parsed
+          _ -> nil
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp line_batch_no(attrs) do
+    value = Map.get(attrs, "batch_no") || Map.get(attrs, :batch_no)
+
+    case value do
+      batch_no when is_binary(batch_no) ->
+        case String.trim(batch_no) do
+          "" -> nil
+          trimmed -> trimmed
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp line_status(attrs) do
+    raw = Map.get(attrs, "status") || Map.get(attrs, :status) || :active
+
+    cond do
+      is_atom(raw) and raw in Batch.statuses() ->
+        raw
+
+      is_binary(raw) ->
+        Enum.find(Batch.statuses(), :active, &(Atom.to_string(&1) == raw))
+
+      true ->
+        :active
+    end
+  end
+
+  defp line_quantity(attrs) do
+    raw = Map.get(attrs, "quantity") || Map.get(attrs, :quantity) || 0
+
+    cond do
+      is_integer(raw) -> raw
+      is_binary(raw) ->
+        case Integer.parse(String.trim(raw)) do
+          {parsed, ""} -> parsed
+          _ -> 0
+        end
+
+      true ->
+        0
+    end
+  end
+
+  defp line_serials(attrs) do
+    listed = Map.get(attrs, "serials") || Map.get(attrs, :serials) || []
+    listed = if is_list(listed), do: listed, else: []
+    single = Map.get(attrs, "serial") || Map.get(attrs, :serial)
+    extra = if is_binary(single) and single != "", do: [single], else: []
+
+    (listed ++ extra)
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.uniq()
+  end
+
+  defp line_date(attrs, key) do
+    raw = Map.get(attrs, key) || Map.get(attrs, to_existing_date_key(key))
+    parse_line_date(raw)
+  end
+
+  defp to_existing_date_key("expiry_date"), do: :expiry_date
+  defp to_existing_date_key("manufacture_date"), do: :manufacture_date
+  defp to_existing_date_key(_key), do: nil
+
+  defp parse_line_date(%Date{} = date), do: date
+
+  defp parse_line_date(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> date
+      _ -> nil
+    end
+  end
+
+  defp parse_line_date(_value), do: nil
 
   @doc """
   Records a discrepancy for an expected SSCC/serial that wasn't physically

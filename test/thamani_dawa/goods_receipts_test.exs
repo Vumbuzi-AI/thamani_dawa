@@ -133,6 +133,37 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
     assert length(GoodsReceipts.list_receipts(ctx.organization.id)) == 1
   end
 
+  test "adds a received line onto the active batch already at that site", ctx do
+    batch_no = "999000111"
+
+    assert {:ok, _first} =
+             GoodsReceipts.receive_delivery(
+               ctx.organization.id,
+               ctx.user.id,
+               [delivery_item(ctx, batch_no, 1)],
+               Ecto.UUID.generate()
+             )
+
+    assert {:ok, receipt} =
+             GoodsReceipts.receive_delivery(
+               ctx.organization.id,
+               ctx.user.id,
+               [delivery_item(ctx, batch_no, 1)],
+               Ecto.UUID.generate()
+             )
+
+    batches =
+      ctx.organization.id
+      |> Batches.list_batches()
+      |> Enum.filter(&(&1.batch_no == batch_no))
+
+    assert length(batches) == 1
+    batch = hd(batches)
+    assert batch.quantity == 2
+    assert batch.remaining_quantity == 2
+    assert [%{batch_no: ^batch_no}] = receipt.items
+  end
+
   test "posts a delivery into organization stock when no site is supplied", ctx do
     item = delivery_item(ctx, "LOT-ORG-STOCK", 15)
     item = update_in(item.attrs, &Map.delete(&1, "site_id"))
@@ -153,6 +184,42 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
              Batches.list_undispatched_batches_for_product(ctx.organization.id, ctx.product.id)
 
     assert org_batch.id == batch.id
+  end
+
+  test "folds serialized units of one case onto a single site batch", ctx do
+    sscc = valid_sscc()
+    batch_no = "LOT-SEALED-SERIALS"
+
+    items =
+      Enum.map(["SER-A", "SER-B"], fn serial ->
+        %{
+          attrs: %{
+            "product_id" => ctx.product.id,
+            "site_id" => ctx.warehouse.id,
+            "supplier_id" => ctx.supplier.id,
+            "gtin" => ctx.product.gtin,
+            "batch_no" => batch_no,
+            "expiry_date" => "2028-12-31",
+            "quantity" => "1",
+            "serial" => serial,
+            "sscc" => sscc
+          }
+        }
+      end)
+
+    assert {:ok, receipt} =
+             GoodsReceipts.receive_delivery(
+               ctx.organization.id,
+               ctx.user.id,
+               items,
+               Ecto.UUID.generate()
+             )
+
+    assert [batch] = receipt.items
+    assert batch.quantity == 2
+    assert batch.remaining_quantity == 2
+    assert Enum.sort(batch.serials) == ["SER-A", "SER-B"]
+    assert batch.sscc == sscc
   end
 
   test "invalid delivery rolls back its receipt and all inventory", ctx do
@@ -198,6 +265,89 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
     assert receipt.origin_po_box == origin.po_box
     assert [batch] = receipt.items
     assert is_nil(batch.supplier_id)
+  end
+
+  test "reuses the existing product when a sealed line GTIN drops the leading zero", ctx do
+    canonical = "06164005056364"
+    short = "6164005056364"
+
+    existing =
+      ProductsFixtures.product_fixture(%{
+        organization_id: ctx.organization.id,
+        gtin: canonical,
+        generic_name: "Existing cereal",
+        uom: "EA",
+        price: 0
+      })
+
+    assert existing.gtin == canonical
+
+    before =
+      ThamaniDawa.Repo.aggregate(
+        from(p in ThamaniDawa.Products.Product, where: p.organization_id == ^ctx.organization.id),
+        :count
+      )
+
+    item = %{
+      attrs: %{
+        "product_id" => nil,
+        "site_id" => ctx.warehouse.id,
+        "supplier_id" => ctx.supplier.id,
+        "gtin" => short,
+        "batch_no" => "LOT-GTIN-PAD",
+        "expiry_date" => "2028-12-31",
+        "quantity" => "4",
+        "sscc" => valid_sscc()
+      }
+    }
+
+    assert {:ok, receipt} =
+             GoodsReceipts.receive_delivery(
+               ctx.organization.id,
+               ctx.user.id,
+               [item],
+               Ecto.UUID.generate()
+             )
+
+    after_count =
+      ThamaniDawa.Repo.aggregate(
+        from(p in ThamaniDawa.Products.Product, where: p.organization_id == ^ctx.organization.id),
+        :count
+      )
+
+    assert after_count == before
+    assert [batch] = receipt.items
+    assert batch.product_id == existing.id
+
+    reloaded = ThamaniDawa.Repo.get!(ThamaniDawa.Products.Product, existing.id)
+    assert reloaded.generic_name == "Existing cereal"
+    assert reloaded.gtin == canonical
+  end
+
+  test "receives a delivery when the resolved origin has no PO box", ctx do
+    item = delivery_item(ctx, "LOT-NO-PO-BOX", 4)
+    item = update_in(item.attrs, &Map.delete(&1, "supplier_id"))
+
+    origin = %{
+      address: "Abc Place Nairobi",
+      gln: "6164005056876",
+      company: "Test GS1 company Ltd"
+    }
+
+    assert {:ok, receipt} =
+             GoodsReceipts.receive_delivery(
+               ctx.organization.id,
+               ctx.user.id,
+               [item],
+               Ecto.UUID.generate(),
+               origin
+             )
+
+    assert receipt.origin_gln == origin.gln
+    assert receipt.origin_company == origin.company
+    assert receipt.origin_address == origin.address
+    assert is_nil(receipt.origin_po_box)
+    assert is_nil(receipt.origin_site_id)
   end
 
   test "groups a cased delivery into one logistic unit and leaves loose stock unlinked", ctx do

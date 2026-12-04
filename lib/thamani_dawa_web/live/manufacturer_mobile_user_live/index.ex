@@ -26,6 +26,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
      socket
      |> assign(:page_title, "Mobile users")
      |> assign(:sites, sites)
+     |> assign(:resend_user, nil)
      |> assign(:deactivate_user, nil)
      |> load_users()}
   end
@@ -103,9 +104,25 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
      |> put_flash(:info, "Mobile users refreshed.")}
   end
 
-  def handle_event("resend_pin", %{"id" => id}, socket) do
+  def handle_event("ask_resend", %{"id" => id}, socket) do
+    mobile_user = Distributor.get_mobile_user!(socket.assigns.current_scope.organization_id, id)
+    {:noreply, assign(socket, :resend_user, mobile_user)}
+  end
+
+  def handle_event("cancel_resend", _params, socket) do
+    {:noreply, assign(socket, :resend_user, nil)}
+  end
+
+  def handle_event("confirm_resend", _params, %{assigns: %{resend_user: nil}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event("confirm_resend", _params, socket) do
     scope = socket.assigns.current_scope
-    mobile_user = Distributor.get_mobile_user!(scope.organization_id, id)
+
+    mobile_user =
+      Distributor.get_mobile_user!(scope.organization_id, socket.assigns.resend_user.id)
+
+    socket = assign(socket, :resend_user, nil)
 
     case Distributor.resend_mobile_user_pin(scope, mobile_user) do
       {:ok, mobile_user} ->
@@ -205,6 +222,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
             patch={~p"/manufacturer/mobile-users/new"}
           />
         </:actions>
+
         <.td_data_table
           id="manufacturer-mobile-users"
           class="td-mobile-users-table"
@@ -214,18 +232,22 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
           <:col :let={{_id, mobile_user}} label="Name">
             <.td_key_value label={mobile_user.name} value={"@#{mobile_user.username}"} mono />
           </:col>
+
           <:col :let={{_id, mobile_user}} label="Status">
             <.td_badge
               tone={if mobile_user.active, do: "success", else: "neutral"}
               label={if mobile_user.active, do: "Active", else: "Inactive"}
             />
           </:col>
+
           <:col :let={{_id, mobile_user}} label="Contact">
             <.td_key_value label={mobile_user.email} value={mobile_user.phone || "—"} />
           </:col>
+
           <:col :let={{_id, mobile_user}} label="Last sign-in">
             {date_time(mobile_user.last_login_at)}
           </:col>
+
           <:action :let={{_id, mobile_user}}>
             <div class="td-mobile-user-actions">
               <.td_button
@@ -235,8 +257,9 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
               />
               <.td_button
                 variant="secondary"
+                id={"resend-pin-#{mobile_user.id}"}
                 label="Resend PIN"
-                phx-click="resend_pin"
+                phx-click="ask_resend"
                 phx-value-id={mobile_user.id}
               />
               <.td_button
@@ -256,6 +279,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
               />
             </div>
           </:action>
+
           <:empty>
             <.td_empty
               icon="user"
@@ -298,18 +322,33 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
             autocapitalize="none"
             required
           />
-          <.td_input field={@form[:email]} type="email" label="Email (receives the PIN)" required />
-          <.td_input field={@form[:phone]} type="tel" label="Phone" optional />
+          <.td_input
+            field={@form[:email]}
+            type="email"
+            label="Email (receives the PIN)"
+            phx-debounce="blur"
+            required
+          /> <.td_input field={@form[:phone]} type="tel" label="Phone" phx-debounce="blur" optional />
           <.td_select
             field={@form[:site_id]}
             label="Home site"
             optional
-            options={Enum.map(@sites, &{&1.name, &1.id})}
+            options={Enum.map(@sites, &{&1.name, &1.id, &1.gln})}
             prompt="Leave blank to allow this account across your manufacturing sites."
           />
         </.form>
       </.td_overlay_form>
 
+      <.td_confirm
+        :if={@resend_user}
+        id="resend-manufacturer-mobile-user-pin"
+        title={"Send #{@resend_user.name} a new PIN?"}
+        body={"A new PIN will be emailed to #{@resend_user.email}. Their current PIN will stop working and they will be signed out of the app."}
+        confirm="Send new PIN"
+        confirm_id="confirm-resend-manufacturer-mobile-user-pin"
+        confirm_click="confirm_resend"
+        on_cancel={JS.push("cancel_resend")}
+      />
       <.td_confirm
         :if={@deactivate_user}
         id="deactivate-manufacturer-mobile-user"

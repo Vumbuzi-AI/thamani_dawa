@@ -173,6 +173,47 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
                |> render_submit()
     end
 
+    test "shipment tabs preserve navigation and separate contents from route and activity", %{
+      conn: conn,
+      distributor: distributor,
+      warehouse: warehouse,
+      destination: destination
+    } do
+      batch = received_unit_fixture(distributor.organization_id, warehouse.id, distributor.id)
+
+      shipment =
+        submitted_shipment_fixture(distributor.organization_id, distributor, [batch], %{
+          warehouse: warehouse,
+          destination: destination
+        })
+
+      return_to = "/distributor/shipments?status=submitted"
+      path = ~p"/distributor/shipments/#{shipment.id}?#{%{return_to: return_to}}"
+      {:ok, view, _} = live(conn, path)
+      assert has_element?(view, "#shipment-tab-shippers[aria-current=page]")
+      refute has_element?(view, "#shipment-shippers-panel[hidden]")
+      assert has_element?(view, "#shipment-route-panel[hidden]")
+      assert has_element?(view, "#shipment-activity-panel[hidden]")
+      assert has_element?(view, "#approve-distributor-shipment")
+
+      view |> element("#shipment-tab-units") |> render_click()
+      refute has_element?(view, "#shipment-units-panel[hidden]")
+      view |> element("#distributor-units button[phx-click=toggle_group]") |> render_click()
+      assert has_element?(view, "#distributor-units", batch.serial)
+      assert has_element?(view, "#shipment-shippers-panel[hidden]")
+      view |> element("#shipment-tab-route") |> render_click()
+      refute has_element?(view, "#shipment-route-panel[hidden]")
+      assert has_element?(view, "#shipment-route", destination.name)
+      assert has_element?(view, "#shipment-back[href='#{return_to}']")
+      assert has_element?(view, "#shipment-tab-activity[href*='return_to=']")
+      view |> element("#shipment-tab-activity") |> render_click()
+      refute has_element?(view, "#shipment-activity-panel[hidden]")
+      assert has_element?(view, "#approve-distributor-shipment")
+      {:ok, reloaded, _} = live(conn, path <> "&section=activity")
+      assert has_element?(reloaded, "#shipment-tab-activity[aria-current=page]")
+      refute has_element?(reloaded, "#shipment-activity-panel[hidden]")
+    end
+
     test "draft shipment show has scanned shippers and no products-to-pick card", %{
       conn: conn,
       distributor: distributor,
@@ -194,6 +235,12 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       assert has_element?(view, "#shippers-empty .td-empty-tile")
       assert has_element?(view, "#shippers-empty", "Ready for the first scan")
       assert has_element?(view, "#shippers-empty", shipment.order_number)
+      view |> element("#shipment-tab-units") |> render_click()
+      assert has_element?(view, "#shipment-units-empty", "No units packed yet")
+      view |> element("#shipment-tab-labels") |> render_click()
+      assert has_element?(view, "#shipment-labels-empty", "No SSCC labels yet")
+      assert has_element?(view, "#shipment-tab-labels[aria-current=page]")
+      assert has_element?(view, "#pack-distributor-shipment")
     end
 
     test "draft shipment details are edited in a modal", %{
@@ -305,6 +352,16 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
       assert has_element?(view, "#distributor-sscc-labels")
       assert has_element?(view, "#distributor-sscc-labels .printable-sscc-label.bg-white")
+      assert has_element?(view, "#shipment-labels-panel.hidden")
+      view |> element("#shipment-tab-labels") |> render_click()
+      refute has_element?(view, "#shipment-labels-panel.hidden")
+
+      assert has_element?(
+               view,
+               "#shipment-labels-panel #print-distributor-labels[phx-hook=PrintAllLabels]"
+             )
+
+      assert has_element?(view, "#download-all-distributor-labels-svg")
       refute has_element?(view, "#approve-distributor-shipment")
     end
 
@@ -442,7 +499,12 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       conn: conn,
       distributor: distributor
     } do
-      mobile_user = mobile_user_fixture(distributor.organization_id)
+      mobile_user =
+        mobile_user_fixture(distributor.organization_id, %{
+          "capabilities" =>
+            ThamaniDawa.Authorization.Catalog.default_mobile_capabilities(:distributor)
+        })
+
       {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users")
 
       actions = "#mobile-user-actions-#{mobile_user.id}"

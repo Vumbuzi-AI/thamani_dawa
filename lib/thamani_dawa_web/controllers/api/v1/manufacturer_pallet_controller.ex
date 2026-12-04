@@ -53,6 +53,13 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletController do
     end
   end
 
+  def release(conn, %{"id" => id}) do
+    case PalletLine.release(org_id(conn), id) do
+      :ok -> send_resp(conn, :no_content, "")
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   def verify(conn, %{"id" => id} = params) do
     case PalletLine.verify(org_id(conn), id, params["raw"]) do
       {:ok, pallet} -> Response.data(conn, pallet)

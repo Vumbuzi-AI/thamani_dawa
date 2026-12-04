@@ -22,6 +22,7 @@ export const TdSelect = {
     }
   },
   destroyed() {
+    this.modalAnimation?.cancel()
     document.removeEventListener("click", this.onDocClick)
     document.removeEventListener("keydown", this.onKey)
   },
@@ -77,8 +78,7 @@ export const TdSelect = {
     const q = (query || "").toLowerCase().trim()
     const cur = this.input ? String(this.input.value) : ""
     const allOpts = this.opts()
-    const filtered =
-      q === "" ? allOpts : allOpts.filter(([label]) => label.toLowerCase().includes(q))
+    const filtered = q === "" ? allOpts : allOpts.filter((opt) => this.matchesQuery(opt, q))
     const p = this.prompt()
     if (p && q === "") this.list.appendChild(this.makeBtn("", p, false, true))
     if (filtered.length === 0) {
@@ -88,19 +88,40 @@ export const TdSelect = {
       this.list.appendChild(empty)
       return
     }
-    filtered.forEach(([label, val]) => {
-      this.list.appendChild(this.makeBtn(String(val), label, String(val) === cur, false))
+    filtered.forEach(([label, val, detail]) => {
+      this.list.appendChild(this.makeBtn(String(val), label, String(val) === cur, false, detail))
     })
   },
-  makeBtn(val, label, active, isPrompt) {
+  matchesQuery(opt, q) {
+    const label = String(opt[0] || "").toLowerCase()
+    const detail = String(opt[2] || "").toLowerCase()
+    return label.includes(q) || detail.includes(q)
+  },
+  makeBtn(val, label, active, isPrompt, detail) {
     const b = document.createElement("button")
     b.type = "button"
     b.dataset.csVal = val
-    b.textContent = label
+    const detailText = detail == null ? "" : String(detail).trim()
     b.tabIndex = 0
-    b.className = ["td-select-opt", active && "is-active", isPrompt && "is-prompt"]
+    b.className = [
+      "td-select-opt",
+      active && "is-active",
+      isPrompt && "is-prompt",
+      detailText && "has-detail",
+    ]
       .filter(Boolean)
       .join(" ")
+    if (detailText) {
+      const name = document.createElement("span")
+      name.className = "td-select-opt-label"
+      name.textContent = label
+      const fine = document.createElement("span")
+      fine.className = "td-select-opt-detail"
+      fine.textContent = detailText
+      b.append(name, fine)
+    } else {
+      b.textContent = label
+    }
     b.addEventListener("mousedown", (e) => {
       e.preventDefault()
     })
@@ -158,6 +179,7 @@ export const TdSelect = {
     this.dropdown.classList.contains("hidden") ? this.open() : this.close()
   },
   open() {
+    const before = this.modalBounds()
     if (this.search) this.search.value = ""
     this.renderList("")
     this.dropdown.classList.remove("hidden")
@@ -169,16 +191,36 @@ export const TdSelect = {
     }
     this.trigger.setAttribute("aria-expanded", "true")
     this.el.dataset.state = "focus"
+    this.animateModal(before)
     if (this.chevron) this.chevron.style.transform = "rotate(180deg)"
     setTimeout(() => {
       this.focusNoScroll(this.search)
     }, 10)
   },
   close() {
+    const before = this.modalBounds()
     this.dropdown.classList.add("hidden")
     this.trigger.setAttribute("aria-expanded", "false")
     if (this.chevron) this.chevron.style.transform = ""
     if (this.search) this.search.value = ""
     this.syncDisplay()
+    this.animateModal(before)
+  },
+  modalBounds() {
+    const modal = this.el.closest(".td-modal")
+    const bounds = modal?.getBoundingClientRect()
+    this.modalAnimation?.cancel()
+    return bounds
+  },
+  animateModal(before) {
+    const modal = this.el.closest(".td-modal")
+    if (!modal || !before || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const after = modal.getBoundingClientRect()
+    if (Math.abs(before.height - after.height) < 1) return
+    // Animate from the visible size, including when a selection reverses an opening.
+    this.modalAnimation = modal.animate(
+      [{height: `${before.height}px`}, {height: `${after.height}px`}],
+      {duration: 300, easing: "cubic-bezier(0.2, 0, 0, 1)"},
+    )
   },
 }

@@ -110,6 +110,125 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
     assert shown["to_gln"] == shipper.to_gln
   end
 
+  test "first scanned shipper locks the pallet GLN and another destination leaves it unchanged",
+       %{token: token, organization: organization, shipper: first} do
+    same =
+      pallet_ready_shipper_fixture(organization.id,
+        from_gln: first.from_gln,
+        to_gln: first.to_gln
+      )
+
+    elsewhere =
+      pallet_ready_shipper_fixture(organization.id,
+        from_gln: first.from_gln,
+        to_gln: ThamaniDawa.Gln.generate!()
+      )
+
+    opened =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets")
+      |> json_response(200)
+
+    id = opened["data"]["id"]
+
+    accepted =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets/#{id}/scans", %{raw: first.code})
+      |> json_response(200)
+
+    assert accepted["data"]["to_gln"] == first.to_gln
+    assert length(accepted["data"]["shippers"]) == 1
+
+    rejected =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets/#{id}/scans", %{raw: elsewhere.code})
+      |> json_response(422)
+
+    assert rejected["error"]["code"] == "different_destination"
+
+    retained =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/#{id}")
+      |> json_response(200)
+
+    assert retained["data"] == accepted["data"]
+
+    combined =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets/#{id}/scans", %{raw: same.code})
+      |> json_response(200)
+
+    assert combined["data"]["to_gln"] == first.to_gln
+    assert length(combined["data"]["shippers"]) == 2
+  end
+
+  test "mobile pallet scanning rejects address-only destinations without setting a destination",
+       %{token: token, organization: organization} do
+    shipper = pallet_ready_shipper_fixture(organization.id)
+
+    shipper
+    |> Ecto.Changeset.change(
+      to_gln: nil,
+      to_address: "Market Road",
+      to_city: "Nairobi",
+      to_country: "KE"
+    )
+    |> ThamaniDawa.Repo.update!()
+
+    opened =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets")
+      |> json_response(200)
+
+    id = opened["data"]["id"]
+
+    rejected =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets/#{id}/scans", %{raw: shipper.code})
+      |> json_response(422)
+
+    assert rejected["error"]["code"] == "missing_destination"
+
+    retained =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/#{id}")
+      |> json_response(200)
+
+    assert retained["data"]["to_gln"] == nil
+    assert retained["data"]["shippers"] == []
+
+    assert {:ok, _} =
+             ThamaniDawa.Manufacturing.Operations.capture_shipper_scan(
+               organization.id,
+               String.to_integer(id),
+               shipper.code
+             )
+
+    blocked_mint =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets/#{id}/mint")
+      |> json_response(422)
+
+    assert blocked_mint["error"]["code"] == "missing_destination"
+
+    resumed =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/#{id}")
+      |> json_response(200)
+
+    assert resumed["data"]["stage"] == "scanning"
+  end
+
   test "save requires an idempotency key, then mints once", %{
     organization: organization,
     token: token,
@@ -194,6 +313,65 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
       |> get(~p"/api/v1/manufacturer/pallets/#{box_id}")
 
     assert json_response(conn, 401)["error"]["code"] == "unauthorized"
+  end
+
+  test "release closes an untouched pallet and frees a scanned shipper", %{
+    token: token,
+    shipper: shipper
+  } do
+    opened =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets")
+      |> json_response(200)
+
+    id = opened["data"]["id"]
+
+    build_conn()
+    |> authed(token)
+    |> delete(~p"/api/v1/manufacturer/pallets/#{id}")
+    |> response(204)
+
+    current =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/current")
+      |> json_response(200)
+
+    assert current["data"] == nil
+
+    reopened =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets")
+      |> json_response(200)
+
+    next_id = reopened["data"]["id"]
+    refute next_id == id
+
+    build_conn()
+    |> authed(token)
+    |> post(~p"/api/v1/manufacturer/pallets/#{next_id}/scans", %{raw: shipper.code})
+    |> json_response(200)
+
+    build_conn()
+    |> authed(token)
+    |> delete(~p"/api/v1/manufacturer/pallets/#{next_id}")
+    |> response(204)
+
+    again =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets")
+      |> json_response(200)
+
+    rescanned =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets/#{again["data"]["id"]}/scans", %{raw: shipper.code})
+      |> json_response(200)
+
+    assert length(rescanned["data"]["shippers"]) == 1
   end
 
   defp open_pallet(token) do

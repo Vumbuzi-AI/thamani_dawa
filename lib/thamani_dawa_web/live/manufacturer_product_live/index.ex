@@ -6,6 +6,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   alias ThamaniDawaWeb.DistributorPagination
   alias ThamaniDawaWeb.LiveAuthorization
 
+  @page_sizes [10, 20, 25, 30, 40, 50, 100]
+
   def mount(_params, _session, socket) do
     {:ok,
      socket
@@ -13,20 +15,29 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      |> assign(:search, "")
      |> assign(:serials_filter, "")
      |> assign(:sort, "name")
-     |> assign(:page_size, 25)
      |> assign(:view_mode, "list")
      |> assign(:page_number, 1)
+     |> assign(:page_size, 10)
+     |> assign(:page_sizes, @page_sizes)
+     |> assign(:catalogue, [])
      |> assign(:sync_error, nil)
      |> assign(:syncing?, false)
-     |> assign(:products_loading?, false)
-     |> assign(:page_info, empty_page(1))
+     |> assign(:products_status, :loading)
+     |> assign(:load_error, nil)
+     |> assign(:loading_query, nil)
+     |> assign(:loaded_query, nil)
+     |> assign(:page_info, %{
+       entries: [],
+       page_number: 1,
+       page_size: 10,
+       total_entries: 0,
+       total_pages: 1
+     })
      |> assign(:rows, [])
      |> assign(:product, nil)}
   end
 
   def handle_params(params, _url, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-
     socket =
       socket
       |> assign(:page_number, DistributorPagination.page_number(params))
@@ -35,7 +46,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       |> assign(:sort, product_sort(params))
       |> assign(:page_size, page_size(params))
       |> assign(:view_mode, view_mode(params, socket.assigns.view_mode))
-      |> load_products(organization_id)
+      |> maybe_fetch_products()
 
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
   end
@@ -109,9 +120,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     end
   end
 
-  def handle_async(:gs1_sync, {:ok, {:ok, count}}, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
+  def handle_event("retry_products", _params, socket) do
+    {:noreply, fetch_products(socket)}
+  end
 
+  def handle_event("set_page_size", %{"per" => per}, socket) do
+    {:noreply,
+     push_patch(socket,
+       to:
+         ~p"/manufacturer/products?#{product_query(socket, per: normalize_page_size(per), page: nil)}"
+     )}
+  end
+
+  def handle_async(:gs1_sync, {:ok, {:ok, count}}, socket) do
     {:noreply,
      socket
      |> put_flash(
@@ -120,7 +141,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      )
      |> assign(:sync_error, nil)
      |> assign(:syncing?, false)
-     |> load_products(organization_id)}
+     |> assign(:loaded_query, nil)
+     |> fetch_products()}
   end
 
   def handle_async(:gs1_sync, {:ok, {:error, reason}}, socket) do
@@ -133,36 +155,42 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      socket |> assign(:syncing?, false) |> assign(:sync_error, sync_error_message(:unavailable))}
   end
 
-  def handle_async(:gs1_products, {:ok, {:ok, page_info}}, socket) do
-    socket =
-      socket
-      |> assign(:products_loading?, false)
-      |> assign(:sync_error, nil)
-
-    if page_info.entries == [] and socket.assigns.rows != [] and
-         socket.assigns.serials_filter == "" do
-      {:noreply, socket}
-    else
+  def handle_async(:gs1_products, {:ok, {search, {:ok, entries}}}, socket) do
+    if socket.assigns.loading_query == search do
       {:noreply,
        socket
-       |> assign(:page_info, page_info)
-       |> assign(:rows, page_info.entries)}
+       |> assign(:products_status, :ready)
+       |> assign(:load_error, nil)
+       |> assign(:loaded_query, search)
+       |> assign(:catalogue, entries)
+       |> present_page()}
+    else
+      {:noreply, socket}
     end
   end
 
-  def handle_async(:gs1_products, {:ok, {:error, reason}}, socket) do
-    {:noreply,
-     socket
-     |> assign(:products_loading?, false)
-     |> assign(:sync_error, sync_error_message(reason))}
+  def handle_async(:gs1_products, {:ok, {query, {:error, reason}}}, socket) do
+    if socket.assigns.loading_query == query do
+      {:noreply, fail_products(socket, reason)}
+    else
+      {:noreply, socket}
+    end
   end
 
-  def handle_async(:gs1_products, {:exit, _reason}, socket) do
-    {:noreply,
-     socket
-     |> assign(:products_loading?, false)
-     |> assign(:sync_error, sync_error_message(:unavailable))}
+  def handle_async(:gs1_products, {:exit, reason}, socket)
+      when reason in [:cancel, {:shutdown, :cancel}] do
+    {:noreply, socket}
   end
+
+  def handle_async(
+        :gs1_products,
+        {:exit, _reason},
+        %{assigns: %{products_status: :loading}} = socket
+      ) do
+    {:noreply, fail_products(socket, :unavailable)}
+  end
+
+  def handle_async(:gs1_products, {:exit, _reason}, socket), do: {:noreply, socket}
 
   def handle_info({:serials_issued, :inventory, count}, socket) do
     {:noreply,
@@ -174,6 +202,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def handle_info({:serials_issued, :products, count}, socket) do
     {:noreply,
      socket
+     |> assign(:loaded_query, nil)
      |> put_flash(:info, issued_stock_flash(count))
      |> push_patch(to: ~p"/manufacturer/products")}
   end
@@ -214,60 +243,112 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       "#{shipper_count} shipper SSCC#{if shipper_count == 1, do: "", else: "s"} generated."
   end
 
-  defp load_products(socket, organization_id) do
-    opts = [
-      page: socket.assigns.page_number,
-      page_size: socket.assigns.page_size,
-      search: socket.assigns.search,
-      serials: socket.assigns.serials_filter,
-      sort: socket.assigns.sort
-    ]
+  defp maybe_fetch_products(socket) do
+    search = socket.assigns.search
 
+    cond do
+      not connected?(socket) ->
+        socket
+
+      socket.assigns.products_status == :ready and socket.assigns.loaded_query == search ->
+        present_page(socket)
+
+      socket.assigns.products_status == :loading and socket.assigns.loading_query == search ->
+        socket
+
+      true ->
+        fetch_products(socket)
+    end
+  end
+
+  defp fetch_products(socket) do
+    search = socket.assigns.search
+    organization_id = socket.assigns.current_scope.organization_id
+
+    socket
+    |> assign(:products_status, :loading)
+    |> assign(:loading_query, search)
+    |> assign(:load_error, nil)
+    |> assign(:rows, [])
+    |> assign(:page_info, empty_page(socket))
+    |> start_async(:gs1_products, fn ->
+      {search, Manufacturing.list_gs1_products(organization_id, search: search, sort: "newest")}
+    end)
+  end
+
+  defp present_page(socket) do
     page_info =
-      Manufacturing.paginate_products_with_counts(organization_id,
-        page: opts[:page],
-        page_size: opts[:page_size],
-        search: opts[:search]
+      DistributorPagination.page(
+        filtered_catalogue(socket.assigns),
+        socket.assigns.page_number,
+        socket.assigns.page_size
       )
 
-    socket =
-      socket
-      |> assign(:page_info, page_info)
-      |> assign(:rows, page_info.entries)
-
-    if connected?(socket) do
-      socket
-      |> assign(:products_loading?, true)
-      |> start_async(:gs1_products, fn ->
-        Manufacturing.paginate_gs1_products(organization_id, opts)
-      end)
-    else
-      socket
-    end
+    socket
+    |> assign(:page_number, page_info.page_number)
+    |> assign(:page_info, page_info)
+    |> assign(:rows, page_info.entries)
   end
 
-  defp empty_page(page_number) do
-    %{entries: [], page_number: page_number, page_size: 25, total_entries: 0, total_pages: 1}
+  defp fail_products(socket, reason) do
+    socket
+    |> assign(:products_status, :error)
+    |> assign(:load_error, sync_error_message(reason))
+    |> assign(:catalogue, [])
+    |> assign(:loaded_query, nil)
+    |> assign(:rows, [])
+    |> assign(:page_info, empty_page(socket))
   end
+
+  defp empty_page(socket) do
+    %{
+      entries: [],
+      page_number: socket.assigns.page_number,
+      page_size: socket.assigns.page_size,
+      total_entries: 0,
+      total_pages: 1
+    }
+  end
+
+  defp page_size(params),
+    do: params |> Map.get("per", Map.get(params, "size", "10")) |> normalize_page_size()
 
   defp serials_filter(params) do
-    case Map.get(params, "serials", "") do
-      filter when filter in ["with", "none"] -> filter
-      _other -> ""
-    end
+    filter = Map.get(params, "serials", "")
+    if filter in ["with", "none"], do: filter, else: ""
   end
 
   defp product_sort(params) do
-    case Map.get(params, "sort", "name") do
-      sort when sort in ["name", "serials", "newest"] -> sort
-      _other -> "name"
+    sort = Map.get(params, "sort", "name")
+    if sort in ["name", "serials", "newest"], do: sort, else: "name"
+  end
+
+  defp filtered_catalogue(assigns) do
+    entries =
+      Enum.filter(assigns.catalogue, fn entry ->
+        case assigns.serials_filter do
+          "with" -> entry.serial_count > 0
+          "none" -> entry.serial_count == 0
+          _ -> true
+        end
+      end)
+
+    case assigns.sort do
+      "serials" ->
+        Enum.sort_by(entries, &{-&1.serial_count, String.downcase(&1.product.name || "")})
+
+      "newest" ->
+        entries
+
+      _ ->
+        Enum.sort_by(entries, &String.downcase(&1.product.name || ""))
     end
   end
 
-  defp page_size(params) do
-    case Integer.parse(Map.get(params, "size", "25")) do
-      {size, ""} when size in [25, 50, 100] -> size
-      _other -> 25
+  defp normalize_page_size(value) do
+    case Integer.parse(to_string(value)) do
+      {size, ""} when size in @page_sizes -> size
+      _ -> 10
     end
   end
 
@@ -287,15 +368,18 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       search: Keyword.get(overrides, :search, assigns.search),
       serials: Keyword.get(overrides, :serials, Map.get(assigns, :serials_filter)),
       sort: Keyword.get(overrides, :sort, Map.get(assigns, :sort)),
-      size: Keyword.get(overrides, :size, Map.get(assigns, :page_size)),
       view: Keyword.get(overrides, :view, assigns.view_mode),
+      per:
+        Keyword.get(
+          overrides,
+          :size,
+          Keyword.get(overrides, :per, Map.get(assigns, :page_size, 10))
+        ),
       page: Keyword.get(overrides, :page, assigns.page_number)
     ]
-    |> Enum.reject(fn
-      {:sort, "name"} -> true
-      {:size, size} when size in [25, "25"] -> true
-      {:view, "list"} -> true
-      {_key, value} -> value in [nil, "", 1]
+    |> Enum.reject(fn {key, value} ->
+      value in [nil, "", 1] or (key == :per and value == 10) or (key == :sort and value == "name") or
+        (key == :view and value == "list")
     end)
   end
 
@@ -362,6 +446,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             debounce="300"
             placeholder="Search GTINs or product names"
             class="is-full"
+            phx-hook="ProductSearchFeedback"
+            data-query={@search}
+            data-status={@products_status}
           />
           <div class="td-filter-row" id="manufacturer-product-filters">
             <.td_filter_menu
@@ -390,7 +477,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
               label="Rows"
               value={Integer.to_string(@page_size)}
               event="set_product_filter"
-              options={[{"25", "25 per page"}, {"50", "50 per page"}, {"100", "100 per page"}]}
+              options={Enum.map(@page_sizes, &{Integer.to_string(&1), "#{&1} per page"})}
             />
           </div>
           <p id="manufacturer-product-result-count" class="td-note whitespace-nowrap">
@@ -415,20 +502,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
         </div>
 
         <div
-          :if={@products_loading? and @rows == []}
-          id="manufacturer-products-loading"
-          class="td-pad td-empty-wrap"
-          aria-live="polite"
+          :if={@products_status == :error}
+          id="manufacturer-products-error"
+          class="td-ban is-danger mb-3"
         >
-          <div class="td-card td-empty-card">
-            <.td_icon name="spinner-gap" class="size-5 animate-spin" />
-            <p class="td-empty-title">Loading products</p>
-            <p class="td-note">Checking your GS1 member catalogue.</p>
-          </div>
+          <.td_icon name="warning-circle" class="size-4" />
+          <span><b>Couldn't load products.</b> {@load_error}</span>
+          <.td_button
+            id="retry-manufacturer-products"
+            label="Retry"
+            glyph="arrows-clockwise"
+            phx-click="retry_products"
+          />
         </div>
 
         <div
-          :if={not @products_loading? and @rows == []}
+          :if={@products_status == :ready and @rows == []}
           id="manufacturer-products-empty"
           class="td-pad td-empty-wrap"
         >
@@ -463,8 +552,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           </div>
         </div>
 
-        <div class="td-list-table" hidden={@rows == []}>
-          <table class="td-rows" id="manufacturer-products">
+        <div
+          id="manufacturer-product-results"
+          class="td-list-table"
+          hidden={@products_status == :error or (@products_status == :ready and @rows == [])}
+        >
+          <table
+            class="td-rows"
+            id="manufacturer-products"
+            aria-busy={to_string(@products_status == :loading)}
+          >
             <thead>
               <tr>
                 <th>Product</th>
@@ -481,7 +578,32 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
               </tr>
             </thead>
 
-            <tbody>
+            <tbody hidden={@products_status != :loading} id="manufacturer-products-loading">
+              <tr class="sr-only">
+                <td colspan="6">Loading products from GS1</td>
+              </tr>
+
+              <tr
+                :for={i <- 1..5}
+                id={"manufacturer-product-skeleton-#{i}"}
+                class="td-skeleton-row"
+                aria-hidden="true"
+              >
+                <td><span class="td-skeleton-block td-skeleton-cell is-wide" /></td>
+
+                <td><span class="td-skeleton-block td-skeleton-cell is-mid" /></td>
+
+                <td class="is-num"><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
+
+                <td class="is-num"><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
+
+                <td><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
+
+                <td><span class="td-skeleton-block td-skeleton-cell is-mid" /></td>
+              </tr>
+            </tbody>
+
+            <tbody :if={@products_status == :ready}>
               <tr
                 :for={%{product: product, serial_count: serials, sscc_count: ssccs} <- @rows}
                 id={"manufacturer-product-#{product.id}"}
@@ -580,9 +702,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       </.td_list_page>
 
       <.pagination
-        :if={@page_info.total_entries > 0}
+        :if={@products_status == :ready and @page_info.total_entries > 0}
+        id="manufacturer-products-pagination"
         page={@page_info}
         path={~p"/manufacturer/products?#{product_query(assigns, page: nil)}"}
+        sizes={@page_sizes}
+        size={@page_size}
+        size_event="set_page_size"
       />
       <.td_modal
         :if={@live_action == :new_serial}

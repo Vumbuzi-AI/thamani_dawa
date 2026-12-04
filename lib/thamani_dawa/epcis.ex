@@ -13,6 +13,7 @@ defmodule ThamaniDawa.Epcis do
 
   import Ecto.Query, warn: false
 
+  alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Distributor.Shipment
   alias ThamaniDawa.Distributor.Shipper
   alias ThamaniDawa.Epcis.Event
@@ -1113,6 +1114,15 @@ defmodule ThamaniDawa.Epcis do
     build_and_enqueue_receiving(receipt, prefix, first.site, items, origin_gln)
   end
 
+  defp receipt_unit_ssccs(%GoodsReceipt{id: id, organization_id: organization_id}) do
+    Repo.all(
+      from u in LogisticUnit,
+        where: u.goods_receipt_id == ^id and u.organization_id == ^organization_id,
+        order_by: [asc: u.id],
+        select: u.sscc
+    )
+  end
+
   defp build_and_enqueue_receiving(receipt, prefix, site, items, source_party_gln) do
     gln = location_gln(site, receipt.organization_id)
 
@@ -1126,8 +1136,7 @@ defmodule ThamaniDawa.Epcis do
       disposition: if(receipt.is_return, do: "returned", else: "active"),
       grn_number: receipt.number,
       ssccs:
-        items
-        |> Enum.map(& &1.sscc)
+        (Enum.map(items, & &1.sscc) ++ receipt_unit_ssccs(receipt))
         |> Enum.reject(&is_nil/1)
         |> Enum.uniq()
     }

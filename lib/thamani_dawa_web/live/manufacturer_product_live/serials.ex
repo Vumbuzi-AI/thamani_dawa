@@ -56,8 +56,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     search = Map.get(params, "search", "")
     requested_batch = Map.get(params, "batch")
 
+    section =
+      if params["section"] in ~w(serials shippers details label),
+        do: params["section"],
+        else: "serials"
+
     socket =
       socket
+      |> assign(:section, section)
       |> assign(:search, search)
       |> assign(:page_params, params)
       |> assign(:requested_batch, requested_batch)
@@ -809,6 +815,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     base = [
       batch: assigns.selected_batch && assigns.selected_batch.batch_no,
       view: if(assigns.view == "serials", do: "serials"),
+      section: if(assigns.section != "serials", do: assigns.section),
       state: assigns.state_filter,
       search: assigns.search,
       return_to: assigns.return_to
@@ -821,11 +828,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
   defp batch_path(assigns, batch_no) do
     query =
-      Enum.reject([batch: batch_no, return_to: assigns.return_to], fn {_k, v} ->
-        v in [nil, ""]
-      end)
+      Enum.reject(
+        [
+          batch: batch_no,
+          section: if(assigns.section != "serials", do: assigns.section),
+          return_to: assigns.return_to
+        ],
+        fn {_k, v} ->
+          v in [nil, ""]
+        end
+      )
 
     ~p"/manufacturer/products/#{assigns.product.gtin}/serials?#{query}"
+  end
+
+  defp batch_section_path(assigns, section) do
+    ~p"/manufacturer/products/#{assigns.product.gtin}/serials?#{page_query(assigns, section: section)}"
   end
 
   defp prepare_shippers_path(assigns) do
@@ -925,6 +943,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         <div class="td-idh">
           <div class="td-idh-text">
             <h1 class="td-idh-title">{@product.name}</h1>
+
             <p class="td-idh-sub">
               GTIN <span class="font-mono">{@product.gtin}</span>
               <span :if={is_list(@batches)}> · {length(@batches)} {if length(@batches) == 1,
@@ -932,6 +951,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                 else: "batches"}</span>
             </p>
           </div>
+
           <div class="td-idh-actions">
             <.td_button
               :if={@selected_batch && @selected_batch.local_id}
@@ -1013,13 +1033,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             <.td_icon name="warning-circle" class="size-4" />
             <div>
               <p>
-                <b>Batch {@generation_op.batch.batch_no}:</b>
-                {@generation_op.last_error || @generation_op.reconciliation_note ||
+                <b>Batch {@generation_op.batch.batch_no}:</b> {@generation_op.last_error ||
+                  @generation_op.reconciliation_note ||
                   "We couldn't finish setting up the serials for this batch."}
               </p>
+
               <p :if={generation_failed?(@generation_op)} class="td-note">
                 The request was rejected. Review the batch details and try again.
               </p>
+
               <div :if={generation_failed?(@generation_op)} class="mt-3">
                 <.link
                   id="retry-failed-generation"
@@ -1029,9 +1051,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                   Set up serials again
                 </.link>
               </div>
+
               <p :if={generation_reconciliation?(@generation_op)} class="td-note">
                 We can check now. We'll only create new serials if we confirm none were made.
               </p>
+
               <div
                 :if={
                   generation_reconciliation?(@generation_op) and
@@ -1082,6 +1106,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             />
             <div :if={is_nil(@batches)} id="serial-batches-loading" aria-busy="true">
               <p class="sr-only">Loading batches from GS1</p>
+
               <div
                 :for={i <- 1..4}
                 id={"serial-batch-skeleton-#{i}"}
@@ -1091,16 +1116,19 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                 <span class="td-batch-l1">
                   <span class="td-skeleton-block td-skeleton-batch-l1" />
                 </span>
+
                 <span class="td-batch-l2">
                   <span class="td-skeleton-block td-skeleton-batch-l2a" />
                   <span class="td-skeleton-block td-skeleton-batch-l2b" />
                 </span>
               </div>
             </div>
+
             <div :if={@batches_error} id="serial-batches-error" class="td-ban is-danger m-3">
               <span>{error_message(@batches_error)}</span>
               <.td_button id="retry-serial-batches" label="Refresh" phx-click="retry" />
             </div>
+
             <.link
               :for={batch <- @batches || []}
               id={"serial-batch-#{dom_key(batch.batch_no)}"}
@@ -1114,6 +1142,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                 <span class="font-mono">{batch.batch_no}</span>
                 <.td_badge :if={new_batch?(batch)} tone="info" label="New" />
               </span>
+
               <span class="td-batch-l2">
                 <span>{batch.serial_count} serials</span>
                 <span id={"serial-batch-created-at-#{dom_key(batch.batch_no)}"}>
@@ -1121,31 +1150,99 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                 </span>
               </span>
             </.link>
+
             <p :if={is_list(@batches) and @batches != []} class="td-note td-pad">
               A batch appears here each time you generate serials for this product.
             </p>
           </aside>
 
           <div :if={@selected_batch} id="selected-serial-batch" class="td-batch-col">
-            <div :if={@label_serial} class="td-card" id="serial-label-preview">
-              <.td_card_header title="Label preview" subtitle="One label per serial, 50 × 25 mm" />
-              <div class="td-pad">
-                <div class="flex flex-wrap items-center gap-6">
-                  <.serial_label
-                    id="serial-label-sample"
-                    product={@product}
-                    batch={@selected_batch}
-                    serial={@label_serial}
-                  />
-                  <p class="td-note max-w-sm">
-                    All <b>{@batch_serial_total}</b>
-                    labels in this batch use this layout. Print them from the header, or export the serial list as CSV.
-                  </p>
+            <nav
+              id="serial-batch-sections"
+              class="td-tabs overflow-x-auto"
+              aria-label="Selected batch sections"
+            >
+              <.td_tab
+                id="serial-batch-tab-serials"
+                label="Serials"
+                count={@batch_serial_total}
+                active={@section == "serials"}
+                aria-current={@section == "serials" && "page"}
+                aria-controls="serial-batch-serials-panel"
+                patch={batch_section_path(assigns, "serials")}
+              />
+              <.td_tab
+                id="serial-batch-tab-shippers"
+                label="Shipper SSCCs"
+                count={length(@batch_shippers)}
+                active={@section == "shippers"}
+                aria-current={@section == "shippers" && "page"}
+                aria-controls="batch-shipper-panel"
+                patch={batch_section_path(assigns, "shippers")}
+              />
+              <.td_tab
+                id="serial-batch-tab-details"
+                label="Batch details"
+                active={@section == "details"}
+                aria-current={@section == "details" && "page"}
+                aria-controls="serial-batch-details-panel"
+                patch={batch_section_path(assigns, "details")}
+              />
+              <.td_tab
+                id="serial-batch-tab-label"
+                label="Label preview"
+                active={@section == "label"}
+                aria-current={@section == "label" && "page"}
+                aria-controls="serial-label-panel"
+                patch={batch_section_path(assigns, "label")}
+              />
+            </nav>
+
+            <section
+              id="serial-label-panel"
+              hidden={@section != "label"}
+              class={[@section != "label" && "hidden"]}
+              aria-label="Label preview"
+            >
+              <p :if={@serials_loading} class="td-note td-pad" role="status">
+                Loading label preview?
+              </p>
+
+              <div :if={@serials_error} class="td-ban is-danger">
+                <span>{error_message(@serials_error)}</span>
+                <.td_button id="retry-label-preview" label="Refresh" phx-click="retry" />
+              </div>
+
+              <.td_empty
+                :if={not @serials_loading and is_nil(@serials_error) and is_nil(@label_serial)}
+                title="No serial label to preview"
+                hint="Generate serials for this batch to preview its label."
+              />
+              <div :if={@label_serial} class="td-card" id="serial-label-preview">
+                <.td_card_header title="Label preview" subtitle="One label per serial, 50 × 25 mm" />
+                <div class="td-pad">
+                  <div class="flex flex-wrap items-center gap-6">
+                    <.serial_label
+                      id="serial-label-sample"
+                      product={@product}
+                      batch={@selected_batch}
+                      serial={@label_serial}
+                    />
+                    <p class="td-note max-w-sm">
+                      All <b>{@batch_serial_total}</b>
+                      labels in this batch use this layout. Print them from the header, or export the serial list as CSV.
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
+            </section>
 
-            <div class="td-card">
+            <section
+              id="serial-batch-details-panel"
+              hidden={@section != "details"}
+              class={["td-card", @section != "details" && "hidden"]}
+              aria-label="Batch details"
+            >
               <.td_card_header
                 title="Batch details"
                 subtitle="GS1 identifiers, dates, and packing progress for this batch."
@@ -1155,10 +1252,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                   <span class="td-kv-label">Batch</span>
                   <span class="td-kv-value is-mono">{@selected_batch.batch_no}</span>
                 </div>
+
                 <div id="primary-serial-gtin" class="td-kv">
                   <span class="td-kv-label">GTIN</span>
                   <span class="td-kv-value is-mono">{@product.gtin}</span>
                 </div>
+
                 <div id="primary-serial-batch-created-at" class="td-kv">
                   <span class="td-kv-label">Created</span>
                   <span class="td-kv-value">
@@ -1169,120 +1268,159 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                     <% end %>
                   </span>
                 </div>
+
                 <div id="primary-serial-production-date" class="td-kv">
                   <span class="td-kv-label">Produced</span>
                   <span class="td-kv-value">{long_date(@selected_batch.production_date)}</span>
                 </div>
+
                 <div id="primary-serial-expiry-date" class="td-kv">
                   <span class="td-kv-label">Expires</span>
                   <span class="td-kv-value">{long_date(@selected_batch.expiry_date)}</span>
                 </div>
+
                 <div class="td-kv">
                   <span class="td-kv-label">Serials</span>
                   <span class="td-kv-value">{@batch_serial_total}</span>
                 </div>
+
                 <div id="primary-serial-packed" class="td-kv">
                   <span class="td-kv-label">Packed</span>
                   <span class="td-kv-value">{@batch_packed} of {@batch_serial_total}</span>
                 </div>
+
                 <div id="primary-serial-packs-per-shipper" class="td-kv">
                   <span class="td-kv-label">Packs per shipper</span>
                   <span class="td-kv-value">{pack_figure(@selected_batch, :packs_per_shipper)}</span>
                 </div>
+
                 <div id="primary-serial-expected-shippers" class="td-kv">
                   <span class="td-kv-label">Expected shippers</span>
                   <span class="td-kv-value">{expected_shippers(@selected_batch)}</span>
                 </div>
               </div>
-            </div>
+            </section>
 
-            <div :if={@serials_error} id="manufacturer-serials-error" class="td-ban is-danger">
-              <span>{error_message(@serials_error)}</span>
-              <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
-            </div>
+            <section
+              id="serial-batch-serials-panel"
+              hidden={@section != "serials"}
+              class={[@section != "serials" && "hidden"]}
+              aria-label="Serials"
+            >
+              <div :if={@serials_error} id="manufacturer-serials-error" class="td-ban is-danger">
+                <span>{error_message(@serials_error)}</span>
+                <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
+              </div>
 
-            <.serials_loading_panel
-              :if={@serials_loading}
-              id="manufacturer-serials-loading"
-              full={false}
-            />
-
-            <div :if={@serial_page} class="td-card" id="serial-preview-card">
-              <.td_card_header
-                title={"Serials in #{@selected_batch.batch_no}"}
-                subtitle={"#{@batch_serial_total} serials in this batch."}
-              >
-                <:actions>
-                  <.td_button
-                    id="view-all-serials"
-                    label="View all serials"
-                    patch={view_serials_path(assigns)}
-                  />
-                </:actions>
-              </.td_card_header>
-              <table class="td-rows is-static" id="manufacturer-serials">
-                <thead>
-                  <tr>
-                    <th>Code</th><th>Serial</th><th>State</th><th>Shipper SSCC</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <.serial_row
-                    :for={serial <- @serial_page.entries}
-                    serial={serial}
-                    product={@product}
-                    batch={@selected_batch}
-                    return_to={current_page(assigns)}
-                    full={false}
-                  />
-                </tbody>
-              </table>
-              <.pagination
-                id="serial-preview-pager"
-                page={@serial_page}
-                path={preview_list_path(assigns)}
-                noun="serials"
-                patch
+              <.serials_loading_panel
+                :if={@serials_loading}
+                id="manufacturer-serials-loading"
+                full={false}
               />
-            </div>
+              <div :if={@serial_page} class="td-card" id="serial-preview-card">
+                <.td_card_header
+                  title={"Serials in #{@selected_batch.batch_no}"}
+                  subtitle={"#{@batch_serial_total} serials in this batch."}
+                >
+                  <:actions>
+                    <.td_button
+                      id="view-all-serials"
+                      label="View all serials"
+                      patch={view_serials_path(assigns)}
+                    />
+                  </:actions>
+                </.td_card_header>
 
-            <div :if={@batch_shippers != []} id="batch-shipper-ssccs" class="td-card">
-              <.td_card_header
-                title={"Shipper SSCCs for #{@selected_batch.batch_no}"}
-                subtitle={"#{length(@batch_shippers)} #{if length(@batch_shippers) == 1, do: "shipper", else: "shippers"} packed from this batch"}
-              />
-              <table class="td-rows is-static">
-                <thead>
-                  <tr>
-                    <th>SSCC</th><th>To GLN</th><th class="is-num">Serials</th><th>Packed</th><th>
-                      <span class="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr :for={shipper <- @batch_shippers} id={"batch-shipper-#{shipper.id}"}>
-                    <td class="font-mono">{shipper.code}</td>
-                    <td class="font-mono">{shipper.to_gln || "Not set"}</td>
-                    <td class="is-num">{shipper.count_of_trade_items || 0}</td>
-                    <td>{ThamaniDawaWeb.TimeFormat.date(shipper.inserted_at)}</td>
-                    <td class="td-row-actions">
-                      <.td_button
-                        id={"batch-shipper-serials-#{shipper.id}"}
-                        label="Serials"
-                        navigate={sscc_serials_path(assigns, shipper)}
-                      />
-                      <.td_button
-                        id={"batch-shipper-label-#{shipper.id}"}
-                        glyph="printer"
-                        label="Print label"
-                        phx-click="open_shipper_label"
-                        phx-value-id={shipper.id}
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                <table class="td-rows is-static" id="manufacturer-serials">
+                  <thead>
+                    <tr>
+                      <th>Code</th><th>Serial</th><th>State</th><th>Shipper SSCC</th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    <.serial_row
+                      :for={serial <- @serial_page.entries}
+                      serial={serial}
+                      product={@product}
+                      batch={@selected_batch}
+                      return_to={current_page(assigns)}
+                      full={false}
+                    />
+                  </tbody>
+                </table>
+
+                <.pagination
+                  id="serial-preview-pager"
+                  page={@serial_page}
+                  path={preview_list_path(assigns)}
+                  noun="serials"
+                  patch
+                />
+              </div>
+            </section>
+
+            <section
+              id="batch-shipper-panel"
+              hidden={@section != "shippers"}
+              class={[@section != "shippers" && "hidden"]}
+              aria-label="Shipper SSCCs"
+            >
+              <div :if={@batch_shippers == []} id="batch-shippers-empty" class="td-card td-pad">
+                <.td_empty
+                  title="No shipper SSCCs yet"
+                  hint="Create shippers from this batch to see their SSCCs and packed serials here."
+                />
+                <.td_button
+                  id="batch-shippers-create"
+                  label="Create shippers"
+                  navigate={prepare_shippers_path(assigns)}
+                />
+              </div>
+
+              <div :if={@batch_shippers != []} id="batch-shipper-ssccs" class="td-card">
+                <.td_card_header
+                  title={"Shipper SSCCs for #{@selected_batch.batch_no}"}
+                  subtitle={"#{length(@batch_shippers)} #{if length(@batch_shippers) == 1, do: "shipper", else: "shippers"} packed from this batch"}
+                />
+                <table class="td-rows is-static">
+                  <thead>
+                    <tr>
+                      <th>SSCC</th><th>To GLN</th><th class="is-num">Serials</th><th>Packed</th><th>
+                        <span class="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    <tr :for={shipper <- @batch_shippers} id={"batch-shipper-#{shipper.id}"}>
+                      <td class="font-mono">{shipper.code}</td>
+
+                      <td class="font-mono">{shipper.to_gln || "Not set"}</td>
+
+                      <td class="is-num">{shipper.count_of_trade_items || 0}</td>
+
+                      <td>{ThamaniDawaWeb.TimeFormat.date(shipper.inserted_at)}</td>
+
+                      <td class="td-row-actions">
+                        <.td_button
+                          id={"batch-shipper-serials-#{shipper.id}"}
+                          label="Serials"
+                          navigate={sscc_serials_path(assigns, shipper)}
+                        />
+                        <.td_button
+                          id={"batch-shipper-label-#{shipper.id}"}
+                          glyph="printer"
+                          label="Print label"
+                          phx-click="open_shipper_label"
+                          phx-value-id={shipper.id}
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </div>
         </div>
       <% end %>
@@ -1333,6 +1471,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             serial={@preview_serial}
           />
         </div>
+
         <:footer>
           <.td_button id="close-serial-preview" label="Close" phx-click="close_preview_serial" />
         </:footer>
@@ -1409,24 +1548,36 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     ~H"""
     <div id={@id} class="td-card" aria-busy="true" aria-live="polite">
       <p class="sr-only">Loading serials from GS1</p>
+
       <table class="td-rows is-static">
         <thead>
           <tr>
             <th>Code</th>
+
             <th>Serial</th>
+
             <th :if={@full}>Batch</th>
+
             <th :if={@full}>Expires</th>
+
             <th>State</th>
+
             <th>Shipper SSCC</th>
           </tr>
         </thead>
+
         <tbody>
           <tr :for={i <- 1..5} id={"#{@id}-row-#{i}"} class="td-skeleton-row">
             <td><span class="td-skeleton-block td-skeleton-dm" /></td>
+
             <td><span class="td-skeleton-block td-skeleton-cell is-wide" /></td>
+
             <td :if={@full}><span class="td-skeleton-block td-skeleton-cell is-mid" /></td>
+
             <td :if={@full}><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
+
             <td><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
+
             <td><span class="td-skeleton-block td-skeleton-cell is-mid" /></td>
           </tr>
         </tbody>
@@ -1464,14 +1615,18 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       <td class="font-mono">
         {@serial.serial}
       </td>
+
       <td :if={@full} class="font-mono">{@batch.batch_no}</td>
+
       <td :if={@full}>{long_date(@batch.expiry_date)}</td>
+
       <td>
         <span :if={is_nil(@shipper)} id={"serial-unpacked-#{dom_key(@serial.serial)}"}>
           <.td_badge tone="neutral" label="Unpacked" />
         </span>
         <.td_badge :if={@shipper} tone="success" label="Packed" />
       </td>
+
       <td>
         <span :if={is_nil(@shipper)} class="td-s12">Not packed</span>
         <.link
@@ -1500,10 +1655,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     <div class="td-idh">
       <div class="td-idh-text">
         <h1 class="td-idh-title">Serials in {@selected_batch.batch_no}</h1>
+
         <p class="td-idh-sub">
           {@product.name} · GTIN <span class="font-mono">{@product.gtin}</span>
         </p>
       </div>
+
       <div class="td-idh-actions">
         <.td_button
           :if={@selected_batch.local_id}
@@ -1594,9 +1751,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       <span>{error_message(@serials_error)}</span>
       <.td_button id="retry-manufacturer-serials" label="Refresh" phx-click="retry" />
     </div>
-
     <.serials_loading_panel :if={@serials_loading} id="view-serials-loading" full />
-
     <div
       :if={@serial_page && @serial_page.total_entries == 0}
       id="view-serials-empty"
@@ -1604,6 +1759,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     >
       <div class="td-card td-empty-card">
         <p class="td-empty-title">No matching serials</p>
+
         <p class="td-note">Try another serial, or clear the search and filters.</p>
         <.td_button id="view-serials-clear" label="Clear search" phx-click="reset" />
       </div>
@@ -1618,6 +1774,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             </th>
           </tr>
         </thead>
+
         <tbody>
           <.serial_row
             :for={serial <- @serial_page.entries}
@@ -1630,6 +1787,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         </tbody>
       </table>
     </div>
+
     <.pagination
       :if={@serial_page && @serial_page.total_entries > 0}
       page={@serial_page}

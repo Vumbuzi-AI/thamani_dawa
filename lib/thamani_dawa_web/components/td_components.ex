@@ -150,6 +150,9 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :patch, :boolean, default: false
   attr :query_param, :string, default: "page"
   attr :event, :string, default: nil
+  attr :sizes, :list, default: [], doc: "Optional row-count choices, e.g. [10, 20, 30, 40, 50]"
+  attr :size, :integer, default: nil, doc: "Selected page size. Defaults to the page's page_size."
+  attr :size_event, :string, default: nil, doc: "phx-change event. Payload is %{\"per\" => size}."
 
   def td_pagination(assigns) do
     assigns = normalize_td_pagination(assigns)
@@ -158,9 +161,14 @@ defmodule ThamaniDawaWeb.TDComponents do
     path = assigns.path
     param = assigns.query_param
     event? = assigns.event not in [nil, ""]
+    pager_id = assigns.id || "td-pagination"
 
     assigns =
       assigns
+      |> assign(:sizes, assigns.sizes || [])
+      |> assign(:size, assigns.size || 10)
+      |> assign(:size_id, "#{pager_id}-page-size")
+      |> assign(:size_form_id, "#{pager_id}-page-size-form")
       |> assign(
         :prev_url,
         unless(event? || current <= 1, do: td_page_url(path, current - 1, param))
@@ -176,26 +184,40 @@ defmodule ThamaniDawaWeb.TDComponents do
         <b>{@from} to {@to}</b> of {@total} {@noun}
       </span>
 
-      <nav class="td-tfoot-pager" aria-label="Pagination">
-        <.td_page_btn
-          label="Previous page"
-          icon="caret-left"
-          disabled={@current <= 1}
-          url={@prev_url}
-          patch={@patch}
-          event={@event}
-          to={@current - 1}
-        />
-        <.td_page_btn
-          label="Next page"
-          icon="caret-right"
-          disabled={@current >= @pages}
-          url={@next_url}
-          patch={@patch}
-          event={@event}
-          to={@current + 1}
-        />
-      </nav>
+      <div class="td-tfoot-end">
+        <form
+          :if={@sizes != [] and @size_event not in [nil, ""]}
+          id={@size_form_id}
+          class="td-tfoot-size"
+          phx-change={@size_event}
+        >
+          <label for={@size_id}>Rows</label>
+          <select id={@size_id} name="per" aria-label="Rows per page">
+            <option :for={size <- @sizes} value={size} selected={size == @size}>{size}</option>
+          </select>
+        </form>
+
+        <nav class="td-tfoot-pager" aria-label="Pagination">
+          <.td_page_btn
+            label="Previous page"
+            icon="caret-left"
+            disabled={@current <= 1}
+            url={@prev_url}
+            patch={@patch}
+            event={@event}
+            to={@current - 1}
+          />
+          <.td_page_btn
+            label="Next page"
+            icon="caret-right"
+            disabled={@current >= @pages}
+            url={@next_url}
+            patch={@patch}
+            event={@event}
+            to={@current + 1}
+          />
+        </nav>
+      </div>
     </div>
     """
   end
@@ -463,17 +485,16 @@ defmodule ThamaniDawaWeb.TDComponents do
   end
 
   def td_select(assigns) do
-    opts =
-      Enum.map(assigns.options || [], fn
-        {label, value} -> [to_string(label), to_string(value)]
-        label -> [to_string(label), to_string(label)]
-      end)
+    opts = Enum.map(assigns.options || [], &select_option/1)
 
     current = to_string(assigns.value || "")
 
     display =
-      case Enum.find(opts, fn [_label, val] -> val == current end) do
-        [label, _] -> label
+      case Enum.find(opts, fn
+             [_label, val | _] -> val == current
+             _ -> false
+           end) do
+        [label | _] -> label
         _ -> assigns.prompt || "Select…"
       end
 
@@ -508,7 +529,7 @@ defmodule ThamaniDawaWeb.TDComponents do
           <option :if={@prompt} value="">{@prompt}</option>
 
           <option
-            :for={[label, val] <- @opts}
+            :for={[label, val | _] <- @opts}
             value={val}
             selected={val == to_string(@value || "")}
           >
@@ -923,22 +944,18 @@ defmodule ThamaniDawaWeb.TDComponents do
       <div class="td-receive-party">
         <span class="td-receive-party-icon is-destination"><.td_icon name="factory" /></span>
         <div>
-          <span>Ship from</span>
-          <strong id={"#{@id}-from"} title={@from_label}>{@from_label}</strong>
+          <span>Ship from</span> <strong id={"#{@id}-from"} title={@from_label}>{@from_label}</strong>
           <small :if={route_present(@from_gln)} class="td-mono">GLN {@from_gln}</small>
           <small :if={route_present(@from_address)} id={"#{@id}-from-address"}>
             {@from_address}
           </small>
         </div>
       </div>
-
       <span class="td-receive-route-arrow" aria-hidden="true"><.td_icon name="arrow-right" /></span>
-
       <div class="td-receive-party">
         <span class="td-receive-party-icon"><.td_icon name="storefront" /></span>
         <div>
-          <span>Ship to</span>
-          <strong id={"#{@id}-to"} title={@to_label}>{@to_label}</strong>
+          <span>Ship to</span> <strong id={"#{@id}-to"} title={@to_label}>{@to_label}</strong>
           <small :if={route_present(@to_gln)} class="td-mono">GLN {@to_gln}</small>
           <small :if={route_present(@to_address)} id={"#{@id}-to-address"}>
             {@to_address}
@@ -2712,6 +2729,20 @@ defmodule ThamaniDawaWeb.TDComponents do
     </section>
     """
   end
+
+  # `{label, value, detail}` encodes as `[label, value, detail]`. A blank
+  # detail is dropped so existing two-value selects stay a single line.
+  defp select_option({label, value, nil}), do: [to_string(label), to_string(value)]
+
+  defp select_option({label, value, detail}) do
+    case detail |> to_string() |> String.trim() do
+      "" -> [to_string(label), to_string(value)]
+      text -> [to_string(label), to_string(value), text]
+    end
+  end
+
+  defp select_option({label, value}), do: [to_string(label), to_string(value)]
+  defp select_option(label), do: [to_string(label), to_string(label)]
 
   defp error_text({msg, opts}) when is_binary(msg) do
     Enum.reduce(opts, msg, fn {key, value}, acc ->

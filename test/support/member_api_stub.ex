@@ -43,6 +43,7 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
 
     owned_reset([
       :contents,
+      :fail_next,
       :pallets,
       :lookups,
       :products,
@@ -86,7 +87,9 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   end
 
   def fail_next(reason) do
+    ensure_started()
     Process.put({__MODULE__, :fail}, reason)
+    owned_update(:fail_next, nil, fn _ -> reason end)
     :ok
   end
 
@@ -112,6 +115,11 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
 
   def fail_prefixes(reason) do
     Process.put({__MODULE__, :fail_prefixes}, reason)
+    :ok
+  end
+
+  def fail_glns(reason) do
+    Process.put({__MODULE__, :fail_glns}, reason)
     :ok
   end
 
@@ -155,11 +163,33 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     end)
   end
 
-  defp prefixes_failure do
+  defp consume_fail do
+    case Process.delete({__MODULE__, :fail}) do
+      nil -> owned_consume_fail()
+      reason -> reason
+    end
+  end
+
+  defp owned_consume_fail do
+    owner = owner()
+
+    Agent.get_and_update(__MODULE__, fn state ->
+      fails = Map.get(state, :fail_next, %{})
+
+      case Map.pop(fails, owner) do
+        {nil, _} -> {nil, state}
+        {reason, rest} -> {reason, Map.put(state, :fail_next, rest)}
+      end
+    end)
+  end
+
+  defp prefixes_failure, do: caller_flag(:fail_prefixes)
+
+  defp caller_flag(name) do
     [self() | Process.get(:"$callers", [])]
     |> Enum.find_value(fn pid ->
       with {:dictionary, dictionary} <- Process.info(pid, :dictionary),
-           {_key, reason} <- List.keyfind(dictionary, {__MODULE__, :fail_prefixes}, 0) do
+           {_key, reason} <- List.keyfind(dictionary, {__MODULE__, name}, 0) do
         reason
       else
         _ -> nil
@@ -317,6 +347,42 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       {reason, _} ->
         {:error, reason}
     end
+  end
+
+  @impl true
+  def post_unpack_shipper_sscc(params) when is_map(params) do
+    ensure_started()
+    Process.put({__MODULE__, :unpacks}, [params | Process.get({__MODULE__, :unpacks}, [])])
+
+    case Process.delete({__MODULE__, :fail}) do
+      nil ->
+        source = params["sscc"]
+        packed = Process.get({__MODULE__, :packed}, %{})
+        present = for {serial, sscc} <- packed, sscc == source, do: serial
+        moved = List.wrap(params["serials"] || present)
+        sscc = mint_sscc()
+        record_packed(moved, sscc)
+
+        {:ok,
+         %{
+           "result" => "success",
+           "sscc" => sscc,
+           "source_sscc" => source,
+           "source_remaining_count" => max(length(present) - length(moved), 0),
+           "primary_count" => length(moved),
+           "primary_serials" => moved
+         }}
+
+      reason ->
+        {:error, reason}
+    end
+  end
+
+  @doc "Bodies sent to `unpack_shipper_sscc` by this process, oldest first."
+  def unpack_requests do
+    {__MODULE__, :unpacks}
+    |> Process.get([])
+    |> Enum.reverse()
   end
 
   defp record_packed(serials, sscc) do
@@ -501,7 +567,11 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   @impl true
   def post_list_products(_params) do
     ensure_started()
-    {:ok, owned_get(:products, [])}
+
+    case consume_fail() do
+      nil -> {:ok, owned_get(:products, [])}
+      reason -> {:error, reason}
+    end
   end
 
   @impl true
@@ -517,7 +587,11 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   @impl true
   def post_list_glns(_params) do
     ensure_started()
-    {:ok, owned_get(:glns, @default_glns)}
+
+    case caller_flag(:fail_glns) do
+      nil -> {:ok, owned_get(:glns, @default_glns)}
+      reason -> {:error, reason}
+    end
   end
 
   @impl true
@@ -530,13 +604,16 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     glns =
       all_glns
       |> Enum.filter(fn gln ->
-        Enum.any?(["gln", "description", "address", "location", "company"], fn field ->
-          gln
-          |> Map.get(field, "")
-          |> to_string()
-          |> String.downcase()
-          |> String.contains?(term)
-        end)
+        Enum.any?(
+          ~w(gln description address location company company_name building ward region country),
+          fn field ->
+            gln
+            |> Map.get(field, "")
+            |> to_string()
+            |> String.downcase()
+            |> String.contains?(term)
+          end
+        )
       end)
 
     {:ok, glns}

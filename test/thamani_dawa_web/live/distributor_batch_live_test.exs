@@ -8,6 +8,33 @@ defmodule ThamaniDawaWeb.DistributorBatchLiveTest do
 
   alias ThamaniDawa.Batches
 
+  test "batch serials and trail are visible navigation destinations", %{conn: conn} do
+    %{conn: conn, batch: batch} = visit_batch(conn, %{"serials" => ["SN1", "SN2"]})
+    {:ok, view, _} = live(conn, ~p"/distributor/batches/#{batch.id}")
+    assert has_element?(view, "#distributor-batch-tab-details[aria-current=page]")
+    assert has_element?(view, "#distributor-batch-serials-panel[hidden]")
+    refute has_element?(view, "[phx-click=toggle_batch_serials]")
+    view |> element("#distributor-batch-tab-serials") |> render_click()
+    assert_patch(view, ~p"/distributor/batches/#{batch.id}?section=serials")
+    refute has_element?(view, "#distributor-batch-serials-panel[hidden]")
+    assert has_element?(view, "#distributor-batch-serials-table", "SN1")
+    assert has_element?(view, "#distributor-batch-summary[hidden]")
+    view |> element("#distributor-batch-tab-trail") |> render_click()
+    refute has_element?(view, "#distributor-batch-trail-panel[hidden]")
+    assert has_element?(view, "#batch-trail", "This batch hasn't been shipped onward.")
+    {:ok, reloaded, _} = live(conn, ~p"/distributor/batches/#{batch.id}?section=serials")
+    assert has_element?(reloaded, "#distributor-batch-tab-serials[aria-current=page]")
+    assert has_element?(reloaded, "#distributor-batch-serials-table", "SN2")
+  end
+
+  test "empty serials stay discoverable", %{conn: conn} do
+    %{conn: conn, batch: batch} = visit_batch(conn, %{"serials" => []})
+    {:ok, view, _} = live(conn, ~p"/distributor/batches/#{batch.id}?section=serials")
+    assert has_element?(view, "#distributor-batch-tab-serials[aria-current=page]")
+    assert has_element?(view, "#distributor-batch-serials-panel", "No serials recorded")
+    refute has_element?(view, "#distributor-batch-serials-table")
+  end
+
   test "the split previews equal cartons with the leftover in a part carton", %{conn: conn} do
     session = visit_batch(conn, %{"quantity" => 60, "remaining_quantity" => 60, "serials" => []})
     {:ok, lv, _html} = open_batch(session)

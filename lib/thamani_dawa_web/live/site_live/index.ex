@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Grp.Licence
+  alias ThamaniDawa.GS1.GlnLocation
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
@@ -45,6 +46,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     |> assign(:operating_models, organization.operating_models)
     |> assign(:gs1_company_prefixes, org_prefixes(organization.id))
     |> assign_member_glns(organization)
+    |> assign(:canonical_location, nil)
+    |> assign(:gln_directory, :not_found)
     |> assign(:onboarding_progress, Organizations.onboarding_progress(organization))
   end
 
@@ -53,16 +56,21 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     organization = Organizations.get_organization!(organization_id)
     site = Sites.get_site!(organization_id, id)
 
-    socket
-    |> assign(form: to_form(Site.changeset(site, %{}), as: :site), site: site)
-    |> assign(:back_path, back_path(params, ~p"/org/sites"))
-    |> assign(:gln_check, nil)
-    |> assign(:operating_models, organization.operating_models)
-    |> assign(:gs1_glns, [])
-    |> assign(:gs1_glns_loading?, false)
-    |> assign(:gs1_glns_error, nil)
-    |> assign(:taken_glns, MapSet.new())
-    |> assign(:gln_query, "")
+    socket =
+      socket
+      |> assign(form: to_form(Site.changeset(site, %{}), as: :site), site: site)
+      |> assign(:back_path, back_path(params, ~p"/org/sites"))
+      |> assign(:gln_check, nil)
+      |> assign(:operating_models, organization.operating_models)
+      |> assign(:gs1_glns, [])
+      |> assign(:gs1_glns_loading?, false)
+      |> assign(:gs1_glns_error, nil)
+      |> assign(:taken_glns, MapSet.new())
+      |> assign(:gln_query, "")
+      |> assign(:canonical_location, nil)
+      |> assign(:gln_directory, :not_found)
+
+    lookup_site_gln(socket, organization, site)
   end
 
   defp apply_action(socket, :index, _params) do
@@ -75,6 +83,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     |> assign(:gs1_glns_error, nil)
     |> assign(:taken_glns, MapSet.new())
     |> assign(:gln_query, "")
+    |> assign(:canonical_location, nil)
+    |> assign(:gln_directory, :not_found)
   end
 
   def handle_event("validate", _, %{assigns: %{live_action: :index}} = socket) do
@@ -95,6 +105,19 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
       |> maybe_check_gln(params, attrs)
 
     {:noreply, socket}
+  end
+
+  def handle_event(
+        "save",
+        %{"site" => _attrs},
+        %{assigns: %{live_action: :edit, gln_directory: :loading}} = socket
+      ) do
+    {:noreply,
+     put_flash(
+       socket,
+       :error,
+       "Still checking this GLN with the GS1 directory. Press Save again in a moment."
+     )}
   end
 
   def handle_event("save", %{"site" => attrs}, %{assigns: %{live_action: :edit}} = socket) do
@@ -154,12 +177,13 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     row = Enum.find(socket.assigns.gs1_glns, &(&1["gln"] == gln))
 
     if row && gln_pickable?(row, socket.assigns.taken_glns) do
-      attrs = %{"gln" => gln}
-      changeset = Site.changeset(%Site{}, attrs)
+      location = directory_location(row)
+      attrs = %{"gln" => location.gln}
 
       {:noreply,
        socket
-       |> assign(:form, to_form(changeset, as: :site))
+       |> assign(:form, to_form(location_changeset(%Site{}, attrs, location), as: :site))
+       |> assign(:canonical_location, location)
        |> check_gln(attrs)}
     else
       {:noreply, socket}
@@ -170,6 +194,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     {:noreply,
      socket
      |> assign(:gln_check, :idle)
+     |> assign(:canonical_location, nil)
      |> assign(:form, to_form(Site.changeset(%Site{}, %{}), as: :site))}
   end
 
@@ -211,6 +236,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
      socket
      |> assign(:show_onboarding_site_form?, false)
      |> assign(:gln_check, :idle)
+     |> assign(:canonical_location, nil)
      |> assign(:form, to_form(Site.changeset(%Site{}, %{}), as: :site))}
   end
 
@@ -261,6 +287,46 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     {:noreply, assign(socket, :gln_check, :unavailable)}
   end
 
+  def handle_async(
+        :site_gln_directory,
+        {:ok, {:ok, location}},
+        %{assigns: %{live_action: :edit}} = socket
+      ) do
+    {:noreply, apply_directory_location(socket, location)}
+  end
+
+  def handle_async(
+        :site_gln_directory,
+        {:ok, :unavailable},
+        %{assigns: %{live_action: :edit}} = socket
+      ) do
+    {:noreply, assign(socket, :gln_directory, :unavailable)}
+  end
+
+  def handle_async(
+        :site_gln_directory,
+        {:ok, :not_found},
+        %{assigns: %{live_action: :edit}} = socket
+      ) do
+    {:noreply, assign(socket, :gln_directory, :not_found)}
+  end
+
+  def handle_async(:site_gln_directory, {:ok, _result}, socket) do
+    {:noreply, socket}
+  end
+
+  def handle_async(
+        :site_gln_directory,
+        {:exit, _reason},
+        %{assigns: %{live_action: :edit}} = socket
+      ) do
+    {:noreply, assign(socket, :gln_directory, :unavailable)}
+  end
+
+  def handle_async(:site_gln_directory, {:exit, _reason}, socket) do
+    {:noreply, socket}
+  end
+
   defp save_site(socket, :new, attrs) do
     organization_id = socket.assigns.current_scope.organization_id
 
@@ -293,6 +359,77 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         {:noreply, assign(socket, :form, to_form(changeset, as: :site))}
     end
   end
+
+  defp lookup_site_gln(socket, organization, %Site{gln: gln}) when is_binary(gln) and gln != "" do
+    if Organizations.gs1_api_key(organization) do
+      socket
+      |> assign(:gln_directory, :loading)
+      |> start_async(:site_gln_directory, fn ->
+        Organizations.fetch_member_gln_location(organization, gln)
+      end)
+    else
+      socket
+    end
+  end
+
+  defp lookup_site_gln(socket, _organization, _site), do: socket
+
+  defp directory_location(row) do
+    location = GlnLocation.from_row(row)
+
+    %{
+      name: location.name,
+      address: location.address,
+      gln: location.gln,
+      lat: location.lat,
+      long: location.long
+    }
+  end
+
+  defp location_changeset(site, attrs, location) do
+    site
+    |> Site.changeset(attrs)
+    |> put_location_change(:name, location.name)
+    |> put_location_change(:address, location.address)
+    |> put_location_change(:lat, location.lat)
+    |> put_location_change(:long, location.long)
+  end
+
+  defp apply_directory_location(socket, %GlnLocation{} = location) do
+    source = socket.assigns.form.source
+
+    display = %{
+      name: location.name || Ecto.Changeset.get_field(source, :name),
+      address: location.address || Ecto.Changeset.get_field(source, :address),
+      gln: location.gln || Ecto.Changeset.get_field(source, :gln),
+      lat: location.lat,
+      long: location.long
+    }
+
+    changeset =
+      source
+      |> put_location_change(:name, display.name)
+      |> put_location_change(:address, display.address)
+      |> put_location_change(:gln, display.gln)
+      |> put_location_change(:lat, display.lat)
+      |> put_location_change(:long, display.long)
+
+    socket
+    |> assign(:form, to_form(changeset, as: :site))
+    |> assign(:canonical_location, display)
+    |> assign(:gln_directory, :ready)
+  end
+
+  defp put_location_change(changeset, _field, nil), do: changeset
+  defp put_location_change(changeset, _field, ""), do: changeset
+
+  defp put_location_change(changeset, field, value),
+    do: Ecto.Changeset.put_change(changeset, field, value)
+
+  defp coord_text(number) when is_float(number),
+    do: :erlang.float_to_binary(number, [:compact, decimals: 10])
+
+  defp coord_text(number) when is_integer(number), do: Integer.to_string(number)
 
   defp assign_member_glns(socket, organization) do
     load_async? = connected?(socket) and is_binary(Organizations.gs1_api_key(organization))
@@ -347,10 +484,12 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   end
 
   defp gln_place(row) do
-    [row["address"], row["location"]]
-    |> Enum.filter(&(is_binary(&1) and &1 != "" and &1 != gln_name(row)))
-    |> Enum.uniq()
-    |> Enum.join(" · ")
+    name = gln_name(row)
+
+    case GlnLocation.address(row) do
+      address when is_binary(address) and address != "" and address != name -> address
+      _ -> ""
+    end
   end
 
   defp filter_glns(rows, query) do
@@ -363,7 +502,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
         Enum.filter(rows, fn row ->
           haystack =
-            ["gln", "description", "address", "location", "company"]
+            ~w(gln description address location company company_name building ward region country)
             |> Enum.map_join(" ", &to_string(row[&1] || ""))
             |> String.downcase()
 
@@ -493,6 +632,14 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   defp gln_check_digit_valid?(gln) do
     {payload, check} = String.split_at(gln, -1)
     Integer.to_string(ThamaniDawa.GS1.Sscc.mod10_check_digit(payload)) == check
+  end
+
+  # A directory row for this GLN already supplied the location. GRP's licence
+  # address is the company's registered office, shared by every GLN under
+  # that name, so it must not overwrite Migori with Nextgen (or the reverse).
+  defp autofill_site_fields(%{assigns: %{canonical_location: location}} = socket, _name, _address)
+       when not is_nil(location) do
+    socket
   end
 
   defp autofill_site_fields(socket, name, address) do
@@ -734,10 +881,21 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   attr :gs1_glns, :list, default: []
   attr :taken_glns, :any, default: MapSet.new()
   attr :gln_query, :string, default: ""
+  attr :canonical_location, :any, default: nil
+  attr :gln_directory, :atom, default: :not_found
+  attr :site, :any, default: nil
   attr :gs1_glns_loading?, :boolean, default: false
   attr :gs1_glns_error, :string, default: nil
 
   defp site_form(assigns) do
+    gln_verified =
+      case assigns[:site] do
+        %{gln_verified_at: verified_at} when not is_nil(verified_at) -> true
+        _ -> false
+      end
+
+    assigns = assign(assigns, :gln_verified, gln_verified)
+
     ~H"""
     <form id="site-form" phx-submit="save" phx-change="validate" class="td-modal-form">
       <%= if @gln_check do %>
@@ -836,22 +994,42 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         />
 
         <%= if match?({:matched, _, _}, @gln_check) do %>
-          <div class="td-fgrid is-2">
-            <.td_input
-              id="site-name"
-              field={@form[:name]}
-              label="Site name"
-              placeholder="e.g. Afya CBD"
-              phx-debounce="blur"
-              required
+          <%= if @canonical_location do %>
+            <p id="site-canonical-location" class="mb-4 text-xs text-thamani-pewter">
+              Location details come from the GS1 directory for this GLN.
+            </p>
+            <input type="hidden" name="site[name]" value={@canonical_location.name} />
+            <input type="hidden" name="site[address]" value={@canonical_location.address || ""} />
+            <input
+              :if={is_number(@canonical_location.lat)}
+              type="hidden"
+              name="site[lat]"
+              value={coord_text(@canonical_location.lat)}
             />
-            <.td_input
-              id="site-address"
-              field={@form[:address]}
-              label="Address"
-              required
+            <input
+              :if={is_number(@canonical_location.long)}
+              type="hidden"
+              name="site[long]"
+              value={coord_text(@canonical_location.long)}
             />
-          </div>
+          <% else %>
+            <div class="td-fgrid is-2">
+              <.td_input
+                id="site-name"
+                field={@form[:name]}
+                label="Site name"
+                placeholder="e.g. Afya CBD"
+                phx-debounce="blur"
+                required
+              />
+              <.td_input
+                id="site-address"
+                field={@form[:address]}
+                label="Address"
+                required
+              />
+            </div>
+          <% end %>
 
           <%= case site_activity_choices(@operating_models) do %>
             <% [] -> %>
@@ -896,17 +1074,38 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           <% end %>
         <% end %>
       <% else %>
-        <div class="td-fgrid is-2">
-          <.td_input id="site-name" field={@form[:name]} label="Name" required />
-          <.td_input
-            id="site-gln"
-            field={@form[:gln]}
-            label="GS1 Global Location Number (GLN)"
-            placeholder="13-digit GLN issued by GS1"
-            inputmode="numeric"
-            required
-          />
-        </div>
+        <%= cond do %>
+          <% @canonical_location -> %>
+            <.canonical_location_fields location={@canonical_location} />
+          <% @gln_directory == :loading or @gln_verified -> %>
+            <.stored_location_fields form={@form} />
+          <% true -> %>
+            <div class="td-fgrid is-2">
+              <.td_input id="site-name" field={@form[:name]} label="Name" required />
+              <.td_input
+                id="site-gln"
+                field={@form[:gln]}
+                label="GS1 Global Location Number (GLN)"
+                placeholder="13-digit GLN issued by GS1"
+                inputmode="numeric"
+                required
+              />
+            </div>
+        <% end %>
+        <p
+          :if={@gln_directory == :loading}
+          id="site-gln-directory-loading"
+          class="mb-4 text-xs text-thamani-pewter"
+        >
+          Checking this GLN in the GS1 directory…
+        </p>
+        <p
+          :if={@gln_directory == :unavailable}
+          id="site-gln-directory-unavailable"
+          class="mb-4 text-xs text-thamani-pewter"
+        >
+          The GS1 directory didn't respond. The saved address is unchanged.
+        </p>
         <%= case site_activity_choices(@operating_models) do %>
           <% [] -> %>
             <p class="mb-4 text-xs text-red-700">
@@ -949,6 +1148,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
             </fieldset>
         <% end %>
         <.td_textarea
+          :if={is_nil(@canonical_location) and @gln_directory != :loading and not @gln_verified}
           id="site-address"
           field={@form[:address]}
           label="Address"
@@ -957,6 +1157,59 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         />
       <% end %>
     </form>
+    """
+  end
+
+  attr :location, :map, required: true
+
+  defp canonical_location_fields(assigns) do
+    ~H"""
+    <div id="site-canonical-location" class="mb-4 rounded-xl border border-thamani-stone px-4 py-3">
+      <p class="text-sm font-medium text-thamani-forest">{@location.name}</p>
+      <p
+        :if={@location.address not in [nil, ""]}
+        class="mt-1 text-sm leading-5 text-thamani-pewter"
+      >
+        {@location.address}
+      </p>
+      <p class="mt-2 font-mono text-xs tabular-nums text-thamani-pewter">{@location.gln}</p>
+      <p class="mt-2 text-xs text-thamani-pewter">GS1 location directory</p>
+    </div>
+    <input type="hidden" name="site[name]" value={@location.name} />
+    <input type="hidden" name="site[gln]" value={@location.gln} />
+    <input type="hidden" name="site[address]" value={@location.address || ""} />
+    <input
+      :if={is_number(@location.lat)}
+      type="hidden"
+      name="site[lat]"
+      value={coord_text(@location.lat)}
+    />
+    <input
+      :if={is_number(@location.long)}
+      type="hidden"
+      name="site[long]"
+      value={coord_text(@location.long)}
+    />
+    """
+  end
+
+  attr :form, :map, required: true
+
+  defp stored_location_fields(assigns) do
+    ~H"""
+    <div id="site-stored-location" class="mb-4 rounded-xl border border-thamani-stone px-4 py-3">
+      <p class="text-sm font-medium text-thamani-forest">{@form[:name].value}</p>
+      <p
+        :if={@form[:address].value not in [nil, ""]}
+        class="mt-1 text-sm leading-5 text-thamani-pewter"
+      >
+        {@form[:address].value}
+      </p>
+      <p class="mt-2 font-mono text-xs tabular-nums text-thamani-pewter">{@form[:gln].value}</p>
+    </div>
+    <input type="hidden" name="site[name]" value={@form[:name].value} />
+    <input type="hidden" name="site[gln]" value={@form[:gln].value} />
+    <input type="hidden" name="site[address]" value={@form[:address].value} />
     """
   end
 
@@ -1095,6 +1348,9 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           gs1_glns={@gs1_glns}
           taken_glns={@taken_glns}
           gln_query={@gln_query}
+          canonical_location={@canonical_location}
+          gln_directory={@gln_directory}
+          site={@site}
           gs1_glns_loading?={@gs1_glns_loading?}
           gs1_glns_error={@gs1_glns_error}
         />
@@ -1172,6 +1428,9 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
               gs1_glns={@gs1_glns}
               taken_glns={@taken_glns}
               gln_query={@gln_query}
+              canonical_location={@canonical_location}
+              gln_directory={@gln_directory}
+              site={@site}
               gs1_glns_loading?={@gs1_glns_loading?}
               gs1_glns_error={@gs1_glns_error}
             />

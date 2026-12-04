@@ -1886,6 +1886,11 @@ defmodule ThamaniDawa.Manufacturing.Operations do
               lock: "FOR UPDATE"
           ) || Repo.rollback({:error, :unknown_shipper})
 
+        if opts[:require_destination_gln] == true and
+             (is_nil(shipper.to_gln) or String.trim(shipper.to_gln) == "") do
+          Repo.rollback({:error, :missing_destination})
+        end
+
         ensure_pallet_eligible!(organization_id, session, shipper, opts[:origin_gln])
 
         item =
@@ -1902,6 +1907,38 @@ defmodule ThamaniDawa.Manufacturing.Operations do
           {:ok, _item} -> session_summary(session.id)
           {:error, changeset} -> Repo.rollback(scan_error(changeset))
         end
+      end)
+    )
+  end
+
+  def cancel_pallet_session(organization_id, session_id) do
+    unwrap_transaction(
+      Repo.transaction(fn ->
+        session = locked_session!(organization_id, session_id, "pallet")
+
+        if session.status not in ["scanning", "awaiting_sscc", "awaiting_label_verification"],
+          do: Repo.rollback({:error, :invalid_session_stage})
+
+        Repo.delete_all(
+          from i in AggregationSessionItem,
+            where: i.manufacturer_aggregation_session_id == ^session.id
+        )
+
+        pallet_id = session.manufacturer_pallet_id
+
+        session
+        |> Ecto.Changeset.change(%{status: "cancelled", manufacturer_pallet_id: nil})
+        |> Repo.update!()
+
+        if pallet_id do
+          case Repo.get(Pallet, pallet_id) do
+            %Pallet{status: "awaiting_verification"} = pallet -> Repo.delete!(pallet)
+            nil -> :ok
+            _pallet -> Repo.rollback({:error, :invalid_session_stage})
+          end
+        end
+
+        :ok
       end)
     )
   end

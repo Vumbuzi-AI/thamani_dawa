@@ -781,14 +781,22 @@ defmodule ThamaniDawa.Distributor do
       {:ok, resolved} ->
         attrs = %{
           :"#{side}_company" => resolved.company,
-          :"#{side}_address" => resolved.address,
-          :"#{side}_po_box" => resolved.po_box
+          :"#{side}_address" => resolved.address
         }
 
         attrs =
+          case Map.get(resolved, :po_box) do
+            po_box when is_binary(po_box) and po_box != "" ->
+              Map.put(attrs, :"#{side}_po_box", po_box)
+
+            _missing_or_blank ->
+              Map.put(attrs, :"#{side}_po_box", nil)
+          end
+
+        attrs =
           if side == :origin,
-            do: Map.put(attrs, :origin_site_id, resolved.site_id),
-            else: Map.put(attrs, :destination_site_id, resolved.site_id)
+            do: Map.put(attrs, :origin_site_id, Map.get(resolved, :site_id)),
+            else: Map.put(attrs, :destination_site_id, Map.get(resolved, :site_id))
 
         Ecto.Changeset.change(changeset, attrs)
 

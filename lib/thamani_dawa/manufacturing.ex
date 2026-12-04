@@ -43,6 +43,7 @@ defmodule ThamaniDawa.Manufacturing do
   alias ThamaniDawa.Manufacturing.Shipment
   alias ThamaniDawa.Manufacturing.ShipmentDestinationChange
   alias ThamaniDawa.Manufacturing.ShipmentItem
+  alias ThamaniDawa.Manufacturing.ShipperRepack
   alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Manufacturing.SsccBatch
   alias ThamaniDawa.Organizations
@@ -130,6 +131,14 @@ defmodule ThamaniDawa.Manufacturing do
     with :ok <- Authorization.authorize(scope, :mfg_aggregate_shipper) do
       pack_serials_into_shipper(organization_id, product, batch, serials, attrs, opts)
     end
+  end
+
+  @doc """
+  Unpacks selected serials from a minted manufacturer shipper into a new SSCC
+  via GS1, then records the unpack and pack events for PPB.
+  """
+  def repack_shipper(%Scope{} = scope, source_id, serials, reason) do
+    ShipperRepack.run(scope, source_id, serials, reason)
   end
 
   @doc false
@@ -350,9 +359,7 @@ defmodule ThamaniDawa.Manufacturing do
   using organization-scoped product records, but local-only products are never
   included in the result.
   """
-  def paginate_gs1_products(organization_id, opts \\ []) do
-    page = max(Keyword.get(opts, :page, 1), 1)
-    page_size = Keyword.get(opts, :page_size, @product_page_size)
+  def list_gs1_products(organization_id, opts \\ []) do
     search = opts |> Keyword.get(:search, "") |> to_string() |> String.trim() |> String.downcase()
     serials = Keyword.get(opts, :serials, "")
     sort = Keyword.get(opts, :sort, "name")
@@ -371,31 +378,41 @@ defmodule ThamaniDawa.Manufacturing do
         |> Enum.filter(&api_product_serials_match?(&1, serials))
         |> sort_api_products(sort)
 
-      total_entries = length(products)
+      gtins = Enum.map(products, & &1["gtin"])
+
+      local_by_gtin =
+        organization_id
+        |> product_rows_by_gtin(gtins)
+        |> Map.new(&{&1.gtin, &1})
+
+      {:ok, Enum.flat_map(products, &api_product_entry(&1, local_by_gtin))}
+    end
+  end
+
+  def paginate_gs1_products(organization_id, opts \\ []) do
+    page = max(Keyword.get(opts, :page, 1), 1)
+    page_size = Keyword.get(opts, :page_size, @product_page_size)
+
+    with {:ok, entries} <- list_gs1_products(organization_id, opts) do
+      total_entries = length(entries)
       total_pages = max(ceil(total_entries / page_size), 1)
       page = min(page, total_pages)
 
-      page_products = Enum.slice(products, (page - 1) * page_size, page_size)
-      gtins = Enum.map(page_products, & &1["gtin"])
-
-      product_rows =
-        Repo.all(
-          from p in Product, where: p.organization_id == ^organization_id and p.gtin in ^gtins
-        )
-
-      local_by_gtin = Map.new(product_rows, &{&1.gtin, &1})
-
-      entries = Enum.flat_map(page_products, &api_product_entry(&1, local_by_gtin))
-
       {:ok,
        %{
-         entries: entries,
+         entries: Enum.slice(entries, (page - 1) * page_size, page_size),
          page_number: page,
          page_size: page_size,
          total_entries: total_entries,
          total_pages: total_pages
        }}
     end
+  end
+
+  defp product_rows_by_gtin(_organization_id, []), do: []
+
+  defp product_rows_by_gtin(organization_id, gtins) do
+    Repo.all(from p in Product, where: p.organization_id == ^organization_id and p.gtin in ^gtins)
   end
 
   defp fetch_gs1_products(organization_id) do

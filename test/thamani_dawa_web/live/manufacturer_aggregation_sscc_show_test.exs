@@ -4,9 +4,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationSsccShowTest do
   import Phoenix.LiveViewTest
   import ThamaniDawa.ManufacturerFixtures
 
+  alias ThamaniDawa.GS1.MemberApiStub
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.ShipperSscc
+  alias ThamaniDawa.Repo
 
   setup %{conn: conn} do
+    MemberApiStub.reset()
     organization = manufacturer_organization_fixture()
     site = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: site.id})
@@ -34,8 +38,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationSsccShowTest do
     assert has_element?(view, "#sscc-contents")
     assert has_element?(view, "#sscc-batch-#{batch.id}", "1 serials")
     assert has_element?(view, "h1", "Shipper #{shipper.code}")
-    assert has_element?(view, "#add-sscc-batch", "Add batch")
-    assert has_element?(view, "#add-sscc-serials", "Add serials")
+    assert has_element?(view, "#unpack-shipper")
+    refute has_element?(view, "#add-sscc-batch")
+    refute has_element?(view, "#add-sscc-serials")
   end
 
   test "empty shipper shows an empty state instead of manual entry forms", %{
@@ -48,5 +53,40 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationSsccShowTest do
 
     assert has_element?(view, "#sscc-contents", "No GTINs or batches on this SSCC yet")
     refute has_element?(view, "#sscc-serials-modal")
+    refute has_element?(view, "#unpack-shipper")
+  end
+
+  test "unpacks selected serials into a new shipper from the dashboard", %{
+    conn: conn,
+    organization: organization
+  } do
+    product = manufacturer_product_fixture(organization.id)
+    batch = manufacturer_batch_fixture(organization.id, product.id)
+    shipper = pallet_ready_shipper_fixture(organization.id, batch: batch.batch_no)
+
+    {:ok, _} = Manufacturing.add_batch_to_sscc(organization.id, shipper.id, batch.id)
+
+    {:ok, _} =
+      Manufacturing.create_manual_serial(organization.id, batch, shipper, %{"serial" => "KEEP-1"})
+
+    {:ok, _} =
+      Manufacturing.create_manual_serial(organization.id, batch, shipper, %{"serial" => "MOVE-1"})
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/ssccs/#{shipper.id}")
+
+    view |> element("#unpack-shipper") |> render_click()
+    assert has_element?(view, "#unpack-shipper-modal")
+    assert has_element?(view, "#unpack-serial-MOVE-1")
+
+    view
+    |> form("#unpack-shipper-form", %{"repack" => %{"reason" => "Wrong case"}})
+    |> render_submit()
+
+    html = render(view)
+    assert html =~ "Moved 2 serials into shipper"
+    assert has_element?(view, "#repack-result")
+    source = Repo.get!(ShipperSscc, shipper.id)
+    assert source.packed_serials == []
+    assert source.status == "blocked"
   end
 end

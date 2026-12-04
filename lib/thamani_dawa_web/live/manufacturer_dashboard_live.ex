@@ -42,6 +42,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
           >
             <:icon><.td_icon name="package" class="size-[18px]" /></:icon>
           </.td_glance_cell>
+
           <.td_glance_cell
             id="stat-manufacturer-batches"
             navigate={~p"/manufacturer/inventory"}
@@ -51,6 +52,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
           >
             <:icon><.td_icon name="stack" class="size-[18px]" /></:icon>
           </.td_glance_cell>
+
           <.td_glance_cell
             id="stat-manufacturer-serials"
             navigate={~p"/manufacturer/products"}
@@ -60,6 +62,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
           >
             <:icon><.td_icon name="grid-four" class="size-[18px]" /></:icon>
           </.td_glance_cell>
+
           <.td_glance_cell
             id="stat-manufacturer-ssccs"
             navigate={~p"/manufacturer/inventory?tab=shippers"}
@@ -70,6 +73,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             <:icon><.td_icon name="archive" class="size-[18px]" /></:icon>
           </.td_glance_cell>
         </:strip>
+
         <:strip id="manufacturer-balance">
           <.td_glance_cell
             id="stat-manufacturer-balance"
@@ -91,28 +95,39 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             <:actions>
               <.td_button label="View products" navigate={~p"/manufacturer/products"} />
             </:actions>
+
             <table :if={@summary.recent_jobs != []} class="td-rows is-tight">
               <thead>
                 <tr>
                   <th>Product</th>
+
                   <th>Batch</th>
+
                   <th class="is-num">Serials</th>
+
                   <th>Status</th>
                 </tr>
               </thead>
+
               <tbody>
                 <tr
                   :for={job <- @summary.recent_jobs}
                   id={"serial-job-#{job.batch_id}"}
                   class="is-link"
-                  phx-click={JS.navigate(~p"/manufacturer/products/#{job.product_id}")}
+                  phx-click={
+                    JS.navigate(
+                      ~p"/manufacturer/products/#{job.gtin}/serials?#{%{batch: job.batch_no}}"
+                    )
+                  }
                 >
                   <td>
-                    {job.product_name}
-                    <span class="td-mono td-sub">{job.gtin}</span>
+                    {job.product_name} <span class="td-mono td-sub">{job.gtin}</span>
                   </td>
+
                   <td class="td-mono">{job.batch_no}</td>
+
                   <td class="is-num">{number(job.serials)}</td>
+
                   <td>
                     <.td_badge
                       tone={if job.serials > 0, do: "success", else: "neutral"}
@@ -122,6 +137,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
                 </tr>
               </tbody>
             </table>
+
             <p :if={@summary.recent_jobs == []} id="manufacturer-no-serial-jobs" class="td-dash-empty">
               No serial jobs yet. Add a product and record a batch to issue serials.
             </p>
