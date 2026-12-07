@@ -799,7 +799,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
         <tfoot>
           <tr>
             <td colspan="6">Total units</td>
-            <td class="is-num">{Enum.sum_by(@lines, & &1.quantity)}</td>
+            <td class="is-num">{Enum.sum(Enum.map(@lines, & &1.quantity))}</td>
           </tr>
         </tfoot>
       </table>

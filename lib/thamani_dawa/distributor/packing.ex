@@ -237,7 +237,7 @@ defmodule ThamaniDawa.Distributor.Packing do
           id: pallet.id,
           sscc: pallet.sscc,
           status: pallet.status,
-          packs: Enum.sum_by(children, & &1.packs),
+          packs: Enum.sum(Enum.map(children, & &1.packs)),
           in_shipment?: MapSet.member?(taken, pallet.id),
           shippers: Enum.sort_by(children, & &1.sscc)
         }
@@ -254,10 +254,10 @@ defmodule ThamaniDawa.Distributor.Packing do
       batch_no: batch_no,
       sscc_ok?: ThamaniDawa.GS1.BatchNumber.valid?(batch_no),
       expiry_date: expiry,
-      packs: Enum.sum_by(rows, & &1.packs),
+      packs: Enum.sum(Enum.map(rows, & &1.packs)),
       pallets: Enum.sort_by(pallets, & &1.sscc),
       shippers: Enum.sort_by(loose_shippers, & &1.sscc),
-      loose: Enum.sum_by(loose_rows, & &1.packs)
+      loose: Enum.sum(Enum.map(loose_rows, & &1.packs))
     }
   end
 

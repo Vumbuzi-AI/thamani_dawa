@@ -285,7 +285,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       pallet: length(awaiting.pallets),
       shipper: length(awaiting.shippers),
       batch: length(batches),
-      units: Enum.sum_by(stock, & &1.units)
+      units: Enum.sum(Enum.map(stock, & &1.units))
     })
     |> assign(:page_info, %{
       page_number: page_number,
@@ -330,7 +330,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       children: shippers |> Enum.map(& &1.code) |> Enum.sort(),
       pallet_count: 1,
       shipper_count: length(shippers),
-      units: Enum.sum_by(shippers, &shipper_units/1),
+      units: Enum.sum(Enum.map(shippers, &shipper_units/1)),
       at: pallet.completed_at || pallet.updated_at,
       created_at: pallet.inserted_at,
       destination: Manufacturing.unit_destination(pallet),
@@ -373,7 +373,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
         Enum.map(pallets, &"Pallet #{&1.code}") ++ Enum.map(shippers, &"Shipper #{&1.code}"),
       pallet_count: length(pallets),
       shipper_count: length(shippers),
-      units: Enum.sum_by(all_shippers, &shipper_units/1),
+      units: Enum.sum(Enum.map(all_shippers, &shipper_units/1)),
       at: batch.updated_at,
       created_at: batch.inserted_at,
       destination:
