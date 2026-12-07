@@ -159,7 +159,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
         <section class="mt-6">
           <.td_card_header
             title="Contents"
-            subtitle={"#{length(@rows)} SSCCs · #{Enum.sum_by(@rows, & &1.units)} units"}
+            subtitle={"#{length(@rows)} SSCCs · #{Enum.sum(Enum.map(@rows, & &1.units))} units"}
           />
           <div class="td-list-table">
             <table class="td-rows" id="incoming-contents">
@@ -196,7 +196,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
       >
         <:body>
           <p class="td-note">
-            {length(@rows)} SSCCs and {Enum.sum_by(@rows, & &1.units)} units go into stock at {@site.name}, and a receiving event is sent to PPB.
+            {length(@rows)} SSCCs and {Enum.sum(Enum.map(@rows, & &1.units))} units go into stock at {@site.name}, and a receiving event is sent to PPB.
           </p>
         </:body>
         <:footer>
