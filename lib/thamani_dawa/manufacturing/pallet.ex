@@ -22,6 +22,10 @@ defmodule ThamaniDawa.Manufacturing.Pallet do
     field :verified_at, :utc_datetime
     field :completed_at, :utc_datetime
     field :trackiq_status, :string, default: "not_started"
+    field :shipped_at, :utc_datetime
+
+    belongs_to :shipment, ThamaniDawa.Manufacturing.Shipment,
+      foreign_key: :manufacturer_shipment_id
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
 

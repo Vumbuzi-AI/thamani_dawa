@@ -318,7 +318,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     ])
 
     {:ok, shipper} =
-      Manufacturing.create_manual_sscc(organization.id, nil, %{
+      manufacturer_shipper_fixture(organization.id, nil, %{
         "code" => "100000000000000001",
         "gtin" => product.gtin,
         "batch" => batch.batch_no,
@@ -454,7 +454,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     code = body <> Integer.to_string(Sscc.mod10_check_digit(body))
 
     {:ok, shipper} =
-      Manufacturing.create_manual_sscc(organization.id, nil, %{
+      manufacturer_shipper_fixture(organization.id, nil, %{
         code: code,
         gtin: product.gtin,
         batch: batch.batch_no,

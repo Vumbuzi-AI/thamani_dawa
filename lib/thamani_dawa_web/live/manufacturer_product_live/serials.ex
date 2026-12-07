@@ -967,6 +967,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           </div>
 
           <div class="td-idh-actions">
+            <.td_button
+              :if={@product.status == "active"}
+              id="serials-generate"
+              variant={if(@selected_batch && !@batch_fully_packed, do: "secondary", else: "primary")}
+              glyph="plus"
+              label="Generate serials"
+              navigate={~p"/manufacturer/products/#{@product.gtin}/serials/new"}
+              tip="Issue a new GS1 batch and DataMatrix serials for this product."
+              tip_align="end"
+            />
             <.export_menu :if={@selected_batch} {assigns} />
             <.td_button
               :if={@selected_batch && !@batch_fully_packed}

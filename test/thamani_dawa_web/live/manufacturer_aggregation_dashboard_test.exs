@@ -42,7 +42,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     refute has_element?(view, "#aggregation-pallets-panel")
 
     {:ok, pallet} =
-      Manufacturing.create_pallet(organization.id, %{
+      manufacturer_pallet_fixture(organization.id, %{
         "code" => "361640010000000184",
         "from_company_name" => "Thamani Pharma Limited",
         "to_company_name" => "Kilimo Distributors Ltd"
@@ -132,7 +132,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     |> Repo.insert!()
 
     {:ok, shipper} =
-      Manufacturing.create_manual_sscc(organization.id, nil, %{
+      manufacturer_shipper_fixture(organization.id, nil, %{
         "code" => "006141411234567890",
         "gtin" => packed_product.gtin,
         "batch" => packed.batch_no,
@@ -204,7 +204,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     |> Repo.insert!()
 
     {:ok, shipper} =
-      Manufacturing.create_manual_sscc(organization.id, nil, %{
+      manufacturer_shipper_fixture(organization.id, nil, %{
         "code" => "006141411234567891",
         "gtin" => product.gtin,
         "batch" => batch.batch_no,

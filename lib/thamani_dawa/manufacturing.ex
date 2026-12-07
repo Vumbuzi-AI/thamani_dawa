@@ -235,6 +235,14 @@ defmodule ThamaniDawa.Manufacturing do
     end
   end
 
+  @doc false
+  def dispatch_unit(%Scope{} = scope, organization_id, user, unit, attrs)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :mfg_shipment_dispatch) do
+      dispatch_unit(organization_id, user, unit, attrs)
+    end
+  end
+
   @doc "PubSub topic for an organization's manufacturer shipment updates."
   def topic(organization_id), do: "manufacturer_shipments:#{organization_id}"
 
@@ -354,65 +362,26 @@ defmodule ThamaniDawa.Manufacturing do
   @doc """
   Fetches the Products page catalogue from the GS1 member JSON API.
 
-  GS1 is the source of truth for which products are visible. Returned products
-  are upserted locally so the existing serialisation and detail routes can keep
-  using organization-scoped product records, but local-only products are never
-  included in the result.
+  GS1 is the source of truth for which products are visible; local-only
+  products are never included. Reads stay cheap: GTINs new to GS1 are
+  adopted locally and a changed GS1 status is mirrored, but names and
+  descriptions only refresh on an explicit `sync_products/1`. Returns
+  `{:ok, entries, skipped}` where `skipped` lists GS1 products that could
+  not be stored locally, with reasons.
   """
-  def list_gs1_products(organization_id, opts \\ []) do
-    search = opts |> Keyword.get(:search, "") |> to_string() |> String.trim() |> String.downcase()
-    serials = Keyword.get(opts, :serials, "")
-    sort = Keyword.get(opts, :sort, "name")
-
+  def list_gs1_products(organization_id) do
     with {:ok, products} <- fetch_gs1_products(organization_id) do
-      products =
-        products
-        |> Enum.filter(&(is_binary(&1["gtin"]) and &1["gtin"] != ""))
-        |> Enum.uniq_by(& &1["gtin"])
+      products = valid_api_products(products)
+      {local_by_gtin, skipped} = reconcile_products(organization_id, products, :read)
 
-      Enum.each(products, &upsert_synced_product(organization_id, &1))
-
-      products =
-        products
-        |> Enum.filter(&api_product_matches?(&1, search))
-        |> Enum.filter(&api_product_serials_match?(&1, serials))
-        |> sort_api_products(sort)
-
-      gtins = Enum.map(products, & &1["gtin"])
-
-      local_by_gtin =
-        organization_id
-        |> product_rows_by_gtin(gtins)
-        |> Map.new(&{&1.gtin, &1})
-
-      {:ok, Enum.flat_map(products, &api_product_entry(&1, local_by_gtin))}
+      {:ok, Enum.flat_map(products, &api_product_entry(&1, local_by_gtin)), skipped}
     end
   end
 
-  def paginate_gs1_products(organization_id, opts \\ []) do
-    page = max(Keyword.get(opts, :page, 1), 1)
-    page_size = Keyword.get(opts, :page_size, @product_page_size)
-
-    with {:ok, entries} <- list_gs1_products(organization_id, opts) do
-      total_entries = length(entries)
-      total_pages = max(ceil(total_entries / page_size), 1)
-      page = min(page, total_pages)
-
-      {:ok,
-       %{
-         entries: Enum.slice(entries, (page - 1) * page_size, page_size),
-         page_number: page,
-         page_size: page_size,
-         total_entries: total_entries,
-         total_pages: total_pages
-       }}
-    end
-  end
-
-  defp product_rows_by_gtin(_organization_id, []), do: []
-
-  defp product_rows_by_gtin(organization_id, gtins) do
-    Repo.all(from p in Product, where: p.organization_id == ^organization_id and p.gtin in ^gtins)
+  defp valid_api_products(products) do
+    products
+    |> Enum.filter(&(is_binary(&1["gtin"]) and &1["gtin"] != ""))
+    |> Enum.uniq_by(& &1["gtin"])
   end
 
   defp fetch_gs1_products(organization_id) do
@@ -426,43 +395,6 @@ defmodule ThamaniDawa.Manufacturing do
     )
   end
 
-  defp api_product_serials_match?(product, "with"), do: api_product_serial_count(product) > 0
-  defp api_product_serials_match?(product, "none"), do: api_product_serial_count(product) == 0
-  defp api_product_serials_match?(_product, _filter), do: true
-
-  defp api_product_serial_count(product) do
-    case product["serial_count"] do
-      count when is_integer(count) -> count
-      count when is_binary(count) -> String.to_integer(count)
-      _other -> 0
-    end
-  rescue
-    ArgumentError -> 0
-  end
-
-  defp sort_api_products(products, "serials") do
-    Enum.sort_by(products, &{-api_product_serial_count(&1), String.downcase(&1["name"] || "")})
-  end
-
-  defp sort_api_products(products, "newest"), do: products
-
-  defp sort_api_products(products, _sort) do
-    Enum.sort_by(products, &String.downcase(&1["name"] || ""))
-  end
-
-  defp api_product_matches?(_product, ""), do: true
-
-  defp api_product_matches?(product, search) do
-    ["gtin", "name", "brand_owner", "description"]
-    |> Enum.any?(fn field ->
-      product
-      |> Map.get(field, "")
-      |> to_string()
-      |> String.downcase()
-      |> String.contains?(search)
-    end)
-  end
-
   defp api_product_entry(api_product, local_by_gtin) do
     case local_by_gtin[api_product["gtin"]] do
       nil ->
@@ -472,8 +404,7 @@ defmodule ThamaniDawa.Manufacturing do
         [
           %{
             product: product,
-            serial_count: api_count(api_product["serial_count"]),
-            sscc_count: api_count(api_product["sscc_count"])
+            serial_count: api_count(api_product["serial_count"])
           }
         ]
     end
@@ -579,9 +510,16 @@ defmodule ThamaniDawa.Manufacturing do
 
     case MemberApi.list_products(%{}, opts) do
       {:ok, products} when is_list(products) ->
-        Enum.each(products, &upsert_synced_product(organization_id, &1))
+        missing_gtin =
+          products
+          |> Enum.reject(&(is_binary(&1["gtin"]) and &1["gtin"] != ""))
+          |> Enum.map(&skipped_product(&1, ["GTIN is missing"]))
+
+        products = valid_api_products(products)
+        {_local_by_gtin, skipped} = reconcile_products(organization_id, products, :sync)
         RegistryCache.delete({:gs1_products, organization_id})
-        {:ok, length(products)}
+
+        {:ok, %{synced: length(products) - length(skipped), skipped: missing_gtin ++ skipped}}
 
       {:error, _reason} = error ->
         error
@@ -590,14 +528,69 @@ defmodule ThamaniDawa.Manufacturing do
 
   def sync_products(organization_id), do: sync_products(organization_id, [])
 
-  defp upsert_synced_product(organization_id, %{"gtin" => gtin} = attrs) do
-    case Repo.get_by(Product, organization_id: organization_id, gtin: gtin) do
-      nil -> create_product(organization_id, attrs)
-      product -> update_product(product, attrs)
+  defp reconcile_products(organization_id, products, mode) do
+    gtins = Enum.map(products, & &1["gtin"])
+
+    local_by_gtin =
+      from(p in Product, where: p.organization_id == ^organization_id and p.gtin in ^gtins)
+      |> Repo.all()
+      |> Map.new(&{&1.gtin, &1})
+
+    {local_by_gtin, skipped} =
+      Enum.reduce(products, {local_by_gtin, []}, fn attrs, {local, skipped} ->
+        case reconcile_product(organization_id, local[attrs["gtin"]], attrs, mode) do
+          {:ok, product} -> {Map.put(local, product.gtin, product), skipped}
+          {:error, reasons} -> {local, [skipped_product(attrs, reasons) | skipped]}
+        end
+      end)
+
+    {local_by_gtin, Enum.reverse(skipped)}
+  end
+
+  defp reconcile_product(organization_id, nil, attrs, _mode) do
+    changeset = Product.changeset(%Product{organization_id: organization_id}, attrs)
+
+    case Repo.insert(changeset, on_conflict: :nothing, conflict_target: [:organization_id, :gtin]) do
+      {:ok, %Product{id: id} = product} when not is_nil(id) ->
+        {:ok, product}
+
+      {:ok, _conflict} ->
+        {:ok,
+         Repo.get_by!(Product, organization_id: organization_id, gtin: changeset.changes.gtin)}
+
+      {:error, changeset} ->
+        skip_on_error({:error, changeset})
     end
   end
 
-  defp upsert_synced_product(_organization_id, _attrs), do: :ok
+  defp reconcile_product(_organization_id, %Product{} = product, attrs, :sync),
+    do: product |> update_product(attrs) |> skip_on_error()
+
+  defp reconcile_product(_organization_id, %Product{} = product, %{"status" => status}, :read)
+       when is_binary(status) and status != product.status,
+       do: product |> update_product(%{"status" => status}) |> skip_on_error()
+
+  defp reconcile_product(_organization_id, %Product{} = product, _attrs, :read),
+    do: {:ok, product}
+
+  defp skip_on_error({:ok, product}), do: {:ok, product}
+  defp skip_on_error({:error, changeset}), do: {:error, skip_reasons(changeset)}
+
+  defp skipped_product(attrs, reasons) do
+    %{gtin: attrs["gtin"], name: attrs["name"], reasons: reasons}
+  end
+
+  defp skip_reasons(%Ecto.Changeset{} = changeset) do
+    changeset
+    |> Ecto.Changeset.traverse_errors(fn {message, opts} ->
+      Enum.reduce(opts, message, fn {key, value}, acc ->
+        String.replace(acc, "%{#{key}}", to_string(value))
+      end)
+    end)
+    |> Enum.flat_map(fn {field, messages} ->
+      Enum.map(messages, &"#{Phoenix.Naming.humanize(field)} #{&1}")
+    end)
+  end
 
   # Batches
 
@@ -3712,13 +3705,6 @@ defmodule ThamaniDawa.Manufacturing do
     Pallet.changeset(pallet, attrs)
   end
 
-  @doc "Creates a pallet (a free-standing GS1 identifier grouping shipper SSCCs)."
-  def create_pallet(organization_id, attrs) do
-    %Pallet{organization_id: organization_id}
-    |> Pallet.changeset(attrs)
-    |> Repo.insert()
-  end
-
   @doc "Fetches a pallet scoped to the organization."
   def get_pallet!(organization_id, id) do
     Pallet
@@ -4112,31 +4098,6 @@ defmodule ThamaniDawa.Manufacturing do
     if is_binary(description) and String.trim(description) != "",
       do: String.trim(description),
       else: name
-  end
-
-  @doc "Creates a manually supplied shipper SSCC, inheriting pallet parties when present."
-  def create_manual_sscc(organization_id, pallet, attrs) do
-    attrs = inherit_pallet_parties(attrs, pallet)
-
-    %ShipperSscc{
-      organization_id: organization_id,
-      manufacturer_pallet_id: pallet && pallet.id
-    }
-    |> ShipperSscc.changeset(attrs)
-    |> Repo.insert()
-  end
-
-  defp inherit_pallet_parties(attrs, nil), do: attrs
-
-  defp inherit_pallet_parties(attrs, pallet) do
-    Map.merge(attrs, %{
-      "from_gln" => pallet.from_gln,
-      "from_company_name" => pallet.from_company_name,
-      "from_address" => pallet.from_address,
-      "to_gln" => pallet.to_gln,
-      "to_company_name" => pallet.to_company_name,
-      "to_address" => pallet.to_address
-    })
   end
 
   @doc "Links an existing organization batch to a manually assembled shipper."
@@ -4615,7 +4576,7 @@ defmodule ThamaniDawa.Manufacturing do
           order_by: [desc: s.updated_at, desc: s.id],
           limit: ^page_size,
           offset: ^((page_number - 1) * page_size),
-          preload: [:goods_receipt, shipper_ssccs: [batches: :product]]
+          preload: [:goods_receipt, shipper_ssccs: [:pallet, batches: :product]]
       )
 
     %{
@@ -4630,6 +4591,9 @@ defmodule ThamaniDawa.Manufacturing do
   defp filter_shipment_status(query, status)
        when status in ~w(draft submitted approved rejected cancelled),
        do: where(query, [s], s.status == ^status)
+
+  defp filter_shipment_status(query, "pending"),
+    do: where(query, [s], s.status in ["draft", "submitted"])
 
   defp filter_shipment_status(query, _status), do: query
 
@@ -5951,6 +5915,239 @@ defmodule ThamaniDawa.Manufacturing do
     end)
   end
 
+  @doc """
+  Packed stock waiting to leave the plant: completed pallets, packed shippers
+  not on a pallet, and completed batches that can go out whole.
+  """
+  def list_awaiting_dispatch(organization_id) when is_integer(organization_id) do
+    reserved = reserved_shipper_ids(organization_id)
+
+    pallets =
+      Repo.all(
+        from p in Pallet,
+          where:
+            p.organization_id == ^organization_id and p.status == "completed" and
+              is_nil(p.shipped_at),
+          order_by: [desc: p.completed_at, desc: p.id],
+          preload: [shipper_ssccs: [:sscc_batches, batches: :product]]
+      )
+      |> Enum.filter(fn pallet ->
+        shippers = pallet.shipper_ssccs
+        shippers != [] and not Enum.any?(shippers, &MapSet.member?(reserved, &1.id))
+      end)
+
+    shippers =
+      Repo.all(
+        from s in ShipperSscc,
+          where:
+            s.organization_id == ^organization_id and s.status == "completed" and
+              is_nil(s.manufacturer_pallet_id) and is_nil(s.shipped_at),
+          order_by: [desc: s.packed_at, desc: s.id],
+          preload: [:sscc_batches, batches: :product]
+      )
+      |> Enum.reject(&(empty_shipper?(&1) or MapSet.member?(reserved, &1.id)))
+
+    %{
+      pallets: pallets,
+      shippers: shippers,
+      batches: dispatchable_batches(organization_id, pallets, shippers)
+    }
+  end
+
+  defp reserved_shipper_ids(organization_id) do
+    Repo.all(
+      from i in ShipmentItem,
+        join: s in Shipment,
+        on: s.id == i.manufacturer_shipment_id,
+        where: s.organization_id == ^organization_id and s.status in ["draft", "submitted"],
+        select: i.manufacturer_shipper_sscc_id
+    )
+    |> MapSet.new()
+  end
+
+  defp dispatchable_batches(organization_id, pallets, loose_shippers) do
+    batches =
+      Repo.all(
+        from b in Batch,
+          where: b.organization_id == ^organization_id and b.status == "completed",
+          order_by: [desc: b.updated_at, desc: b.id],
+          preload: [:product]
+      )
+
+    batch_ids = Enum.map(batches, & &1.id)
+
+    all_shippers =
+      if batch_ids == [] do
+        []
+      else
+        Repo.all(
+          from s in ShipperSscc,
+            left_join: sb in SsccBatch,
+            on: sb.manufacturer_shipper_sscc_id == s.id,
+            where:
+              s.organization_id == ^organization_id and
+                (s.manufacturer_batch_id in ^batch_ids or sb.manufacturer_batch_id in ^batch_ids),
+            distinct: true,
+            preload: [:sscc_batches]
+        )
+      end
+
+    ready_pallets = Map.new(pallets, &{&1.id, &1})
+    ready_loose = MapSet.new(loose_shippers, & &1.id)
+
+    Enum.flat_map(batches, fn batch ->
+      shippers =
+        all_shippers
+        |> Enum.filter(&(batch.id in shipper_batch_ids(&1)))
+        |> Enum.reject(&(is_nil(&1.manufacturer_pallet_id) and empty_shipper?(&1)))
+
+      case batch_dispatch_units(batch, shippers, ready_pallets, ready_loose) do
+        {:ok, batch_pallets, batch_shippers} ->
+          [%{batch: batch, pallets: batch_pallets, shippers: batch_shippers}]
+
+        :error ->
+          []
+      end
+    end)
+  end
+
+  defp batch_dispatch_units(_batch, [], _ready_pallets, _ready_loose), do: :error
+
+  defp batch_dispatch_units(batch, shippers, ready_pallets, ready_loose) do
+    {on_pallet, loose} = Enum.split_with(shippers, & &1.manufacturer_pallet_id)
+    pallet_ids = on_pallet |> Enum.map(& &1.manufacturer_pallet_id) |> Enum.uniq()
+    pallets = Enum.map(pallet_ids, &Map.get(ready_pallets, &1))
+
+    single_batch? = fn shipper -> shipper_batch_ids(shipper) == [batch.id] end
+
+    ok? =
+      Enum.all?(shippers, single_batch?) and
+        Enum.all?(loose, &MapSet.member?(ready_loose, &1.id)) and
+        Enum.all?(pallets, fn
+          nil -> false
+          pallet -> Enum.all?(pallet.shipper_ssccs, single_batch?)
+        end)
+
+    if ok?, do: {:ok, pallets, loose}, else: :error
+  end
+
+  defp shipper_batch_ids(shipper) do
+    case Enum.map(shipper.sscc_batches || [], & &1.manufacturer_batch_id) do
+      [] -> Enum.reject([shipper.manufacturer_batch_id], &is_nil/1)
+      ids -> ids |> Enum.uniq() |> Enum.sort()
+    end
+  end
+
+  @doc """
+  Ships one pallet, one loose shipper or one completed batch on its own
+  shipment, dispatched straight away.
+  """
+  def dispatch_unit(organization_id, user, unit, attrs) when is_map(attrs) do
+    Repo.transaction(fn ->
+      with {:ok, selections, records} <- dispatch_unit_selections(organization_id, unit),
+           {:ok, units} <- resolve_dispatch_units(organization_id, selections, nil),
+           :ok <- verify_full_pallets(organization_id, units) do
+        attrs =
+          attrs
+          |> Map.take(["destination_gln", "order_number"])
+          |> Map.merge(unit_destination_attrs(records))
+          |> Map.put("origin_gln", Enum.find_value(records, & &1.from_gln))
+
+        insert_and_dispatch(organization_id, user, attrs, units)
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+    |> broadcast_shipment_result()
+  end
+
+  defp insert_and_dispatch(organization_id, user, attrs, units) do
+    with %Ecto.Changeset{valid?: true} = changeset <-
+           shipment_changeset(organization_id, user, attrs),
+         {:ok, shipment} <- Repo.audited_insert(changeset),
+         {:ok, _items} <- insert_shipment_items(shipment.id, units) do
+      shipment =
+        Repo.one!(from s in Shipment, where: s.id == ^shipment.id, lock: "FOR UPDATE")
+
+      approve_locked_shipment(shipment, user.id, DateTime.utc_now(:second))
+    else
+      %Ecto.Changeset{} = changeset -> Repo.rollback(changeset)
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp dispatch_unit_selections(organization_id, {:pallet, id}) do
+    case Repo.get_by(Pallet, id: id, organization_id: organization_id) do
+      nil -> {:error, :not_found}
+      %Pallet{shipped_at: %DateTime{}} -> {:error, :already_shipped}
+      pallet -> {:ok, [{:pallet, pallet.id}], [pallet]}
+    end
+  end
+
+  defp dispatch_unit_selections(organization_id, {:shipper, id}) do
+    case Repo.get_by(ShipperSscc, id: id, organization_id: organization_id) do
+      nil -> {:error, :not_found}
+      %ShipperSscc{shipped_at: %DateTime{}} -> {:error, :already_shipped}
+      shipper -> {:ok, [{:shipper, shipper.id}], [shipper]}
+    end
+  end
+
+  defp dispatch_unit_selections(organization_id, {:batch, id}) do
+    %{batches: batches} = list_awaiting_dispatch(organization_id)
+
+    case Enum.find(batches, &(&1.batch.id == id)) do
+      nil ->
+        {:error, :batch_not_dispatchable}
+
+      %{pallets: pallets, shippers: shippers} ->
+        selections =
+          Enum.map(pallets, &{:pallet, &1.id}) ++ Enum.map(shippers, &{:shipper, &1.id})
+
+        {:ok, selections, pallets ++ shippers}
+    end
+  end
+
+  defp dispatch_unit_selections(_organization_id, _unit), do: {:error, :invalid_selection}
+
+  @doc """
+  The destination recorded on a pallet or shipper when it was aggregated, as
+  shipment attrs. Empty when the unit was packed without one.
+  """
+  def unit_destination(%{} = record) do
+    cond do
+      present?(record.to_gln) ->
+        %{"destination_gln" => record.to_gln}
+        |> put_present("destination_company", record.to_company_name)
+        |> put_present("order_number", record.order_number)
+
+      present?(record.to_address) ->
+        %{
+          "destination_gln" => "",
+          "destination_company" => record.to_company_name,
+          "destination_address" => record.to_address,
+          "destination_city" => record.to_city,
+          "destination_country" => record.to_country,
+          "destination_contact_name" => record.to_contact_name,
+          "destination_contact_phone" => record.to_contact_phone
+        }
+        |> put_present("order_number", record.order_number)
+
+      true ->
+        %{}
+    end
+  end
+
+  defp unit_destination_attrs(records),
+    do: Enum.find_value(records, %{}, &non_empty(unit_destination(&1)))
+
+  defp non_empty(map) when map_size(map) == 0, do: nil
+  defp non_empty(map), do: map
+
+  defp present?(value), do: is_binary(value) and String.trim(value) != ""
+
+  defp put_present(map, key, value),
+    do: if(present?(value), do: Map.put(map, key, value), else: map)
+
   def submit_shipment(organization_id, id),
     do: transition_shipment(organization_id, id, "draft", status: "submitted")
 
@@ -6129,7 +6326,12 @@ defmodule ThamaniDawa.Manufacturing do
       from(s in ShipperSscc,
         where: s.organization_id == ^organization_id and s.id in ^shipper_ids
       ),
-      set: [status: "in_transit", updated_at: shipped_at]
+      set: [
+        status: "in_transit",
+        shipped_at: shipped_at,
+        manufacturer_shipment_id: shipment.id,
+        updated_at: shipped_at
+      ]
     )
 
     if approval.pallet_ids != [] do
@@ -6137,7 +6339,12 @@ defmodule ThamaniDawa.Manufacturing do
         from(p in Pallet,
           where: p.organization_id == ^organization_id and p.id in ^approval.pallet_ids
         ),
-        set: [status: "in_transit", updated_at: shipped_at]
+        set: [
+          status: "in_transit",
+          shipped_at: shipped_at,
+          manufacturer_shipment_id: shipment.id,
+          updated_at: shipped_at
+        ]
       )
     end
 
@@ -6860,6 +7067,54 @@ defmodule ThamaniDawa.Manufacturing do
       issued = counts |> Map.get(job.batch_id, %{issued: 0}) |> Map.fetch!(:issued)
       %{job | serials: issued}
     end)
+  end
+
+  @doc "Serials this organization issued in Thamani Dawa on or after `since`."
+  def count_serials_issued_since(organization_id, %Date{} = since) do
+    from_time = DateTime.new!(since, ~T[00:00:00], "Etc/UTC")
+
+    Serial
+    |> where([s], s.organization_id == ^organization_id and s.inserted_at >= ^from_time)
+    |> Repo.aggregate(:count)
+  end
+
+  @doc """
+  Serials and SSCCs this organization issued in Thamani Dawa on or after
+  `since`, one row per product with the number of batches involved, most
+  serials first.
+  """
+  def issuance_by_product_since(organization_id, %Date{} = since) do
+    from_time = DateTime.new!(since, ~T[00:00:00], "Etc/UTC")
+
+    serials =
+      from s in Serial,
+        where: s.organization_id == ^organization_id and s.inserted_at >= ^from_time,
+        select: %{batch_id: s.manufacturer_batch_id, serials: 1, ssccs: 0}
+
+    ssccs =
+      from c in ShipperSscc,
+        where: c.organization_id == ^organization_id and c.inserted_at >= ^from_time,
+        select: %{batch_id: c.manufacturer_batch_id, serials: 0, ssccs: 1}
+
+    issued = union_all(serials, ^ssccs)
+
+    from(i in subquery(issued),
+      join: b in Batch,
+      on: b.id == i.batch_id,
+      join: p in assoc(b, :product),
+      where: b.organization_id == ^organization_id,
+      group_by: [p.id, p.name, p.gtin],
+      order_by: [desc: sum(i.serials), desc: sum(i.ssccs), asc: p.name],
+      select: %{
+        product_id: p.id,
+        name: p.name,
+        gtin: p.gtin,
+        batches: count(b.id, :distinct),
+        serials: type(sum(i.serials), :integer),
+        ssccs: type(sum(i.ssccs), :integer)
+      }
+    )
+    |> Repo.all()
   end
 
   defp count_serial_rows(organization_id) do

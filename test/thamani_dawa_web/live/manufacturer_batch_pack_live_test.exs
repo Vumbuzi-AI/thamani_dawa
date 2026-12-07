@@ -196,7 +196,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchPackLiveTest do
         String.pad_leading(Integer.to_string(System.unique_integer([:positive])), 9, "0")
 
     {:ok, shipper} =
-      Manufacturing.create_manual_sscc(organization.id, nil, %{
+      manufacturer_shipper_fixture(organization.id, nil, %{
         code: body <> Integer.to_string(Sscc.mod10_check_digit(body)),
         gtin: product.gtin,
         batch: batch.batch_no,

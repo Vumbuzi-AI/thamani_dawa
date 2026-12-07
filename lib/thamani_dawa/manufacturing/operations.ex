@@ -130,6 +130,10 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       Repo.transaction(fn ->
         product = Repo.get_by!(Product, id: product_id, organization_id: organization_id)
 
+        if product.status != "active" do
+          Repo.rollback({:error, :inactive_product})
+        end
+
         batch_attrs =
           attrs
           |> normalize_batch_attrs()

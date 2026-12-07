@@ -740,7 +740,6 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
         {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
       ] do
-      live "/manufacturer/billing", SerialisationBalanceLive, :manufacturer
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end
   end

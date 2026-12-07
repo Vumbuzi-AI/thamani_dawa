@@ -154,7 +154,7 @@ defmodule ThamaniDawa.ManufacturerFixtures do
       end
 
     {:ok, shipper} =
-      Manufacturing.create_manual_sscc(
+      manufacturer_shipper_fixture(
         organization_id,
         Keyword.get(opts, :pallet),
         Map.merge(
@@ -189,6 +189,35 @@ defmodule ThamaniDawa.ManufacturerFixtures do
   end
 
   @doc "Creates and saves a pallet draft containing the given shippers for a web user."
+  def manufacturer_shipper_fixture(organization_id, pallet, attrs) do
+    attrs =
+      if pallet do
+        Map.merge(attrs, %{
+          "from_gln" => pallet.from_gln,
+          "from_company_name" => pallet.from_company_name,
+          "from_address" => pallet.from_address,
+          "to_gln" => pallet.to_gln,
+          "to_company_name" => pallet.to_company_name,
+          "to_address" => pallet.to_address
+        })
+      else
+        attrs
+      end
+
+    %ThamaniDawa.Manufacturing.ShipperSscc{
+      organization_id: organization_id,
+      manufacturer_pallet_id: pallet && pallet.id
+    }
+    |> ThamaniDawa.Manufacturing.ShipperSscc.changeset(attrs)
+    |> ThamaniDawa.Repo.insert()
+  end
+
+  def manufacturer_pallet_fixture(organization_id, attrs) do
+    %ThamaniDawa.Manufacturing.Pallet{organization_id: organization_id}
+    |> ThamaniDawa.Manufacturing.Pallet.changeset(attrs)
+    |> ThamaniDawa.Repo.insert()
+  end
+
   def pallet_from_shippers_fixture(organization_id, user, shippers, po \\ "PO-24109") do
     owner = {:user, user}
     {:ok, site} = PalletSite.resolve(organization_id, owner)

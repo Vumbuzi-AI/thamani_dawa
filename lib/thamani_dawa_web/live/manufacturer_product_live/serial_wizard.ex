@@ -18,6 +18,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
       socket.assigns.form_params
       |> apply_destination(party)
       |> clear_label_selection_when_destination_removed(party)
+      |> restore_shipper_intent(socket.assigns[:wants_shippers_now], party)
 
     {:ok,
      socket
@@ -33,6 +34,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
      |> assign_new(:submitting, fn -> false end)
      |> assign_new(:batch_check, fn -> @idle_batch_check end)
      |> assign_new(:next_pending, fn -> false end)
+     |> assign_new(:wants_shippers_now, fn -> false end)
      |> assign_new(:destination, fn ->
        destination_from_params(Map.get(assigns, :form_params, default_params(assigns.site)))
      end)
@@ -133,9 +135,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
      |> assign_form(params, [])}
   end
 
+  def handle_event("add_destination_for_shippers", _params, socket) do
+    {:noreply, socket |> assign(:wants_shippers_now, true) |> assign(:step, 1)}
+  end
+
   def handle_event("select_shipper_labels", %{"mode" => mode}, socket) do
-    if mode == "now" and blank?(selected_destination(socket)) and
-         not address_mode?(socket.assigns.form_params) do
+    if mode == "now" and blank?(selected_destination(socket)) do
       {:noreply, socket}
     else
       params =
@@ -143,7 +148,10 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
         |> Map.put("create_shippers", mode == "now")
         |> ensure_shipper_order_intent()
 
-      {:noreply, assign_form(socket, params, current_errors(socket, params))}
+      {:noreply,
+       socket
+       |> assign(:wants_shippers_now, mode == "now")
+       |> assign_form(params, current_errors(socket, params))}
     end
   end
 
@@ -437,6 +445,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
       _other -> ""
     end
   end
+
+  defp restore_shipper_intent(params, true, %{gln: gln}) when is_binary(gln) and gln != "",
+    do: params |> Map.put("create_shippers", true) |> ensure_shipper_order_intent()
+
+  defp restore_shipper_intent(params, _wants, _party), do: params
 
   defp destination_blank?(%{destination: destination}) when is_map(destination),
     do: blank?(Map.get(destination, :gln))
@@ -773,6 +786,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
   defp start_error(%Ecto.Changeset{}),
     do: "Check the batch details and try again."
 
+  defp start_error(:inactive_product),
+    do: "This GTIN is inactive in GS1. Ask GS1 Kenya to reactivate it, then sync and try again."
+
   defp start_error(:unavailable),
     do: "We couldn't reach GS1. Your batch is saved; try again in a moment."
 
@@ -1003,7 +1019,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
               readonly_selected
               required={false}
               optional={not create_shippers?(@form.params)}
-              hint=""
+              hint={
+                if(
+                  create_shippers?(@form.params) or
+                    not destination_blank?(%{destination: @destination}),
+                  do: "",
+                  else: "Required if you want to print shipper labels now."
+                )
+              }
             />
             <span
               :for={error <- field_errors(@form[:to_gln])}
@@ -1051,7 +1074,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
       assign(
         assigns,
         :destination_missing?,
-        destination_blank?(assigns) and not address_mode?(assigns.form.params)
+        destination_blank?(assigns)
       )
 
     ~H"""
@@ -1114,7 +1137,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
         <fieldset id="serial-generation-label-options" class="td-oc-set">
           <legend class="thamani-label">Shipper labels</legend>
-          <div class={["grid gap-3", not @destination_missing? && "md:grid-cols-2"]}>
+          <div class="grid gap-3 md:grid-cols-2">
             <.td_option_card
               id="serial-generation-shipper-later"
               title="Print shipper labels later"
@@ -1134,6 +1157,26 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
               phx-value-mode="now"
               phx-target={@myself}
             />
+            <div
+              :if={@destination_missing?}
+              id="serial-generation-shipper-now-locked"
+              class="td-option is-locked"
+              aria-disabled="true"
+            >
+              <span class="td-option-title">Print shipper labels now</span>
+              <span class="td-note">
+                Needs a destination GLN. GS1 requires one to create shipper labels.
+              </span>
+              <button
+                type="button"
+                id="serial-generation-add-destination"
+                class="td-link text-sm"
+                phx-click="add_destination_for_shippers"
+                phx-target={@myself}
+              >
+                Add destination
+              </button>
+            </div>
           </div>
           <span
             :for={error <- field_errors(@form[:shipper_quantity])}

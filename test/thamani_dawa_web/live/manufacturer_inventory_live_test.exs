@@ -87,7 +87,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "CS-1"})
 
     {:ok, shipper} =
-      Manufacturing.create_manual_sscc(organization.id, nil, %{
+      manufacturer_shipper_fixture(organization.id, nil, %{
         "code" => "100000000000000001",
         "gtin" => product.gtin,
         "batch" => batch.batch_no,
@@ -114,13 +114,13 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "TAB-1"})
 
     {:ok, pallet} =
-      Manufacturing.create_pallet(organization.id, %{
+      manufacturer_pallet_fixture(organization.id, %{
         "code" => "200000000000000001",
         "status" => "draft"
       })
 
     {:ok, shipper} =
-      Manufacturing.create_manual_sscc(organization.id, pallet, %{
+      manufacturer_shipper_fixture(organization.id, pallet, %{
         "code" => "100000000000000002",
         "gtin" => product.gtin,
         "batch" => batch.batch_no,

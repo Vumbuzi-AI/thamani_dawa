@@ -721,7 +721,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
       "gtin" => product["gtin"],
       "name" => product["name"],
       "description" => product["description"],
-      "status" => if(product["status"] == "true", do: "active", else: "inactive"),
+      "brand_owner" => product["brand_name"],
+      "status" => if(product["status"] == "false", do: "inactive", else: "active"),
       "serial_count" => product["serial_count"],
       "sscc_count" => product["sscc_count"]
     }

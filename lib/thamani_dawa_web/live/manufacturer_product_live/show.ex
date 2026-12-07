@@ -173,6 +173,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
       >
         <:actions>
           <.td_button
+            :if={@product.status == "active"}
             variant="primary"
             label="Generate serials"
             patch={~p"/manufacturer/products/#{@product.gtin}/serials/new"}
@@ -231,6 +232,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
                 >
                   <:action>
                     <.td_button
+                      :if={@product.status == "active"}
                       variant="secondary"
                       glyph="arrow-right"
                       label="Generate serials"

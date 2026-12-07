@@ -1,0 +1,155 @@
+defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
+  use ThamaniDawaWeb.ConnCase, async: false
+
+  import Phoenix.LiveViewTest
+  import ThamaniDawa.DistributorFixtures
+  import ThamaniDawa.ManufacturerFixtures
+  import ThamaniDawa.OrganizationsFixtures
+
+  alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Batch
+  alias ThamaniDawa.Manufacturing.ShipperSscc
+  alias ThamaniDawa.Manufacturing.SsccBatch
+  alias ThamaniDawa.Organizations
+  alias ThamaniDawa.Repo
+
+  setup %{conn: conn} do
+    organization = organization_fixture(operating_models: [:manufacturer])
+    {:ok, _prefix} = Organizations.add_gs1_prefix(organization, %{prefix: "0614141"})
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+
+    %{
+      conn: log_in_user(conn, user),
+      organization: organization,
+      user: user,
+      origin: origin,
+      destination: destination
+    }
+  end
+
+  defp loose_shipper(ctx, opts \\ []) do
+    ctx.organization.id
+    |> pallet_ready_shipper_fixture(Keyword.put_new(opts, :to_gln, ctx.destination.gln))
+    |> move_shipper_to_site(ctx.origin)
+  end
+
+  defp complete_batch(organization_id, batch_no) do
+    Repo.get_by!(Batch, organization_id: organization_id, batch_no: batch_no)
+    |> Ecto.Changeset.change(status: "completed")
+    |> Repo.update!()
+  end
+
+  defp link_batch(shipper, batch) do
+    Repo.insert!(%SsccBatch{
+      manufacturer_shipper_sscc_id: shipper.id,
+      manufacturer_batch_id: batch.id
+    })
+  end
+
+  test "a batch is not offered whole when one of its shippers also holds another batch", ctx do
+    mixed = loose_shipper(ctx, batch: "LOT-MIX-A")
+    batch = complete_batch(ctx.organization.id, "LOT-MIX-A")
+    _other = loose_shipper(ctx, batch: "LOT-MIX-B")
+    other = complete_batch(ctx.organization.id, "LOT-MIX-B")
+    link_batch(mixed, batch)
+    link_batch(mixed, other)
+
+    batch_ids =
+      Enum.map(Manufacturing.list_awaiting_dispatch(ctx.organization.id).batches, & &1.batch.id)
+
+    refute batch.id in batch_ids
+  end
+
+  test "a packed loose shipper waits for dispatch and leaves the list once dispatched", ctx do
+    shipper = loose_shipper(ctx)
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments")
+    assert has_element?(view, "#awaiting-shipper-#{shipper.id}")
+
+    view |> element("#awaiting-kind-pallet") |> render_click()
+    assert_patch(view, ~p"/manufacturer/shipments?kind=pallet&tab=awaiting")
+    refute has_element?(view, "#awaiting-shipper-#{shipper.id}")
+
+    view |> element("#awaiting-kind-shipper") |> render_click()
+    assert has_element?(view, "#awaiting-shipper-#{shipper.id}")
+
+    view |> element("#awaiting-kind-all") |> render_click()
+    assert has_element?(view, "#awaiting-shipper-#{shipper.id}")
+
+    view |> element("#awaiting-shipper-#{shipper.id}") |> render_click()
+    assert has_element?(view, "#dispatch-details")
+    assert has_element?(view, "#dispatch-form")
+    assert has_element?(view, "#dispatch-destination-gln", ctx.destination.gln)
+    refute has_element?(view, "#dispatch_destination_gln")
+
+    view
+    |> form("#dispatch-form")
+    |> render_submit()
+
+    refute has_element?(view, "#awaiting-shipper-#{shipper.id}")
+
+    shipper = Repo.get!(ShipperSscc, shipper.id)
+    assert shipper.status == "in_transit"
+    assert %DateTime{} = shipper.shipped_at
+    assert shipper.manufacturer_shipment_id
+  end
+
+  test "shippers on a completed pallet are listed only under the pallet", ctx do
+    {:ok, pallet} =
+      manufacturer_pallet_fixture(ctx.organization.id, %{
+        "code" => "006141410000000017",
+        "status" => "completed",
+        "from_gln" => ctx.origin.gln,
+        "to_gln" => ctx.destination.gln
+      })
+
+    shipper = pallet_ready_shipper_fixture(ctx.organization.id, pallet: pallet)
+
+    %{pallets: pallets, shippers: shippers} =
+      Manufacturing.list_awaiting_dispatch(ctx.organization.id)
+
+    assert Enum.map(pallets, & &1.id) == [pallet.id]
+    refute Enum.any?(shippers, &(&1.id == shipper.id))
+  end
+
+  test "a completed batch is offered whole and dispatching it ships every SSCC", ctx do
+    first = loose_shipper(ctx, batch: "LOT-WHOLE")
+    batch = complete_batch(ctx.organization.id, "LOT-WHOLE")
+    second = loose_shipper(ctx, batch: "LOT-OTHER")
+    link_batch(first, batch)
+    Repo.update!(Ecto.Changeset.change(second, manufacturer_batch_id: batch.id))
+
+    %{batches: [listed]} = Manufacturing.list_awaiting_dispatch(ctx.organization.id)
+    assert listed.batch.id == batch.id
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments?kind=batch")
+    view |> element("#dispatch-batch-#{batch.id}") |> render_click()
+
+    view
+    |> form("#dispatch-form")
+    |> render_submit()
+
+    for shipper <- [first, second] do
+      assert %DateTime{} = Repo.get!(ShipperSscc, shipper.id).shipped_at
+    end
+  end
+
+  test "a batch is not offered whole once one of its shippers has shipped", ctx do
+    first = loose_shipper(ctx, batch: "LOT-SPLIT")
+    batch = complete_batch(ctx.organization.id, "LOT-SPLIT")
+    second = loose_shipper(ctx, batch: "LOT-SPLIT-2")
+    Repo.update!(Ecto.Changeset.change(second, manufacturer_batch_id: batch.id))
+    Repo.update!(Ecto.Changeset.change(first, manufacturer_batch_id: batch.id))
+
+    assert [_] = Manufacturing.list_awaiting_dispatch(ctx.organization.id).batches
+
+    {:ok, _shipment} =
+      Manufacturing.dispatch_unit(ctx.organization.id, ctx.user, {:shipper, first.id}, %{
+        "destination_gln" => "0000000000000"
+      })
+
+    assert Manufacturing.list_awaiting_dispatch(ctx.organization.id).batches == []
+  end
+end

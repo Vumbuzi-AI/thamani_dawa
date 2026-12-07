@@ -4,12 +4,23 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawaWeb.DateRangeFilter
+  alias ThamaniDawaWeb.LiveAuthorization
+
+  @tabs ~w(awaiting pending dispatched)
+  @kinds ~w(all shipper pallet batch)
 
   def mount(_params, _session, socket) do
+    if connected?(socket),
+      do: Manufacturing.subscribe(socket.assigns.current_scope.organization_id)
+
     {:ok,
      socket
      |> assign(:page_title, "Shipments")
-     |> stream(:shipments, [])}
+     |> assign(:dispatching, nil)
+     |> assign(:dispatch_form, nil)
+     |> assign(:awaiting_counts, %{all: 0, shipper: 0, pallet: 0, batch: 0, units: 0})
+     |> stream(:shipments, [])
+     |> stream(:awaiting, [])}
   end
 
   def handle_params(params, _url, socket) do
@@ -18,20 +29,64 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       "date" => DateRangeFilter.valid_preset(params["date"]),
       "date_from" => params["date_from"] || "",
       "date_to" => params["date_to"] || "",
-      "shipped" => if(params["shipped"] == "7d", do: "7d", else: "")
+      "shipped" => if(params["shipped"] == "7d", do: "7d", else: ""),
+      "tab" => tab_param(params),
+      "kind" => if(params["kind"] in @kinds, do: params["kind"], else: "")
     }
 
     {:noreply,
      socket
      |> assign(:filters, filters)
      |> assign(:page, page_number(params))
-     |> load_shipments()}
+     |> load_tab()}
   end
+
+  def handle_info({:manufacturer_shipment, _event, _id}, socket),
+    do: {:noreply, load_tab(socket)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  def handle_event("dispatch", %{"id" => id}, socket) do
+    if LiveAuthorization.can?(socket, :mfg_shipment_dispatch),
+      do: do_dispatch(socket, id),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("dispatch", _params, socket), do: {:noreply, socket}
+
+  def handle_event("open_dispatch", %{"id" => id}, socket) do
+    case Enum.find(socket.assigns.awaiting_rows, &(&1.id == id)) do
+      nil ->
+        {:noreply,
+         socket |> load_tab() |> put_flash(:error, "This item is no longer waiting for dispatch.")}
+
+      row ->
+        form =
+          to_form(
+            %{"order_number" => ""},
+            as: :dispatch
+          )
+
+        {:noreply, socket |> assign(:dispatching, row) |> assign(:dispatch_form, form)}
+    end
+  end
+
+  def handle_event("close_dispatch", _params, socket),
+    do: {:noreply, socket |> assign(:dispatching, nil) |> assign(:dispatch_form, nil)}
+
+  def handle_event("confirm_dispatch", params, socket) do
+    if LiveAuthorization.can?(socket, :mfg_shipment_dispatch),
+      do: do_dispatch_unit(socket, Map.get(params, "dispatch", %{})),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("set_kind", %{"value" => kind}, socket),
+    do: {:noreply, push_patch(socket, to: filter_path(socket, %{"kind" => kind}))}
 
   def handle_event("refresh", _params, socket) do
     {:noreply,
      socket
-     |> load_shipments()
+     |> load_tab()
      |> put_flash(:info, "Shipments refreshed.")}
   end
 
@@ -59,13 +114,269 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
 
   @page_size 20
 
+  defp tab_param(%{"tab" => tab}) when tab in @tabs, do: tab
+  defp tab_param(%{"shipped" => "7d"}), do: "dispatched"
+  defp tab_param(_params), do: "awaiting"
+
+  defp do_dispatch_unit(socket, params) do
+    scope = socket.assigns.current_scope
+    row = socket.assigns.dispatching
+
+    case Manufacturing.dispatch_unit(scope, scope.organization_id, scope.user, row.unit, params) do
+      {:ok, shipment} ->
+        {:noreply,
+         socket
+         |> assign(:dispatching, nil)
+         |> assign(:dispatch_form, nil)
+         |> load_tab()
+         |> put_flash(
+           :info,
+           "#{row.label} dispatched on #{shipment.reference}. TNT shipping event queued."
+         )}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply,
+         socket
+         |> assign(:dispatch_form, to_form(params, as: :dispatch, errors: changeset.errors))
+         |> put_flash(:error, "Could not dispatch. Check the recorded destination.")}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:dispatching, nil)
+         |> assign(:dispatch_form, nil)
+         |> load_tab()
+         |> put_flash(:error, dispatch_error(reason))}
+    end
+  end
+
+  defp destination_name(destination), do: destination["destination_company"]
+
+  defp destination_address(destination) do
+    ["destination_address", "destination_city", "destination_country"]
+    |> Enum.map(&destination[&1])
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(", ")
+  end
+
+  defp dispatch_error(:already_shipped), do: "This item has already been dispatched."
+
+  defp dispatch_error(:batch_not_dispatchable),
+    do: "This batch can no longer be dispatched whole."
+
+  defp dispatch_error(:shipper_expired), do: "This stock has expired and cannot be dispatched."
+  defp dispatch_error(:destination_changed), do: "Review the destination before dispatching."
+
+  defp dispatch_error({:ineligible, _errors}),
+    do: "Some of this stock is no longer available to dispatch."
+
+  defp dispatch_error(_reason), do: "Could not dispatch. Check the destination and try again."
+
+  defp load_tab(%{assigns: %{filters: %{"tab" => "awaiting"}}} = socket) do
+    socket
+    |> load_awaiting()
+    |> assign(:pending_count, pending_count(socket))
+  end
+
+  defp load_tab(socket), do: load_shipments(socket)
+
+  defp pending_count(socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+
+    Manufacturing.list_shipments_page(organization_id, %{status: "pending", page_size: 1}).total_entries
+  end
+
+  defp load_awaiting(socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+    awaiting = Manufacturing.list_awaiting_dispatch(organization_id)
+
+    stock =
+      (Enum.map(awaiting.pallets, &pallet_awaiting_row/1) ++
+         Enum.map(awaiting.shippers, &shipper_awaiting_row/1))
+      |> newest_first()
+
+    batches = awaiting.batches |> Enum.map(&batch_awaiting_row/1) |> newest_first()
+    kind = socket.assigns.filters["kind"]
+    search = socket.assigns.filters["search"]
+
+    rows =
+      case kind do
+        "batch" -> batches
+        "pallet" -> Enum.filter(stock, &(&1.kind == :pallet))
+        "shipper" -> Enum.filter(stock, &(&1.kind == :shipper))
+        _all -> stock
+      end
+      |> Enum.filter(&matches_search?(&1, search))
+
+    total_entries = length(rows)
+    total_pages = max(ceil(total_entries / @page_size), 1)
+    page_number = min(max(socket.assigns.page || 1, 1), total_pages)
+    rows = Enum.slice(rows, (page_number - 1) * @page_size, @page_size)
+
+    socket
+    |> assign(:awaiting_rows, stock ++ batches)
+    |> assign(:awaiting_counts, %{
+      all: length(stock),
+      pallet: length(awaiting.pallets),
+      shipper: length(awaiting.shippers),
+      batch: length(batches),
+      units: Enum.sum_by(stock, & &1.units)
+    })
+    |> assign(:page_info, %{
+      page_number: page_number,
+      page_size: @page_size,
+      total_pages: total_pages,
+      total_entries: total_entries
+    })
+    |> stream(:awaiting, rows, reset: true)
+  end
+
+  defp newest_first(rows),
+    do: Enum.sort_by(rows, &{created_seconds(&1.created_at), &1.id}, :desc)
+
+  defp created_seconds(%DateTime{} = at), do: DateTime.to_unix(at, :microsecond)
+
+  defp created_seconds(%NaiveDateTime{} = at),
+    do: at |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:microsecond)
+
+  defp created_seconds(_at), do: 0
+
+  defp matches_search?(_row, search) when search in [nil, ""], do: true
+
+  defp matches_search?(row, search) do
+    needle = String.downcase(String.trim(search))
+
+    [row.code, row.product, row.lot | row.children]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.any?(&String.contains?(String.downcase(&1), needle))
+  end
+
+  defp pallet_awaiting_row(pallet) do
+    shippers = pallet.shipper_ssccs
+
+    %{
+      id: "pallet-#{pallet.id}",
+      unit: {:pallet, pallet.id},
+      kind: :pallet,
+      label: "Pallet #{pallet.code}",
+      code: pallet.code,
+      product: shippers_product(shippers),
+      lot: shippers_lot(shippers),
+      children: shippers |> Enum.map(& &1.code) |> Enum.sort(),
+      pallet_count: 1,
+      shipper_count: length(shippers),
+      units: Enum.sum_by(shippers, &shipper_units/1),
+      at: pallet.completed_at || pallet.updated_at,
+      created_at: pallet.inserted_at,
+      destination: Manufacturing.unit_destination(pallet)
+    }
+  end
+
+  defp shipper_awaiting_row(shipper) do
+    %{
+      id: "shipper-#{shipper.id}",
+      unit: {:shipper, shipper.id},
+      kind: :shipper,
+      label: "Shipper #{shipper.code}",
+      code: shipper.code,
+      product: shippers_product([shipper]),
+      lot: shippers_lot([shipper]),
+      children: [],
+      pallet_count: 0,
+      shipper_count: 1,
+      units: shipper_units(shipper),
+      at: shipper.packed_at || shipper.completed_at || shipper.updated_at,
+      created_at: shipper.inserted_at,
+      destination: Manufacturing.unit_destination(shipper)
+    }
+  end
+
+  defp batch_awaiting_row(%{batch: batch, pallets: pallets, shippers: shippers}) do
+    all_shippers = Enum.flat_map(pallets, & &1.shipper_ssccs) ++ shippers
+
+    %{
+      id: "batch-#{batch.id}",
+      unit: {:batch, batch.id},
+      kind: :batch,
+      label: "Batch #{batch.batch_no}",
+      code: batch.batch_no,
+      product: (batch.product && batch.product.name) || "—",
+      lot: batch.product && batch.product.gtin,
+      children:
+        Enum.map(pallets, &"Pallet #{&1.code}") ++ Enum.map(shippers, &"Shipper #{&1.code}"),
+      pallet_count: length(pallets),
+      shipper_count: length(shippers),
+      units: Enum.sum_by(all_shippers, &shipper_units/1),
+      at: batch.updated_at,
+      created_at: batch.inserted_at,
+      destination:
+        Enum.find_value(pallets ++ shippers, %{}, fn unit ->
+          destination = Manufacturing.unit_destination(unit)
+          if destination == %{}, do: nil, else: destination
+        end)
+    }
+  end
+
+  defp shipper_units(shipper) do
+    case shipper.count_of_trade_items do
+      n when is_integer(n) and n > 0 -> n
+      _other -> length(shipper.packed_serials || [])
+    end
+  end
+
+  defp shippers_product(shippers) do
+    shippers
+    |> Enum.flat_map(&(&1.batches || []))
+    |> Enum.find_value("—", &(&1.product && &1.product.name))
+  end
+
+  defp shippers_lot(shippers) do
+    shippers
+    |> Enum.map(& &1.batch)
+    |> Enum.reject(&blank?/1)
+    |> Enum.uniq()
+    |> Enum.join(", ")
+  end
+
+  defp do_dispatch(socket, id) do
+    scope = socket.assigns.current_scope
+
+    with {id, ""} <- Integer.parse(to_string(id)),
+         {:ok, shipment} <-
+           Manufacturing.approve_shipment(scope, scope.organization_id, scope.user, id) do
+      {:noreply,
+       socket
+       |> load_tab()
+       |> put_flash(
+         :info,
+         "Shipment #{shipment.reference} dispatched. TNT shipping event queued."
+       )}
+    else
+      {:error, {:invalid_state, "approved"}} ->
+        {:noreply,
+         socket |> load_tab() |> put_flash(:info, "This shipment has already been dispatched.")}
+
+      {:error, :destination_changed} ->
+        {:noreply, put_flash(socket, :error, "Review the destination before dispatching.")}
+
+      {:error, :shipper_expired} ->
+        {:noreply,
+         put_flash(socket, :error, "This shipment has expired stock and cannot be dispatched.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "Shipment could not be dispatched.")}
+    end
+  end
+
   defp load_shipments(socket) do
     f = socket.assigns.filters
     organization_id = socket.assigns.current_scope.organization_id
     {date_from, date_to} = DateRangeFilter.resolve(f["date"], f["date_from"], f["date_to"])
 
+    pending? = f["tab"] == "pending"
+
     opts = %{
-      status: "approved",
+      status: if(pending?, do: "pending", else: "approved"),
       search: f["search"],
       date_from: date_from,
       date_to: date_to,
@@ -76,7 +387,14 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     page = max(socket.assigns.page || 1, 1)
     window = Map.merge(opts, %{page: 1, page_size: page * @page_size})
     packed = Manufacturing.list_shipments_page(organization_id, window)
-    legacy = legacy_shipments(organization_id, window)
+
+    legacy =
+      if pending?,
+        do: %{entries: [], total_entries: 0},
+        else: legacy_shipments(organization_id, window)
+
+    pending_count =
+      Manufacturing.list_shipments_page(organization_id, %{status: "pending", page_size: 1}).total_entries
 
     total_entries = packed.total_entries + legacy.total_entries
     total_pages = max(ceil(total_entries / @page_size), 1)
@@ -88,6 +406,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       |> Enum.slice((page_number - 1) * @page_size, @page_size)
 
     socket
+    |> assign(:pending_count, pending_count)
     |> assign(:page_info, %{
       page_number: page_number,
       page_size: @page_size,
@@ -110,6 +429,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       reference: shipment.reference,
       order_number: shipment.order_number,
       legacy?: false,
+      status: shipment.status,
+      pallet_codes: pallet_codes(shipment.shipper_ssccs),
+      shipper_codes:
+        shipment.shipper_ssccs |> Enum.map(& &1.code) |> Enum.reject(&blank?/1) |> Enum.sort(),
+      created_at: shipment.inserted_at,
+      db_id: shipment.id,
       batch: packed_batches(shipment.shipper_ssccs),
       destination_company: shipment.destination_company || shipment.destination_gln,
       destination_gln: shipment.destination_gln,
@@ -126,7 +451,17 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       reference: shipment.reference,
       order_number: shipment.order_number,
       legacy?: true,
-      batch: shipment.shippers |> Enum.map(& &1.batch) |> Enum.reject(&blank?/1) |> Enum.uniq() |> Enum.join(", "),
+      status: shipment.status,
+      pallet_codes: [],
+      shipper_codes: shipment.shippers |> Enum.map(& &1.sscc) |> Enum.reject(&blank?/1),
+      created_at: shipment.inserted_at,
+      db_id: shipment.id,
+      batch:
+        shipment.shippers
+        |> Enum.map(& &1.batch)
+        |> Enum.reject(&blank?/1)
+        |> Enum.uniq()
+        |> Enum.join(", "),
       destination_company: shipment.destination_company,
       destination_gln: nil,
       unit_count: length(shipment.shippers),
@@ -134,6 +469,14 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       updated_at: shipment.updated_at,
       path: ~p"/manufacturer/shipments/legacy/#{shipment.id}"
     }
+  end
+
+  defp pallet_codes(shippers) do
+    shippers
+    |> Enum.map(&(&1.pallet && &1.pallet.code))
+    |> Enum.reject(&blank?/1)
+    |> Enum.uniq()
+    |> Enum.sort()
   end
 
   defp packed_batches(shippers) do
@@ -146,7 +489,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   end
 
   defp packed_unit_count(shippers) do
-    pallets = shippers |> Enum.map(& &1.manufacturer_pallet_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    pallets =
+      shippers |> Enum.map(& &1.manufacturer_pallet_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
     loose = Enum.count(shippers, &is_nil(&1.manufacturer_pallet_id))
     length(pallets) + loose
   end
@@ -154,6 +499,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   defp blank?(value), do: is_nil(value) or String.trim(to_string(value)) == ""
 
   defp filter_path(socket, changes), do: shipment_path(Map.merge(socket.assigns.filters, changes))
+  defp tab_path(filters, tab), do: shipment_path(%{filters | "tab" => tab, "shipped" => ""})
+
   defp pagination_path(filters), do: shipment_path(filters)
 
   defp shipment_path(filters),
@@ -178,8 +525,31 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     >
       <.td_list_page
         title="Shipments"
-        subtitle="Shipments are added when a packed pallet or shipper SSCC is dispatched."
+        subtitle="Packed stock waits here until you dispatch it. Dispatching sends the shipping event to TNT."
       >
+        <:tabs>
+          <.td_tab
+            id="shipments-awaiting-tab"
+            label="Awaiting dispatch"
+            count={@awaiting_counts.all}
+            active={@filters["tab"] == "awaiting"}
+            patch={tab_path(@filters, "awaiting")}
+          />
+          <.td_tab
+            :if={@pending_count > 0 or @filters["tab"] == "pending"}
+            id="shipments-pending-tab"
+            label="Pending"
+            count={@pending_count}
+            active={@filters["tab"] == "pending"}
+            patch={tab_path(@filters, "pending")}
+          />
+          <.td_tab
+            id="shipments-dispatched-tab"
+            label="Dispatched"
+            active={@filters["tab"] == "dispatched"}
+            patch={tab_path(@filters, "dispatched")}
+          />
+        </:tabs>
         <:actions>
           <.td_button
             id="refresh-manufacturer-shipments"
@@ -195,10 +565,33 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
             id="manufacturer-shipment-search"
             class="is-grow"
             value={@filters["search"]}
-            placeholder="Search shipment, order, destination or GLN"
+            placeholder={
+              if(@filters["tab"] == "awaiting",
+                do: "Search SSCC, product or lot",
+                else: "Search shipment, order, destination or GLN"
+              )
+            }
             debounce="300"
           />
+          <.td_segmented :if={@filters["tab"] == "awaiting"}>
+            <.td_segment
+              :for={
+                {kind, label} <- [
+                  {"", "All"},
+                  {"shipper", "Shippers"},
+                  {"pallet", "Pallets"},
+                  {"batch", "Batches"}
+                ]
+              }
+              id={"awaiting-kind-#{if kind == "", do: "all", else: kind}"}
+              label={label}
+              active={@filters["kind"] == kind or (kind == "" and @filters["kind"] == "all")}
+              phx-click="set_kind"
+              phx-value-value={kind}
+            />
+          </.td_segmented>
           <.td_date_filter
+            :if={@filters["tab"] != "awaiting"}
             id="manufacturer-shipments-date"
             label="Date"
             preset={@filters["date"]}
@@ -207,20 +600,112 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
           />
         </:filters>
 
+        <.td_glance_strip :if={@filters["tab"] == "awaiting"} id="awaiting-glance">
+          <.td_glance_cell caption="Ready to dispatch" value={to_string(@awaiting_counts.all)}>
+            <:icon><.td_icon name="truck" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell caption="Pallets" value={to_string(@awaiting_counts.pallet)}>
+            <:icon><.td_icon name="stack" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell caption="Loose shippers" value={to_string(@awaiting_counts.shipper)}>
+            <:icon><.td_icon name="package" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell caption="Units" value={to_string(@awaiting_counts.units)}>
+            <:icon><.td_icon name="pill" /></:icon>
+          </.td_glance_cell>
+        </.td_glance_strip>
+
+        <.td_data_table
+          :if={@filters["tab"] == "awaiting"}
+          id="awaiting-dispatch"
+          rows={@streams.awaiting}
+          row_id={fn {id, _row} -> id end}
+          row_click={fn {_id, row} -> JS.push("open_dispatch", value: %{id: row.id}) end}
+        >
+          <:col :let={{_id, row}} label={if(@filters["kind"] == "batch", do: "Batch", else: "SSCC")}>
+            <div class="flex items-center gap-2">
+              <.td_badge label={kind_label(row.kind)} />
+              <span class="td-mono">{row.code}</span>
+            </div>
+            <button
+              :if={row.children != []}
+              id={"#{row.id}-toggle"}
+              type="button"
+              class="td-table-link td-hint"
+              phx-click={JS.toggle(to: "##{row.id}-children")}
+            >
+              {children_label(row)}
+            </button>
+            <div id={"#{row.id}-children"} class="hidden flex-col gap-0.5 pt-1">
+              <span :for={child <- row.children} class="td-mono td-hint text-[12px]">{child}</span>
+            </div>
+          </:col>
+          <:col :let={{_id, row}} label="Product">
+            <div>{row.product}</div>
+            <div :if={row.lot not in [nil, ""]} class="td-hint">
+              {if(row.kind == :batch, do: "GTIN #{row.lot}", else: "Lot #{row.lot}")}
+            </div>
+          </:col>
+          <:col :let={{_id, row}} label="Pallets / shippers">
+            {row.pallet_count} / {row.shipper_count}
+          </:col>
+          <:col :let={{_id, row}} label="Units">{row.units}</:col>
+          <:col
+            :let={{_id, row}}
+            label={if(@filters["kind"] == "batch", do: "Completed", else: "Packed")}
+          >
+            {date_time(row.at)}
+          </:col>
+          <:col :let={{_id, row}} label="">
+            <.td_button
+              id={"dispatch-#{row.id}"}
+              label="Dispatch"
+              glyph="truck"
+              phx-click="open_dispatch"
+              phx-value-id={row.id}
+            />
+          </:col>
+          <:empty>
+            <.td_empty
+              icon="truck"
+              title={
+                if(@filters["kind"] == "batch",
+                  do: "No batches ready to ship whole",
+                  else: "Nothing waiting for dispatch"
+                )
+              }
+              hint={
+                if(@filters["kind"] == "batch",
+                  do:
+                    "A batch is listed when it is completed, all of it is packed, none of it has shipped and no pallet or shipper mixes in another batch.",
+                  else: "Packed shippers and completed pallets appear here until they ship."
+                )
+              }
+            />
+          </:empty>
+        </.td_data_table>
+
         <div :if={@filters["shipped"] == "7d"} id="shipped-filter-note" class="td-pad td-note">
           Showing shipments dispatched in the last 7 days.
           <.link patch={~p"/manufacturer/shipments"} class="td-table-link">Show all</.link>
         </div>
 
         <.td_data_table
-          id="manufacturer-shipments"
+          :if={@filters["tab"] == "pending"}
+          id="manufacturer-pending-shipments"
           rows={@streams.shipments}
           row_id={fn {id, _shipment} -> id end}
           row_click={fn {_id, shipment} -> JS.navigate(shipment.path) end}
         >
+          <:col :let={{_id, shipment}} label="Destination">
+            <div>{present_or_dash(shipment.destination_company)}</div>
+            <div :if={shipment.destination_gln} class="td-hint td-mono">
+              {shipment.destination_gln}
+            </div>
+          </:col>
           <:col :let={{_id, shipment}} label="Shipment">
             <.link
-              id={"shipment-#{shipment.id}-link"}
+              id={"pending-shipment-#{shipment.id}-link"}
               navigate={shipment.path}
               class="td-table-link td-mono"
             >
@@ -228,13 +713,51 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
             </.link>
             <div :if={shipment.order_number} class="td-hint">{shipment.order_number}</div>
           </:col>
-          <:col :let={{_id, shipment}} label="Batch">{present_or_dash(shipment.batch)}</:col>
+          <:col :let={{_id, shipment}} label="Pallet SSCCs">
+            <.sscc_chips codes={shipment.pallet_codes} />
+          </:col>
+          <:col :let={{_id, shipment}} label="Shipper SSCCs">
+            <.sscc_chips codes={shipment.shipper_codes} />
+          </:col>
+          <:col :let={{_id, shipment}} label="Created">{date_time(shipment.created_at)}</:col>
+          <:col :let={{_id, shipment}} label="">
+            <.td_button
+              id={"dispatch-shipment-#{shipment.id}"}
+              label="Dispatch"
+              glyph="truck"
+              phx-click="dispatch"
+              phx-value-id={shipment.db_id}
+              phx-disable-with="Dispatching…"
+              disabled={shipment.shipper_codes == []}
+              data-confirm={"Dispatch #{shipment.reference}? The stock leaves the plant and the shipping event is sent to TNT."}
+            />
+          </:col>
+          <:empty>
+            <.td_empty
+              icon="truck"
+              title="No pending shipments"
+              hint="Create a shipment from packed pallets or shippers to dispatch it here."
+            />
+          </:empty>
+        </.td_data_table>
+
+        <.td_data_table
+          :if={@filters["tab"] == "dispatched"}
+          id="manufacturer-shipments"
+          rows={@streams.shipments}
+          row_id={fn {id, _shipment} -> id end}
+          row_click={fn {_id, shipment} -> JS.navigate(shipment.path) end}
+        >
           <:col :let={{_id, shipment}} label="Destination">
             <div>{present_or_dash(shipment.destination_company)}</div>
             <div :if={shipment.destination_gln} class="td-hint td-mono">
               {shipment.destination_gln}
             </div>
           </:col>
+          <:col :let={{_id, shipment}} label="Shipper SSCC">
+            <.sscc_chips codes={shipment.shipper_codes} />
+          </:col>
+          <:col :let={{_id, shipment}} label="Batch">{present_or_dash(shipment.batch)}</:col>
           <:col :let={{_id, shipment}} label="Units">{shipment.unit_count}</:col>
           <:col :let={{_id, shipment}} label="Dispatched">{date_time(shipment.shipped_at)}</:col>
           <:empty>
@@ -246,10 +769,152 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
           </:empty>
         </.td_data_table>
       </.td_list_page>
-      <.pagination page={@page_info} path={pagination_path(@filters)} />
+      <.pagination :if={@page_info} page={@page_info} path={pagination_path(@filters)} />
+
+      <.td_modal
+        :if={@dispatching}
+        id="dispatch-modal"
+        show
+        width={520}
+        title={"Dispatch #{String.downcase(kind_label(@dispatching.kind))}"}
+        subtitle={@dispatching.label}
+        on_cancel={JS.push("close_dispatch")}
+      >
+        <:body>
+          <.form
+            for={@dispatch_form}
+            id="dispatch-form"
+            phx-submit="confirm_dispatch"
+            class="td-modal-form"
+          >
+            <dl id="dispatch-details" class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
+              <div>
+                <dt class="td-hint">Product</dt>
+                <dd>{@dispatching.product}</dd>
+              </div>
+              <div :if={@dispatching.lot not in [nil, ""]}>
+                <dt class="td-hint">{if(@dispatching.kind == :batch, do: "GTIN", else: "Lot")}</dt>
+                <dd class="td-mono">{@dispatching.lot}</dd>
+              </div>
+              <div>
+                <dt class="td-hint">{if(@dispatching.kind == :batch, do: "Batch", else: "SSCC")}</dt>
+                <dd class="td-mono">{@dispatching.code}</dd>
+              </div>
+              <div>
+                <dt class="td-hint">Units</dt>
+                <dd>{@dispatching.units}</dd>
+              </div>
+              <div>
+                <dt class="td-hint">
+                  {if(@dispatching.kind == :batch, do: "Completed", else: "Packed")}
+                </dt>
+                <dd>{date_time(@dispatching.at)}</dd>
+              </div>
+              <div :if={@dispatching.children != []} class="col-span-2">
+                <dt class="td-hint">{children_label(@dispatching)}</dt>
+                <dd id="dispatch-children" class="flex max-h-32 flex-col gap-0.5 overflow-y-auto pt-1">
+                  <span :for={child <- @dispatching.children} class="td-mono text-[12px]">
+                    {child}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+            <div id="dispatch-destination" class="td-stack">
+              <span class="thamani-label">Destination</span>
+              <%= if @dispatching.destination == %{} do %>
+                <p id="dispatch-destination-missing" class="td-field-error">
+                  No destination was recorded when this was packed.
+                </p>
+              <% else %>
+                <div class="flex flex-wrap items-center gap-2">
+                  <.td_badge
+                    :if={destination_name(@dispatching.destination)}
+                    tone="info"
+                    label={destination_name(@dispatching.destination)}
+                  />
+                  <span
+                    :if={@dispatching.destination["destination_gln"] not in [nil, ""]}
+                    id="dispatch-destination-gln"
+                    class="td-badge is-neutral td-mono"
+                  >
+                    GLN {@dispatching.destination["destination_gln"]}
+                  </span>
+                  <span
+                    :if={@dispatching.destination["destination_gln"] in [nil, ""]}
+                    id="dispatch-destination-address"
+                    class="td-badge is-neutral"
+                  >
+                    {destination_address(@dispatching.destination)}
+                  </span>
+                </div>
+              <% end %>
+            </div>
+            <div :if={@dispatching.destination["order_number"]} id="dispatch-order-number">
+              <span class="thamani-label">Order number</span>
+              <div><.td_badge label={@dispatching.destination["order_number"]} /></div>
+            </div>
+            <.td_input
+              :if={!@dispatching.destination["order_number"]}
+              field={@dispatch_form[:order_number]}
+              label="Order number"
+              optional
+            />
+            <div class="td-hint">
+              {@dispatching.units} units · {@dispatching.pallet_count} pallets · {@dispatching.shipper_count} loose shippers.
+              Dispatching creates the shipment, marks {dispatch_scope(@dispatching)} shipped and sends the shipping event to TNT.
+            </div>
+          </.form>
+        </:body>
+        <:footer>
+          <.td_button
+            id="dispatch-cancel"
+            variant="secondary"
+            label="Cancel"
+            phx-click="close_dispatch"
+          />
+          <.td_button
+            id="dispatch-confirm"
+            label="Dispatch"
+            glyph="truck"
+            type="submit"
+            form="dispatch-form"
+            phx-disable-with="Dispatching…"
+            disabled={@dispatching.destination == %{}}
+          />
+        </:footer>
+      </.td_modal>
     </Layouts.manufacturer_shell>
     """
   end
+
+  attr :codes, :list, required: true
+
+  defp sscc_chips(assigns) do
+    assigns =
+      assign(assigns,
+        shown: Enum.take(assigns.codes, 2),
+        extra: max(length(assigns.codes) - 2, 0)
+      )
+
+    ~H"""
+    <span :if={@codes == []} class="td-hint">—</span>
+    <div :if={@codes != []} class="flex flex-col gap-0.5">
+      <span :for={code <- @shown} class="td-mono text-[12px]">{code}</span>
+      <span :if={@extra > 0} class="td-hint">{@extra} more</span>
+    </div>
+    """
+  end
+
+  defp kind_label(:pallet), do: "Pallet"
+  defp kind_label(:shipper), do: "Shipper"
+  defp kind_label(:batch), do: "Batch"
+
+  defp children_label(%{kind: :pallet, children: children}), do: "#{length(children)} shippers"
+  defp children_label(%{children: children}), do: "#{length(children)} SSCCs"
+
+  defp dispatch_scope(%{kind: :pallet}), do: "this pallet and its shippers"
+  defp dispatch_scope(%{kind: :shipper}), do: "this shipper"
+  defp dispatch_scope(%{kind: :batch}), do: "every SSCC in this batch"
 
   defp present_or_dash(value) when is_binary(value) and value != "", do: value
   defp present_or_dash(_value), do: "—"

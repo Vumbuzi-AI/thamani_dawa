@@ -13,6 +13,7 @@ defmodule ThamaniDawaWeb.SerialisationBalance do
   @manage_url "https://gs1kenya.org/healthcare"
   @cache_ttl_ms :timer.seconds(30)
   @stale_if_error_ms :timer.minutes(10)
+  @low_share_percent 20
 
   @doc "Whether to link to the balance page: it is for organization admins."
   def link?(%Scope{} = scope), do: Scope.admin?(scope)
@@ -40,10 +41,9 @@ defmodule ThamaniDawaWeb.SerialisationBalance do
         RegistryCache.fetch(
           {:gs1_serialisation_balance, organization_id},
           fn ->
-            Organizations.serialisation_balance(organization_id,
-              receive_timeout: 10_000,
-              retry: false
-            )
+            organization_id
+            |> Organizations.serialisation_balance(receive_timeout: 10_000, retry: false)
+            |> stamp_fetched_at()
           end,
           &RegistryCache.default_cacheable?/1,
           ttl_ms: @cache_ttl_ms,
@@ -64,6 +64,11 @@ defmodule ThamaniDawaWeb.SerialisationBalance do
     Organizations.invalidate_serialisation_balance(organization_id)
     load_async(socket)
   end
+
+  defp stamp_fetched_at({:ok, balance}) when is_map(balance),
+    do: {:ok, Map.put(balance, :fetched_at, DateTime.utc_now())}
+
+  defp stamp_fetched_at(result), do: result
 
   @doc """
   Assigns the outcome of the `:serialisation_balance` async.
@@ -107,6 +112,102 @@ defmodule ThamaniDawaWeb.SerialisationBalance do
     )
   end
 
+  @doc """
+  The current billing cycle as `{first_day, last_day}`, derived from GS1's next
+  billing date. `nil` when the date is missing or already past.
+  """
+  def cycle({:ok, %{next_billing_date: %Date{} = next}}, %Date{} = today) do
+    if Date.compare(next, today) == :gt do
+      {Date.shift(next, month: -1), Date.add(next, -1)}
+    end
+  end
+
+  def cycle(_balance, _today), do: nil
+
+  @doc "Glance tone. Plan problems are only flagged on the Billing tab."
+  def tone({:error, _reason}), do: "warning"
+  def tone(_balance), do: "info"
+
+  @doc """
+  Headline for the manufacturer's balance cell. On Flex the figure is what
+  GS1 Kenya bills, never what this app issued.
+  """
+  def billing_value(nil), do: "Loading balance…"
+  def billing_value({:error, _reason}), do: "Balance unavailable"
+  def billing_value({:ok, %{status: "no_active_plan"}}), do: "No active plan"
+
+  def billing_value({:ok, %{plan: "prepay"} = balance}),
+    do: "#{format(balance.remaining)} serials left"
+
+  def billing_value({:ok, balance}), do: "#{format(balance.generated)} billed by GS1 Kenya"
+
+  @doc """
+  Caption for the manufacturer's balance cell. `issued` is what this app issued
+  since the cycle began, or `nil` when the cycle is unknown.
+  """
+  def billing_caption({:ok, %{status: status}} = balance, cycle, issued)
+      when status != "no_active_plan",
+      do: active_caption(balance, cycle, issued)
+
+  def billing_caption(balance, _cycle, _issued), do: caption(balance)
+
+  @doc """
+  Whether an active plan has at most #{@low_share_percent}% of its allowance left:
+  the quantity limit on Prepay, the credit buffer on Flex.
+  """
+  def running_low?({:ok, %{status: "active"} = balance}) do
+    case allowance(balance) do
+      {left, limit} when is_integer(left) and is_integer(limit) and limit > 0 ->
+        left * 100 <= limit * @low_share_percent
+
+      _ ->
+        false
+    end
+  end
+
+  def running_low?(_balance), do: false
+
+  defp allowance(%{plan: "prepay"} = balance), do: {balance.remaining, balance.quantity_limit}
+  defp allowance(%{plan: "flex"} = balance), do: {balance.available, balance.buffer_limit}
+  defp allowance(_balance), do: nil
+
+  defp active_caption({:ok, %{plan: "prepay"}} = balance, _cycle, _issued), do: caption(balance)
+
+  defp active_caption({:ok, %{plan: plan} = balance}, {first, last}, issued)
+       when is_integer(issued) do
+    elsewhere = max(balance.generated - issued, 0)
+
+    "#{plan_label(plan)} · cycle #{short_date(first)} – #{short_date(last)} · " <>
+      "#{format(issued)} via Thamani Dawa, #{format(elsewhere)} elsewhere on this key"
+  end
+
+  defp active_caption({:ok, %{plan: plan}}, _cycle, _issued),
+    do: "#{plan_label(plan)} · cycle dates unavailable from GS1 Kenya"
+
+  defp short_date(date), do: Calendar.strftime(date, "%-d %b")
+
+  @doc """
+  Whether generating serials or SSCCs is at risk: `:blocked` when the plan is
+  overdue or exhausted, `:low` when the allowance is nearly used, else `nil`.
+  """
+  def generation_risk({:ok, %{status: status}}) when status in ["overdue", "exhausted"],
+    do: :blocked
+
+  def generation_risk(balance), do: if(running_low?(balance), do: :low)
+
+  @doc "How long ago the balance was read from GS1 Kenya."
+  def updated_label({:ok, %{fetched_at: %DateTime{} = at}}, %DateTime{} = now) do
+    seconds = max(DateTime.diff(now, at), 0)
+
+    cond do
+      seconds < 60 -> "Updated just now from GS1 Kenya"
+      seconds < 3600 -> "Updated #{div(seconds, 60)} min ago from GS1 Kenya"
+      true -> "Updated #{div(seconds, 3600)} h ago from GS1 Kenya"
+    end
+  end
+
+  def updated_label(_balance, _now), do: nil
+
   @doc "One-line balance, e.g. for a dashboard cell."
   def summary(nil), do: "Loading balance…"
   def summary({:error, _reason}), do: "Balance unavailable"
@@ -116,19 +217,14 @@ defmodule ThamaniDawaWeb.SerialisationBalance do
 
   def caption({:error, reason}), do: error_message(reason)
 
-  def caption({:ok, %{plan: plan, status: status}}),
-    do: "Organization balance · #{plan_label(plan)} · #{status_label(status)}"
+  def caption({:ok, %{status: "no_active_plan"}}), do: "Organization balance · No plan"
+  def caption({:ok, %{plan: plan}}), do: "Organization balance · #{plan_label(plan)}"
 
   def caption(nil), do: "Organization balance"
 
   def plan_label("prepay"), do: "Prepay"
   def plan_label("flex"), do: "Flex pay-as-you-go"
   def plan_label(_plan), do: "No plan"
-
-  def status_label("active"), do: "Active"
-  def status_label("overdue"), do: "Payment overdue"
-  def status_label("exhausted"), do: "Exhausted"
-  def status_label(_status), do: "No active plan"
 
   def error_message(:unconfigured), do: "Add your GS1 member API key to see your balance."
 

@@ -11,13 +11,31 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
      socket
      |> assign(:page_title, "Manufacturer dashboard")
      |> SerialisationBalance.assign_defaults()
+     |> assign(:balance_cycle, nil)
+     |> assign(:cycle_issued, nil)
      |> SerialisationBalance.load_async()
      |> assign(:counts, Manufacturing.dashboard_counts(organization_id))
      |> assign(:summary, Manufacturing.dashboard_summary(organization_id))}
   end
 
-  def handle_async(:serialisation_balance, result, socket),
-    do: {:noreply, SerialisationBalance.assign_result(socket, result)}
+  def handle_async(:serialisation_balance, result, socket) do
+    socket = SerialisationBalance.assign_result(socket, result)
+    cycle = SerialisationBalance.cycle(socket.assigns.balance, Date.utc_today())
+
+    issued =
+      case cycle do
+        {first, _last} ->
+          Manufacturing.count_serials_issued_since(
+            socket.assigns.current_scope.organization_id,
+            first
+          )
+
+        nil ->
+          nil
+      end
+
+    {:noreply, assign(socket, balance_cycle: cycle, cycle_issued: issued)}
+  end
 
   def render(assigns) do
     ~H"""
@@ -57,8 +75,8 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             id="stat-manufacturer-serials"
             navigate={~p"/manufacturer/products"}
             tone="success"
-            value={phrase(@counts.serials, "serial generated", "serials generated")}
-            caption="Serialised DataMatrix codes issued"
+            value={phrase(@counts.serials, "serial issued", "serials issued")}
+            caption="All time, issued in Thamani Dawa"
           >
             <:icon><.td_icon name="grid-four" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -68,7 +86,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             navigate={~p"/manufacturer/inventory?tab=shippers"}
             tone="warning"
             value={phrase(@counts.ssccs, "SSCC issued", "SSCCs issued")}
-            caption="Shipper case codes created"
+            caption="All time, created in Thamani Dawa"
           >
             <:icon><.td_icon name="archive" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -77,10 +95,10 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
         <:strip id="manufacturer-balance">
           <.td_glance_cell
             id="stat-manufacturer-balance"
-            navigate={if(SerialisationBalance.link?(@current_scope), do: ~p"/manufacturer/billing")}
-            tone="info"
-            value={SerialisationBalance.summary(@balance)}
-            caption={SerialisationBalance.caption(@balance)}
+            navigate={if(SerialisationBalance.link?(@current_scope), do: ~p"/manufacturer/settings?#{%{tab: "billing"}}")}
+            tone={SerialisationBalance.tone(@balance)}
+            value={SerialisationBalance.billing_value(@balance)}
+            caption={SerialisationBalance.billing_caption(@balance, @balance_cycle, @cycle_issued)}
           >
             <:icon><.td_icon name="barcode" class="size-[18px]" /></:icon>
           </.td_glance_cell>

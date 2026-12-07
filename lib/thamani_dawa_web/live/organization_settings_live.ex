@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Grp
+  alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.OrganizationGs1Prefix
@@ -10,6 +11,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.Portals
   alias ThamaniDawaWeb.SerialisationBalance
+
+  @top_usage_rows 5
 
   def mount(_params, _session, socket) do
     org_id = socket.assigns.current_scope.organization_id
@@ -34,6 +37,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign(:gln_check_value, nil)
      |> assign(:syncing_prefixes?, false)
      |> SerialisationBalance.assign_defaults()
+     |> assign(billing_cycle: nil, cycle_issued: nil, usage: [])
      |> IntegrationKeys.assign_defaults()
      |> assign(
        :form,
@@ -65,141 +69,332 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   attr :balance, :any, required: true
   attr :balance_refreshing?, :boolean, default: false
   attr :balance_refresh_error, :any, default: nil
+  attr :billing_cycle, :any, default: nil
+  attr :cycle_issued, :integer, default: nil
+  attr :usage, :list, default: []
 
   defp billing_tab(assigns) do
     assigns =
       assigns
       |> assign(:invoices_url, MemberApi.portal_url("/company/invoices"))
-      |> assign(:plan_url, MemberApi.portal_url("/company/api/portal/serialisation_balance"))
+      |> assign(:plan_url, MemberApi.portal_url("/company/healthcare"))
+      |> assign(:risk, SerialisationBalance.generation_risk(assigns.balance))
+      |> assign(:top_usage, Enum.take(assigns.usage, @top_usage_rows))
+      |> assign(:more_usage, Enum.drop(assigns.usage, @top_usage_rows))
 
     ~H"""
     <div class="td-pad is-account" id="settings-billing">
       <section class="td-card td-billing-card">
         <.td_card_header
           title="Serialisation balance"
-          subtitle="Read from GS1 Kenya. Plans and invoices are managed on the GS1 Kenya portal."
-        />
-        <div class="td-billing-card-body">
-          <%= case @balance do %>
-            <% nil -> %>
-              <div id="billing-loading" class="td-billing-state" role="status">
-                <span class="td-billing-state-icon" aria-hidden="true">
-                  <.td_icon name="spinner-gap" />
-                </span>
-                <span>Loading your balance…</span>
-              </div>
-            <% {:error, reason} -> %>
-              <div id="billing-error" class="td-billing-state is-error" role="alert">
-                <span class="td-billing-state-icon" aria-hidden="true">
-                  <.td_icon name="warning-circle" />
-                </span>
-                <span>{SerialisationBalance.error_message(reason)}</span>
-              </div>
-            <% {:ok, balance} -> %>
-              <p
-                :if={@balance_refresh_error}
-                id="billing-refresh-error"
-                class="td-note mb-4"
-                role="alert"
-              >
-                {SerialisationBalance.refresh_failure_note(@balance_refresh_error)}
-              </p>
-              <div class="td-billing-summary" id="billing-balance">
-                <div class="td-billing-metric">
-                  <span class="td-billing-metric-icon" aria-hidden="true">
-                    <.td_icon name="receipt" />
-                  </span>
-                  <div class="td-kv">
-                    <span class="td-kv-label">Current plan</span>
-                    <span class="td-kv-value">
-                      {SerialisationBalance.plan_label(balance.plan)}
-                    </span>
-                  </div>
-                </div>
+          subtitle="Read from GS1 Kenya with your member API key."
+        >
+          <:actions>
+            <span
+              :if={SerialisationBalance.updated_label(@balance, DateTime.utc_now())}
+              id="billing-updated"
+              class="td-billing-updated"
+            >
+              {SerialisationBalance.updated_label(@balance, DateTime.utc_now())}
+            </span>
+            <.td_button
+              id="billing-refresh"
+              label="Refresh"
+              glyph="arrows-clockwise"
+              phx-click="refresh_balance"
+              phx-disable-with="Refreshing…"
+              disabled={@balance_refreshing?}
+            />
+          </:actions>
+        </.td_card_header>
 
-                <div class="td-billing-metric">
-                  <span class="td-billing-metric-icon" aria-hidden="true">
-                    <.td_icon name="pulse" />
-                  </span>
-                  <div class="td-kv">
-                    <span class="td-kv-label">Account status</span>
-                    <span class={[
-                      "td-billing-status",
-                      balance.status == "overdue" && "is-overdue"
-                    ]}>
-                      <span class="td-billing-status-dot" aria-hidden="true"></span>
-                      {SerialisationBalance.status_label(balance.status)}
-                    </span>
-                  </div>
-                </div>
-
-                <div :if={balance.plan == "prepay"} class="td-billing-metric">
-                  <span class="td-billing-metric-icon" aria-hidden="true">
-                    <.td_icon name="stack" />
-                  </span>
-                  <div class="td-kv">
-                    <span class="td-kv-label">Serials left</span>
-                    <span class="td-kv-value is-number">
-                      {SerialisationBalance.format(balance.remaining)}
-                    </span>
-                  </div>
-                </div>
-
-                <div class="td-billing-metric">
-                  <span class="td-billing-metric-icon" aria-hidden="true">
-                    <.td_icon name="barcode" />
-                  </span>
-                  <div class="td-kv">
-                    <span class="td-kv-label">Serials generated</span>
-                    <span class="td-kv-value is-number">
-                      {SerialisationBalance.format(balance.generated)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-          <% end %>
-          <div class="td-billing-footer">
-            <p class="td-billing-portal-note">
-              <span class="td-billing-portal-icon" aria-hidden="true">
-                <.td_icon name="info" />
+        <%= case @balance do %>
+          <% nil -> %>
+            <div id="billing-loading" class="td-billing-state" role="status">
+              <span class="td-billing-state-icon" aria-hidden="true">
+                <.td_icon name="spinner-gap" />
               </span>
-              Sign in to the GS1 Kenya portal to view invoices or change your plan.
+              <span>Loading your balance…</span>
+            </div>
+          <% {:error, reason} -> %>
+            <div id="billing-error" class="td-billing-state is-error" role="alert">
+              <span class="td-billing-state-icon" aria-hidden="true">
+                <.td_icon name="warning-circle" />
+              </span>
+              <span>{SerialisationBalance.error_message(reason)}</span>
+            </div>
+          <% {:ok, balance} -> %>
+            <p
+              :if={@balance_refresh_error}
+              id="billing-refresh-error"
+              class="td-note td-billing-inset"
+              role="alert"
+            >
+              {SerialisationBalance.refresh_failure_note(@balance_refresh_error)}
             </p>
 
-            <div class="td-actions">
-              <.td_button
-                id="billing-refresh"
-                label="Refresh"
-                glyph="arrows-clockwise"
-                phx-click="refresh_balance"
-                phx-disable-with="Refreshing…"
-                disabled={@balance_refreshing?}
-              />
-              <.td_button
-                :if={@invoices_url}
-                id="billing-invoices"
-                label="View invoices"
-                glyph="arrow-up-right"
-                href={@invoices_url}
-                target="_blank"
-                rel="noopener noreferrer"
-              />
+            <div
+              :if={@risk}
+              id="billing-alert"
+              class={["td-notice td-billing-alert", @risk == :blocked && "is-danger"]}
+              role={if(@risk == :blocked, do: "alert", else: "status")}
+            >
+              <div>
+                <p class="td-notice-title">{billing_alert_title(balance)}</p>
+                <p class="td-note">{billing_alert_body(balance)}</p>
+              </div>
               <.td_button
                 :if={@plan_url}
-                id="billing-plan"
-                variant="primary"
-                label="Manage balance"
+                id="billing-alert-action"
+                variant={if(@risk == :blocked, do: "danger", else: "secondary")}
+                label={billing_alert_action(balance)}
                 glyph="arrow-up-right"
                 href={@plan_url}
                 target="_blank"
                 rel="noopener noreferrer"
               />
             </div>
-          </div>
+
+            <div class="td-billing-tiles" id="billing-balance">
+              <div class="td-billing-tile" id="billing-plan-tile">
+                <span class="td-kv-label">Plan</span>
+                <span class="td-billing-value">{billing_plan_short(balance.plan)}</span>
+                <.td_badge
+                  tone={billing_status_tone(@balance)}
+                  label={billing_status_badge(@balance)}
+                />
+              </div>
+
+              <div class="td-billing-tile" id="billing-generated">
+                <span class="td-kv-label">
+                  Serials generated
+                  <.td_tooltip label="Everything GS1 Kenya bills on your member API key, including serials other systems generate with the same key.">
+                    <.td_icon name="info" class="td-billing-info" />
+                  </.td_tooltip>
+                </span>
+                <span class="td-billing-value">{SerialisationBalance.format(balance.generated)}</span>
+                <span :if={@cycle_issued} id="billing-split" class="td-billing-sub">
+                  {SerialisationBalance.format(@cycle_issued)} via Thamani Dawa · {SerialisationBalance.format(
+                    max(balance.generated - @cycle_issued, 0)
+                  )} elsewhere
+                </span>
+                <span :if={balance.plan == "prepay"} class="td-billing-sub">From this purchase</span>
+              </div>
+
+              <div :if={balance.plan == "prepay"} class="td-billing-tile" id="billing-remaining">
+                <span class="td-kv-label">Serials left</span>
+                <span class="td-billing-value">{SerialisationBalance.format(balance.remaining)}</span>
+                <span
+                  :if={meter_percent(balance.quantity_limit, used_of_prepay(balance))}
+                  class={["td-meter", meter_tone(@risk)]}
+                  aria-hidden="true"
+                >
+                  <i style={"width: #{meter_percent(balance.quantity_limit, used_of_prepay(balance))}%"}></i>
+                </span>
+                <span :if={balance.quantity_limit} class="td-billing-sub">
+                  of {SerialisationBalance.format(balance.quantity_limit)} purchased
+                </span>
+              </div>
+
+              <div :if={balance.plan != "prepay"} class="td-billing-tile" id="billing-buffer">
+                <span class="td-kv-label">
+                  Buffer
+                  <.td_tooltip label="How many serials you can generate before GS1 Kenya requires payment. Generation stops when it runs out or a payment is overdue.">
+                    <.td_icon name="info" class="td-billing-info" />
+                  </.td_tooltip>
+                </span>
+                <span class="td-billing-value">{SerialisationBalance.format(balance.buffer_used)}</span>
+                <span
+                  :if={meter_percent(balance.buffer_limit, balance.buffer_used)}
+                  class={["td-meter", meter_tone(@risk)]}
+                  aria-hidden="true"
+                >
+                  <i style={"width: #{meter_percent(balance.buffer_limit, balance.buffer_used)}%"}></i>
+                </span>
+                <span class="td-billing-sub">
+                  of {SerialisationBalance.format(balance.buffer_limit)}{used_suffix(
+                    balance.buffer_limit,
+                    balance.buffer_used
+                  )}
+                </span>
+              </div>
+
+              <div :if={balance.plan == "flex"} class="td-billing-tile" id="billing-cycle">
+                <%= cond do %>
+                  <% @billing_cycle -> %>
+                    <span class="td-kv-label">Billing cycle</span>
+                    <span class="td-billing-value">
+                      {billing_date(elem(@billing_cycle, 0))} – {billing_date(elem(@billing_cycle, 1))}
+                    </span>
+                    <span class="td-billing-sub">{resets_in(elem(@billing_cycle, 1))}</span>
+                  <% balance.next_billing_date -> %>
+                    <span class="td-kv-label">Next billing</span>
+                    <span class="td-billing-value">{billing_date(balance.next_billing_date)}</span>
+                    <span class="td-billing-sub">Date passed · cycle not rolled over</span>
+                  <% true -> %>
+                    <span class="td-kv-label">Billing cycle</span>
+                    <span class="td-billing-value">—</span>
+                    <span class="td-billing-sub">Not reported by GS1 Kenya</span>
+                <% end %>
+              </div>
+            </div>
+
+            <section :if={@cycle_issued} class="td-billing-usage" id="billing-usage">
+              <div class="td-billing-usage-head">
+                <div>
+                  <p class="td-billing-usage-title">Issued in Thamani Dawa this cycle</p>
+                  <p class="td-note">Top products since {billing_date(elem(@billing_cycle, 0))}.</p>
+                </div>
+                <.link navigate={~p"/manufacturer/inventory"} class="td-link td-billing-usage-all">
+                  View all batches in Inventory →
+                </.link>
+              </div>
+              <p :if={@usage == []} id="billing-usage-empty" class="td-note">
+                Nothing issued here this cycle.
+              </p>
+              <table :if={@usage != []} class="td-rows is-tight">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th class="is-num">Batches</th>
+                    <th class="is-num">Serials</th>
+                    <th class="is-num">SSCCs</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr :for={row <- @top_usage} id={"billing-usage-#{row.product_id}"}>
+                    <td>
+                      <.link navigate={~p"/manufacturer/products/#{row.gtin}/serials"} class="td-link">
+                        {row.name}
+                      </.link>
+                      <span class="td-mono">{row.gtin}</span>
+                    </td>
+                    <td class="is-num">{SerialisationBalance.format(row.batches)}</td>
+                    <td class="is-num">{SerialisationBalance.format(row.serials)}</td>
+                    <td class="is-num">{SerialisationBalance.format(row.ssccs)}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p :if={@more_usage != []} id="billing-usage-more" class="td-note td-billing-usage-more">
+                + {length(@more_usage)} more {if length(@more_usage) == 1,
+                  do: "product",
+                  else: "products"} · {SerialisationBalance.format(
+                  Enum.reduce(@more_usage, 0, &(&1.serials + &2))
+                )} serials
+              </p>
+            </section>
+        <% end %>
+
+        <div class="td-billing-footer">
+          <.td_button
+            :if={@invoices_url}
+            id="billing-invoices"
+            label="View invoices"
+            glyph="arrow-up-right"
+            href={@invoices_url}
+            target="_blank"
+            rel="noopener noreferrer"
+          />
+          <.td_button
+            :if={@plan_url && @risk != :blocked}
+            id="billing-plan"
+            variant="primary"
+            label="Manage balance"
+            glyph="arrow-up-right"
+            href={@plan_url}
+            target="_blank"
+            rel="noopener noreferrer"
+          />
         </div>
       </section>
     </div>
     """
+  end
+
+  defp billing_plan_short("prepay"), do: "Prepay"
+  defp billing_plan_short("flex"), do: "Flex"
+  defp billing_plan_short(_plan), do: "No plan"
+
+  defp billing_status_tone({:ok, %{status: status}}) when status in ["overdue", "exhausted"],
+    do: "danger"
+
+  defp billing_status_tone({:ok, %{status: "active"}} = balance) do
+    if SerialisationBalance.running_low?(balance), do: "warning", else: "success"
+  end
+
+  defp billing_status_tone(_balance), do: "neutral"
+
+  defp billing_status_badge({:ok, %{status: "overdue"}}), do: "Overdue"
+  defp billing_status_badge({:ok, %{status: "exhausted"}}), do: "Exhausted"
+
+  defp billing_status_badge({:ok, %{status: "active"}} = balance) do
+    if SerialisationBalance.running_low?(balance), do: "Running low", else: "Active"
+  end
+
+  defp billing_status_badge(_balance), do: "No active plan"
+
+  defp billing_alert_title(%{status: "overdue"}), do: "Payment overdue"
+  defp billing_alert_title(%{status: "exhausted"}), do: "Serial allowance exhausted"
+  defp billing_alert_title(%{plan: "prepay"}), do: "Serials running low"
+  defp billing_alert_title(_balance), do: "Buffer running low"
+
+  defp billing_alert_body(%{status: status} = balance) when status in ["overdue", "exhausted"] do
+    base = "Serial and SSCC generation may fail until it is settled."
+
+    case balance do
+      %{plan: "flex", next_billing_date: %Date{} = date} ->
+        if Date.compare(date, Date.utc_today()) == :gt,
+          do: base,
+          else:
+            "#{base} GS1's billing date (#{billing_date(date)}) has passed, so the cycle has not rolled over."
+
+      _ ->
+        base
+    end
+  end
+
+  defp billing_alert_body(%{plan: "prepay"} = balance),
+    do:
+      "#{SerialisationBalance.format(balance.remaining)} of #{SerialisationBalance.format(balance.quantity_limit)} left. Generation stops when it runs out."
+
+  defp billing_alert_body(balance),
+    do:
+      "#{SerialisationBalance.format(balance.available)} of #{SerialisationBalance.format(balance.buffer_limit)} left. Generation stops when it runs out."
+
+  defp billing_alert_action(%{status: status}) when status in ["overdue", "exhausted"],
+    do: "Pay on GS1 Kenya"
+
+  defp billing_alert_action(%{plan: "prepay"}), do: "Top up on GS1 Kenya"
+  defp billing_alert_action(_balance), do: "Settle on GS1 Kenya"
+
+  defp used_of_prepay(%{quantity_limit: limit, remaining: remaining})
+       when is_integer(limit) and is_integer(remaining),
+       do: max(limit - remaining, 0)
+
+  defp used_of_prepay(_balance), do: nil
+
+  defp meter_percent(limit, used)
+       when is_integer(limit) and limit > 0 and is_integer(used),
+       do: min(Float.round(used * 100 / limit, 1), 100)
+
+  defp meter_percent(_limit, _used), do: nil
+
+  defp meter_tone(:blocked), do: "is-danger"
+  defp meter_tone(:low), do: "is-warning"
+  defp meter_tone(_risk), do: nil
+
+  defp used_suffix(limit, used) do
+    case meter_percent(limit, used) do
+      nil -> ""
+      percent -> " · #{round(percent)}% used"
+    end
+  end
+
+  defp billing_date(date), do: Calendar.strftime(date, "%-d %b")
+
+  defp resets_in(last_day) do
+    days = Date.diff(last_day, Date.utc_today()) + 1
+    "Resets in #{days} #{if days == 1, do: "day", else: "days"}"
   end
 
   defp assign_portal_from_url(socket, "/distributor/settings" = path),
@@ -340,8 +535,11 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   def handle_event(event, params, socket),
     do: IntegrationKeys.handle_event(event, params, socket)
 
-  def handle_async(:serialisation_balance, result, socket),
-    do: {:noreply, SerialisationBalance.assign_result(socket, result)}
+  def handle_async(:serialisation_balance, result, socket) do
+    socket = SerialisationBalance.assign_result(socket, result)
+    cycle = SerialisationBalance.cycle(socket.assigns.balance, Date.utc_today())
+    {:noreply, assign_cycle_usage(socket, cycle)}
+  end
 
   def handle_async(name, result, socket) when name in [:gs1_key_check, :tnt_key_check],
     do: IntegrationKeys.handle_async(name, result, socket)
@@ -614,6 +812,9 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
             balance={@balance}
             balance_refreshing?={@balance_refreshing?}
             balance_refresh_error={@balance_refresh_error}
+            billing_cycle={@billing_cycle}
+            cycle_issued={@cycle_issued}
+            usage={@usage}
           />
           <div class="td-pad is-account">
             <.form
@@ -874,4 +1075,18 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     </.settings_shell>
     """
   end
+
+  defp assign_cycle_usage(%{assigns: %{portal: :manufacturer}} = socket, {first, _last} = cycle) do
+    usage =
+      Manufacturing.issuance_by_product_since(socket.assigns.current_scope.organization_id, first)
+
+    assign(socket,
+      billing_cycle: cycle,
+      usage: usage,
+      cycle_issued: Enum.reduce(usage, 0, &(&1.serials + &2))
+    )
+  end
+
+  defp assign_cycle_usage(socket, cycle),
+    do: assign(socket, billing_cycle: cycle, cycle_issued: nil, usage: [])
 end

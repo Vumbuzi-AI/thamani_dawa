@@ -1006,7 +1006,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   attr :rest, :global,
     include:
-      ~w(id type phx-click phx-value-mode phx-value-tab phx-value-source phx-value-category aria-pressed)
+      ~w(id type phx-click phx-value-mode phx-value-tab phx-value-source phx-value-category phx-value-value aria-pressed)
 
   def td_segment(assigns) do
     ~H"""

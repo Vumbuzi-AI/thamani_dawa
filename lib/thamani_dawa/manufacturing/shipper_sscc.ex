@@ -33,6 +33,10 @@ defmodule ThamaniDawa.Manufacturing.ShipperSscc do
     field :packed_by_id, :id
     field :trackiq_status, :string, default: "not_started"
     field :shipper_index, :integer
+    field :shipped_at, :utc_datetime
+
+    belongs_to :shipment, ThamaniDawa.Manufacturing.Shipment,
+      foreign_key: :manufacturer_shipment_id
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :batch_record, ThamaniDawa.Manufacturing.Batch, foreign_key: :manufacturer_batch_id

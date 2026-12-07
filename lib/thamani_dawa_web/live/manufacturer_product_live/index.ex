@@ -14,18 +14,21 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      |> assign(:page_title, "Products")
      |> assign(:search, "")
      |> assign(:serials_filter, "")
+     |> assign(:status_param, nil)
+     |> assign(:status_tab, "active")
+     |> assign(:has_inactive?, false)
+     |> assign(:tab_counts, %{"active" => 0, "inactive" => 0})
      |> assign(:sort, "name")
-     |> assign(:view_mode, "list")
      |> assign(:page_number, 1)
      |> assign(:page_size, 10)
      |> assign(:page_sizes, @page_sizes)
      |> assign(:catalogue, [])
+     |> assign(:skipped, [])
      |> assign(:sync_error, nil)
      |> assign(:syncing?, false)
      |> assign(:products_status, :loading)
      |> assign(:load_error, nil)
-     |> assign(:loading_query, nil)
-     |> assign(:loaded_query, nil)
+     |> assign(:catalogue_requested?, false)
      |> assign(:page_info, %{
        entries: [],
        page_number: 1,
@@ -41,11 +44,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     socket =
       socket
       |> assign(:page_number, DistributorPagination.page_number(params))
-      |> assign(:search, Map.get(params, "search", socket.assigns.search))
+      |> assign(:search, Map.get(params, "search", ""))
       |> assign(:serials_filter, serials_filter(params))
+      |> assign(:status_param, status_param(params))
+      |> assign_status_tab()
       |> assign(:sort, product_sort(params))
       |> assign(:page_size, page_size(params))
-      |> assign(:view_mode, view_mode(params, socket.assigns.view_mode))
       |> maybe_fetch_products()
 
     {:noreply, apply_action(socket, socket.assigns.live_action, params)}
@@ -54,13 +58,21 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   defp apply_action(socket, :new_serial, %{"gtin" => gtin}) do
     scope = socket.assigns.current_scope
     product = Manufacturing.get_product_by_gtin!(scope.organization_id, gtin)
-    site = Sites.get_site!(scope.organization_id, scope.current_site_id)
-    facilities = Sites.list_sites(scope.organization_id)
 
-    socket
-    |> assign(:product, product)
-    |> assign(:site, site)
-    |> assign(:facilities, facilities)
+    if product.status == "active" do
+      site = Sites.get_site!(scope.organization_id, scope.current_site_id)
+      facilities = Sites.list_sites(scope.organization_id)
+
+      socket
+      |> assign(:product, product)
+      |> assign(:site, site)
+      |> assign(:facilities, facilities)
+    else
+      socket
+      |> assign(:product, nil)
+      |> put_flash(:error, inactive_product_message(product))
+      |> push_patch(to: ~p"/manufacturer/products")
+    end
   end
 
   defp apply_action(socket, :index, _params), do: assign(socket, :product, nil)
@@ -80,24 +92,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   end
 
   def handle_event("set_product_filter", %{"field" => field, "value" => value}, socket)
-      when field in ["serials", "sort", "size"] do
+      when field in ["serials", "sort"] do
     overrides =
       case field do
         "serials" -> [serials: value, page: nil]
         "sort" -> [sort: value, page: nil]
-        "size" -> [size: value, page: nil]
       end
 
     {:noreply,
      push_patch(socket,
        to: ~p"/manufacturer/products?#{product_query(socket, overrides)}"
-     )}
-  end
-
-  def handle_event("set_view", %{"view" => mode}, socket) when mode in ["list", "grid"] do
-    {:noreply,
-     push_patch(socket,
-       to: ~p"/manufacturer/products?#{product_query(socket, view: mode)}"
      )}
   end
 
@@ -132,16 +136,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      )}
   end
 
-  def handle_async(:gs1_sync, {:ok, {:ok, count}}, socket) do
+  def handle_async(:gs1_sync, {:ok, {:ok, %{synced: count, skipped: skipped}}}, socket) do
     {:noreply,
      socket
-     |> put_flash(
-       :info,
-       "Synced #{count} product#{if count == 1, do: "", else: "s"} from GS1."
-     )
+     |> put_flash(:info, sync_flash(count, skipped))
      |> assign(:sync_error, nil)
      |> assign(:syncing?, false)
-     |> assign(:loaded_query, nil)
      |> fetch_products()}
   end
 
@@ -155,26 +155,20 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
      socket |> assign(:syncing?, false) |> assign(:sync_error, sync_error_message(:unavailable))}
   end
 
-  def handle_async(:gs1_products, {:ok, {search, {:ok, entries}}}, socket) do
-    if socket.assigns.loading_query == search do
-      {:noreply,
-       socket
-       |> assign(:products_status, :ready)
-       |> assign(:load_error, nil)
-       |> assign(:loaded_query, search)
-       |> assign(:catalogue, entries)
-       |> present_page()}
-    else
-      {:noreply, socket}
-    end
+  def handle_async(:gs1_products, {:ok, {:ok, entries, skipped}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:products_status, :ready)
+     |> assign(:load_error, nil)
+     |> assign(:catalogue, entries)
+     |> assign(:has_inactive?, Enum.any?(entries, &(&1.product.status != "active")))
+     |> assign(:skipped, skipped)
+     |> assign_status_tab()
+     |> present_page()}
   end
 
-  def handle_async(:gs1_products, {:ok, {query, {:error, reason}}}, socket) do
-    if socket.assigns.loading_query == query do
-      {:noreply, fail_products(socket, reason)}
-    else
-      {:noreply, socket}
-    end
+  def handle_async(:gs1_products, {:ok, {:error, reason}}, socket) do
+    {:noreply, fail_products(socket, reason)}
   end
 
   def handle_async(:gs1_products, {:exit, reason}, socket)
@@ -202,7 +196,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   def handle_info({:serials_issued, :products, count}, socket) do
     {:noreply,
      socket
-     |> assign(:loaded_query, nil)
+     |> fetch_products()
      |> put_flash(:info, issued_stock_flash(count))
      |> push_patch(to: ~p"/manufacturer/products")}
   end
@@ -234,6 +228,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   defp sync_error_message(_reason),
     do: "Thamani couldn't reach GS1. Your products are unchanged. Try again in a moment."
 
+  defp sync_flash(count, []),
+    do: "Synced #{count} product#{if count == 1, do: "", else: "s"} from GS1."
+
+  defp sync_flash(count, skipped),
+    do: sync_flash(count, []) <> " #{length(skipped)} couldn't be saved; see the list above the table."
+
+  defp inactive_product_message(product),
+    do: "#{product.name} (#{product.gtin}) is inactive in GS1, so serials can't be generated for it. Ask GS1 Kenya to reactivate it."
+
   defp issued_stock_flash(count) do
     "#{count} primary serial#{if count == 1, do: "", else: "s"} generated."
   end
@@ -244,47 +247,36 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
   end
 
   defp maybe_fetch_products(socket) do
-    search = socket.assigns.search
-
     cond do
-      not connected?(socket) ->
-        socket
-
-      socket.assigns.products_status == :ready and socket.assigns.loaded_query == search ->
-        present_page(socket)
-
-      socket.assigns.products_status == :loading and socket.assigns.loading_query == search ->
-        socket
-
-      true ->
-        fetch_products(socket)
+      not connected?(socket) -> socket
+      socket.assigns.products_status == :ready -> present_page(socket)
+      socket.assigns.catalogue_requested? -> socket
+      true -> fetch_products(socket)
     end
   end
 
   defp fetch_products(socket) do
-    search = socket.assigns.search
     organization_id = socket.assigns.current_scope.organization_id
 
     socket
-    |> assign(:products_status, :loading)
-    |> assign(:loading_query, search)
+    |> assign(:catalogue_requested?, true)
     |> assign(:load_error, nil)
-    |> assign(:rows, [])
-    |> assign(:page_info, empty_page(socket))
-    |> start_async(:gs1_products, fn ->
-      {search, Manufacturing.list_gs1_products(organization_id, search: search, sort: "newest")}
+    |> then(fn socket ->
+      if socket.assigns.products_status == :ready,
+        do: socket,
+        else: assign(socket, :products_status, :loading)
     end)
+    |> start_async(:gs1_products, fn -> Manufacturing.list_gs1_products(organization_id) end)
   end
 
   defp present_page(socket) do
+    {in_tab, tab_counts} = filtered_catalogue(socket.assigns)
+
     page_info =
-      DistributorPagination.page(
-        filtered_catalogue(socket.assigns),
-        socket.assigns.page_number,
-        socket.assigns.page_size
-      )
+      DistributorPagination.page(in_tab, socket.assigns.page_number, socket.assigns.page_size)
 
     socket
+    |> assign(:tab_counts, tab_counts)
     |> assign(:page_number, page_info.page_number)
     |> assign(:page_info, page_info)
     |> assign(:rows, page_info.entries)
@@ -295,7 +287,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     |> assign(:products_status, :error)
     |> assign(:load_error, sync_error_message(reason))
     |> assign(:catalogue, [])
-    |> assign(:loaded_query, nil)
+    |> assign(:skipped, [])
+    |> assign(:tab_counts, %{"active" => 0, "inactive" => 0})
     |> assign(:rows, [])
     |> assign(:page_info, empty_page(socket))
   end
@@ -318,31 +311,63 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     if filter in ["with", "none"], do: filter, else: ""
   end
 
+  defp status_param(params) do
+    status = Map.get(params, "status")
+    if status in ["active", "inactive"], do: status, else: nil
+  end
+
+  defp assign_status_tab(socket), do: assign(socket, :status_tab, status_tab(socket.assigns))
+
+  defp status_tab(%{has_inactive?: false}), do: "active"
+  defp status_tab(%{status_param: status}) when is_binary(status), do: status
+  defp status_tab(%{search: search}) when search != "", do: "all"
+  defp status_tab(_assigns), do: "active"
+
   defp product_sort(params) do
     sort = Map.get(params, "sort", "name")
-    if sort in ["name", "serials", "newest"], do: sort, else: "name"
+    if sort in ["name", "serials"], do: sort, else: "name"
   end
 
   defp filtered_catalogue(assigns) do
-    entries =
+    search = assigns.search |> String.trim() |> String.downcase()
+
+    matches =
       Enum.filter(assigns.catalogue, fn entry ->
-        case assigns.serials_filter do
-          "with" -> entry.serial_count > 0
-          "none" -> entry.serial_count == 0
-          _ -> true
-        end
+        serials_match?(entry, assigns.serials_filter) and search_match?(entry.product, search)
       end)
 
-    case assigns.sort do
-      "serials" ->
-        Enum.sort_by(entries, &{-&1.serial_count, String.downcase(&1.product.name || "")})
+    by_tab = Enum.group_by(matches, &product_tab(&1.product))
+    tab_counts = %{"active" => length(by_tab["active"] || []), "inactive" => length(by_tab["inactive"] || [])}
+    sorted =
+      case assigns.status_tab do
+        "all" -> sort_entries(by_tab["active"] || [], assigns.sort) ++ sort_entries(by_tab["inactive"] || [], assigns.sort)
+        tab -> sort_entries(by_tab[tab] || [], assigns.sort)
+      end
 
-      "newest" ->
-        entries
+    {sorted, tab_counts}
+  end
 
-      _ ->
-        Enum.sort_by(entries, &String.downcase(&1.product.name || ""))
-    end
+  defp sort_entries(entries, "serials"),
+    do: Enum.sort_by(entries, &{-&1.serial_count, String.downcase(&1.product.name || "")})
+
+  defp sort_entries(entries, _sort),
+    do: Enum.sort_by(entries, &String.downcase(&1.product.name || ""))
+
+  defp other_tab("active"), do: "inactive"
+  defp other_tab(_tab), do: "active"
+
+  defp product_tab(%{status: "active"}), do: "active"
+  defp product_tab(_product), do: "inactive"
+
+  defp serials_match?(entry, "with"), do: entry.serial_count > 0
+  defp serials_match?(entry, "none"), do: entry.serial_count == 0
+  defp serials_match?(_entry, _filter), do: true
+
+  defp search_match?(_product, ""), do: true
+
+  defp search_match?(product, search) do
+    [product.gtin, product.name, product.brand_owner, product.description]
+    |> Enum.any?(&(is_binary(&1) and String.contains?(String.downcase(&1), search)))
   end
 
   defp normalize_page_size(value) do
@@ -352,34 +377,21 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     end
   end
 
-  defp view_mode(params, fallback) do
-    case Map.get(params, "view", fallback) do
-      mode when mode in ["list", "grid"] -> mode
-      _other -> "list"
-    end
-  end
-
   defp product_query(source, overrides)
 
   defp product_query(%{assigns: assigns}, overrides), do: product_query(assigns, overrides)
 
   defp product_query(assigns, overrides) do
     [
+      status: Keyword.get(overrides, :status, assigns.status_param),
       search: Keyword.get(overrides, :search, assigns.search),
       serials: Keyword.get(overrides, :serials, Map.get(assigns, :serials_filter)),
       sort: Keyword.get(overrides, :sort, Map.get(assigns, :sort)),
-      view: Keyword.get(overrides, :view, assigns.view_mode),
-      per:
-        Keyword.get(
-          overrides,
-          :size,
-          Keyword.get(overrides, :per, Map.get(assigns, :page_size, 10))
-        ),
+      per: Keyword.get(overrides, :per, Map.get(assigns, :page_size, 10)),
       page: Keyword.get(overrides, :page, assigns.page_number)
     ]
     |> Enum.reject(fn {key, value} ->
-      value in [nil, "", 1] or (key == :per and value == 10) or (key == :sort and value == "name") or
-        (key == :view and value == "list")
+      value in [nil, "", 1] or (key == :per and value == 10) or (key == :sort and value == "name")
     end)
   end
 
@@ -438,6 +450,30 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           />
         </:actions>
 
+        <:tabs :if={@has_inactive?}>
+          <.td_tab
+            id="products-active-tab"
+            label="Active"
+            count={@tab_counts["active"]}
+            active={@status_tab == "active"}
+            patch={~p"/manufacturer/products?#{product_query(assigns, status: "active", page: nil)}"}
+          />
+          <.td_tab
+            id="products-inactive-tab"
+            label="Inactive"
+            count={@tab_counts["inactive"]}
+            active={@status_tab == "inactive"}
+            patch={~p"/manufacturer/products?#{product_query(assigns, status: "inactive", page: nil)}"}
+          />
+          <p
+            :if={@status_tab == "all" and @products_status == :ready}
+            id="products-all-statuses-note"
+            class="td-note"
+          >
+            Search results include active and inactive products.
+          </p>
+        </:tabs>
+
         <:filters>
           <.td_table_search
             id="manufacturer-product-search"
@@ -467,17 +503,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
               event="set_product_filter"
               options={[
                 {"name", "Product name"},
-                {"serials", "Most serials"},
-                {"newest", "GS1 order"}
+                {"serials", "Most serials"}
               ]}
-            />
-            <.td_filter_menu
-              id="manufacturer-products"
-              field="size"
-              label="Rows"
-              value={Integer.to_string(@page_size)}
-              event="set_product_filter"
-              options={Enum.map(@page_sizes, &{Integer.to_string(&1), "#{&1} per page"})}
             />
           </div>
           <p id="manufacturer-product-result-count" class="td-note whitespace-nowrap">
@@ -501,6 +528,26 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           />
         </div>
 
+        <details
+          :if={@products_status == :ready and @skipped != []}
+          id="manufacturer-products-skipped"
+          class="td-ban is-warning mb-3"
+        >
+          <summary>
+            <.td_icon name="warning" class="size-4" />
+            <b>
+              {length(@skipped)} GS1 product{if length(@skipped) == 1, do: "", else: "s"} couldn't be loaded.
+            </b>
+            Fix the details on the GS1 Kenya portal, then sync again.
+          </summary>
+          <ul class="td-stack mt-2">
+            <li :for={item <- @skipped} id={"skipped-product-#{item.gtin}"}>
+              <span class="td-mono">{item.gtin || "No GTIN"}</span>
+              {item.name || "Unnamed"}: {Enum.join(item.reasons, "; ")}
+            </li>
+          </ul>
+        </details>
+
         <div
           :if={@products_status == :error}
           id="manufacturer-products-error"
@@ -522,12 +569,28 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           class="td-pad td-empty-wrap"
         >
           <div class="td-card td-empty-card">
-            <%= if @search != "" or @serials_filter != "" do %>
-              <p class="td-empty-title">Nothing matches</p>
+            <%= cond do %>
+              <% @status_tab != "all" and @tab_counts[other_tab(@status_tab)] > 0 -> %>
+                <p class="td-empty-title">No {@status_tab} products here</p>
 
-              <p class="td-note">Try a different search or clear the active filters.</p>
-              <.td_button id="products-clear-filters" phx-click="reset" label="Clear filters" />
-            <% else %>
+                <p class="td-note">
+                  {@tab_counts[other_tab(@status_tab)]} {other_tab(@status_tab)} {if @tab_counts[other_tab(@status_tab)] == 1,
+                    do: "product matches",
+                    else: "products match"}.
+                </p>
+                <.td_button
+                  id="products-switch-tab"
+                  label={"Show #{other_tab(@status_tab)}"}
+                  patch={
+                    ~p"/manufacturer/products?#{product_query(assigns, status: other_tab(@status_tab), page: nil)}"
+                  }
+                />
+              <% @search != "" or @serials_filter != "" -> %>
+                <p class="td-empty-title">Nothing matches</p>
+
+                <p class="td-note">Try a different search or clear the active filters.</p>
+                <.td_button id="products-clear-filters" phx-click="reset" label="Clear filters" />
+              <% true -> %>
               <p class="td-empty-title">No products yet</p>
 
               <p class="td-note">
@@ -568,11 +631,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
 
                 <th>GTIN</th>
 
-                <th class="is-num">Serials</th>
+                <th class="is-num">Serials generated</th>
 
-                <th class="is-num">Shipper SSCCs</th>
-
-                <th>Status</th>
 
                 <th><span class="sr-only">Actions</span></th>
               </tr>
@@ -580,7 +640,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
 
             <tbody hidden={@products_status != :loading} id="manufacturer-products-loading">
               <tr class="sr-only">
-                <td colspan="6">Loading products from GS1</td>
+                <td colspan="4">Loading products from GS1</td>
               </tr>
 
               <tr
@@ -595,17 +655,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
 
                 <td class="is-num"><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
 
-                <td class="is-num"><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
-
-                <td><span class="td-skeleton-block td-skeleton-cell is-narrow" /></td>
-
                 <td><span class="td-skeleton-block td-skeleton-cell is-mid" /></td>
               </tr>
             </tbody>
 
             <tbody :if={@products_status == :ready}>
               <tr
-                :for={%{product: product, serial_count: serials, sscc_count: ssccs} <- @rows}
+                :for={%{product: product, serial_count: serials} <- @rows}
                 id={"manufacturer-product-#{product.id}"}
               >
                 <td>
@@ -618,6 +674,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                   >
                     {product.name}
                   </.link>
+                  <span
+                    :if={@status_tab == "all" and product.status != "active"}
+                    id={"product-#{product.id}-inactive"}
+                  >
+                    <.td_badge tone="neutral" label="Inactive" />
+                  </span>
                   <span :if={product.description} class="td-sub td-s12">{product.description}</span>
                 </td>
 
@@ -629,9 +691,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                           {product.brand_owner}
                         </:row>
 
-                        <:row label="Serials">{serials}</:row>
-
-                        <:row label="Shipper SSCCs">{ssccs}</:row>
+                        <:row label="Serials generated">{serials}</:row>
 
                         <:row label="Added">
                           {ThamaniDawaWeb.TimeFormat.date(product.inserted_at)}
@@ -644,6 +704,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                             label="View serials"
                           />
                           <.td_button
+                            :if={product.status == "active"}
                             patch={~p"/manufacturer/products/#{product.gtin}/serials/new"}
                             label="Generate serials"
                           />
@@ -659,24 +720,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                     id={"product-#{product.id}-serial-count"}
                     navigate={~p"/manufacturer/products/#{product.gtin}/serials"}
                     class="td-link"
-                    aria-label={"View #{serials} serials for #{product.name}"}
+                    aria-label={"View #{serials} serials generated for #{product.name}"}
                   >
                     {serials}
                   </.link>
                   <span :if={serials == 0} id={"product-#{product.id}-serial-count"}>0</span>
                 </td>
-
-                <td class="is-num">
-                  <.link
-                    id={"product-#{product.id}-ssccs"}
-                    navigate={~p"/manufacturer/products/#{product.gtin}/ssccs"}
-                    class="td-link"
-                  >
-                    <span id={"product-#{product.id}-sscc-count"}>{ssccs}</span>
-                  </.link>
-                </td>
-
-                <td><.td_badge tone="success" label="Active" /></td>
 
                 <td class="td-row-actions">
                   <.td_button
@@ -688,6 +737,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                     tip_align="end"
                   />
                   <.td_button
+                    :if={product.status == "active"}
                     id={"product-#{product.id}-add-serial"}
                     label="Generate serials"
                     patch={~p"/manufacturer/products/#{product.gtin}/serials/new"}
