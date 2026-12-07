@@ -1789,6 +1789,7 @@ label {
   cursor: pointer;
 }
 .td-option.is-selected { background: var(--color-td-selected); }
+.td-match { background: var(--color-td-accent-tint); color: var(--color-td-accent); border-radius: 3px; padding: 0 1px; font-weight: 500; }
 .td-option.is-locked { cursor: default; border-style: dashed; }
 .td-option.is-locked .td-option-title { color: var(--color-td-ink-2); }
 .td-option-title { font-size: 14px; font-weight: 500; }

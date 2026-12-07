@@ -75,6 +75,30 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     refute has_element?(view, "#prepare-shipper-labels.hidden")
   end
 
+  test "clicking a serial row opens its label preview", %{
+    conn: conn,
+    batch: batch,
+    product: product
+  } do
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
+
+    refute has_element?(view, "#serial-preview-modal")
+
+    view |> element("#select-serial-PREP001") |> render_click()
+    refute has_element?(view, "#serial-preview-modal")
+    assert has_element?(view, "#select-serial-PREP001[checked]")
+
+    view |> element("#serial-row-PREP001") |> render_click()
+
+    assert has_element?(view, "#serial-preview-modal", "Serial PREP001")
+    assert has_element?(view, "#serial-preview-label", product.name)
+    assert has_element?(view, "#serial-preview-label", batch.batch_no)
+    assert has_element?(view, "#serial-preview-label", "SN PREP001")
+
+    view |> element("#close-serial-preview") |> render_click()
+    refute has_element?(view, "#serial-preview-modal")
+  end
+
   test "created shippers include a compact SSCC DataMatrix preview", %{
     conn: conn,
     batch: batch,

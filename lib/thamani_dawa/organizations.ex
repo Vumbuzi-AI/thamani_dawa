@@ -465,6 +465,14 @@ defmodule ThamaniDawa.Organizations do
     end
   end
 
+  @doc "Whether this organization's EPCIS events are sent as soon as they are recorded."
+  def epcis_submission_automatic?(organization_id) when is_integer(organization_id) do
+    Repo.exists?(
+      from o in Organization,
+        where: o.id == ^organization_id and o.epcis_submission_mode == :automatic
+    )
+  end
+
   @doc "Whether this organization reports manufacturer EPCIS events as each step happens."
   def manufacturer_epcis_automatic?(organization_id) when is_integer(organization_id) do
     Repo.exists?(

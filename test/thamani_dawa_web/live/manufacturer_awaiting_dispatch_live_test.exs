@@ -152,4 +152,46 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
 
     assert Manufacturing.list_awaiting_dispatch(ctx.organization.id).batches == []
   end
+
+  test "a unit packed without a destination asks for one before dispatch", ctx do
+    shipper =
+      ctx
+      |> loose_shipper()
+      |> Ecto.Changeset.change(
+        to_gln: nil,
+        to_company_name: nil,
+        to_address: nil,
+        to_city: nil,
+        order_number: nil
+      )
+      |> Repo.update!()
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments")
+    view |> element("#awaiting-shipper-#{shipper.id}") |> render_click()
+
+    assert has_element?(view, "#dispatch-destination-picker")
+    assert has_element?(view, "#dispatch-confirm[disabled]")
+
+    view |> element("#dispatch-address-toggle") |> render_click()
+    assert has_element?(view, "#dispatch-address-fields")
+
+    view
+    |> form("#dispatch-form",
+      dispatch: %{
+        destination_company: "Nyeri Pharmacy",
+        destination_address: "Kimathi Way",
+        destination_city: "Nyeri",
+        order_number: "PO-NYERI-1"
+      }
+    )
+    |> render_submit()
+
+    refute has_element?(view, "#awaiting-shipper-#{shipper.id}")
+
+    shipment =
+      Repo.get!(ThamaniDawa.Manufacturing.Shipment, Repo.get!(ShipperSscc, shipper.id).manufacturer_shipment_id)
+
+    assert shipment.destination_city == "Nyeri"
+    assert shipment.destination_company == "Nyeri Pharmacy"
+  end
 end

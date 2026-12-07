@@ -1758,7 +1758,9 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           id="batch-pallets-build"
           variant="primary"
           label="Build pallet"
-          navigate={~p"/manufacturer/aggregations/pallets/new"}
+          navigate={
+            ~p"/manufacturer/aggregations/pallets/new?#{%{q: @batch.batch_no, return_to: ~p"/manufacturer/batches/#{@batch.id}?tab=pallets"}}"
+          }
         />
       </div>
 

@@ -214,23 +214,31 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     refute has_element?(remounted, "#pallet-row-#{other.id}")
   end
 
-  test "the only search is destination search and shipper SSCCs are selected from the list", %{
+  test "destination search also finds stock and shipper SSCCs are selected from the list", %{
     conn: conn,
     organization: organization
   } do
-    first = shipper!(organization.id, "SHIP-SCAN")
+    first = shipper!(organization.id, "SHIP-SCAN", batch: "LOT-FINDME")
     other = shipper!(organization.id, "SHIP-SCAN-OTHER", to_gln: Gln.generate!())
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
 
     assert has_element?(view, "#pallet-destination-search-form")
     refute has_element?(view, "#pallet-scan-form")
+    assert has_element?(view, "#pallet-destination-#{first.to_gln}-batches", "LOT-FINDME")
 
     view
-    |> form("#pallet-destination-search-form", %{"q" => first.code})
+    |> form("#pallet-destination-search-form", %{"q" => "findme"})
     |> render_change()
 
-    refute has_element?(view, "#pallet-destination-#{first.to_gln}")
+    assert has_element?(view, "#pallet-destination-#{first.to_gln}-batches mark.td-match", "FINDME")
+
+    assert has_element?(view, "#pallet-destination-#{first.to_gln}")
+    refute has_element?(view, "#pallet-destination-#{other.to_gln}")
+
+    choose(view, first.to_gln)
+    assert has_element?(view, "#pallet-row-#{first.id}")
+    view |> element("#pallet-change-destination") |> render_click()
 
     view
     |> form("#pallet-destination-search-form", %{"q" => first.to_gln})
@@ -475,6 +483,66 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     refute has_element?(view, "#pallet-destination-pagination")
   end
 
+  test "a batch search finds the destination and opens on that stock", %{
+    conn: conn,
+    organization: organization
+  } do
+    yes = shipper!(organization.id, "SHIP-YES", batch: "yes")
+    crowded = shipper!(organization.id, "SHIP-CROWD", batch: "b7891738")
+    elsewhere = shipper!(organization.id, "SHIP-ELSE", batch: "otherlot", to_gln: Gln.generate!())
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    view
+    |> form("#pallet-destination-search-form", %{"q" => "yes"})
+    |> render_change()
+
+    assert has_element?(view, "#pallet-destination-#{yes.to_gln}")
+    assert has_element?(view, "#pallet-destination-#{yes.to_gln}-batches", "yes")
+    assert has_element?(view, "#pallet-destination-match-#{yes.to_gln}", "1 of 2 shippers")
+    refute has_element?(view, "#pallet-destination-#{elsewhere.to_gln}")
+
+    choose(view, yes.to_gln)
+
+    assert has_element?(view, ~s(#pallet-ready-search[value="yes"]))
+    assert has_element?(view, "#pallet-row-#{yes.id}")
+    refute has_element?(view, "#pallet-row-#{crowded.id}")
+
+    view
+    |> form("#pallet-ready-search-form", %{"q" => ""})
+    |> render_change()
+
+    assert has_element?(view, "#pallet-row-#{yes.id}")
+    assert has_element?(view, "#pallet-row-#{crowded.id}")
+  end
+
+  test "batch groups are listed newest first", %{conn: conn, organization: organization} do
+    older = shipper!(organization.id, "SHIP-OLD", batch: "AAA")
+    newer = shipper!(organization.id, "SHIP-NEW", batch: "ZZZ")
+
+    older
+    |> Ecto.Changeset.change(gtin: newer.gtin, inserted_at: ~U[2020-01-01 00:00:00Z])
+    |> Repo.update!()
+
+    newer
+    |> Ecto.Changeset.change(inserted_at: ~U[2024-06-01 00:00:00Z])
+    |> Repo.update!()
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+    choose(view, older.to_gln)
+
+    html = render(view)
+    newer_at = html_index(html, "pallet-group-#{dom_id(newer.gtin <> "ZZZ")}")
+    older_at = html_index(html, "pallet-group-#{dom_id(newer.gtin <> "AAA")}")
+
+    assert newer_at < older_at
+  end
+
+  defp html_index(html, id) do
+    {index, _length} = :binary.match(html, id)
+    index
+  end
+
   defp latest_draft_path do
     box =
       ThamaniDawa.Repo.one!(
@@ -485,5 +553,36 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
       )
 
     ~p"/manufacturer/aggregations/pallets/drafts/#{box.id}"
+  end
+
+  test "the pallets tab lists only pallets made in this build, not older ones on the route", %{
+    conn: conn,
+    organization: organization
+  } do
+    shipper = shipper!(organization.id, "SHIP-NEW", batch: "LOT-NEW")
+
+    {:ok, old} =
+      manufacturer_pallet_fixture(organization.id, %{
+        "code" => "006141410000000024",
+        "status" => "completed",
+        "from_gln" => Process.get(:origin_gln),
+        "to_gln" => shipper.to_gln
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new?tab=pallets")
+    choose(view, shipper.to_gln)
+
+    view |> element("#pallet-tab-pallets, [phx-value-tab=pallets]") |> render_click()
+    refute has_element?(view, "#pallet-created-#{old.id}")
+  end
+
+  test "building from a batch opens filtered to that batch", %{conn: conn, organization: organization} do
+    wanted = shipper!(organization.id, "SHIP-WANT", batch: "LOT-WANTED")
+    other = shipper!(organization.id, "SHIP-OTHER", batch: "LOT-ELSE", to_gln: Gln.generate!())
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new?q=LOT-WANTED")
+
+    assert has_element?(view, "#pallet-destination-#{wanted.to_gln}")
+    refute has_element?(view, "#pallet-destination-#{other.to_gln}")
   end
 end

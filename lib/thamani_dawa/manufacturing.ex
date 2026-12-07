@@ -6049,8 +6049,11 @@ defmodule ThamaniDawa.Manufacturing do
            :ok <- verify_full_pallets(organization_id, units) do
         attrs =
           attrs
-          |> Map.take(["destination_gln", "order_number"])
+          |> Map.take(~w(destination_gln destination_company destination_address destination_city
+                         destination_country destination_contact_name destination_contact_phone
+                         order_number))
           |> Map.merge(unit_destination_attrs(records))
+          |> put_recorded_order_number(records)
           |> Map.put("origin_gln", Enum.find_value(records, & &1.from_gln))
 
         insert_and_dispatch(organization_id, user, attrs, units)
@@ -6134,6 +6137,17 @@ defmodule ThamaniDawa.Manufacturing do
 
       true ->
         %{}
+    end
+  end
+
+  @doc "The order number recorded on a pallet or shipper at generation, if any."
+  def unit_order_number(records) when is_list(records),
+    do: Enum.find_value(records, &(present?(&1.order_number) && &1.order_number))
+
+  defp put_recorded_order_number(attrs, records) do
+    case unit_order_number(records) do
+      nil -> attrs
+      order_number -> Map.put(attrs, "order_number", order_number)
     end
   end
 

@@ -96,6 +96,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      assign(socket, :selected_serials, cap_selected(selected, socket.assigns.packs_per_shipper))}
   end
 
+  def handle_event("preview_serial", %{"serial" => serial}, socket) do
+    row = Enum.find(socket.assigns.paged_serial_rows, &(&1.serial == serial))
+    {:noreply, assign(socket, :preview_serial, row)}
+  end
+
+  def handle_event("close_preview_serial", _params, socket) do
+    {:noreply, assign(socket, :preview_serial, nil)}
+  end
+
   def handle_event("show_section", %{"section" => section}, socket)
       when section in ["serials", "shippers"],
       do: {:noreply, assign(socket, :section, section)}
@@ -313,6 +322,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:print_serials_shipper, nil)
     |> assign(:print_serials, [])
     |> assign(:selected_serials, MapSet.new())
+    |> assign(:preview_serial, nil)
     |> assign(:section, nil)
     |> assign(:serial_page, 1)
     |> assign(:creating_shipper, nil)
@@ -1265,6 +1275,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 <tr
                   :for={{serial, index} <- Enum.with_index(@paged_serial_rows, @serial_offset + 1)}
                   id={"serial-row-#{dom_key(serial.serial)}"}
+                  class="td-row-clickable"
+                  title="Preview label"
+                  phx-click="preview_serial"
+                  phx-value-serial={serial.serial}
                 >
                   <td>
                     <input
@@ -1297,7 +1311,17 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                       ></canvas>
                     </div>
                   </td>
-                  <td class="td-mono">{serial.serial}</td>
+                  <td class="td-mono">
+                    <button
+                      id={"preview-serial-#{dom_key(serial.serial)}"}
+                      type="button"
+                      class="td-table-link td-mono"
+                      phx-click="preview_serial"
+                      phx-value-serial={serial.serial}
+                    >
+                      {serial.serial}
+                    </button>
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -1600,6 +1624,29 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               variant="primary"
               label="Save and start packing"
             />
+          </:footer>
+        </.td_modal>
+
+        <.td_modal
+          :if={@preview_serial}
+          id="serial-preview-modal"
+          show
+          title="Serial label"
+          subtitle={"Serial #{@preview_serial.serial} · 50 × 25 mm"}
+          on_cancel={JS.push("close_preview_serial")}
+        >
+          <:body>
+            <div id="serial-preview" class="td-serial-preview">
+              <ThamaniDawaWeb.SerialLabelComponents.serial_label
+                id="serial-preview-label"
+                product={@product}
+                batch={@batch}
+                serial={@preview_serial}
+              />
+            </div>
+          </:body>
+          <:footer>
+            <.td_button id="close-serial-preview" label="Close" phx-click="close_preview_serial" />
           </:footer>
         </.td_modal>
 

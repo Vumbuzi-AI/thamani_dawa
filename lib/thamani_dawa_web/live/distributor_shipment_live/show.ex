@@ -14,6 +14,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Customers.Customer
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Organizations
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
   alias ThamaniDawa.Distributor.Reports
   alias ThamaniDawa.Distributor.Shipper
@@ -141,6 +142,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
     socket
     |> assign(:shipment, shipment)
+    |> assign(:epcis_automatic?, Organizations.epcis_submission_automatic?(organization_id))
     |> assign(:order?, order?)
     |> assign(
       :nav_path,
@@ -771,6 +773,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp count_phrase(1, word), do: "1 #{word}"
   defp count_phrase(count, word), do: "#{count} #{word}s"
 
+  defp shipping_event_status(true), do: "sent to"
+  defp shipping_event_status(false), do: "queued for"
+
   defp label_gs1_date(nil), do: "—"
   defp label_gs1_date(%Date{} = date), do: Calendar.strftime(date, "%y%m%d")
 
@@ -1201,8 +1206,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <div :if={@shipment.status == "approved"} id="approved-banner" class="td-ban is-success">
             <.td_icon name="check-circle" />
             <span>
-              {count_phrase(@new_sscc_count, "new SSCC")} issued and the shipping event is queued for
-              TNT. Print the labels, then the delivery note for the driver.
+              {count_phrase(@new_sscc_count, "new SSCC")} issued and the shipping event is {shipping_event_status(
+                @epcis_automatic?
+              )} TNT. Print the labels, then the delivery note for the driver.
             </span>
           </div>
 
@@ -2080,7 +2086,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
         <p :if={not @serial_shortage?} class="td-note">
           SSCCs can't be withdrawn once issued. The stock is taken out of {@shipment.origin_company ||
-            "the ship-from site"} and a shipping event is queued for TNT.
+            "the ship-from site"} and a shipping event is {shipping_event_status(@epcis_automatic?)} TNT.
         </p>
 
         <:footer>

@@ -3,8 +3,21 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
 
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Shipment
+  alias ThamaniDawa.Organizations
   alias ThamaniDawaWeb.DateRangeFilter
+  alias ThamaniDawaWeb.DestinationAddress
+  alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
+
+  @address_fields %{
+    company: :destination_company,
+    address: :destination_address,
+    city: :destination_city,
+    country: :destination_country,
+    contact_name: :destination_contact_name,
+    contact_phone: :destination_contact_phone
+  }
 
   @tabs ~w(awaiting pending dispatched)
   @kinds ~w(all shipper pallet batch)
@@ -18,6 +31,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
      |> assign(:page_title, "Shipments")
      |> assign(:dispatching, nil)
      |> assign(:dispatch_form, nil)
+     |> assign(:dispatch_party, nil)
+     |> assign(:dispatch_address?, false)
+     |> assign(:address_field_map, @address_fields)
      |> assign(:awaiting_counts, %{all: 0, shipper: 0, pallet: 0, batch: 0, units: 0})
      |> stream(:shipments, [])
      |> stream(:awaiting, [])}
@@ -44,6 +60,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   def handle_info({:manufacturer_shipment, _event, _id}, socket),
     do: {:noreply, load_tab(socket)}
 
+  def handle_info({:gln_selected, "dispatch-destination-gln", party}, socket),
+    do: {:noreply, assign(socket, :dispatch_party, party)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   def handle_event("dispatch", %{"id" => id}, socket) do
@@ -61,15 +80,26 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
          socket |> load_tab() |> put_flash(:error, "This item is no longer waiting for dispatch.")}
 
       row ->
-        form =
-          to_form(
-            %{"order_number" => ""},
-            as: :dispatch
-          )
+        form = to_form(blank_dispatch_params(), as: :dispatch)
 
-        {:noreply, socket |> assign(:dispatching, row) |> assign(:dispatch_form, form)}
+        {:noreply,
+         socket
+         |> assign(:dispatching, row)
+         |> assign(:dispatch_form, form)
+         |> assign(:dispatch_party, nil)
+         |> assign(:dispatch_address?, false)}
     end
   end
+
+  def handle_event("toggle_address_destination", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:dispatch_address?, not socket.assigns.dispatch_address?)
+     |> assign(:dispatch_party, nil)}
+  end
+
+  def handle_event("validate_dispatch", %{"dispatch" => params}, socket),
+    do: {:noreply, assign(socket, :dispatch_form, to_form(params, as: :dispatch))}
 
   def handle_event("close_dispatch", _params, socket),
     do: {:noreply, socket |> assign(:dispatching, nil) |> assign(:dispatch_form, nil)}
@@ -80,7 +110,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       else: LiveAuthorization.deny(socket)
   end
 
-  def handle_event("set_kind", %{"value" => kind}, socket),
+  def handle_event("set_kind", %{"category" => kind}, socket),
     do: {:noreply, push_patch(socket, to: filter_path(socket, %{"kind" => kind}))}
 
   def handle_event("refresh", _params, socket) do
@@ -118,6 +148,14 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   defp tab_param(%{"shipped" => "7d"}), do: "dispatched"
   defp tab_param(_params), do: "awaiting"
 
+  defp blank_dispatch_params do
+    @address_fields
+    |> Map.values()
+    |> Map.new(&{Atom.to_string(&1), ""})
+    |> Map.put("destination_country", "KE")
+    |> Map.put("order_number", "")
+  end
+
   defp do_dispatch_unit(socket, params) do
     scope = socket.assigns.current_scope
     row = socket.assigns.dispatching
@@ -131,7 +169,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
          |> load_tab()
          |> put_flash(
            :info,
-           "#{row.label} dispatched on #{shipment.reference}. TNT shipping event queued."
+           "#{row.label} dispatched to #{Shipment.destination_label(shipment)}. #{tnt_notice(scope.organization_id, shipment)}"
          )}
 
       {:error, %Ecto.Changeset{} = changeset} ->
@@ -150,6 +188,20 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     end
   end
 
+  defp contents_label(%{kind: :shipper}), do: "1 shipper"
+
+  defp contents_label(row) do
+    [
+      row.pallet_count > 0 && count_noun(row.pallet_count, "pallet"),
+      row.shipper_count > 0 && count_noun(row.shipper_count, "shipper")
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(" · ")
+  end
+
+  defp count_noun(1, noun), do: "1 #{noun}"
+  defp count_noun(n, noun), do: "#{n} #{noun}s"
+
   defp destination_name(destination), do: destination["destination_company"]
 
   defp destination_address(destination) do
@@ -157,6 +209,19 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     |> Enum.map(&destination[&1])
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join(", ")
+  end
+
+  defp tnt_notice(organization_id, shipment) do
+    cond do
+      Shipment.address_destination?(shipment) ->
+        "No destination GLN, so TNT is not sent a shipping event."
+
+      Organizations.epcis_submission_automatic?(organization_id) ->
+        "TNT shipping event sent."
+
+      true ->
+        "TNT shipping event queued."
+    end
   end
 
   defp dispatch_error(:already_shipped), do: "This item has already been dispatched."
@@ -268,7 +333,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       units: Enum.sum_by(shippers, &shipper_units/1),
       at: pallet.completed_at || pallet.updated_at,
       created_at: pallet.inserted_at,
-      destination: Manufacturing.unit_destination(pallet)
+      destination: Manufacturing.unit_destination(pallet),
+      order_number: Manufacturing.unit_order_number([pallet])
     }
   end
 
@@ -287,7 +353,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       units: shipper_units(shipper),
       at: shipper.packed_at || shipper.completed_at || shipper.updated_at,
       created_at: shipper.inserted_at,
-      destination: Manufacturing.unit_destination(shipper)
+      destination: Manufacturing.unit_destination(shipper),
+      order_number: Manufacturing.unit_order_number([shipper])
     }
   end
 
@@ -313,7 +380,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
         Enum.find_value(pallets ++ shippers, %{}, fn unit ->
           destination = Manufacturing.unit_destination(unit)
           if destination == %{}, do: nil, else: destination
-        end)
+        end),
+      order_number: Manufacturing.unit_order_number(pallets ++ shippers)
     }
   end
 
@@ -349,7 +417,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
        |> load_tab()
        |> put_flash(
          :info,
-         "Shipment #{shipment.reference} dispatched. TNT shipping event queued."
+         "Dispatched to #{Shipment.destination_label(shipment)}. #{tnt_notice(scope.organization_id, shipment)}"
        )}
     else
       {:error, {:invalid_state, "approved"}} ->
@@ -587,7 +655,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               label={label}
               active={@filters["kind"] == kind or (kind == "" and @filters["kind"] == "all")}
               phx-click="set_kind"
-              phx-value-value={kind}
+              phx-value-category={kind}
             />
           </.td_segmented>
           <.td_date_filter
@@ -601,16 +669,24 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
         </:filters>
 
         <.td_glance_strip :if={@filters["tab"] == "awaiting"} id="awaiting-glance">
-          <.td_glance_cell caption="Ready to dispatch" value={to_string(@awaiting_counts.all)}>
+          <.td_glance_cell
+            tone="info"
+            caption="Ready to dispatch"
+            value={to_string(@awaiting_counts.all)}
+          >
             <:icon><.td_icon name="truck" /></:icon>
           </.td_glance_cell>
-          <.td_glance_cell caption="Pallets" value={to_string(@awaiting_counts.pallet)}>
+          <.td_glance_cell tone="neutral" caption="Pallets" value={to_string(@awaiting_counts.pallet)}>
             <:icon><.td_icon name="stack" /></:icon>
           </.td_glance_cell>
-          <.td_glance_cell caption="Loose shippers" value={to_string(@awaiting_counts.shipper)}>
+          <.td_glance_cell
+            tone="success"
+            caption="Loose shippers"
+            value={to_string(@awaiting_counts.shipper)}
+          >
             <:icon><.td_icon name="package" /></:icon>
           </.td_glance_cell>
-          <.td_glance_cell caption="Units" value={to_string(@awaiting_counts.units)}>
+          <.td_glance_cell tone="neutral" caption="Units" value={to_string(@awaiting_counts.units)}>
             <:icon><.td_icon name="pill" /></:icon>
           </.td_glance_cell>
         </.td_glance_strip>
@@ -624,7 +700,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
         >
           <:col :let={{_id, row}} label={if(@filters["kind"] == "batch", do: "Batch", else: "SSCC")}>
             <div class="flex items-center gap-2">
-              <.td_badge label={kind_label(row.kind)} />
+              <.td_badge tone={kind_tone(row.kind)} label={kind_label(row.kind)} />
               <span class="td-mono">{row.code}</span>
             </div>
             <button
@@ -646,8 +722,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               {if(row.kind == :batch, do: "GTIN #{row.lot}", else: "Lot #{row.lot}")}
             </div>
           </:col>
-          <:col :let={{_id, row}} label="Pallets / shippers">
-            {row.pallet_count} / {row.shipper_count}
+          <:col :let={{_id, row}} label="Contents">
+            {contents_label(row)}
           </:col>
           <:col :let={{_id, row}} label="Units">{row.units}</:col>
           <:col
@@ -784,6 +860,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
           <.form
             for={@dispatch_form}
             id="dispatch-form"
+            phx-change="validate_dispatch"
             phx-submit="confirm_dispatch"
             class="td-modal-form"
           >
@@ -819,48 +896,80 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
                 </dd>
               </div>
             </dl>
-            <div id="dispatch-destination" class="td-stack">
-              <span class="thamani-label">Destination</span>
-              <%= if @dispatching.destination == %{} do %>
-                <p id="dispatch-destination-missing" class="td-field-error">
-                  No destination was recorded when this was packed.
-                </p>
-              <% else %>
-                <div class="flex flex-wrap items-center gap-2">
-                  <.td_badge
-                    :if={destination_name(@dispatching.destination)}
-                    tone="info"
-                    label={destination_name(@dispatching.destination)}
-                  />
-                  <span
-                    :if={@dispatching.destination["destination_gln"] not in [nil, ""]}
-                    id="dispatch-destination-gln"
-                    class="td-badge is-neutral td-mono"
-                  >
-                    GLN {@dispatching.destination["destination_gln"]}
-                  </span>
-                  <span
-                    :if={@dispatching.destination["destination_gln"] in [nil, ""]}
-                    id="dispatch-destination-address"
-                    class="td-badge is-neutral"
-                  >
-                    {destination_address(@dispatching.destination)}
-                  </span>
-                </div>
-              <% end %>
+            <div
+              :if={@dispatching.destination == %{}}
+              id="dispatch-destination-picker"
+              class="flex flex-col gap-2"
+            >
+              <p id="dispatch-destination-missing" class="td-note">
+                No destination was recorded when this was packed. Choose where it is going.
+              </p>
+              <div :if={not @dispatch_address?}>
+                <.live_component
+                  module={GlnField}
+                  id="dispatch-destination-gln"
+                  name="dispatch[destination_gln]"
+                  label="Destination"
+                  organization_id={@current_scope.organization_id}
+                  api_token={Organizations.gs1_api_key(@current_scope.organization_id)}
+                  selected={@dispatch_party}
+                  required
+                />
+              </div>
+              <DestinationAddress.address_fields
+                :if={@dispatch_address?}
+                id="dispatch-address-fields"
+                form={@dispatch_form}
+                fields={@address_field_map}
+              />
+              <DestinationAddress.address_toggle
+                id="dispatch-address-toggle"
+                address_mode={@dispatch_address?}
+              />
+              <span
+                :for={{message, _opts} <- Keyword.get_values(@dispatch_form.errors, :destination_gln)}
+                id="dispatch-destination-error"
+                class="td-field-error"
+              >
+                {message}
+              </span>
             </div>
-            <div :if={@dispatching.destination["order_number"]} id="dispatch-order-number">
+            <div :if={@dispatching.destination != %{}} id="dispatch-destination" class="td-stack">
+              <span class="thamani-label">Destination</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <.td_badge
+                  :if={destination_name(@dispatching.destination)}
+                  tone="info"
+                  label={destination_name(@dispatching.destination)}
+                />
+                <span
+                  :if={@dispatching.destination["destination_gln"] not in [nil, ""]}
+                  id="dispatch-destination-gln"
+                  class="td-badge is-neutral td-mono"
+                >
+                  GLN {@dispatching.destination["destination_gln"]}
+                </span>
+                <span
+                  :if={@dispatching.destination["destination_gln"] in [nil, ""]}
+                  id="dispatch-destination-address"
+                  class="td-badge is-neutral"
+                >
+                  {destination_address(@dispatching.destination)}
+                </span>
+              </div>
+            </div>
+            <div :if={@dispatching.order_number} id="dispatch-order-number">
               <span class="thamani-label">Order number</span>
-              <div><.td_badge label={@dispatching.destination["order_number"]} /></div>
+              <div><.td_badge label={@dispatching.order_number} /></div>
             </div>
             <.td_input
-              :if={!@dispatching.destination["order_number"]}
+              :if={!@dispatching.order_number}
               field={@dispatch_form[:order_number]}
               label="Order number"
-              optional
+              hint="Required when the destination is outside your organization."
             />
             <div class="td-hint">
-              {@dispatching.units} units · {@dispatching.pallet_count} pallets · {@dispatching.shipper_count} loose shippers.
+              {@dispatching.units} units · {contents_label(@dispatching)}.
               Dispatching creates the shipment, marks {dispatch_scope(@dispatching)} shipped and sends the shipping event to TNT.
             </div>
           </.form>
@@ -879,7 +988,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
             type="submit"
             form="dispatch-form"
             phx-disable-with="Dispatching…"
-            disabled={@dispatching.destination == %{}}
+            disabled={
+              @dispatching.destination == %{} and not @dispatch_address? and is_nil(@dispatch_party)
+            }
           />
         </:footer>
       </.td_modal>
@@ -904,6 +1015,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     </div>
     """
   end
+
+  defp kind_tone(:pallet), do: "neutral"
+  defp kind_tone(:shipper), do: "success"
+  defp kind_tone(:batch), do: "info"
 
   defp kind_label(:pallet), do: "Pallet"
   defp kind_label(:shipper), do: "Shipper"

@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Destination
+  alias ThamaniDawa.Manufacturing.Shipment
   alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
@@ -204,7 +205,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
          socket
          |> assign_shipment(shipment)
          |> assign(:confirming?, false)
-         |> put_flash(:info, "Shipment dispatched.")}
+         |> put_flash(:info, "Dispatched to #{Shipment.destination_label(shipment)}.")}
 
       {:error, {:invalid_state, "approved"}} ->
         {:noreply, put_flash(socket, :info, "This shipment has already been dispatched.")}

@@ -60,6 +60,16 @@ defmodule ThamaniDawa.Manufacturing.Shipment do
     |> validate_inclusion(:transfer_kind, ~w(own_site linked_org external), allow_nil: true)
   end
 
+  @doc "The place a shipment was sent, for confirmations."
+  def destination_label(shipment) do
+    cond do
+      not blank?(shipment.destination_company) -> shipment.destination_company
+      not blank?(shipment.destination_gln) -> "GLN #{shipment.destination_gln}"
+      not blank?(shipment.destination_address) -> shipment.destination_address
+      true -> "the destination"
+    end
+  end
+
   @doc "True when the shipment goes to an address rather than a GLN."
   def address_destination?(shipment) do
     blank?(shipment.destination_gln) and not blank?(shipment.destination_address) and

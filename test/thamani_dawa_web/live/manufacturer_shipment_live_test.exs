@@ -157,6 +157,51 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     assert html =~ "Shipments refreshed."
   end
 
+  test "dispatch tells automatic mode the TNT event was sent", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+
+    shipper =
+      pallet_ready_shipper_fixture(organization.id, from_gln: origin.gln, to_gln: destination.gln)
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments")
+
+    view |> element("#dispatch-shipper-#{shipper.id}") |> render_click()
+    html = view |> form("#dispatch-form") |> render_submit()
+
+    assert html =~ "dispatched to #{destination.name}"
+    refute html =~ "dispatched on"
+    assert html =~ "TNT shipping event sent."
+    refute html =~ "TNT shipping event queued."
+  end
+
+  test "dispatch tells manual mode the TNT event was queued", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer])
+    {:ok, _} = Organizations.update_epcis_submission_mode(organization, "manual")
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+    user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+
+    shipper =
+      pallet_ready_shipper_fixture(organization.id, from_gln: origin.gln, to_gln: destination.gln)
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments")
+
+    view |> element("#dispatch-shipper-#{shipper.id}") |> render_click()
+    html = view |> form("#dispatch-form") |> render_submit()
+
+    assert html =~ "dispatched to #{destination.name}"
+    refute html =~ "dispatched on"
+    assert html =~ "TNT shipping event queued."
+    refute html =~ "TNT shipping event sent."
+  end
+
   test "a pallet is dispatched directly from the builder and emits the shipping event", %{
     conn: conn
   } do

@@ -104,7 +104,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     do: {:noreply, socket}
 
   def handle_params(params, _url, %{assigns: %{started_draft?: true}} = socket) do
-    query = Map.take(params, ["sscc", "return_to", "tab", "pallet"])
+    query = Map.take(params, ["sscc", "return_to", "tab", "pallet", "made", "q"])
     path = ~p"/manufacturer/aggregations/pallets/drafts/#{socket.assigns.pallet.id}?#{query}"
 
     {:noreply,
@@ -122,10 +122,34 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       |> assign(:back_label, back_label(back, params))
       |> assign_tab(params["tab"])
       |> assign_open_pallet(params["pallet"])
+      |> assign_made(params["made"])
+      |> assign_search(params["q"])
       |> maybe_seed(params["sscc"])
 
     {:noreply, socket}
   end
+
+  defp assign_made(socket, made) do
+    ids =
+      made
+      |> to_string()
+      |> String.split(",", trim: true)
+      |> Enum.flat_map(fn id ->
+        case Integer.parse(id) do
+          {int, ""} -> [int]
+          _other -> []
+        end
+      end)
+
+    socket
+    |> assign(:made_ids, ids)
+    |> assign(:route_pallets, route_pallets(socket, socket.assigns[:destination], ids))
+  end
+
+  defp assign_search(socket, q) when is_binary(q) and q != "",
+    do: socket |> assign(:query, q) |> assign(:page, 1) |> assign(:dest_page, 1)
+
+  defp assign_search(socket, _q), do: socket
 
   defp assign_tab(socket, tab) when tab in ["ready", "pallets"], do: assign(socket, :tab, tab)
   defp assign_tab(socket, _tab), do: socket
@@ -153,7 +177,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
       is_nil(socket.assigns.destination) ->
         case filter_cards(destination_cards(socket.assigns.pick_list), code) do
-          [card] -> choose_destination(assign(socket, :query, ""), card.gln)
+          [card] -> choose_destination(assign(socket, :query, code), card.gln)
           _ -> {:noreply, assign(socket, :query, code)}
         end
 
@@ -295,7 +319,16 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                gln,
                owner(socket)
              ) do
-        {~p"/manufacturer/aggregations/pallets/drafts/#{draft.id}?#{%{tab: "pallets", pallet: pallet.id}}",
+        query =
+          %{
+            tab: "pallets",
+            pallet: pallet.id,
+            made: Enum.join(Enum.uniq((socket.assigns[:made_ids] || []) ++ [pallet.id]), ",")
+          }
+          |> then(&if(socket.assigns.query in [nil, ""], do: &1, else: Map.put(&1, :q, socket.assigns.query)))
+          |> then(&if(socket.assigns.back_path == ~p"/manufacturer/aggregations", do: &1, else: Map.put(&1, :return_to, socket.assigns.back_path)))
+
+        {~p"/manufacturer/aggregations/pallets/drafts/#{draft.id}?#{query}",
          if(PalletPacking.ready_shippers?(organization_id, owner(socket), gln),
            do: "Pallet SSCC #{saved.sscc} created.",
            else:
@@ -325,7 +358,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
            owner(socket)
          ) do
       :ok ->
-        {:noreply, socket |> reset_list() |> assign(:feedback, nil) |> reload_draft()}
+        socket =
+          if narrow_stock?(socket.assigns.pick_list, gln, socket.assigns.query),
+            do: assign(socket, :page, 1),
+            else: reset_list(socket)
+
+        {:noreply, socket |> assign(:feedback, nil) |> reload_draft()}
 
       {:error, reason} ->
         {:noreply, edit_failed(socket, reason)}
@@ -405,8 +443,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     scanned = Enum.map(shippers, fn {_scan, shipper} -> row(shipper, products, true) end)
     pick_list = Enum.map(eligible, &row(&1, products, false))
 
-    ready =
-      Enum.sort_by(scanned ++ pick_list, &{String.downcase(&1.product), &1.batch || "", &1.code})
+    ready = Enum.sort_by(scanned ++ pick_list, &row_order/1)
 
     destination = destination(pallet, shippers, scanned, pick_list)
 
@@ -416,7 +453,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     |> assign(:scanned, scanned)
     |> assign(:pick_list, pick_list)
     |> assign(:ready, ready)
-    |> assign(:route_pallets, route_pallets(socket, destination))
+    |> assign(:route_pallets, route_pallets(socket, destination, socket.assigns[:made_ids] || []))
     |> assign_order_number(pallet)
   end
 
@@ -430,21 +467,21 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       expiry: shipper.expiry_date,
       order_number: shipper.order_number,
       count: shipper.count_of_trade_items || 0,
+      created_at: shipper.inserted_at,
       to_name: party_name(shipper.to_company_name, shipper.to_gln),
       to_gln: shipper.to_gln,
       selected?: selected?
     }
   end
 
-  defp route_pallets(_socket, nil), do: []
+  defp route_pallets(_socket, nil, _made_ids), do: []
+  defp route_pallets(_socket, _destination, []), do: []
 
-  defp route_pallets(socket, destination),
-    do:
-      Manufacturing.list_route_pallets(
-        organization_id(socket),
-        socket.assigns.site.gln,
-        destination.gln
-      )
+  defp route_pallets(socket, destination, made_ids) do
+    organization_id(socket)
+    |> Manufacturing.list_route_pallets(socket.assigns.site.gln, destination.gln)
+    |> Enum.filter(&(&1.id in made_ids))
+  end
 
   defp assign_order_number(%{assigns: %{order_touched?: true}} = socket, _pallet), do: socket
 
@@ -500,24 +537,23 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   defp destination_address([]), do: nil
 
   defp filter_shippers(shippers, query) do
-    case query |> String.trim() |> String.downcase() do
-      "" ->
-        shippers
-
-      term ->
-        Enum.filter(shippers, fn shipper ->
-          [
-            shipper.code,
-            shipper.product,
-            shipper.gtin,
-            shipper.batch,
-            shipper.order_number,
-            shipper.to_name,
-            shipper.to_gln
-          ]
-          |> Enum.any?(&String.contains?(String.downcase(&1 || ""), term))
-        end)
+    case term(query) do
+      "" -> shippers
+      needle -> Enum.filter(shippers, &shipper_match?(&1, needle))
     end
+  end
+
+  defp shipper_match?(shipper, needle) do
+    [
+      shipper.code,
+      shipper.product,
+      shipper.gtin,
+      shipper.batch,
+      shipper.order_number,
+      shipper.to_name,
+      shipper.to_gln
+    ]
+    |> Enum.any?(&contains?(&1, needle))
   end
 
   defp reset_list(socket), do: socket |> assign(:query, "") |> assign(:page, 1)
@@ -530,25 +566,111 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
         gln: gln,
         name: first.to_name,
         rows: rows,
+        batches: card_batches(rows),
         units: rows |> Enum.map(& &1.count) |> Enum.sum(),
-        products: rows |> Enum.map(& &1.product) |> Enum.uniq() |> length()
+        products: rows |> Enum.map(& &1.product) |> Enum.uniq() |> length(),
+        match_count: nil,
+        narrowed?: false
       }
     end)
     |> Enum.sort_by(&{-length(&1.rows), String.downcase(&1.name)})
   end
 
   defp filter_cards(cards, query) do
-    case query |> String.trim() |> String.downcase() do
-      "" ->
-        cards
-
-      term ->
-        Enum.filter(cards, fn card ->
-          String.contains?(String.downcase(card.name || ""), term) or
-            String.contains?(card.gln || "", term)
-        end)
+    case term(query) do
+      "" -> cards
+      needle -> Enum.flat_map(cards, &filter_card(&1, needle))
     end
   end
+
+  defp filter_card(card, needle) do
+    if destination_match?(card, needle) do
+      [card]
+    else
+      matched = Enum.filter(card.rows, &shipper_match?(&1, needle))
+
+      if matched == [] do
+        []
+      else
+        [
+          %{
+            card
+            | batches: card_batches(matched),
+              match_count: length(matched),
+              narrowed?: length(matched) < length(card.rows)
+          }
+        ]
+      end
+    end
+  end
+
+  defp destination_match?(card, needle) do
+    contains?(card.name, needle) or contains?(card.gln, needle)
+  end
+
+  defp narrow_stock?(pick_list, gln, query) do
+    needle = term(query)
+    rows = Enum.filter(pick_list, &(&1.to_gln == gln))
+
+    needle != "" and not Enum.any?(rows, &destination_row?(&1, needle)) and
+      Enum.any?(rows, &shipper_match?(&1, needle))
+  end
+
+  defp destination_row?(row, needle) do
+    contains?(row.to_name, needle) or contains?(row.to_gln, needle)
+  end
+
+  defp card_batches(rows) do
+    rows
+    |> Enum.sort_by(&created_key(&1.created_at), :desc)
+    |> Enum.map(&"#{&1.product} · #{&1.batch || "—"}")
+    |> Enum.uniq()
+  end
+
+  defp created_key(%DateTime{} = at), do: DateTime.to_unix(at, :microsecond)
+
+  defp created_key(%NaiveDateTime{} = at),
+    do: at |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:microsecond)
+
+  defp created_key(_at), do: 0
+
+  defp row_order(row), do: {-created_key(row.created_at), -row.id}
+
+  defp batch_preview(batches) do
+    shown = batches |> Enum.take(3) |> Enum.join(", ")
+    extra = length(batches) - 3
+
+    if extra > 0, do: shown <> " +" <> Integer.to_string(extra) <> " more", else: shown
+  end
+
+  defp term(query), do: query |> to_string() |> String.trim() |> String.downcase()
+
+  attr :text, :string, default: nil
+  attr :query, :string, default: ""
+
+  defp highlight(assigns) do
+    assigns = assign(assigns, :parts, highlight_parts(assigns.text, assigns.query))
+
+    ~H"""
+    <%= for {part, match?} <- @parts do %><mark :if={match?} class="td-match">{part}</mark><span :if={!match?}>{part}</span><% end %>
+    """
+  end
+
+  defp highlight_parts(nil, _query), do: []
+
+  defp highlight_parts(text, query) do
+    case query |> to_string() |> String.trim() do
+      "" ->
+        [{text, false}]
+
+      needle ->
+        ~r/#{Regex.escape(needle)}/iu
+        |> Regex.split(text, include_captures: true, trim: true)
+        |> Enum.map(&{&1, String.downcase(&1) == String.downcase(needle)})
+    end
+  end
+
+  defp contains?(value, needle), do: String.contains?(String.downcase(value || ""), needle)
 
   defp group_key(row, "order"), do: po_label(row.order_number)
   defp group_key(row, _batch), do: "#{row.gtin}|#{row.batch}"
@@ -556,18 +678,22 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   defp groups(rows, by) do
     rows
     |> Enum.group_by(&group_key(&1, by))
-    |> Enum.map(fn {key, [first | _] = members} ->
+    |> Enum.map(fn {key, members} ->
+      members = Enum.sort_by(members, &row_order/1)
+      [first | _] = members
+
       %{
         key: key,
         dom: dom_id(key),
         title: if(by == "order", do: key, else: first.product),
         subtitle: if(by == "order", do: nil, else: batch_subtitle(first)),
         rows: members,
+        newest: members |> Enum.map(&created_key(&1.created_at)) |> Enum.max(),
         selected: Enum.count(members, & &1.selected?),
         units: members |> Enum.map(& &1.count) |> Enum.sum()
       }
     end)
-    |> Enum.sort_by(&{String.downcase(&1.title), &1.key})
+    |> Enum.sort_by(&{-&1.newest, String.downcase(&1.title), &1.key})
   end
 
   defp batch_subtitle(row) do
@@ -972,7 +1098,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               do:
                 "Select shippers going to the same place and create a pallet. Each pallet gets its own SSCC and label.",
               else:
-                "Search a destination to see its loose shippers, then select the ones to palletize."}
+                "Search a destination, product, batch or SSCC to find loose shippers, then select the ones to palletize."}
           </p>
         </div>
       </div>
@@ -1036,7 +1162,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
             :if={!@destination}
             class="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-3"
           >
-            <p class="text-sm font-medium">Find loose shippers by destination</p>
+            <p class="text-sm font-medium">Find loose shippers</p>
             <p class="td-note">The pallet inherits the destination shared by its shippers.</p>
           </div>
 
@@ -1046,7 +1172,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               phx-change="search"
               autocomplete="off"
             >
-              <label for="pallet-destination-search" class="sr-only">Search destinations</label>
+              <label for="pallet-destination-search" class="sr-only">
+                Search destinations or shippers
+              </label>
               <input
                 id="pallet-destination-search"
                 type="search"
@@ -1054,7 +1182,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                 value={@query}
                 phx-debounce="150"
                 class="h-10 w-full rounded-lg border border-td-field-edge bg-transparent px-3 text-sm text-td-ink outline-none transition-colors focus:border-td-accent"
-                placeholder="Search destination name or GLN"
+                placeholder="Search destination, product, batch or SSCC"
                 autofocus
               />
             </form>
@@ -1109,8 +1237,26 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                 phx-value-to={card.gln}
                 class="flex flex-col rounded-td-tile border border-td-hairline bg-td-raised p-4 text-left transition-colors hover:border-td-accent hover:bg-td-accent-tint focus-visible:outline-2 focus-visible:outline-td-accent"
               >
-                <p class="truncate text-sm font-medium" title={card.name}>{card.name}</p>
-                <p class="td-mono mt-1 text-xs">GLN {card.gln}</p>
+                <p class="truncate text-sm font-medium" title={card.name}>
+                  <.highlight text={card.name} query={@query} />
+                </p>
+                <p class="td-mono mt-1 text-xs">
+                  GLN <.highlight text={card.gln} query={@query} />
+                </p>
+                <p
+                  id={"pallet-destination-#{card.gln}-batches"}
+                  class="td-note mt-2 line-clamp-2 text-xs"
+                  title={Enum.join(card.batches, ", ")}
+                >
+                  <.highlight text={batch_preview(card.batches)} query={@query} />
+                </p>
+                <p
+                  :if={card.narrowed?}
+                  id={"pallet-destination-match-#{card.gln}"}
+                  class="mt-1 text-xs font-medium text-td-accent"
+                >
+                  {card.match_count} of {length(card.rows)} shippers
+                </p>
                 <dl class="mt-4 grid grid-cols-3 gap-3 border-t border-td-hairline pt-3">
                   <div class="min-w-0">
                     <dt class="td-note truncate text-xs">Shippers</dt>
@@ -1166,6 +1312,20 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
             class="grid items-start gap-4 min-[1101px]:grid-cols-[minmax(0,1fr)_340px]"
           >
             <section id="pallet-ready" class="td-card">
+              <div class="px-4 pt-3">
+                <form id="pallet-ready-search-form" phx-change="search" autocomplete="off">
+                  <label for="pallet-ready-search" class="sr-only">Search shippers</label>
+                  <input
+                    id="pallet-ready-search"
+                    type="search"
+                    name="q"
+                    value={@query}
+                    phx-debounce="150"
+                    class="h-10 w-full rounded-lg border border-td-field-edge bg-transparent px-3 text-sm text-td-ink outline-none transition-colors focus:border-td-accent"
+                    placeholder="Search product, batch, order or SSCC"
+                  />
+                </form>
+              </div>
               <div class="flex flex-wrap items-center gap-2 px-4 py-3">
                 <.td_segmented>
                   <.td_segment

@@ -325,11 +325,11 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
 
     with {:ok, shipment} <-
            Manufacturing.create_shipment(scope, organization_id, scope.user, attrs, selections),
-         {:ok, _shipment} <-
+         {:ok, dispatched} <-
            Manufacturing.approve_shipment(scope, organization_id, scope.user, shipment.id) do
       socket
-      |> put_flash(:info, "Shipment #{shipment.reference} dispatched.")
-      |> push_navigate(to: ~p"/manufacturer/shipments/#{shipment.id}")
+      |> put_flash(:info, "Dispatched to #{Shipment.destination_label(dispatched)}.")
+      |> push_navigate(to: ~p"/manufacturer/shipments/#{dispatched.id}")
     else
       {:error, %Ecto.Changeset{} = changeset} ->
         socket
