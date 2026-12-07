@@ -325,8 +325,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
             pallet: pallet.id,
             made: Enum.join(Enum.uniq((socket.assigns[:made_ids] || []) ++ [pallet.id]), ",")
           }
-          |> then(&if(socket.assigns.query in [nil, ""], do: &1, else: Map.put(&1, :q, socket.assigns.query)))
-          |> then(&if(socket.assigns.back_path == ~p"/manufacturer/aggregations", do: &1, else: Map.put(&1, :return_to, socket.assigns.back_path)))
+          |> then(
+            &if(socket.assigns.query in [nil, ""],
+              do: &1,
+              else: Map.put(&1, :q, socket.assigns.query)
+            )
+          )
+          |> then(
+            &if(socket.assigns.back_path == ~p"/manufacturer/aggregations",
+              do: &1,
+              else: Map.put(&1, :return_to, socket.assigns.back_path)
+            )
+          )
 
         {~p"/manufacturer/aggregations/pallets/drafts/#{draft.id}?#{query}",
          if(PalletPacking.ready_shippers?(organization_id, owner(socket), gln),
@@ -652,7 +662,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     assigns = assign(assigns, :parts, highlight_parts(assigns.text, assigns.query))
 
     ~H"""
-    <%= for {part, match?} <- @parts do %><mark :if={match?} class="td-match">{part}</mark><span :if={!match?}>{part}</span><% end %>
+    <%= for {part, match?} <- @parts do %>
+      <mark :if={match?} class="td-match">{part}</mark><span :if={!match?}>{part}</span>
+    <% end %>
     """
   end
 

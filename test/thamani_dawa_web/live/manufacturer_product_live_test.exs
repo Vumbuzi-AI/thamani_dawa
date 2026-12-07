@@ -190,7 +190,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       live(log_in_user(conn, user), ~p"/manufacturer/products?serials=with&sort=serials&size=25")
 
     render_async(view)
-    assert has_element?(view, "#manufacturer-products-pagination-page-size option[selected]", "25")
+
+    assert has_element?(
+             view,
+             "#manufacturer-products-pagination-page-size option[selected]",
+             "25"
+           )
+
     assert has_element?(view, "#manufacturer-product-result-count", "2 products")
     assert has_element?(view, "#manufacturer-products tbody tr:first-child", "Alpha")
 
@@ -208,7 +214,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
              "per" => "50"
            }
 
-    assert has_element?(view, "#manufacturer-products-pagination-page-size option[selected]", "50")
+    assert has_element?(
+             view,
+             "#manufacturer-products-pagination-page-size option[selected]",
+             "50"
+           )
+
     assert has_element?(view, "#manufacturer-product-result-count", "2 products")
   end
 
@@ -318,8 +329,18 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     %{organization: organization, user: user, product: product} = manufacturer_session(conn)
 
     ThamaniDawa.GS1.MemberApiStub.put_products([
-      %{"gtin" => product.gtin, "name" => product.name, "status" => "active", "serial_count" => 3},
-      %{"gtin" => "6164005056692", "name" => "Retired", "status" => "inactive", "serial_count" => 5}
+      %{
+        "gtin" => product.gtin,
+        "name" => product.name,
+        "status" => "active",
+        "serial_count" => 3
+      },
+      %{
+        "gtin" => "6164005056692",
+        "name" => "Retired",
+        "status" => "inactive",
+        "serial_count" => 5
+      }
     ])
 
     {:ok, lv, _html} = live(log_in_user(conn, user), ~p"/manufacturer/products")

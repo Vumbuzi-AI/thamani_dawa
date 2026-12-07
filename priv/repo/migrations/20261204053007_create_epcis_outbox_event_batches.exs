@@ -3,8 +3,7 @@ defmodule ThamaniDawa.Repo.Migrations.CreateEpcisOutboxEventBatches do
 
   def up do
     create table(:epcis_outbox_event_batches, primary_key: false) do
-      add :outbox_event_id, references(:epcis_outbox_events, on_delete: :delete_all),
-        null: false
+      add :outbox_event_id, references(:epcis_outbox_events, on_delete: :delete_all), null: false
 
       add :manufacturer_batch_id, references(:manufacturer_batches, on_delete: :delete_all),
         null: false

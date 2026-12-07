@@ -89,7 +89,9 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
     perform_drain(organization, args, batch_id)
   end
 
-  def perform(%Oban.Job{args: %{"organization_id" => organization_id, "unbatched" => true} = args}) do
+  def perform(%Oban.Job{
+        args: %{"organization_id" => organization_id, "unbatched" => true} = args
+      }) do
     organization = Organizations.get_organization!(organization_id)
     perform_drain(organization, args, :unbatched)
   end

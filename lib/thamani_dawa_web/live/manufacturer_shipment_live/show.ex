@@ -681,7 +681,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
               </table>
             </div>
           </section>
-
         </div>
 
         <div
@@ -953,7 +952,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   defp shipper_rows(assigns) do
     ~H"""
     <%= for sscc <- @shippers do %>
-      <tr class={["td-tree-row td-shipper-row", @nested && "is-nested"]} id={"shipment-sscc-#{sscc.id}"}>
+      <tr
+        class={["td-tree-row td-shipper-row", @nested && "is-nested"]}
+        id={"shipment-sscc-#{sscc.id}"}
+      >
         <td class="td-shipper-identity">
           <div class="td-tree-cell">
             <button
@@ -974,7 +976,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
               navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
             >
               <:peek>
-                <.td_peek kind="Shipper SSCC" title={sscc.code} subtitle={product_batch(sscc)} icon="cube">
+                <.td_peek
+                  kind="Shipper SSCC"
+                  title={sscc.code}
+                  subtitle={product_batch(sscc)}
+                  icon="cube"
+                >
                   <:body>
                     <Label.sheet
                       sscc={sscc}
@@ -983,7 +990,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                     />
                   </:body>
                   <:action>
-                    <.td_button label="Open SSCC" navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"} />
+                    <.td_button
+                      label="Open SSCC"
+                      navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
+                    />
                   </:action>
                 </.td_peek>
               </:peek>
@@ -1043,7 +1053,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
 
     assigns =
       assigns
-      |> assign(:title, if(assigns.kind == :packing_list, do: "Packing list", else: "Delivery note"))
+      |> assign(
+        :title,
+        if(assigns.kind == :packing_list, do: "Packing list", else: "Delivery note")
+      )
       |> assign(:to_address, ThamaniDawa.Manufacturing.Destination.address_line(destination))
       |> assign(:to_contact, ThamaniDawa.Manufacturing.Destination.contact_line(destination))
       |> assign(:lines, document_lines(assigns.shipment))
@@ -1297,7 +1310,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   defp tab_path(shipment, tab), do: ~p"/manufacturer/shipments/#{shipment.id}?tab=#{tab}"
 
   defp label_count(shipment), do: length(pallet_groups(shipment)) + length(shipment.shipper_ssccs)
-
 
   defp destination_address(shipment),
     do: Destination.address_line(Destination.from_shipment(shipment))

@@ -296,6 +296,7 @@ defmodule ThamaniDawaWeb.Router do
     post "/shipments/:id/submit", DistributorShipmentController, :submit
     post "/shipments/:id/reopen", DistributorShipmentController, :reopen
     post "/shipments/:id/shippers", DistributorShipmentController, :create_shipper
+    get "/shipments/:id/stock/units", DistributorShipmentController, :received_units
     post "/shipments/:id/stock/import", DistributorShipmentController, :import_stock_sscc
     post "/stock/resolve", DistributorShipmentController, :resolve_stock
     patch "/shippers/:shipper_id", DistributorShipmentController, :update_shipper

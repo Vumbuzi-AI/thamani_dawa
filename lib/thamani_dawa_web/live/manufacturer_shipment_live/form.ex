@@ -21,7 +21,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
 
   @page_size 50
 
-  @views [{"all", "All"}, {"batches", "Batches"}, {"pallets", "Pallets"}, {"shippers", "Shippers"}]
+  @views [
+    {"all", "All"},
+    {"batches", "Batches"},
+    {"pallets", "Pallets"},
+    {"shippers", "Shippers"}
+  ]
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -68,7 +73,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
      |> seed_dispatch_unit(params)}
   end
 
-  defp seed_dispatch_unit(socket, %{"pallet_id" => id}), do: seed_dispatch_unit(socket, "pallet", id)
+  defp seed_dispatch_unit(socket, %{"pallet_id" => id}),
+    do: seed_dispatch_unit(socket, "pallet", id)
 
   defp seed_dispatch_unit(socket, %{"shipper_id" => id}),
     do: seed_dispatch_unit(socket, "shipper", id)
@@ -297,7 +303,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
       |> Enum.find_value(&present(&1.order_number))
 
     if is_nil(current) and order_number,
-      do: assign(socket, :form, rebuild_form(socket.assigns.form, %{"order_number" => order_number})),
+      do:
+        assign(
+          socket,
+          :form,
+          rebuild_form(socket.assigns.form, %{"order_number" => order_number})
+        ),
       else: socket
   end
 
@@ -673,9 +684,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
           <div id="shipment-scan-notice" role="status" aria-live="polite">
             <%= case @scan_notice do %>
               <% {:ok, code, message} -> %>
-                <p class="td-ban is-success mx-4 mt-3"><span class="td-mono">{code}</span> {message}</p>
+                <p class="td-ban is-success mx-4 mt-3">
+                  <span class="td-mono">{code}</span> {message}
+                </p>
               <% {:error, code, message} -> %>
-                <p class="td-ban is-danger mx-4 mt-3"><span class="td-mono">{code}</span> {message}</p>
+                <p class="td-ban is-danger mx-4 mt-3">
+                  <span class="td-mono">{code}</span> {message}
+                </p>
               <% nil -> %>
             <% end %>
           </div>
@@ -718,7 +733,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
                       <div class="td-hint">{batch_detail(group.batches)}</div>
                     </td>
                     <td>
-                      {count_phrase(group.pallets, "pallet")}, {count_phrase(group.shippers, "shipper")}
+                      {count_phrase(group.pallets, "pallet")}, {count_phrase(
+                        group.shippers,
+                        "shipper"
+                      )}
                     </td>
                     <td class="is-num">{group.packs}</td>
                     <td>

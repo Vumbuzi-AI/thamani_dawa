@@ -18,6 +18,7 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
         kind: :pallet | :case | :unit,
         source: :platform | :gs1,
         origin: %{gln: ..., company: ..., address: ...} | nil,
+        destination_gln: "..." | nil,  # who the sender addressed it to, when known
         cases: [%{sscc: "...", lines: [line]}],
         lines: [line]
       }
@@ -90,6 +91,7 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
             kind: :pallet,
             source: :platform,
             origin: origin(pallet.from_gln, pallet.from_company_name, pallet.from_address),
+            destination_gln: manufacturer_destination(pallet),
             cases: cases,
             lines: []
           }
@@ -113,6 +115,7 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
               kind: :case,
               source: :platform,
               origin: origin(shipper.from_gln, shipper.from_company_name, shipper.from_address),
+              destination_gln: manufacturer_destination(shipper),
               cases: [],
               lines: lines
             }
@@ -180,6 +183,7 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
               source: :platform,
               origin:
                 origin(shipment.origin_gln, shipment.origin_company, shipment.origin_address),
+              destination_gln: present(shipment.destination_gln),
               cases: [],
               lines: lines
             }
@@ -314,6 +318,23 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
       do: nil,
       else: %{gln: gln, company: company, address: address}
   end
+
+  # The shipment's destination wins over the unit's own to_gln: it is updated
+  # when a shipment is redirected.
+  defp manufacturer_destination(%{manufacturer_shipment_id: id} = unit) when not is_nil(id) do
+    shipment_gln =
+      Repo.one(
+        from s in ThamaniDawa.Manufacturing.Shipment,
+          where: s.id == ^id,
+          select: s.destination_gln
+      )
+
+    present(shipment_gln) || present(unit.to_gln)
+  end
+
+  defp manufacturer_destination(unit), do: present(unit.to_gln)
+
+  defp present(value), do: if(blank?(value), do: nil, else: value)
 
   defp blank?(value), do: is_nil(value) or (is_binary(value) and String.trim(value) == "")
 end

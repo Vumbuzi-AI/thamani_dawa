@@ -1346,7 +1346,14 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :damaged,
-      &Epcis.record_batch_status(&1, "damaged", "decommissioning", "damaged", reference, "incident")
+      &Epcis.record_batch_status(
+        &1,
+        "damaged",
+        "decommissioning",
+        "damaged",
+        reference,
+        "incident"
+      )
     )
   end
 

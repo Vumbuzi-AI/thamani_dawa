@@ -469,7 +469,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           />
         </:actions>
       </.td_page_header>
-      
+
       <.td_route
         id="sscc-route"
         from_name={@sscc.from_company_name}
@@ -492,13 +492,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           />
         </div>
       </section>
-      
+
       <section id="sscc-contents" class="td-card">
         <.td_card_header title="Contents" subtitle="Batches and serials packed in this shipper." />
         <div :if={@sscc.batches == []} class="td-empty-card">
           <p class="td-empty-title">No GTINs or batches on this SSCC yet</p>
         </div>
-        
+
         <div :if={@sscc.batches != []} class="td-table">
           <table>
             <thead>
@@ -511,7 +511,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
                 <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
-            
+
             <tbody>
               <tr :for={batch <- @sscc.batches} id={"sscc-batch-#{batch.id}"}>
                 <td>
@@ -540,7 +540,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           <h2 class="text-xl font-semibold text-thamani-forest">Add a GTIN</h2><p class="mt-1 text-sm text-thamani-pewter">
             Owned GTINs are reused; new ones are verified against GS1.
           </p>
-          
+
           <.form
             :if={is_nil(@verified_gtin)}
             for={@product_form}
@@ -555,7 +555,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
               {@lookup_error}
             </p><div class="flex justify-end"><.button variant="primary">Verify GTIN</.button></div>
           </.form>
-          
+
           <.form
             :if={@verified_gtin}
             for={@product_form}
@@ -574,7 +574,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           </.form>
         </div>
       </.modal>
-      
+
       <.modal
         :if={@mode == "bulk_gtins"}
         id="sscc-bulk-gtins-modal"
@@ -585,11 +585,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           <p class="text-xs font-semibold uppercase tracking-wider text-thamani-pewter">
             Bulk GTINs
           </p>
-          
+
           <h2 class="mt-1 text-xl font-semibold text-thamani-forest">
             {if @bulk_status == :review, do: "Review verification", else: "Upload GTINs"}
           </h2>
-          
+
           <.form
             :if={@bulk_status in [:idle, :failed]}
             for={@bulk_form}
@@ -608,12 +608,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
             <p :if={@bulk_status == :failed} class="text-sm text-red-600">
               The GTIN list could not be verified. Try again.
             </p>
-            
+
             <div class="flex justify-end">
               <.button variant="primary" phx-disable-with="Verifying...">Verify GTINs</.button>
             </div>
           </.form>
-          
+
           <div
             :if={@bulk_status == :verifying}
             id="bulk-gtin-verifying"
@@ -622,7 +622,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
             <.td_icon name="circle-notch" class="td-empty-state-icon motion-safe:animate-spin" />
             <p class="td-empty-state-title">Checking each GTIN against GS1…</p>
           </div>
-          
+
           <div :if={@bulk_status == :review} id="bulk-gtin-review" class="mt-5 space-y-3">
             <div
               :for={result <- @bulk_results}
@@ -632,10 +632,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
             >
               <div>
                 <p class="td-mono">{result.code}</p>
-                
+
                 <p class="td-note">{result.name}</p>
               </div>
-              
+
               <span class={[
                 "td-status-dot",
                 result.status == :failed && "is-danger",
@@ -644,7 +644,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
                 <i></i> {bulk_status_label(result.status)}
               </span>
             </div>
-            
+
             <div class="flex justify-end gap-2 pt-3">
               <.td_button
                 variant="secondary"
@@ -662,7 +662,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           </div>
         </div>
       </.modal>
-      
+
       <.modal :if={@mode == "batch"} id="sscc-batch-modal" show on_cancel={JS.push("cancel")}>
         <div class="p-6">
           <h2 class="text-xl font-semibold text-thamani-forest">Add a batch</h2><.form
@@ -690,7 +690,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           </.form>
         </div>
       </.modal>
-      
+
       <.modal :if={@mode == "serials"} id="sscc-serials-modal" show on_cancel={JS.push("cancel")}>
         <div class="p-6">
           <h2 class="text-xl font-semibold text-thamani-forest">Add serials</h2><p class="mt-1 text-sm text-thamani-pewter">
@@ -737,7 +737,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
               Destination stays {@sscc.to_company_name || @sscc.to_gln || "the current consignee"}.
               Unpacking and the new pack are reported to PPB.
             </p>
-            
+
             <div id="unpack-serials" class="td-stack" style="gap: 8px">
               <label
                 :for={serial <- @repack.serials}
@@ -752,7 +752,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
                 /> <span class="td-mono">{serial}</span>
               </label>
             </div>
-            
+
             <.td_textarea
               field={@repack.form[:reason]}
               id="unpack-reason"
@@ -766,7 +766,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
                 This uses one serialisation-plan unit. An empty shipper stays on record and cannot be shipped.
               </span>
             </div>
-            
+
             <p
               :for={{message, _opts} <- Keyword.get_values(@repack.form.errors, :base)}
               id="unpack-shipper-error"
@@ -776,7 +776,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
             </p>
           </.form>
         </:body>
-        
+
         <:footer>
           <.td_button label="Cancel" phx-click="close_repack" />
           <.td_button

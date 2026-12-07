@@ -77,7 +77,8 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
   test "GS1 brand_name maps to the product's brand owner" do
     assert {:ok, [product]} =
              ThamaniDawa.GS1.MemberApi.decode_products_response(
-               {:ok, 200, %{"products" => [%{"gtin" => "06141410000017", "brand_name" => "Acme Pharma"}]}}
+               {:ok, 200,
+                %{"products" => [%{"gtin" => "06141410000017", "brand_name" => "Acme Pharma"}]}}
              )
 
     assert product["brand_owner"] == "Acme Pharma"

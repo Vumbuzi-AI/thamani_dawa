@@ -64,11 +64,26 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
      |> load(id)}
   end
 
+  # Once labels exist the next job is printing them, so they come first.
+  defp shipment_tabs(assigns) do
+    label_count = length(assigns.labels) + length(assigns.pallet_labels)
+    labels = {"labels", "Labels", label_count}
+
+    rest = [
+      {"shippers", "Shippers & SSCCs", assigns.shipper_count},
+      {"units", "Units", assigns.unit_count},
+      {"route", "Route", 0},
+      {"activity", "Activity", length(assigns.shipment.events)}
+    ]
+
+    if label_count > 0, do: [labels | rest], else: rest ++ [labels]
+  end
+
   def handle_params(params, _url, socket) do
     section =
       if params["section"] in ~w(shippers units route activity labels),
         do: params["section"],
-        else: "shippers"
+        else: socket.assigns |> shipment_tabs() |> hd() |> elem(0)
 
     socket =
       socket
@@ -1161,15 +1176,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           aria-label="Shipment sections"
         >
           <.td_tab
-            :for={
-              {section, label, count} <- [
-                {"shippers", "Shippers & SSCCs", @shipper_count},
-                {"units", "Units", @unit_count},
-                {"route", "Route", 0},
-                {"activity", "Activity", length(@shipment.events)},
-                {"labels", "Labels", length(@labels) + length(@pallet_labels)}
-              ]
-            }
+            :for={{section, label, count} <- shipment_tabs(assigns)}
             id={"shipment-tab-#{section}"}
             label={label}
             count={count}

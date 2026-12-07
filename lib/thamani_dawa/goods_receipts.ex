@@ -583,7 +583,8 @@ defmodule ThamaniDawa.GoodsReceipts do
   def receive_ssccs(%Scope{} = scope, %Site{} = site, [_ | _] = deliveries, origin) do
     with :ok <- Authorization.authorize(scope, :dist_receive),
          :ok <- ensure_site(scope, site),
-         :ok <- ensure_origin(origin) do
+         :ok <- ensure_origin(origin),
+         :ok <- ensure_addressed_here(deliveries, site) do
       fn -> post_ssccs!(scope, site, deliveries, origin) end
       |> Repo.transaction()
       |> notify(scope.organization_id)
@@ -591,6 +592,24 @@ defmodule ThamaniDawa.GoodsReceipts do
   end
 
   def receive_ssccs(_scope, _site, [], _origin), do: {:error, :empty_delivery}
+
+  @doc """
+  True unless the sender addressed this scanned unit to a GLN other than the
+  receiving site's. Units with no known destination pass.
+  """
+  def addressed_to_site?(contents, %Site{gln: site_gln}) do
+    case Map.get(contents, :destination_gln) do
+      gln when is_binary(gln) and gln != "" -> gln == site_gln
+      _ -> true
+    end
+  end
+
+  defp ensure_addressed_here(deliveries, site) do
+    case Enum.find(deliveries, &(not addressed_to_site?(&1, site))) do
+      nil -> :ok
+      contents -> {:error, {:wrong_destination, contents.destination_gln}}
+    end
+  end
 
   @doc """
   Receives stock entered by hand because GS1 Kenya did not know its SSCC.

@@ -44,7 +44,11 @@ defmodule ThamaniDawaWeb.Api.SerializerResponseTest do
       site = site_fixture(%{organization_id: organization.id, activities: [:laboratory]})
 
       staff =
-        staff_fixture(%{organization_id: organization.id, role: :lab_technician, site_id: site.id})
+        staff_fixture(%{
+          organization_id: organization.id,
+          role: :lab_technician,
+          site_id: site.id
+        })
 
       staff = Repo.preload(staff, :organization)
 

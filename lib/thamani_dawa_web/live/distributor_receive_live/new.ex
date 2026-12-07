@@ -243,6 +243,9 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
       Enum.any?(unit_ssccs(contents), &(&1 in scanned)) ->
         {:error, "This SSCC, or a shipper in it, is already in this delivery."}
 
+      not GoodsReceipts.addressed_to_site?(contents, socket.assigns.site) ->
+        {:error, receive_error({:wrong_destination, contents.destination_gln})}
+
       GoodsReceipts.already_received?(scope.organization_id, contents) ->
         {:error, receive_error(:already_received)}
 
@@ -365,6 +368,9 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
 
   defp lookup_error(:invalid), do: "An SSCC is 18 digits with a valid check digit."
   defp lookup_error(_reason), do: "GS1 Kenya couldn't be reached. Try again in a moment."
+
+  defp receive_error({:wrong_destination, gln}),
+    do: "This SSCC was shipped to GLN #{gln}, not to this site. It can only be received there."
 
   defp receive_error(:already_received),
     do: "This SSCC, or stock in it, has already been received."

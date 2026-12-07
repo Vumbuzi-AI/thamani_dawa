@@ -467,6 +467,10 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end
   end
 
+  def handle_event("add_to_delivery", _params, %{assigns: %{sscc_warning: warning}} = socket)
+      when is_binary(warning),
+      do: {:noreply, put_flash(socket, :error, warning)}
+
   def handle_event("add_to_delivery", %{"batch" => attrs}, socket) do
     {:noreply, add_delivery_item(normalize_sscc(attrs), socket)}
   end
@@ -559,6 +563,14 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
      |> assign(:receipt_step, :sscc)
      |> assign_serial_confirm()}
   end
+
+  def handle_event(
+        "confirm_pending_shipper",
+        _params,
+        %{assigns: %{sscc_warning: warning}} = socket
+      )
+      when is_binary(warning),
+      do: {:noreply, put_flash(socket, :error, warning)}
 
   def handle_event("confirm_pending_shipper", _params, socket) do
     settle_pending_shipper(socket, socket.assigns.pending_shipper)
@@ -1012,7 +1024,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
       assign(
         socket,
         :sscc_warning,
-        "This case was shipped to a different location (destination GLN #{destination_gln})."
+        "This SSCC was shipped to GLN #{destination_gln}, not to this site. It can only be received there."
       )
     else
       assign(socket, :sscc_warning, nil)

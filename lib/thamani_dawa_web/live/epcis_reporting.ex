@@ -716,7 +716,9 @@ defmodule ThamaniDawaWeb.EpcisReporting do
               <dt :if={@identifiers != [] or @batch}>What</dt>
               <dd :if={@identifiers != [] or @batch}>
                 <span :if={@identifiers != []} class="td-tnt-muted">
-                  {length(@identifiers)} {if length(@identifiers) == 1, do: "identifier", else: "identifiers"}{if @batch, do: " · batch #{@batch}"}
+                  {length(@identifiers)} {if length(@identifiers) == 1,
+                    do: "identifier",
+                    else: "identifiers"}{if @batch, do: " · batch #{@batch}"}
                 </span>
                 <span :if={@identifiers == []} class="td-tnt-muted">Batch {@batch}</span>
                 <span :for={id <- @shown_identifiers} class="td-tnt-copyrow">
@@ -771,7 +773,10 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           <div :if={@tab == :issues} id="epcis-inspect-issues" class="td-tnt-inspect-panel">
             <ul :if={@issues != []} class="td-tnt-issues">
               <li :for={issue <- @issues} class="td-tnt-issue">
-                <span :if={issue.code} class={["td-tnt-code", @verdict.tone == "danger" && "is-danger"]}>
+                <span
+                  :if={issue.code}
+                  class={["td-tnt-code", @verdict.tone == "danger" && "is-danger"]}
+                >
                   {issue.code}
                 </span>
                 <p>{issue.message}</p>
@@ -969,12 +974,19 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           tone: "neutral",
           icon: "clock",
           label: "Pending",
-          hint: "Queued. It goes to the Hub on the next send, once any events it depends on are accepted.",
+          hint:
+            "Queued. It goes to the Hub on the next send, once any events it depends on are accepted.",
           meta: meta
         }
 
       "blocked" ->
-        %{tone: "danger", icon: "prohibit", label: "Not sent", hint: event.blocked_reason, meta: meta}
+        %{
+          tone: "danger",
+          icon: "prohibit",
+          label: "Not sent",
+          hint: event.blocked_reason,
+          meta: meta
+        }
 
       status when status in ["rejected", "dead"] ->
         %{
@@ -986,7 +998,13 @@ defmodule ThamaniDawaWeb.EpcisReporting do
         }
 
       other ->
-        %{tone: "neutral", icon: "info", label: Phoenix.Naming.humanize(other), hint: nil, meta: meta}
+        %{
+          tone: "neutral",
+          icon: "info",
+          label: Phoenix.Naming.humanize(other),
+          hint: nil,
+          meta: meta
+        }
     end
   end
 
@@ -1021,8 +1039,11 @@ defmodule ThamaniDawaWeb.EpcisReporting do
       if event.attempts > 0 do
         [
           %{
-            label: "#{event.attempts} failed #{if event.attempts == 1, do: "attempt", else: "attempts"}",
-            note: event.status == "pending" && event.next_attempt_at && "Next try #{format_eat(event.next_attempt_at)} EAT",
+            label:
+              "#{event.attempts} failed #{if event.attempts == 1, do: "attempt", else: "attempts"}",
+            note:
+              event.status == "pending" && event.next_attempt_at &&
+                "Next try #{format_eat(event.next_attempt_at)} EAT",
             at: nil,
             tone: "warning"
           }
@@ -1106,8 +1127,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
     assigns =
       assign(assigns,
         title: "Send this event now?",
-        body:
-          "It goes to TNT ahead of its place in the queue, with its original event ID.",
+        body: "It goes to TNT ahead of its place in the queue, with its original event ID.",
         confirm_id: "send-epcis-event-#{id}-confirm",
         confirm_label: "Send",
         confirm_event: "send_event",

@@ -1446,6 +1446,15 @@ defmodule ThamaniDawa.Distributor do
     end
   end
 
+  @doc "Received pallets and shippers with free stock at the shipment's origin site."
+  def pack_received_units(%Scope{} = scope, organization_id, shipment_id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
+      {:ok, Packing.received_units(shipment)}
+    end
+  end
+
   @doc false
   def pack_product_stock(%Scope{} = scope, organization_id, shipment_id, product_id)
       when scope.organization_id == organization_id do

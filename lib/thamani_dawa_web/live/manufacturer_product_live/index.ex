@@ -232,10 +232,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     do: "Synced #{count} product#{if count == 1, do: "", else: "s"} from GS1."
 
   defp sync_flash(count, skipped),
-    do: sync_flash(count, []) <> " #{length(skipped)} couldn't be saved; see the list above the table."
+    do:
+      sync_flash(count, []) <>
+        " #{length(skipped)} couldn't be saved; see the list above the table."
 
   defp inactive_product_message(product),
-    do: "#{product.name} (#{product.gtin}) is inactive in GS1, so serials can't be generated for it. Ask GS1 Kenya to reactivate it."
+    do:
+      "#{product.name} (#{product.gtin}) is inactive in GS1, so serials can't be generated for it. Ask GS1 Kenya to reactivate it."
 
   defp issued_stock_flash(count) do
     "#{count} primary serial#{if count == 1, do: "", else: "s"} generated."
@@ -337,11 +340,20 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
       end)
 
     by_tab = Enum.group_by(matches, &product_tab(&1.product))
-    tab_counts = %{"active" => length(by_tab["active"] || []), "inactive" => length(by_tab["inactive"] || [])}
+
+    tab_counts = %{
+      "active" => length(by_tab["active"] || []),
+      "inactive" => length(by_tab["inactive"] || [])
+    }
+
     sorted =
       case assigns.status_tab do
-        "all" -> sort_entries(by_tab["active"] || [], assigns.sort) ++ sort_entries(by_tab["inactive"] || [], assigns.sort)
-        tab -> sort_entries(by_tab[tab] || [], assigns.sort)
+        "all" ->
+          sort_entries(by_tab["active"] || [], assigns.sort) ++
+            sort_entries(by_tab["inactive"] || [], assigns.sort)
+
+        tab ->
+          sort_entries(by_tab[tab] || [], assigns.sort)
       end
 
     {sorted, tab_counts}
@@ -463,7 +475,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             label="Inactive"
             count={@tab_counts["inactive"]}
             active={@status_tab == "inactive"}
-            patch={~p"/manufacturer/products?#{product_query(assigns, status: "inactive", page: nil)}"}
+            patch={
+              ~p"/manufacturer/products?#{product_query(assigns, status: "inactive", page: nil)}"
+            }
           />
           <p
             :if={@status_tab == "all" and @products_status == :ready}
@@ -574,9 +588,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                 <p class="td-empty-title">No {@status_tab} products here</p>
 
                 <p class="td-note">
-                  {@tab_counts[other_tab(@status_tab)]} {other_tab(@status_tab)} {if @tab_counts[other_tab(@status_tab)] == 1,
-                    do: "product matches",
-                    else: "products match"}.
+                  {@tab_counts[other_tab(@status_tab)]} {other_tab(@status_tab)} {if @tab_counts[
+                                                                                       other_tab(
+                                                                                         @status_tab
+                                                                                       )
+                                                                                     ] == 1,
+                                                                                     do:
+                                                                                       "product matches",
+                                                                                     else:
+                                                                                       "products match"}.
                 </p>
                 <.td_button
                   id="products-switch-tab"
@@ -591,26 +611,26 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                 <p class="td-note">Try a different search or clear the active filters.</p>
                 <.td_button id="products-clear-filters" phx-click="reset" label="Clear filters" />
               <% true -> %>
-              <p class="td-empty-title">No products yet</p>
+                <p class="td-empty-title">No products yet</p>
 
-              <p class="td-note">
-                <%= if @syncing? do %>
-                  Syncing products from GS1.
-                <% else %>
-                  Products are loaded directly from your GS1 member account. Refresh to check for newly registered GTINs.
-                <% end %>
-              </p>
+                <p class="td-note">
+                  <%= if @syncing? do %>
+                    Syncing products from GS1.
+                  <% else %>
+                    Products are loaded directly from your GS1 member account. Refresh to check for newly registered GTINs.
+                  <% end %>
+                </p>
 
-              <.td_button
-                id="products-empty-sync"
-                variant="primary"
-                glyph="arrows-clockwise"
-                label={if @syncing?, do: "Syncing", else: "Sync from GS1"}
-                phx-click="sync_products"
-                phx-disable-with="Syncing"
-                disabled={@syncing?}
-                aria-busy={to_string(@syncing?)}
-              />
+                <.td_button
+                  id="products-empty-sync"
+                  variant="primary"
+                  glyph="arrows-clockwise"
+                  label={if @syncing?, do: "Syncing", else: "Sync from GS1"}
+                  phx-click="sync_products"
+                  phx-disable-with="Syncing"
+                  disabled={@syncing?}
+                  aria-busy={to_string(@syncing?)}
+                />
             <% end %>
           </div>
         </div>
@@ -632,7 +652,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                 <th>GTIN</th>
 
                 <th class="is-num">Serials generated</th>
-
 
                 <th><span class="sr-only">Actions</span></th>
               </tr>

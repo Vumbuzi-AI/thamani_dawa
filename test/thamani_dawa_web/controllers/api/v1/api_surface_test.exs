@@ -814,7 +814,11 @@ defmodule ThamaniDawaWeb.Api.V1.ApiSurfaceTest do
     product = product_fixture(%{organization_id: org_id})
 
     requisition =
-      requisition_fixture(%{organization_id: org_id, site_id: pharmacy.id, product_id: product.id})
+      requisition_fixture(%{
+        organization_id: org_id,
+        site_id: pharmacy.id,
+        product_id: product.id
+      })
 
     body = json_response(get(auth(pharmacy_admin), ~p"/api/v1/pharmacy/requisitions"), 200)
     assert Enum.any?(body["data"], &(&1["id"] == requisition.id))
@@ -898,7 +902,11 @@ defmodule ThamaniDawaWeb.Api.V1.ApiSurfaceTest do
     assert reviewed["status"] == "approved"
 
     rejected =
-      requisition_fixture(%{organization_id: org_id, site_id: pharmacy.id, product_id: product.id})
+      requisition_fixture(%{
+        organization_id: org_id,
+        site_id: pharmacy.id,
+        product_id: product.id
+      })
 
     rejected_body =
       json_response(

@@ -31,6 +31,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
      |> assign(:product, nil)
      |> assign(:stock, [])
      |> assign(:tab, "pick")
+     |> assign(:mode, nil)
+     |> assign(:unit_filter, "")
      |> assign(:selected, MapSet.new())
      |> assign(:selected_packs, MapSet.new())
      |> assign(:open_shippers, MapSet.new())
@@ -72,6 +74,29 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
       do: do_select_product(socket, product_id),
       else: LiveAuthorization.deny(socket)
   end
+
+  def handle_event("set_mode", %{"mode" => mode}, socket) when mode in ["whole", "break_bulk"] do
+    {:noreply,
+     socket
+     |> clear_find()
+     |> assign(:mode, mode)
+     |> assign(:product, nil)
+     |> assign(:results, [])
+     |> assign(:stock, [])}
+  end
+
+  def handle_event("set_mode", _params, socket),
+    do:
+      {:noreply,
+       socket
+       |> clear_find()
+       |> assign(:mode, nil)
+       |> assign(:product, nil)
+       |> assign(:results, [])
+       |> assign(:stock, [])}
+
+  def handle_event("filter_units", %{"units" => %{"q" => q}}, socket),
+    do: {:noreply, assign(socket, :unit_filter, q)}
 
   def handle_event("change_product", _params, socket),
     do: {:noreply, socket |> assign(:product, nil) |> assign(:stock, [])}
@@ -493,6 +518,22 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
   defp addable?(%{status: :active, in_shipment?: false}), do: true
   defp addable?(_unit), do: false
 
+  defp filter_units(units, filter) do
+    case String.downcase(String.trim(filter || "")) do
+      "" ->
+        units
+
+      term ->
+        Enum.filter(units, fn unit ->
+          [unit.sscc | unit.products ++ unit.batches]
+          |> Enum.any?(&String.contains?(String.downcase(&1 || ""), term))
+        end)
+    end
+  end
+
+  defp unit_kind_label(%{kind: :pallet}), do: "Pallet"
+  defp unit_kind_label(_unit), do: "Shipper"
+
   defp product_label(product) do
     [product.name, product.strength]
     |> Enum.reject(&(&1 in [nil, ""]))
@@ -668,6 +709,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
       |> assign(:selected_packs, MapSet.intersection(socket.assigns.selected_packs, item_ids))
       |> assign(:unit_count, shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum())
       |> assign(:sscc_count, outgoing_count(shipment))
+      |> assign(:received_units, Packing.received_units(shipment))
     else
       socket
       |> assign(:shipment, shipment)
@@ -828,16 +870,177 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
           <section :if={@tab == "pick"} class="td-card" id="pack-add-stock">
             <.td_card_header
               title="Add stock"
-              subtitle={"Type a product name, or scan a GTIN, pallet, shipper, pack barcode or serial. Stock is from #{@shipment.origin_company || "this site"}."}
+              subtitle={"How is this stock leaving #{@shipment.origin_company || "this site"}?"}
             />
-            <div class="td-pad td-stack">
+
+            <div class="td-pad">
+              <div class="grid gap-3 sm:grid-cols-2" id="pack-mode-choice">
+                <button
+                  :for={
+                    {mode, icon, title, body} <- [
+                      {"whole", "cube", "Ship received SSCC",
+                       "Send a pallet or shipper out as it came in. Pick it from what you received, or scan its SSCC."},
+                      {"break_bulk", "squares-plus", "Break bulk",
+                       "Pick single packs. Scan pack barcodes or serials, enter a GTIN, or search a product."}
+                    ]
+                  }
+                  type="button"
+                  id={"pack-mode-#{mode}"}
+                  phx-click="set_mode"
+                  phx-value-mode={if @mode == mode, do: "", else: mode}
+                  aria-pressed={to_string(@mode == mode)}
+                  class={[
+                    "group flex items-start gap-3 rounded-xl border p-4 text-left transition duration-150",
+                    "hover:-translate-y-px hover:shadow-sm",
+                    if(@mode == mode,
+                      do: "border-td-accent bg-td-accent-tint ring-1 ring-td-accent",
+                      else: "border-td-border bg-td-surface hover:border-td-field-edge-hover"
+                    )
+                  ]}
+                >
+                  <span class={[
+                    "grid size-10 shrink-0 place-items-center rounded-lg transition",
+                    if(@mode == mode,
+                      do: "bg-td-accent text-td-on-accent",
+                      else: "bg-td-wash text-td-ink"
+                    )
+                  ]}>
+                    <.td_icon name={icon} class="size-5" />
+                  </span>
+                  <span class="flex-1">
+                    <span class="flex items-center justify-between gap-2 font-medium">
+                      {title}
+                      <span :if={mode == "whole"} class="td-note font-normal">
+                        {length(Enum.reject(@received_units, &(&1.in_shipment? or &1.opened?)))} available
+                      </span>
+                    </span>
+                    <span class="mt-1 block td-note">{body}</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div
+              :if={@mode == "whole"}
+              class="td-pad td-stack border-t border-td-border"
+              id="pack-whole"
+            >
+              <.form for={@search_form} id="pack-sscc-form" phx-submit="find">
+                <.td_search
+                  id="pack-sscc"
+                  class="is-wide"
+                  name={@search_form[:q].name}
+                  value={@search_form[:q].value}
+                  placeholder="Scan a pallet or shipper SSCC"
+                  autocomplete="off"
+                  autofocus
+                />
+                <div :if={@find_error} class="flex flex-wrap items-center gap-3 pt-2">
+                  <p id="pack-sscc-error" class="td-field-error">{@find_error}</p>
+                  <.td_button
+                    :if={match?({:unit, _}, @remove_offer)}
+                    id="pack-sscc-remove-offered"
+                    label="Remove it from the shipment"
+                    phx-click="remove"
+                    phx-value-id={elem(@remove_offer, 1)}
+                  />
+                </div>
+              </.form>
+
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <p class="font-medium">Received at this site</p>
+                <.form for={%{}} as={:units} id="pack-units-filter" phx-change="filter_units">
+                  <.td_search
+                    id="pack-units-q"
+                    name="units[q]"
+                    value={@unit_filter}
+                    placeholder="Filter by SSCC, product or batch"
+                    phx-debounce="150"
+                    autocomplete="off"
+                  />
+                </.form>
+              </div>
+
+              <% units = filter_units(@received_units, @unit_filter) %>
+              <.td_empty
+                :if={units == []}
+                id="pack-units-empty"
+                icon="cube"
+                title={
+                  if @received_units == [],
+                    do: "No received pallets or shippers in stock",
+                    else: "Nothing matches that filter"
+                }
+                hint="Use Break bulk to pick loose packs instead."
+              />
+              <ul
+                :if={units != []}
+                class="divide-y divide-td-hairline rounded-xl border border-td-border"
+                id="pack-units"
+              >
+                <li
+                  :for={unit <- units}
+                  id={"pack-unit-#{unit.id}"}
+                  class={[
+                    "flex flex-wrap items-center gap-4 px-4 py-3 transition",
+                    if(unit.in_shipment?, do: "bg-td-wash", else: "hover:bg-td-hover")
+                  ]}
+                >
+                  <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-td-wash">
+                    <.td_icon
+                      name={if unit.kind == :pallet, do: "cube", else: "archive-box"}
+                      class="size-4"
+                    />
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-medium">{unit_kind_label(unit)}</span>
+                      <span class="font-mono text-sm">{unit.sscc}</span>
+                      <.td_badge :if={unit.in_shipment?} tone="success" label="In this shipment" />
+                      <.td_badge :if={unit.opened?} tone="warning" label="Opened" />
+                    </div>
+                    <div class="td-note truncate">
+                      {Enum.join(unit.products, ", ")} · batch {Enum.join(unit.batches, ", ")}{if unit.expiry_date,
+                        do: " · exp #{unit.expiry_date}"}
+                    </div>
+                  </div>
+                  <div class="text-right">
+                    <div class="font-medium tabular-nums">{plural(unit.packs, "pack")}</div>
+                    <div :if={unit.shippers > 0} class="td-note">
+                      {plural(unit.shippers, "shipper")}
+                    </div>
+                  </div>
+                  <.td_button
+                    :if={not unit.in_shipment? and not unit.opened?}
+                    id={"pack-unit-add-#{unit.id}"}
+                    variant="primary"
+                    label="Add"
+                    phx-click="add_unit"
+                    phx-value-sscc={unit.sscc}
+                  />
+                  <.td_button
+                    :if={unit.opened? and not unit.in_shipment?}
+                    id={"pack-unit-bulk-#{unit.id}"}
+                    label="Break bulk"
+                    phx-click="set_mode"
+                    phx-value-mode="break_bulk"
+                  />
+                </li>
+              </ul>
+            </div>
+
+            <div
+              :if={@mode == "break_bulk"}
+              class="td-pad td-stack border-t border-td-border"
+              id="pack-break-bulk"
+            >
               <.form for={@search_form} id="pack-search-form" phx-change="search" phx-submit="find">
                 <.td_search
                   id="pack-search"
                   class="is-wide"
                   name={@search_form[:q].name}
                   value={@search_form[:q].value}
-                  placeholder="Product name, GTIN, SSCC, serial or pack barcode"
+                  placeholder="Scan a pack barcode, or type a serial, GTIN or product name"
                   phx-debounce="250"
                   autocomplete="off"
                   autofocus
@@ -911,7 +1114,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
               <% end %>
             </div>
 
-            <div :if={@product} class="overflow-x-auto" id="pack-stock">
+            <div :if={@mode == "break_bulk" and @product} class="overflow-x-auto" id="pack-stock">
               <table class="td-rows is-tight">
                 <thead>
                   <tr>

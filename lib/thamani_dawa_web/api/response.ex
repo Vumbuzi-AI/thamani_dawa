@@ -331,8 +331,7 @@ defmodule ThamaniDawaWeb.Api.Response do
   end
 
   defp reason_details({:source_party_gln, :missing}) do
-    {422,
-     "source_party_gln_missing",
+    {422, "source_party_gln_missing",
      "We could not determine who sent this case. Receive it from the web portal, or use an SSCC minted on Thamani Dawa."}
   end
 

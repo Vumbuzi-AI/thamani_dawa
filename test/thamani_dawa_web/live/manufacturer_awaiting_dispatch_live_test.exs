@@ -189,7 +189,10 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
     refute has_element?(view, "#awaiting-shipper-#{shipper.id}")
 
     shipment =
-      Repo.get!(ThamaniDawa.Manufacturing.Shipment, Repo.get!(ShipperSscc, shipper.id).manufacturer_shipment_id)
+      Repo.get!(
+        ThamaniDawa.Manufacturing.Shipment,
+        Repo.get!(ShipperSscc, shipper.id).manufacturer_shipment_id
+      )
 
     assert shipment.destination_city == "Nyeri"
     assert shipment.destination_company == "Nyeri Pharmacy"

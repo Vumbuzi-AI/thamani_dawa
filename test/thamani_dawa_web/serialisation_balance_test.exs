@@ -32,7 +32,12 @@ defmodule ThamaniDawaWeb.SerialisationBalanceTest do
 
   describe "billing_caption/3" do
     test "splits Flex usage into this app and elsewhere on the key" do
-      caption = SerialisationBalance.billing_caption({:ok, @flex}, {~D[2026-11-22], ~D[2026-12-21]}, 3_401)
+      caption =
+        SerialisationBalance.billing_caption(
+          {:ok, @flex},
+          {~D[2026-11-22], ~D[2026-12-21]},
+          3_401
+        )
 
       assert caption =~ "cycle 22 Nov – 21 Dec"
       assert caption =~ "3,401 via Thamani Dawa, 2,125,537 elsewhere on this key"
@@ -84,7 +89,10 @@ defmodule ThamaniDawaWeb.SerialisationBalanceTest do
   describe "generation_risk/1" do
     test "overdue and exhausted block, a nearly used allowance is low" do
       assert SerialisationBalance.generation_risk({:ok, %{@flex | status: "overdue"}}) == :blocked
-      assert SerialisationBalance.generation_risk({:ok, %{@flex | status: "exhausted"}}) == :blocked
+
+      assert SerialisationBalance.generation_risk({:ok, %{@flex | status: "exhausted"}}) ==
+               :blocked
+
       assert SerialisationBalance.generation_risk({:ok, %{@flex | available: 100}}) == :low
       assert SerialisationBalance.generation_risk({:ok, @flex}) == nil
       assert SerialisationBalance.generation_risk({:error, :unavailable}) == nil

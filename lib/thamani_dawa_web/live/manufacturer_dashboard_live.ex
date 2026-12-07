@@ -95,7 +95,11 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
         <:strip id="manufacturer-balance">
           <.td_glance_cell
             id="stat-manufacturer-balance"
-            navigate={if(SerialisationBalance.link?(@current_scope), do: ~p"/manufacturer/settings?#{%{tab: "billing"}}")}
+            navigate={
+              if(SerialisationBalance.link?(@current_scope),
+                do: ~p"/manufacturer/settings?#{%{tab: "billing"}}"
+              )
+            }
             tone={SerialisationBalance.tone(@balance)}
             value={SerialisationBalance.billing_value(@balance)}
             caption={SerialisationBalance.billing_caption(@balance, @balance_cycle, @cycle_issued)}

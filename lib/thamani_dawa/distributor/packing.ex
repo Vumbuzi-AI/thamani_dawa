@@ -158,6 +158,64 @@ defmodule ThamaniDawa.Distributor.Packing do
   defp escape_like(term), do: String.replace(term, ~r/[\\%_]/, "\\\\\\0")
 
   @doc """
+  The received pallets and shippers at the shipment's origin site that still
+  hold free packs, newest first, each one top-level unit (a shipper on a
+  pallet counts toward its pallet):
+  `[%{id, sscc, kind, packs, shippers, products, batches, expiry_date, in_shipment?, opened?}]`.
+  `products` and `batches` are the distinct names and batch numbers inside;
+  `expiry_date` is the soonest. `opened?` is true when some packs already
+  left, so the unit can't go out whole.
+  """
+  def received_units(%Shipment{} = shipment) do
+    rows =
+      shipment
+      |> free_serials_query()
+      |> join(:inner, [batch: b], p in assoc(b, :product), as: :product)
+      |> where([s], not is_nil(s.logistic_unit_id))
+      |> group_by([s, batch: b, product: p], [s.logistic_unit_id, b.id, p.id])
+      |> select([s, batch: b, product: p], %{
+        unit_id: s.logistic_unit_id,
+        batch_no: b.batch_no,
+        expiry_date: b.expiry_date,
+        product: p.generic_name,
+        packs: count(s.id)
+      })
+      |> Repo.all()
+
+    units = rows |> Enum.map(& &1.unit_id) |> load_with_parents()
+    taken = taken_unit_ids(shipment)
+
+    rows
+    |> Enum.group_by(fn row ->
+      unit = Map.fetch!(units, row.unit_id)
+      unit.parent_logistic_unit_id || unit.id
+    end)
+    |> Enum.map(fn {top_id, top_rows} ->
+      top = Map.fetch!(units, top_id)
+
+      %{
+        id: top.id,
+        sscc: top.sscc,
+        kind: top.kind,
+        packs: Enum.sum(Enum.map(top_rows, & &1.packs)),
+        shippers:
+          top_rows |> Enum.map(& &1.unit_id) |> Enum.uniq() |> Enum.count(&(&1 != top.id)),
+        products: top_rows |> Enum.map(& &1.product) |> Enum.uniq(),
+        batches: top_rows |> Enum.map(& &1.batch_no) |> Enum.uniq(),
+        expiry_date:
+          top_rows
+          |> Enum.map(& &1.expiry_date)
+          |> Enum.reject(&is_nil/1)
+          |> Enum.min(Date, fn -> nil end),
+        in_shipment?: MapSet.member?(taken, top.id),
+        opened?: top.status != :active,
+        inserted_at: top.inserted_at
+      }
+    end)
+    |> Enum.sort_by(& &1.inserted_at, {:desc, DateTime})
+  end
+
+  @doc """
   Free stock of one product at the shipment's origin site, soonest expiry
   first, laid out the way it sits in the warehouse:
   `[%{batch_id, batch_no, expiry_date, packs, pallets, shippers, loose}]`.

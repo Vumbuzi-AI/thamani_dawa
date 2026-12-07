@@ -154,6 +154,13 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
 
   def resolve_stock(_conn, _params), do: {:error, :bad_request}
 
+  def received_units(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, units} <- MobileApi.received_units(mobile_user(conn), shipment_id) do
+      Response.data(conn, units)
+    end
+  end
+
   def import_stock_sscc(conn, %{"id" => id} = params) do
     sscc = params["sscc"]
     mode = params["mode"] || "auto"

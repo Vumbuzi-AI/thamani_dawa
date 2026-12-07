@@ -231,7 +231,11 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     |> form("#pallet-destination-search-form", %{"q" => "findme"})
     |> render_change()
 
-    assert has_element?(view, "#pallet-destination-#{first.to_gln}-batches mark.td-match", "FINDME")
+    assert has_element?(
+             view,
+             "#pallet-destination-#{first.to_gln}-batches mark.td-match",
+             "FINDME"
+           )
 
     assert has_element?(view, "#pallet-destination-#{first.to_gln}")
     refute has_element?(view, "#pallet-destination-#{other.to_gln}")
@@ -576,7 +580,10 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     refute has_element?(view, "#pallet-created-#{old.id}")
   end
 
-  test "building from a batch opens filtered to that batch", %{conn: conn, organization: organization} do
+  test "building from a batch opens filtered to that batch", %{
+    conn: conn,
+    organization: organization
+  } do
     wanted = shipper!(organization.id, "SHIP-WANT", batch: "LOT-WANTED")
     other = shipper!(organization.id, "SHIP-OTHER", batch: "LOT-ELSE", to_gln: Gln.generate!())
 

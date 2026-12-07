@@ -39,7 +39,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
       %{
         gtin: product.gtin,
         product_name: product.generic_name,
-        batch_no: "LOT-W",
+        batch_no: "LOTW",
         production_date: ~D[2026-01-01],
         expiry_date: Date.add(Date.utc_today(), 400),
         serials: serials
@@ -83,6 +83,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     assert has_element?(show, "#pack-distributor-shipment")
 
     {:ok, pack, _html} = live(conn, ~p"/distributor/shipments/#{shipment.id}/pack")
+
+    pack |> element("#pack-mode-break_bulk") |> render_click()
     assert has_element?(pack, "#pack-search-form")
     assert has_element?(pack, "#submit-packed-shipment[disabled]")
     refute has_element?(pack, "#pack-picked")
@@ -113,6 +115,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
 
     {:ok, pack, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}/pack")
 
+    pack |> element("#pack-mode-break_bulk") |> render_click()
+
     pack |> form("#pack-search-form", search: %{q: "zentra"}) |> render_change()
     assert has_element?(pack, "#pack-result-#{product.id}")
 
@@ -136,6 +140,24 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     assert has_element?(pack, "#pack-units tr", "New shipper of loose packs")
   end
 
+  test "received pallets are listed and added whole", ctx do
+    product =
+      ProductsFixtures.product_fixture(%{organization_id: ctx.distributor.organization_id})
+
+    contents = receive_pallet(ctx, product, [["R1", "R2"], ["R3", "R4"]])
+
+    {:ok, pack, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}/pack")
+    assert has_element?(pack, "#pack-mode-choice")
+    refute has_element?(pack, "#pack-search-form")
+
+    pack |> element("#pack-mode-whole") |> render_click()
+    assert has_element?(pack, "#pack-units", contents.sscc)
+
+    pack |> element("#pack-units button[phx-value-sscc='#{contents.sscc}']") |> render_click()
+    assert has_element?(pack, "#pack-picked")
+    refute has_element?(pack, "#pack-units button[phx-value-sscc='#{contents.sscc}']")
+  end
+
   test "scanning adds directly and repeats are refused", ctx do
     product =
       ProductsFixtures.product_fixture(%{organization_id: ctx.distributor.organization_id})
@@ -144,6 +166,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     [first, _second] = contents.cases
 
     {:ok, pack, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}/pack")
+
+    pack |> element("#pack-mode-break_bulk") |> render_click()
 
     pack |> form("#pack-search-form", search: %{q: "00" <> first.sscc}) |> render_submit()
     refute has_element?(pack, "#pack-find-error")
@@ -178,6 +202,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
 
     [first] = receive_pallet(ctx, product, [["C1", "C2"]]).cases
     {:ok, pack, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}/pack")
+    pack |> element("#pack-mode-break_bulk") |> render_click()
     pack |> form("#pack-search-form", search: %{q: first.sscc}) |> render_submit()
 
     {:ok, show, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}")
@@ -199,6 +224,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     [first, second, third] = contents.cases
 
     {:ok, pack, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}/pack")
+
+    pack |> element("#pack-mode-break_bulk") |> render_click()
 
     for unit <- [first, second, third],
         do: pack |> form("#pack-search-form", search: %{q: unit.sscc}) |> render_submit()
@@ -241,6 +268,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
 
     receive_pallet(ctx, product, [["L1", "L2", "L3", "L4"]])
     {:ok, pack, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}/pack")
+    pack |> element("#pack-mode-break_bulk") |> render_click()
 
     for serial <- ["L1", "L2", "L3"] do
       pack
@@ -307,6 +335,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     assert has_element?(show, "#pack-distributor-shipment")
 
     {:ok, pack, _html} = live(conn, ~p"/distributor/shipments/#{shipment.id}/pack")
+
+    pack |> element("#pack-mode-break_bulk") |> render_click()
     assert has_element?(pack, "#pack-search-form")
     assert has_element?(pack, "#submit-packed-shipment[disabled]")
     refute has_element?(pack, "#pack-contents")

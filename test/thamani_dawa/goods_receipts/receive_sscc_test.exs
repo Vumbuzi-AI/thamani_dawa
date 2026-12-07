@@ -166,10 +166,31 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
       assert batches |> Enum.map(& &1.quantity) |> Enum.sum() == 5
     end
 
+    test "refuses an SSCC the sender addressed to another GLN", ctx do
+      {other, [loose]} = platform_pallet([["W1", "W2"]])
+
+      Repo.update!(
+        Ecto.Changeset.change(loose, manufacturer_pallet_id: nil, to_gln: "6164003000024")
+      )
+
+      Repo.delete!(other)
+      {:ok, contents} = SsccContents.resolve(loose.code)
+
+      assert contents.destination_gln == "6164003000024"
+      refute GoodsReceipts.addressed_to_site?(contents, ctx.site)
+
+      assert {:error, {:wrong_destination, "6164003000024"}} =
+               GoodsReceipts.receive_ssccs(ctx.scope, ctx.site, [contents], ctx.origin)
+    end
+
     test "receives a pallet and a loose shipper as one receipt with one event", ctx do
       {pallet, _shippers} = platform_pallet([["M1", "M2"], ["M3"]])
       {other, [loose]} = platform_pallet([["L1", "L2"]])
-      Repo.update!(Ecto.Changeset.change(loose, manufacturer_pallet_id: nil))
+
+      Repo.update!(
+        Ecto.Changeset.change(loose, manufacturer_pallet_id: nil, to_gln: ctx.site.gln)
+      )
+
       Repo.delete!(other)
       {:ok, pallet_contents} = SsccContents.resolve(pallet.code)
       {:ok, loose_contents} = SsccContents.resolve(loose.code)

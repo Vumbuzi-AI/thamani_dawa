@@ -77,6 +77,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
            %Site{id: site_id} <- site!(mobile_user),
            {:ok, shipper} <- lookup_sscc_for_receipt(mobile_user, sscc),
+           :ok <- ensure_addressed_here(shipper, mobile_user),
            {:ok, items} <- sealed_items(shipper, site_id),
            {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
         origin = receipt_origin(shipper, sscc)
@@ -187,6 +188,31 @@ defmodule ThamaniDawa.Distributor.MobileApi do
          {:ok, stock} <- resolve_sscc_stock(mobile_user.organization_id, site_id, sscc),
          {:ok, shipment} <- ensure_draft_shipment(mobile_user, shipment_id) do
       import_stock_into_shipment(mobile_user, shipment, stock)
+    end
+  end
+
+  @doc """
+  Received pallets and shippers at the packer's site that can go out whole
+  in a draft shipment, for the "Ship received SSCC" choice.
+  """
+  def received_units(%MobileUser{} = mobile_user, shipment_id) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+         {:ok, shipment} <- ensure_draft_shipment(mobile_user, shipment_id) do
+      units =
+        shipment
+        |> Distributor.Packing.received_units()
+        |> Enum.map(fn unit ->
+          unit
+          |> Map.take([:id, :sscc, :packs, :shippers, :products, :batches, :expiry_date])
+          |> Map.merge(%{
+            kind: to_string(unit.kind),
+            in_shipment: unit.in_shipment?,
+            opened: unit.opened?,
+            addable: not unit.in_shipment? and not unit.opened?
+          })
+        end)
+
+      {:ok, units}
     end
   end
 
@@ -518,6 +544,21 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   defp platform_party(_, _), do: nil
+
+  defp ensure_addressed_here(shipper, %MobileUser{site: %Site{gln: site_gln}})
+       when is_binary(site_gln) do
+    case Inbound.destination_gln(shipper) do
+      gln when is_binary(gln) and gln != "" and gln != site_gln ->
+        {:error,
+         {:invalid,
+          "This SSCC was shipped to GLN #{gln}, not to this site. It can only be received there."}}
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp ensure_addressed_here(_shipper, _mobile_user), do: :ok
 
   defp destination_mismatch?(shipper, platform, mobile_user) do
     site_gln =
