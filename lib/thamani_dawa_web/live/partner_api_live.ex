@@ -229,11 +229,11 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
   defp role_label(:distributor), do: "Distributor"
   defp role_label(:manufacturer), do: "Manufacturer"
 
-  defp method_class("GET"), do: "bg-sky-50 text-sky-700 ring-sky-200"
-  defp method_class("POST"), do: "bg-emerald-50 text-emerald-700 ring-emerald-200"
-  defp method_class("PATCH"), do: "bg-amber-50 text-amber-700 ring-amber-200"
-  defp method_class("DELETE"), do: "bg-red-50 text-red-700 ring-red-200"
-  defp method_class(_), do: "bg-zinc-50 text-zinc-700 ring-zinc-200"
+  defp method_class("GET"), do: "bg-td-info-tint text-td-info ring-td-info-line"
+  defp method_class("POST"), do: "bg-td-success-tint text-td-success ring-td-success-line"
+  defp method_class("PATCH"), do: "bg-td-warning-tint text-td-warning ring-td-warning-line"
+  defp method_class("DELETE"), do: "bg-td-danger-tint text-td-danger ring-td-danger-line"
+  defp method_class(_), do: "bg-td-wash text-td-ink-2 ring-td-hairline"
 
   def render(assigns) do
     ~H"""
@@ -372,7 +372,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
       >
         <:body>
           <div class="flex flex-col gap-4">
-            <p class="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+            <p class="rounded-lg bg-td-warning-tint px-4 py-3 text-sm text-td-ink ring-1 ring-td-warning-line">
               Copy this key now. It is shown only once and cannot be recovered; if lost, generate a new one and revoke this one.
             </p>
             <div class="flex items-stretch gap-2">
@@ -387,7 +387,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 type="button"
                 phx-hook=".CopyText"
                 data-target="issued-token"
-                class="rounded-lg px-3 text-sm font-medium ring-1 ring-zinc-200 transition hover:bg-zinc-50 active:scale-95"
+                class="rounded-lg px-3 text-sm font-medium text-td-ink ring-1 ring-td-hairline transition hover:bg-td-hover active:scale-95"
               >
                 Copy
               </button>
@@ -422,9 +422,9 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             <div
               :if={@webhook_secret}
               id="webhook-secret-panel"
-              class="flex flex-col gap-2 rounded-lg bg-amber-50 p-4 ring-1 ring-amber-200"
+              class="flex flex-col gap-2 rounded-lg bg-td-warning-tint p-4 ring-1 ring-td-warning-line"
             >
-              <p class="text-sm text-amber-900">
+              <p class="text-sm text-td-ink">
                 Signing secret, shown once. Verify the
                 <code class="font-mono">Thamani-Signature</code>
                 header with it.
@@ -441,7 +441,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                   type="button"
                   phx-hook=".CopyText"
                   data-target="webhook-secret"
-                  class="rounded-md bg-white px-3 text-sm font-medium ring-1 ring-zinc-200 transition hover:bg-zinc-50 active:scale-95"
+                  class="rounded-md bg-td-surface px-3 text-sm font-medium text-td-ink ring-1 ring-td-hairline transition hover:bg-td-hover active:scale-95"
                 >
                   Copy
                 </button>
@@ -449,7 +449,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                   id="dismiss-webhook-secret"
                   type="button"
                   phx-click="dismiss_webhook_secret"
-                  class="px-2 text-sm text-amber-900 transition hover:text-amber-950"
+                  class="px-2 text-sm text-td-ink-2 transition hover:text-td-ink"
                 >
                   Done
                 </button>
@@ -462,7 +462,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               <div
                 :for={endpoint <- @webhook_endpoints}
                 id={"endpoint-#{endpoint.id}"}
-                class="flex items-start justify-between gap-3 rounded-lg p-3 ring-1 ring-zinc-200"
+                class="flex items-start justify-between gap-3 rounded-lg p-3 ring-1 ring-td-hairline"
               >
                 <div class="min-w-0">
                   <p class="truncate font-mono text-[13px]">{endpoint.url}</p>
@@ -476,7 +476,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                   phx-click="delete_webhook"
                   phx-value-id={endpoint.id}
                   data-confirm="Remove this endpoint? Pending deliveries to it are dropped."
-                  class="shrink-0 text-[13px] font-medium text-red-600 transition hover:text-red-700"
+                  class="shrink-0 text-[13px] font-medium text-td-danger transition hover:text-td-danger"
                 >
                   Remove
                 </button>
@@ -487,7 +487,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               for={@webhook_form}
               id="webhook-form"
               phx-submit="save_webhook"
-              class="flex flex-col gap-3 rounded-lg bg-zinc-50 p-4"
+              class="flex flex-col gap-3 rounded-lg bg-td-wash p-4"
             >
               <.td_input
                 field={@webhook_form[:url]}
@@ -542,7 +542,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                           type="button"
                           phx-click="redeliver"
                           phx-value-id={delivery["id"]}
-                          class="text-[13px] font-medium text-zinc-700 transition hover:text-zinc-950"
+                          class="text-[13px] font-medium text-td-ink-2 transition hover:text-td-ink"
                         >
                           Redeliver
                         </button>
@@ -589,9 +589,9 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
   defp keys(assigns) do
     ~H"""
-    <div class="bg-zinc-50/70 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+    <div class="px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       <%= if @integrations == [] do %>
-        <div class="mx-auto max-w-[1480px] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+        <div class="mx-auto max-w-[1480px] overflow-hidden rounded-2xl border border-td-hairline bg-td-raised">
           <.td_empty
             id="integrations-empty"
             icon="key"
@@ -604,16 +604,16 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
           <article
             :for={integration <- @integrations}
             id={"integration-#{integration.id}"}
-            class="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm transition duration-200 hover:border-zinc-300 hover:shadow-md"
+            class="overflow-hidden rounded-2xl border border-td-hairline bg-td-raised transition duration-200 hover:border-td-selected"
           >
-            <header class="flex flex-wrap items-start justify-between gap-4 border-b border-zinc-100 px-5 py-5 sm:px-6">
+            <header class="flex flex-wrap items-start justify-between gap-4 border-b border-td-hairline px-5 py-5 sm:px-6">
               <div class="flex min-w-0 items-start gap-3.5">
-                <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-100">
+                <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-td-accent-tint text-td-accent ring-1 ring-inset ring-td-hairline">
                   <.icon name="hero-command-line" class="size-5" />
                 </span>
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
-                    <h2 class="truncate font-mono text-base font-semibold text-zinc-950">
+                    <h2 class="truncate font-mono text-base font-semibold text-td-ink">
                       {integration.namespace}
                     </h2>
                     <.td_badge tone="neutral" label={role_label(integration.role)} />
@@ -622,7 +622,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                       label={if integration.active, do: "Active", else: "Disabled"}
                     />
                   </div>
-                  <p class="mt-1 text-sm text-zinc-500">
+                  <p class="mt-1 text-sm text-td-ink-2">
                     {length(integration.grants)} permissions · {length(integration.site_ids)} {if length(
                                                                                                     integration.site_ids
                                                                                                   ) ==
@@ -639,15 +639,15 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             <div class="grid gap-6 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(360px,1.2fr)] lg:gap-10 lg:py-6">
               <section aria-labelledby={"sites-heading-#{integration.id}"}>
                 <div class="mb-3 flex items-center gap-2">
-                  <.icon name="hero-map-pin" class="size-4 text-zinc-400" />
+                  <.icon name="hero-map-pin" class="size-4 text-td-ink-3" />
                   <h3
                     id={"sites-heading-#{integration.id}"}
-                    class="text-xs font-semibold uppercase tracking-[0.12em] text-zinc-500"
+                    class="text-xs font-semibold uppercase tracking-[0.12em] text-td-ink-2"
                   >
                     Authorized sites
                   </h3>
                 </div>
-                <p class="text-sm leading-6 text-zinc-800">
+                <p class="text-sm leading-6 text-td-ink">
                   {integration.site_ids
                   |> Enum.map(&Map.get(@site_names, &1, "Site #{&1}"))
                   |> Enum.join(", ")}
@@ -656,10 +656,10 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
               <section aria-labelledby={"keys-heading-#{integration.id}"}>
                 <div class="mb-3 flex items-center gap-2">
-                  <.icon name="hero-key" class="size-4 text-zinc-400" />
+                  <.icon name="hero-key" class="size-4 text-td-ink-3" />
                   <h3
                     id={"keys-heading-#{integration.id}"}
-                    class="text-xs font-semibold uppercase tracking-[0.12em] text-zinc-500"
+                    class="text-xs font-semibold uppercase tracking-[0.12em] text-td-ink-2"
                   >
                     API keys
                   </h3>
@@ -667,20 +667,20 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 <div class="flex flex-col gap-2">
                   <p
                     :if={integration.credentials == []}
-                    class="rounded-xl border border-dashed border-zinc-200 bg-zinc-50 px-4 py-4 text-sm text-zinc-500"
+                    class="rounded-xl border border-dashed border-td-hairline bg-td-wash px-4 py-4 text-sm text-td-ink-2"
                   >
                     No active keys. Generate one to connect this integration.
                   </p>
                   <div
                     :for={credential <- integration.credentials}
                     id={"credential-#{credential.id}"}
-                    class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50/70 px-4 py-3"
+                    class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-td-hairline bg-td-wash px-4 py-3"
                   >
                     <div class="min-w-0">
-                      <code class="block truncate font-mono text-[13px] font-medium text-zinc-800">
+                      <code class="block truncate font-mono text-[13px] font-medium text-td-ink">
                         {String.slice(Admin.key_prefix(credential), 0, 16)}…
                       </code>
-                      <p class="mt-1 text-xs text-zinc-500">
+                      <p class="mt-1 text-xs text-td-ink-2">
                         Created {Calendar.strftime(credential.inserted_at, "%d %b %Y")}
                       </p>
                     </div>
@@ -689,7 +689,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                       type="button"
                       phx-click="request_revoke"
                       phx-value-id={credential.id}
-                      class="rounded-lg px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50 hover:text-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                      class="rounded-lg px-3 py-1.5 text-xs font-semibold text-td-danger transition hover:bg-td-danger-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-td-danger"
                     >
                       Revoke
                     </button>
@@ -698,7 +698,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               </section>
             </div>
 
-            <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-zinc-100 bg-zinc-50/70 px-5 py-3.5 sm:px-6">
+            <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-td-hairline bg-td-wash px-5 py-3.5 sm:px-6">
               <.td_button
                 id={"webhooks-#{integration.id}"}
                 variant="secondary"
@@ -730,29 +730,29 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
   defp docs(assigns) do
     ~H"""
-    <div id="partner-api-docs" class="bg-zinc-50/70 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+    <div id="partner-api-docs" class="px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
       <div class="mx-auto grid max-w-[1480px] gap-8 lg:grid-cols-[240px_minmax(0,1fr)] xl:gap-10">
         <aside class="hidden lg:block" aria-label="Documentation navigation">
-          <nav class="sticky top-6 rounded-xl border border-zinc-200 bg-white p-3 text-sm shadow-sm">
-            <p class="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+          <nav class="sticky top-6 rounded-xl border border-td-hairline bg-td-raised p-3 text-sm">
+            <p class="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-td-ink-3">
               On this page
             </p>
             <a
               href="#quickstart"
-              class="flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 font-medium text-emerald-800 transition hover:bg-emerald-100"
+              class="flex items-center gap-2 rounded-lg bg-td-accent-tint px-3 py-2 font-medium text-td-accent transition hover:bg-td-hover"
             >
               <.icon name="hero-rocket-launch" class="size-4" /> Quickstart
             </a>
             <a
               :for={section <- @sections}
               href={"#" <> section.id}
-              class="mt-0.5 block rounded-lg px-3 py-2 leading-snug text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950"
+              class="mt-0.5 block rounded-lg px-3 py-2 leading-snug text-td-ink-2 transition hover:bg-td-hover hover:text-td-ink"
             >
               {section.title}
             </a>
             <a
               href="#errors"
-              class="mt-0.5 block rounded-lg px-3 py-2 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-950"
+              class="mt-0.5 block rounded-lg px-3 py-2 text-td-ink-2 transition hover:bg-td-hover hover:text-td-ink"
             >
               Errors
             </a>
@@ -762,57 +762,57 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         <div class="flex min-w-0 flex-col gap-12">
           <section
             id="quickstart"
-            class="overflow-hidden rounded-2xl border border-emerald-200/80 bg-white shadow-sm"
+            class="overflow-hidden rounded-2xl border border-td-hairline bg-td-raised"
           >
-            <div class="border-b border-emerald-100 bg-gradient-to-r from-emerald-50 to-white px-5 py-5 sm:px-7">
+            <div class="border-b border-td-hairline bg-td-accent-tint px-5 py-5 sm:px-7">
               <div class="flex items-center gap-3">
-                <span class="flex size-10 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-sm">
+                <span class="flex size-10 items-center justify-center rounded-xl bg-td-accent text-td-on-accent">
                   <.icon name="hero-rocket-launch" class="size-5" />
                 </span>
                 <div>
-                  <h2 class="text-xl font-semibold tracking-tight text-zinc-950">Quickstart</h2>
-                  <p class="mt-0.5 text-sm text-zinc-600">
+                  <h2 class="text-xl font-semibold tracking-tight text-td-ink">Quickstart</h2>
+                  <p class="mt-0.5 text-sm text-td-ink-2">
                     Make your first authenticated request in three steps.
                   </p>
                 </div>
               </div>
             </div>
             <div class="flex flex-col gap-5 p-5 sm:p-7">
-              <ol class="grid gap-3 text-sm text-zinc-700 md:grid-cols-3">
+              <ol class="grid gap-3 text-sm text-td-ink md:grid-cols-3">
                 <li>
-                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">1</span>
+                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">1</span>
                   Create an integration under
                   <.link patch={~p"/org/partner-api"} class="font-medium underline">Integrations and keys</.link>
                   and copy its key.
                 </li>
                 <li>
-                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">2</span>
+                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">2</span>
                   Send every request over HTTPS with the key as a bearer token.
                 </li>
                 <li>
-                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800">3</span>
+                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">3</span>
                   Send an <code class="font-mono">Idempotency-Key</code>
                   header on every POST, and reuse it when retrying the same request.
                 </li>
               </ol>
-              <div class="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5">
-                <span class="text-xs font-semibold uppercase tracking-wide text-zinc-500">Base URL</span>
+              <div class="flex flex-wrap items-center gap-2 rounded-xl border border-td-hairline bg-td-wash px-3 py-2.5">
+                <span class="text-xs font-semibold uppercase tracking-wide text-td-ink-2">Base URL</span>
                 <code
                   id="base-url"
-                  class="min-w-0 flex-1 break-all font-mono text-[13px] font-medium text-zinc-800"
+                  class="min-w-0 flex-1 break-all font-mono text-[13px] font-medium text-td-ink"
                 >{@base_url}</code>
                 <button
                   id="copy-base-url"
                   type="button"
                   phx-hook=".CopyText"
                   data-target="base-url"
-                  class="rounded-md px-2 py-1 text-[13px] font-semibold text-emerald-700 transition hover:bg-emerald-100 hover:text-emerald-900"
+                  class="rounded-md px-2 py-1 text-[13px] font-semibold text-td-accent transition hover:bg-td-accent-tint"
                 >
                   Copy
                 </button>
               </div>
               <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[13px] leading-6 text-zinc-100 shadow-inner">{"curl #{@base_url}/me \\\n  -H \"Authorization: Bearer $TD_API_KEY\""}</pre>
-              <p class="rounded-xl bg-sky-50 px-4 py-3 text-sm leading-6 text-sky-950 ring-1 ring-inset ring-sky-100">
+              <p class="rounded-xl bg-td-info-tint px-4 py-3 text-sm leading-6 text-td-ink ring-1 ring-inset ring-td-info-line">
                 Identifiers (GTIN, GLN, serial, SSCC) are always strings, so keep leading zeros. Times are ISO 8601 with an offset.
                 Lists are paged: pass <code class="font-mono">next_cursor</code>
                 back as <code class="font-mono">?cursor=</code>.
@@ -824,53 +824,53 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
           </section>
 
           <section :for={section <- @sections} id={section.id} class="flex scroll-mt-6 flex-col gap-4">
-            <div class="border-b border-zinc-200 pb-4">
-              <h2 class="text-xl font-semibold tracking-tight text-zinc-950">{section.title}</h2>
-              <p class="mt-1 max-w-3xl text-sm leading-6 text-zinc-600">{section.intro}</p>
+            <div class="border-b border-td-hairline pb-4">
+              <h2 class="text-xl font-semibold tracking-tight text-td-ink">{section.title}</h2>
+              <p class="mt-1 max-w-3xl text-sm leading-6 text-td-ink-2">{section.intro}</p>
             </div>
 
             <article
               :for={endpoint <- section.endpoints}
               id={PartnerApiDocs.anchor(endpoint)}
-              class="overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-sm transition duration-200 hover:border-zinc-300 hover:shadow-md"
+              class="overflow-hidden rounded-xl border border-td-hairline bg-td-raised transition duration-200 hover:border-td-selected"
             >
-              <div class="flex flex-wrap items-center gap-2 border-b border-zinc-100 bg-zinc-50/70 px-4 py-3.5 sm:px-5">
+              <div class="flex flex-wrap items-center gap-2 border-b border-td-hairline bg-td-wash px-4 py-3.5 sm:px-5">
                 <span class={[
                   "inline-flex min-w-14 justify-center rounded-md px-2 py-1 font-mono text-[11px] font-bold tracking-wide ring-1 ring-inset",
                   method_class(endpoint.method)
                 ]}>
                   {endpoint.method}
                 </span>
-                <code class="break-all font-mono text-[14px] font-semibold text-zinc-900">{endpoint.path}</code>
+                <code class="break-all font-mono text-[14px] font-semibold text-td-ink">{endpoint.path}</code>
                 <span class="ml-auto flex flex-wrap justify-end gap-1.5">
                   <span
                     :if={endpoint.grant}
-                    class="rounded-full bg-white px-2.5 py-1 font-mono text-[10px] text-zinc-600 ring-1 ring-inset ring-zinc-200"
+                    class="rounded-full bg-td-surface px-2.5 py-1 font-mono text-[10px] text-td-ink-2 ring-1 ring-inset ring-td-hairline"
                   >
                     {endpoint.grant}
                   </span>
                   <span
                     :if={endpoint.roles == [:manufacturer] or endpoint.roles == [:distributor]}
-                    class="rounded-full bg-violet-50 px-2.5 py-1 text-[10px] font-medium text-violet-700 ring-1 ring-inset ring-violet-100"
+                    class="rounded-full bg-td-info-tint px-2.5 py-1 text-[10px] font-medium text-td-info ring-1 ring-inset ring-td-info-line"
                   >
                     {endpoint.roles |> hd() |> role_label()} only
                   </span>
                 </span>
               </div>
               <div class="flex flex-col gap-4 p-4 sm:p-5">
-                <p class="max-w-4xl text-sm leading-6 text-zinc-700">{endpoint.summary}</p>
+                <p class="max-w-4xl text-sm leading-6 text-td-ink">{endpoint.summary}</p>
                 <div
                   :if={endpoint.request || endpoint.response}
                   class={["grid gap-3", endpoint.request && endpoint.response && "xl:grid-cols-2"]}
                 >
                   <div :if={endpoint.request} class="min-w-0">
-                    <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-500">
+                    <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-td-ink-2">
                       Request body
                     </p>
                     <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100 shadow-inner">{endpoint.request}</pre>
                   </div>
                   <div :if={endpoint.response} class="min-w-0">
-                    <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-500">
+                    <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-td-ink-2">
                       Response
                     </p>
                     <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100 shadow-inner">{endpoint.response}</pre>
@@ -882,7 +882,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
           <section id="webhook-guide" class="td-card flex flex-col gap-4 p-6">
             <h2 class="text-lg font-semibold">Receiving webhooks</h2>
-            <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-zinc-700">
+            <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-td-ink">
               <li>Reply with any 2xx within 10 seconds; do slow work after replying.</li>
               <li>
                 Anything else is retried with backoff for about 20 hours, then marked failed. You can redeliver it.
