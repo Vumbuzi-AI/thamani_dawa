@@ -133,6 +133,33 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
     assert length(GoodsReceipts.list_receipts(ctx.organization.id)) == 1
   end
 
+  test "posting the same SSCC under a new key returns the original receipt", ctx do
+    sscc = valid_sscc()
+    item = delivery_item(ctx, "LOT-SAME-SSCC", 4)
+    item = %{item | attrs: Map.put(item.attrs, "sscc", sscc)}
+
+    assert {:ok, first} =
+             GoodsReceipts.receive_delivery(
+               ctx.organization.id,
+               ctx.user.id,
+               [item],
+               Ecto.UUID.generate()
+             )
+
+    assert {:ok, second} =
+             GoodsReceipts.receive_delivery(
+               ctx.organization.id,
+               ctx.user.id,
+               [item],
+               Ecto.UUID.generate()
+             )
+
+    assert first.id == second.id
+    assert length(GoodsReceipts.list_receipts(ctx.organization.id)) == 1
+    assert [%{id: batch_id}] = second.items
+    assert Batches.get_batch!(ctx.organization.id, batch_id).quantity == 4
+  end
+
   test "adds a received line onto the active batch already at that site", ctx do
     batch_no = "999000111"
 

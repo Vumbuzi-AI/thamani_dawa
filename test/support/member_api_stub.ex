@@ -306,10 +306,16 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       [params | Process.get({__MODULE__, :pallet_creates}, [])]
     )
 
-    case Process.delete({__MODULE__, :fail}) do
+    case Process.delete({__MODULE__, :fail_pallet}) || Process.delete({__MODULE__, :fail}) do
       nil -> {:ok, mint_sscc()}
       reason -> {:error, reason}
     end
+  end
+
+  @doc "Fails only the next `create_pallet_sscc` in this process."
+  def fail_next_pallet(reason) do
+    ensure_started()
+    Process.put({__MODULE__, :fail_pallet}, reason)
   end
 
   @impl true

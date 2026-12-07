@@ -166,11 +166,21 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
 
     assert has_element?(view, "#batch-serials-pagination")
+    assert has_element?(view, "#batch-serial-rows tr", "PAGE-01")
     refute has_element?(view, "#batch-serial-rows tr", "PAGE-55")
 
     view
     |> element("#batch-serials-pagination button[phx-value-to='2']")
     |> render_click()
+
+    assert has_element?(view, "#batch-serial-rows tr", "PAGE-11")
+    refute has_element?(view, "#batch-serial-rows tr", "PAGE-01")
+
+    Enum.each(2..5, fn page ->
+      view
+      |> element("#batch-serials-pagination button[phx-value-to='#{page + 1}']")
+      |> render_click()
+    end)
 
     assert has_element?(view, "#batch-serial-rows tr", "PAGE-55")
   end

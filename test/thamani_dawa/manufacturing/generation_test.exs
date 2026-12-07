@@ -171,7 +171,8 @@ defmodule ThamaniDawa.Manufacturing.GenerationTest do
       assert length(shippers(batch)) == 2
       assert length(MemberApiStub.shipper_sscc_requests()) == 2
       assert Enum.all?(MemberApiStub.serial_requests(), &(&1["create_shippers"] == false))
-      assert packing_event_shipper_ids(batch) == Enum.sort(Enum.map(shippers(batch), & &1.id))
+      assert packing_event_shipper_ids(batch) == []
+      assert Enum.all?(shippers(batch), &(&1.status == "awaiting_packing"))
     end
 
     test "an uneven batch puts the remainder in a partial last shipper", ctx do
@@ -233,7 +234,8 @@ defmodule ThamaniDawa.Manufacturing.GenerationTest do
         assert packed == 2
       end
 
-      assert packing_event_shipper_ids(batch) == Enum.sort(Enum.map(batch_shippers, & &1.id))
+      assert packing_event_shipper_ids(batch) == []
+      assert Enum.all?(batch_shippers, &(&1.status == "awaiting_packing"))
     end
 
     test "an uneven batch sends full shippers combined and packs the remainder separately",

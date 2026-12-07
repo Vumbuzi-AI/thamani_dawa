@@ -7,6 +7,8 @@ defmodule ThamaniDawa.Manufacturing.Batch do
     field :production_date, :date
     field :expiry_date, :date
     field :status, :string, default: "prepared"
+    field :source, :string, default: "app"
+    field :synced_at, :utc_datetime
     field :pack_quantity, :integer
     field :packs_per_shipper, :integer
     field :expected_shipper_count, :integer

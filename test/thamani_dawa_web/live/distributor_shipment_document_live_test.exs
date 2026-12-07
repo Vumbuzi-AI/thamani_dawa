@@ -44,6 +44,23 @@ defmodule ThamaniDawaWeb.DistributorShipmentDocumentLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/shipments/#{approved.id}")
     assert has_element?(view, "#delivery-note")
     assert has_element?(view, "#packing-list")
+    refute has_element?(view, "#shipment-document-modal")
+
+    view |> element("#delivery-note") |> render_click()
+    assert has_element?(view, "#shipment-document-modal", "Delivery note")
+    assert has_element?(view, "#shipment-delivery-note")
+    assert has_element?(view, "#shipment-document-destination", approved.destination_company)
+    assert has_element?(view, "#delivery-note-lines", batch.batch_no)
+    assert has_element?(view, "#delivery-note-received-by")
+    refute has_element?(view, "#delivery-note-lines", batch.serial)
+
+    view |> element("#close-shipment-document") |> render_click()
+    refute has_element?(view, "#shipment-document-modal")
+
+    view |> element("#packing-list") |> render_click()
+    assert has_element?(view, "#shipment-document-modal", "Packing list")
+    assert has_element?(view, "#shipment-packing-list")
+    assert has_element?(view, "#packing-list-shippers", batch.serial)
 
     {:ok, note, _html} = live(conn, ~p"/distributor/shipments/#{approved.id}/delivery-note")
     assert has_element?(note, "#shipment-delivery-note")
@@ -74,5 +91,75 @@ defmodule ThamaniDawaWeb.DistributorShipmentDocumentLiveTest do
              live(conn, ~p"/distributor/shipments/#{shipment.id}/delivery-note")
 
     assert flash["error"] == "Delivery documents are available once the shipment is approved."
+  end
+
+  test "a pallet label lists the units inside its shippers", %{
+    conn: conn,
+    distributor: distributor
+  } do
+    prepay_allowance_fixture(distributor.organization_id, distributor)
+
+    warehouse = Sites.get_site!(distributor.organization_id, distributor.current_site_id)
+    first = received_unit_fixture(distributor.organization_id, warehouse.id, distributor.id)
+
+    second =
+      received_unit_fixture(distributor.organization_id, warehouse.id, distributor.id, %{
+        product: first.product
+      })
+
+    shipment =
+      shipment_fixture(distributor.organization_id, distributor, %{warehouse: warehouse})
+
+    mobile_user = mobile_user_fixture(distributor.organization_id)
+    {:ok, _} = Distributor.select_shipment(mobile_user, shipment.id)
+    {:ok, alpha} = Distributor.create_shipper(mobile_user, shipment.id, %{})
+    {:ok, beta} = Distributor.create_shipper(mobile_user, shipment.id, %{})
+
+    {:ok, _} =
+      Distributor.scan_item(mobile_user, alpha.id, %{"raw_data_matrix" => data_matrix_for(first)})
+
+    {:ok, _} =
+      Distributor.scan_item(mobile_user, beta.id, %{"raw_data_matrix" => data_matrix_for(second)})
+
+    {:ok, pallet} = Distributor.wrap_in_pallet(mobile_user, shipment.id, [alpha.id, beta.id])
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+
+    assert {:ok, approved} =
+             Distributor.approve_shipment(distributor.organization_id, distributor, shipment.id)
+
+    {:ok, shippers, _html} = live(conn, ~p"/distributor/shipments/#{approved.id}")
+    assert has_element?(shippers, "#shipment-labels-panel[hidden]")
+    refute has_element?(shippers, "#approve-distributor-shipment")
+    refute has_element?(shippers, "#reject-distributor-shipment")
+    refute has_element?(shippers, "#export-distributor-shipment")
+    assert has_element?(shippers, "#packing-list")
+    assert has_element?(shippers, "#delivery-note")
+
+    {:ok, view, _html} =
+      live(conn, ~p"/distributor/shipments/#{approved.id}?#{%{section: "labels"}}")
+
+    refute has_element?(view, "#shipment-labels-panel[hidden]")
+    refute has_element?(view, "#approve-distributor-shipment")
+    refute has_element?(view, "#reject-distributor-shipment")
+    refute has_element?(view, "#export-distributor-shipment")
+    assert has_element?(view, "#distributor-pallet-labels")
+    assert has_element?(view, "#pallet-label-card-#{pallet.id}", "2 units inside")
+    assert has_element?(view, "#pallet-shipper-#{alpha.id}", "1 unit")
+    assert has_element?(view, "#pallet-shipper-#{beta.id}", "1 unit")
+    refute has_element?(view, "#pallet-label-card-#{pallet.id}", "0 unit")
+    refute has_element?(view, "#sscc-label-#{pallet.id}")
+    assert has_element?(view, "#sscc-label-#{alpha.id}", first.serial)
+    assert has_element?(view, "#distributor-sscc-labels .printable-sscc-label")
+    assert has_element?(view, "#print-pallet-label-#{pallet.id}")
+    assert has_element?(view, "#print-distributor-label-#{alpha.id}")
+
+    shippers |> element("#packing-list") |> render_click()
+    assert has_element?(shippers, "#shipment-document-modal", "Packing list")
+    assert has_element?(shippers, "#packing-pallet-units-#{pallet.id}", "2 units inside")
+
+    {:ok, list, _html} = live(conn, ~p"/distributor/shipments/#{approved.id}/packing-list")
+    assert has_element?(list, "#packing-pallet-units-#{pallet.id}", "2 units inside")
+    refute has_element?(list, "#packing-shipper-#{pallet.id}", "no units")
+    assert has_element?(list, "#packing-shipper-#{alpha.id}", first.serial)
   end
 end

@@ -83,12 +83,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   def handle_event("toggle_serial", %{"serial" => serial}, socket) do
     selected = socket.assigns.selected_serials
+    on_page? = Enum.any?(socket.assigns.paged_serial_rows, &(&1.serial == serial))
 
     selected =
       cond do
-        serial not in socket.assigns.unpacked_serials -> selected
         MapSet.member?(selected, serial) -> MapSet.delete(selected, serial)
-        true -> MapSet.put(selected, serial)
+        on_page? -> MapSet.put(selected, serial)
+        true -> selected
       end
 
     {:noreply,
@@ -107,7 +108,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   end
 
   def handle_event("select_next_unpacked", _params, socket) do
-    next_group = Enum.take(socket.assigns.unpacked_serials, socket.assigns.packs_per_shipper || 0)
+    next_group =
+      if socket.assigns.local_batch? do
+        socket.assigns.current_scope.organization_id
+        |> Manufacturing.next_unpacked_serials(
+          socket.assigns.batch.id,
+          socket.assigns.packs_per_shipper || 0,
+          unlinked_reserved(socket)
+        )
+      else
+        Enum.take(socket.assigns.unpacked_serials, socket.assigns.packs_per_shipper || 0)
+      end
+
     {:noreply, assign(socket, :selected_serials, MapSet.new(next_group))}
   end
 
@@ -417,7 +429,54 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     socket
   end
 
-  defp load_page_data(socket, organization_id \\ nil) do
+  defp load_page_data(socket, organization_id \\ nil)
+
+  defp load_page_data(%{assigns: %{local_batch?: true}} = socket, organization_id) do
+    organization_id = organization_id || socket.assigns.current_scope.organization_id
+    product = socket.assigns.product
+    batch = socket.assigns.batch
+    counts = Manufacturing.batch_packing_counts(organization_id, batch.id)
+
+    {shippers, _by_serial} =
+      Manufacturing.list_batch_shippers(organization_id, product.gtin, batch.batch_no)
+
+    shippers = Enum.sort_by(shippers, &shipper_sort_key/1, :desc)
+
+    label_shipper =
+      case socket.assigns[:label_shipper] do
+        %{id: shipper_id} -> Enum.find(shippers, &(&1.id == shipper_id))
+        _ -> nil
+      end
+
+    section =
+      socket.assigns[:section] ||
+        if(counts.unpacked > 0 and not socket.assigns.completed?, do: "serials", else: "shippers")
+
+    selected =
+      socket.assigns
+      |> Map.get(:selected_serials, MapSet.new())
+      |> MapSet.to_list()
+      |> then(&Manufacturing.declarable_among(organization_id, batch.id, &1))
+      |> MapSet.new()
+      |> cap_selected(socket.assigns[:packs_per_shipper])
+
+    socket
+    |> assign(:serials, [])
+    |> assign(:serials_error, nil)
+    |> assign(:serial_total, counts.total)
+    |> assign(:unpacked_count, counts.unpacked)
+    |> assign(:unpacked_serials, [])
+    |> assign(:unpacked_serial_rows, [])
+    |> assign(:selected_serials, selected)
+    |> assign(:packed_serials_count, counts.packed)
+    |> assign(:reserved_serials, MapSet.new(Enum.flat_map(shippers, &(&1.packed_serials || []))))
+    |> assign(:shippers, shippers)
+    |> assign(:label_shipper, label_shipper)
+    |> assign(:section, section)
+    |> assign_serial_page(socket.assigns[:serial_page] || 1)
+  end
+
+  defp load_page_data(socket, organization_id) do
     organization_id = organization_id || socket.assigns.current_scope.organization_id
     product = socket.assigns.product
     batch = socket.assigns.batch
@@ -456,6 +515,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     socket
     |> assign(:serials, serials)
     |> assign(:serials_error, serials_error)
+    |> assign(:serial_total, length(serials))
+    |> assign(:unpacked_count, length(unpacked))
     |> assign(:unpacked_serials, unpacked)
     |> assign(:unpacked_serial_rows, unpacked_rows)
     |> assign(:selected_serials, selected)
@@ -473,6 +534,27 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp sort_time(%NaiveDateTime{} = at), do: at |> DateTime.from_naive!("Etc/UTC") |> sort_time()
   defp sort_time(_other), do: 0
 
+  defp assign_serial_page(%{assigns: %{local_batch?: true}} = socket, page) do
+    result =
+      Manufacturing.page_unpacked_serials(
+        socket.assigns.current_scope.organization_id,
+        socket.assigns.batch.id,
+        page,
+        @serials_per_page,
+        unlinked_reserved(socket)
+      )
+
+    offset = (result.page_number - 1) * @serials_per_page
+    entries = result.entries
+
+    socket
+    |> assign(:serial_page, result.page_number)
+    |> assign(:serial_pages, result.total_pages)
+    |> assign(:serial_offset, offset)
+    |> assign(:unpacked_count, result.total_entries)
+    |> assign(:paged_serial_rows, entries)
+  end
+
   defp assign_serial_page(socket, page) do
     rows = socket.assigns.unpacked_serial_rows
     total = length(rows)
@@ -487,11 +569,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:paged_serial_rows, Enum.slice(rows, offset, @serials_per_page))
   end
 
-  defp load_serial_rows(organization_id, true, batch, _product),
-    do:
-      {organization_id
-       |> Manufacturing.list_serials(batch.id)
-       |> Enum.reject(&(&1.status in ["damaged", "unused"])), nil}
+  defp unlinked_reserved(socket) do
+    socket.assigns
+    |> Map.get(:reserved_serials, MapSet.new())
+    |> MapSet.to_list()
+  end
 
   defp load_serial_rows(organization_id, false, batch, product) do
     case Manufacturing.fetch_batch_serials(organization_id, product.gtin, batch.batch_no) do
@@ -712,10 +794,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   end
 
   defp shipper_contents(shipper) do
-    packed = shipper.packed_serials || []
-    mirrored = for(serial <- shipper.serials || [], do: serial.serial)
+    case shipper.packed_serials do
+      [_ | _] = packed ->
+        packed
 
-    Enum.uniq(packed ++ mirrored)
+      _empty ->
+        shipper.organization_id
+        |> Manufacturing.shipper_label_serials(shipper)
+        |> Enum.map(& &1.serial)
+    end
   end
 
   defp shipper_print_serials(shipper) do
@@ -830,6 +917,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     })
   end
 
+  defp selected_serials_in_order(%{local_batch?: true, selected_serials: selected} = assigns) do
+    Manufacturing.ordered_batch_serials(
+      assigns.current_scope.organization_id,
+      assigns.batch.id,
+      MapSet.to_list(selected)
+    )
+  end
+
   defp selected_serials_in_order(assigns),
     do: Enum.filter(assigns.unpacked_serials, &MapSet.member?(assigns.selected_serials, &1))
 
@@ -881,15 +976,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp long_date(nil), do: "—"
   defp long_date(date), do: ThamaniDawaWeb.TimeFormat.date(date)
 
-  defp expected_shipper_count(serials, packs_per_shipper)
-       when is_integer(packs_per_shipper) and packs_per_shipper > 0,
-       do: div(length(serials) + packs_per_shipper - 1, packs_per_shipper)
+  defp expected_shipper_count(serial_total, packs_per_shipper)
+       when is_integer(serial_total) and is_integer(packs_per_shipper) and packs_per_shipper > 0,
+       do: div(serial_total + packs_per_shipper - 1, packs_per_shipper)
 
-  defp expected_shipper_count(_serials, _packs_per_shipper), do: nil
+  defp expected_shipper_count(_serial_total, _packs_per_shipper), do: nil
 
-  defp next_shipper_size(%{packs_per_shipper: packs, unpacked_serials: unpacked})
-       when is_integer(packs) and packs > 0,
-       do: min(packs, length(unpacked))
+  defp next_shipper_size(%{packs_per_shipper: packs, unpacked_count: unpacked})
+       when is_integer(packs) and packs > 0 and is_integer(unpacked),
+       do: min(packs, unpacked)
 
   defp next_shipper_size(_assigns), do: 0
 
@@ -999,7 +1094,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             </div>
             <div id="prepare-batch-serials" class="td-kv">
               <span class="td-kv-label">Serials</span>
-              <span class="td-kv-value">{length(@serials)}</span>
+              <span class="td-kv-value">{@serial_total}</span>
             </div>
             <div id="prepare-shipper-quantity" class="td-kv">
               <span class="td-kv-label">Units per shipper</span>
@@ -1017,15 +1112,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             <div id="prepare-batch-packed" class="td-kv">
               <span class="td-kv-label">Packed</span>
               <span class="td-kv-value">
-                {@packed_serials_count} of {length(@serials)}
+                {@packed_serials_count} of {@serial_total}
               </span>
             </div>
             <div id="prepare-batch-shippers-count" class="td-kv">
               <span class="td-kv-label">Shippers</span>
               <span class="td-kv-value">
                 {length(@shippers)}
-                <span :if={expected_shipper_count(@serials, @packs_per_shipper)}>
-                  of {expected_shipper_count(@serials, @packs_per_shipper)}
+                <span :if={expected_shipper_count(@serial_total, @packs_per_shipper)}>
+                  of {expected_shipper_count(@serial_total, @packs_per_shipper)}
                 </span>
                 created
               </span>
@@ -1048,7 +1143,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             :if={not @completed?}
             id="prepare-tab-serials"
             label="Unpacked serials"
-            count={length(@unpacked_serials)}
+            count={@unpacked_count}
             active={@section == "serials"}
             phx-click="show_section"
             phx-value-section="serials"
@@ -1083,7 +1178,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         </div>
 
         <div
-          :if={@section == "serials" and not @completed? and @unpacked_serials == []}
+          :if={@section == "serials" and not @completed? and @unpacked_count == 0}
           id="prepare-serials-all-packed"
           class="td-empty-card"
         >
@@ -1092,7 +1187,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         </div>
 
         <section
-          :if={@unpacked_serials != [] and not @completed?}
+          :if={@unpacked_count > 0 and not @completed?}
           id="serial-shipper-selection"
           class={["td-card", @section != "serials" && "hidden"]}
         >
@@ -1211,7 +1306,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             id="unpacked-serials-pagination"
             from={@serial_offset + 1}
             to={@serial_offset + length(@paged_serial_rows)}
-            total={length(@unpacked_serial_rows)}
+            total={@unpacked_count}
             current={@serial_page}
             pages={@serial_pages}
             noun="serials"
@@ -1449,7 +1544,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
               <p class="td-note">
                 Batch <span class="td-mono">{@batch.batch_no}</span>
-                · {length(@unpacked_serials)} unpacked serials
+                · {@unpacked_count} unpacked serials
               </p>
 
               <div :if={not @address_mode?}>
@@ -1486,10 +1581,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   id="registry-setup-shipper-quantity"
                   type="number"
                   min="1"
-                  max={length(@serials)}
+                  max={@serial_total}
                   label="Units per shipper"
                 />
-                <p class="td-note mt-1">Maximum {length(@serials)} serials per shipper.</p>
+                <p class="td-note mt-1">Maximum {@serial_total} serials per shipper.</p>
                 <p :if={@setup_error} id="registry-setup-error" class="mt-2 text-xs text-td-danger">
                   {@setup_error}
                 </p>

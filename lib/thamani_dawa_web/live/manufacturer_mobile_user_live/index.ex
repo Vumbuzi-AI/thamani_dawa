@@ -26,6 +26,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
      socket
      |> assign(:page_title, "Mobile users")
      |> assign(:sites, sites)
+     |> assign(:search, "")
      |> assign(:resend_user, nil)
      |> assign(:deactivate_user, nil)
      |> load_users()}
@@ -95,6 +96,13 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
       {:error, changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset, as: :mobile_user))}
     end
+  end
+
+  def handle_event("search", %{"search" => search}, socket) do
+    {:noreply,
+     socket
+     |> assign(:search, search)
+     |> load_users()}
   end
 
   def handle_event("refresh", _params, socket) do
@@ -188,16 +196,37 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
 
   defp load_users(socket) do
     organization_id = socket.assigns.current_scope.organization_id
-    mobile_users = Distributor.list_mobile_users(organization_id, module: :manufacturer)
+
+    mobile_users =
+      organization_id
+      |> Distributor.list_mobile_users(module: :manufacturer)
+      |> filter_by_search(socket.assigns.search)
 
     socket
     |> assign(:mobile_user_count, length(mobile_users))
     |> stream(:mobile_users, mobile_users, reset: true)
   end
 
+  defp filter_by_search(mobile_users, search) do
+    search = search |> to_string() |> String.trim() |> String.downcase()
+
+    if search == "" do
+      mobile_users
+    else
+      Enum.filter(mobile_users, fn user ->
+        [user.name, user.username, user.email, user.phone]
+        |> Enum.reject(&is_nil/1)
+        |> Enum.any?(&String.contains?(String.downcase(&1), search))
+      end)
+    end
+  end
+
+  defp searching?(search), do: search |> to_string() |> String.trim() != ""
+
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
+      table_search
       flash={@flash}
       current_scope={@current_scope}
       current_path={~p"/manufacturer/mobile-users"}
@@ -222,6 +251,15 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
             patch={~p"/manufacturer/mobile-users/new"}
           />
         </:actions>
+
+        <:filters>
+          <.td_table_search
+            id="manufacturer-mobile-user-table-search"
+            class="is-full"
+            value={@search}
+            placeholder="Search name, username, email, or phone"
+          />
+        </:filters>
 
         <.td_data_table
           id="manufacturer-mobile-users"
@@ -283,10 +321,18 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
           <:empty>
             <.td_empty
               icon="user"
-              title="No mobile users yet"
-              hint="Add the people who scan and pack so they can sign in to the mobile app."
+              title={
+                if searching?(@search),
+                  do: "No mobile users match your search",
+                  else: "No mobile users yet"
+              }
+              hint={
+                if searching?(@search),
+                  do: "Try a different name, username, email, or phone.",
+                  else: "Add the people who scan and pack so they can sign in to the mobile app."
+              }
             >
-              <:action>
+              <:action :if={not searching?(@search)}>
                 <.td_button
                   id="empty-add-manufacturer-mobile-user"
                   variant="secondary"

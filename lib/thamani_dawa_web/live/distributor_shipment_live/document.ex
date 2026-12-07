@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Distributor.Shipper
 
   def mount(%{"id" => id} = params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -26,16 +27,17 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
        |> assign(
          :back_to,
          ThamaniDawaWeb.ReturnTo.path(params, ~p"/distributor/shipments/#{shipment.id}")
-       )
-       |> assign(:lines, delivery_lines(shipment))
-       |> assign(:sections, packing_sections(shipment))
-       |> assign(:unit_count, unit_count(shipment))}
+       )}
     else
       {:ok,
        socket
        |> put_flash(:error, "Delivery documents are available once the shipment is approved.")
        |> redirect(to: ~p"/distributor/shipments/#{shipment.id}")}
     end
+  end
+
+  def handle_event("confirm_print", _params, socket) do
+    {:noreply, push_event(socket, "td:print", %{url: nil})}
   end
 
   def render(assigns) do
@@ -45,17 +47,10 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
       current_scope={@current_scope}
       current_path={~p"/distributor/shipments"}
     >
-      <div class="no-print td-recipe td-detail-page mb-4" id="shipment-document-header">
-        <.td_back_link id="document-back" to={@back_to} label={"Back to #{@shipment.reference}"} />
-        <header class="td-idh">
-          <div class="td-idh-text">
-            <h1 class="td-idh-title"><span>{document_title(@live_action)}</span></h1>
-            <p class="td-idh-sub">
-              Shipment {@shipment.reference} to {@shipment.destination_company ||
-                @shipment.destination_gln}
-            </p>
-          </div>
-          <div class="td-idh-actions">
+      <div class="td-recipe td-list-page td-detail-page" id="shipment-document-header">
+        <div class="td-doc-toolbar">
+          <.td_back_link id="document-back" to={@back_to} label={"Back to #{@shipment.reference}"} />
+          <div class="td-doc-toolbar-actions">
             <nav aria-label="Shipment document" class="td-seg">
               <.link
                 id="switch-delivery-note"
@@ -84,170 +79,234 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
               type="button"
               glyph="printer"
               label="Print"
-              onclick="window.print()"
+              phx-click="confirm_print"
             />
           </div>
-        </header>
+        </div>
+
+        <.paper kind={@live_action} shipment={@shipment} />
+        <.td_browser_file id="distributor-document-browser-file" />
       </div>
-
-      <article
-        id={document_id(@live_action)}
-        class="printable-shipment-doc relative mx-auto max-w-4xl rounded-xl bg-td-surface p-6 shadow-sm ring-1 ring-thamani-stone sm:p-10"
-      >
-        <header class="grid gap-6 border-b border-thamani-stone pb-6 sm:grid-cols-[minmax(0,1fr)_auto]">
-          <div>
-            <p class="text-xl font-medium tracking-tight text-thamani-forest">
-              {@shipment.origin_company || "Warehouse"}
-            </p>
-            <p class="mt-1 text-sm text-thamani-pewter">{party_lines(@shipment, :origin)}</p>
-          </div>
-          <div class="sm:text-right">
-            <p class="text-xs font-medium text-thamani-pewter">{document_title(@live_action)}</p>
-            <p class="text-lg font-medium tracking-tight text-thamani-forest tabular-nums">
-              {@shipment.order_number}
-            </p>
-            <p class="text-sm tracking-tight text-thamani-pewter tabular-nums">
-              {@shipment.reference}
-            </p>
-            <p class="text-sm text-thamani-pewter">Issued {short_date(@shipment.approved_at)}</p>
-          </div>
-        </header>
-
-        <section class="grid gap-6 border-b border-thamani-stone py-6 sm:grid-cols-2">
-          <div>
-            <p class="text-xs font-medium text-thamani-pewter">Ship from</p>
-            <p class="mt-1 font-medium text-thamani-forest">{@shipment.origin_company}</p>
-            <p class="text-sm text-thamani-pewter">{party_lines(@shipment, :origin)}</p>
-            <p class="text-sm tracking-tight text-thamani-pewter tabular-nums">
-              GLN {@shipment.origin_gln}
-            </p>
-          </div>
-          <div id="shipment-document-destination">
-            <p class="text-xs font-medium text-thamani-pewter">Ship to</p>
-            <p class="mt-1 font-medium text-thamani-forest">{@shipment.destination_company}</p>
-            <p class="text-sm text-thamani-pewter">{party_lines(@shipment, :destination)}</p>
-            <p class="text-sm tracking-tight text-thamani-pewter tabular-nums">
-              GLN {@shipment.destination_gln}
-            </p>
-          </div>
-        </section>
-
-        <%= if @live_action == :delivery_note do %>
-          <div id="delivery-note-lines" class="mt-6">
-            <.document_lines lines={@lines} empty="No units on this shipment." />
-          </div>
-          <p class="mt-4 text-sm text-thamani-pewter">
-            {tally(@shipment, @unit_count)}
-          </p>
-          <div id="delivery-note-signatures" class="mt-10 grid gap-8 sm:grid-cols-3">
-            <div>
-              <p class="text-xs font-medium text-thamani-pewter">Dispatched by</p>
-              <p class="mt-2 text-sm font-medium text-thamani-forest">
-                {(@shipment.approved_by && @shipment.approved_by.name) || "—"}
-              </p>
-              <div class="mt-8 border-b border-thamani-stone"></div>
-              <p class="mt-1 text-xs text-thamani-pewter">
-                Signature · {short_date(@shipment.approved_at)}
-              </p>
-            </div>
-            <div id="delivery-note-checked-by">
-              <p class="text-xs font-medium text-thamani-pewter">Checked by</p>
-              <div class="mt-12 border-b border-thamani-stone"></div>
-              <p class="mt-1 text-xs text-thamani-pewter">Name and signature</p>
-            </div>
-            <div id="delivery-note-received-by">
-              <p class="text-xs font-medium text-thamani-pewter">Received by</p>
-              <div class="mt-12 border-b border-thamani-stone"></div>
-              <p class="mt-1 text-xs text-thamani-pewter">Name, signature, date, and stamp</p>
-            </div>
-          </div>
-        <% else %>
-          <div id="packing-list-shippers" class="mt-6 space-y-8">
-            <section
-              :for={section <- @sections}
-              id={"packing-shipper-#{section.shipper.id}"}
-              class="packing-shipper"
-            >
-              <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <h2 class="text-base font-medium text-thamani-forest">
-                  {section.shipper.name || "Shipper #{section.shipper.sequence}"}
-                </h2>
-                <p class="text-sm tracking-tight text-thamani-pewter tabular-nums">
-                  SSCC {section.shipper.sscc || "—"}
-                </p>
-              </div>
-              <.document_lines
-                lines={section.lines}
-                serials?={true}
-                empty="This shipper has no units."
-              />
-            </section>
-          </div>
-          <div id="packing-list-checked-by" class="mt-10 max-w-xs">
-            <p class="text-xs font-medium text-thamani-pewter">Checked by</p>
-            <div class="mt-12 border-b border-thamani-stone"></div>
-            <p class="mt-1 text-xs text-thamani-pewter">Name and signature</p>
-          </div>
-        <% end %>
-      </article>
     </Layouts.distributor_shell>
     """
   end
 
+  attr :kind, :atom, required: true
+  attr :shipment, :map, required: true
+
+  @doc "The printable delivery note or packing list, for this page and the shipment modal."
+  def paper(assigns) do
+    assigns =
+      assigns
+      |> assign(:title, document_title(assigns.kind))
+      |> assign(:lines, delivery_lines(assigns.shipment))
+      |> assign(:sections, packing_sections(assigns.shipment))
+      |> assign(:unit_count, unit_count(assigns.shipment))
+      |> assign(:logistic_units, logistic_units(assigns.shipment))
+
+    ~H"""
+    <article id={document_id(@kind)} class="td-paper td-print-doc">
+      <header class="td-paper-head">
+        <div>
+          <div class="td-paper-org">{@shipment.origin_company || "Warehouse"}</div>
+          <div class="td-paper-muted">{party_lines(@shipment, :origin)}</div>
+          <div class="td-paper-muted td-paper-mono">GLN {@shipment.origin_gln || "—"}</div>
+        </div>
+        <div class="td-paper-title">
+          <h1>{@title}</h1>
+          <dl class="td-paper-meta">
+            <dt>Shipment</dt>
+            <dd class="td-paper-mono">{@shipment.reference}</dd>
+            <dt>Order ref</dt>
+            <dd>{@shipment.order_number || "—"}</dd>
+            <dt>Approved</dt>
+            <dd>{short_date(@shipment.approved_at)}</dd>
+          </dl>
+        </div>
+      </header>
+
+      <section class="td-paper-parties">
+        <div>
+          <h2>Ship from</h2>
+          <p class="td-paper-strong">{@shipment.origin_company || "—"}</p>
+          <p>{party_lines(@shipment, :origin)}</p>
+          <p class="td-paper-mono">GLN {@shipment.origin_gln || "—"}</p>
+        </div>
+        <div id="shipment-document-destination">
+          <h2>Deliver to</h2>
+          <p class="td-paper-strong">{@shipment.destination_company || "—"}</p>
+          <p>{party_lines(@shipment, :destination)}</p>
+          <p class="td-paper-mono">
+            {if(@shipment.destination_gln, do: "GLN #{@shipment.destination_gln}", else: "No GLN")}
+          </p>
+        </div>
+      </section>
+
+      <%= if @kind == :delivery_note do %>
+        <table class="td-paper-table" id="delivery-note-lines">
+          <thead>
+            <tr>
+              <th class="is-n">#</th>
+              <th>Product</th>
+              <th>GTIN</th>
+              <th>Batch</th>
+              <th>Expiry</th>
+              <th class="is-num">Quantity</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :if={@lines == []}>
+              <td colspan="6">No units on this shipment.</td>
+            </tr>
+            <tr :for={{line, index} <- Enum.with_index(@lines, 1)} id={"delivery-line-#{index}"}>
+              <td class="is-n">{index}</td>
+              <td>{line.product_name || "—"}</td>
+              <td class="td-paper-mono">{line.gtin || "—"}</td>
+              <td>{line.batch || "—"}</td>
+              <td>{short_date(line.expiry)}</td>
+              <td class="is-num">{line.quantity}</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="5">{tally(@shipment, @unit_count)}. Serials are on the packing list.</td>
+              <td class="is-num">{@unit_count}</td>
+            </tr>
+          </tfoot>
+        </table>
+
+        <section>
+          <h2>Logistic units ({length(@logistic_units)})</h2>
+          <p class="td-paper-mono td-paper-codes">
+            <span :for={unit <- @logistic_units}>{unit}</span>
+          </p>
+        </section>
+
+        <section class="td-paper-sign is-three" id="delivery-note-signatures">
+          <div id="delivery-note-dispatched-by">
+            <h2>Dispatched by</h2>
+            <div class="td-paper-line">
+              Name<b>{(@shipment.approved_by && @shipment.approved_by.name) || ""}</b>
+            </div>
+            <div class="td-paper-line">Signature</div>
+            <div class="td-paper-line">
+              Date<b :if={@shipment.approved_at}>{short_date(@shipment.approved_at)}</b>
+            </div>
+          </div>
+          <div id="delivery-note-checked-by">
+            <h2>Checked by</h2>
+            <div class="td-paper-line">Name</div>
+            <div class="td-paper-line">Signature</div>
+            <div class="td-paper-line">Date</div>
+          </div>
+          <div id="delivery-note-received-by">
+            <h2>Received by</h2>
+            <div class="td-paper-line">Name</div>
+            <div class="td-paper-line">Signature</div>
+            <div class="td-paper-line">Date and stamp</div>
+          </div>
+        </section>
+      <% else %>
+        <div id="packing-list-shippers">
+          <table class="td-paper-table">
+            <thead>
+              <tr>
+                <th>Shipper SSCC</th>
+                <th>Product</th>
+                <th>Batch</th>
+                <th>Expiry</th>
+                <th class="is-num">Units</th>
+              </tr>
+            </thead>
+            <%= for section <- @sections do %>
+              <%= if section.nested == [] do %>
+                <tbody id={"packing-shipper-#{section.shipper.id}"}>
+                  <.packing_rows
+                    shipper={section.shipper}
+                    lines={section.lines}
+                    empty="This shipper has no units."
+                  />
+                </tbody>
+              <% else %>
+                <tbody id={"packing-shipper-#{section.shipper.id}"}>
+                  <tr class="td-paper-group">
+                    <td colspan="4">
+                      {section_title(section)}
+                      <span class="td-paper-mono">SSCC {section.shipper.sscc || "—"}</span>
+                      <p
+                        id={"packing-pallet-units-#{section.shipper.id}"}
+                        class="td-paper-muted"
+                      >
+                        {count_phrase(length(section.nested), "shipper")} · {count_phrase(
+                          nested_units(section),
+                          "unit"
+                        )} inside
+                      </p>
+                    </td>
+                    <td class="is-num">{nested_units(section)}</td>
+                  </tr>
+                </tbody>
+                <tbody
+                  :for={child <- section.nested}
+                  id={"packing-shipper-#{child.shipper.id}"}
+                >
+                  <.packing_rows
+                    shipper={child.shipper}
+                    lines={child.lines}
+                    empty="This shipper has no units."
+                  />
+                </tbody>
+              <% end %>
+            <% end %>
+            <tfoot>
+              <tr>
+                <td colspan="4">{tally(@shipment, @unit_count)}</td>
+                <td class="is-num">{@unit_count}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        <section class="td-paper-sign" id="packing-list-checked-by">
+          <div>
+            <h2>Checked by</h2>
+            <div class="td-paper-line">Name</div>
+            <div class="td-paper-line">Signature</div>
+            <div class="td-paper-line">Date</div>
+          </div>
+        </section>
+      <% end %>
+
+      <footer class="td-paper-foot">
+        <span>{@shipment.reference} · {@title}</span>
+        <span>Printed from Thamani Dawa</span>
+      </footer>
+    </article>
+    """
+  end
+
+  attr :shipper, :map, required: true
   attr :lines, :list, required: true
-  attr :serials?, :boolean, default: false
   attr :empty, :string, required: true
 
-  defp document_lines(assigns) do
+  defp packing_rows(assigns) do
     ~H"""
-    <div class="mt-3">
-      <div class="hidden border-b border-thamani-stone pb-2 text-xs font-medium text-thamani-pewter sm:grid sm:grid-cols-[minmax(0,1.5fr)_minmax(12rem,1fr)_8.5rem_3.5rem] sm:gap-4">
-        <span>Product</span>
-        <span>Batch</span>
-        <span>Expiry</span>
-        <span class="text-right">Units</span>
-      </div>
-      <p :if={@lines == []} class="border-b border-thamani-stone py-6 text-sm text-thamani-pewter">
-        {@empty}
-      </p>
-      <div :for={line <- @lines} class="border-b border-thamani-stone py-3">
-        <div class="grid gap-y-1 sm:grid-cols-[minmax(0,1.5fr)_minmax(12rem,1fr)_8.5rem_3.5rem] sm:items-baseline sm:gap-4">
-          <div class="min-w-0">
-            <p class="font-medium text-thamani-forest">{line.product_name || "—"}</p>
-            <p :if={line.gtin} class="text-xs tracking-tight text-thamani-pewter tabular-nums">
-              {line.gtin}
-            </p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-thamani-pewter sm:hidden">Batch</p>
-            <p class="tracking-tight whitespace-nowrap text-thamani-evergreen tabular-nums">
-              {line.batch || "—"}
-            </p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-thamani-pewter sm:hidden">Expiry</p>
-            <p class="whitespace-nowrap text-thamani-evergreen tabular-nums">
-              {short_date(line.expiry)}
-            </p>
-          </div>
-          <div>
-            <p class="text-xs font-medium text-thamani-pewter sm:hidden">Units</p>
-            <p class="tabular-nums sm:text-right">{line.quantity}</p>
-          </div>
+    <tr :if={@lines == []}>
+      <td class="td-paper-mono">{@shipper.sscc || "—"}</td>
+      <td colspan="4">{@empty}</td>
+    </tr>
+    <tr :for={line <- @lines}>
+      <td class="td-paper-mono">{@shipper.sscc || "—"}</td>
+      <td>
+        {line.product_name || "—"}
+        <div :if={line.serials != []} class="td-paper-mono td-paper-codes">
+          <span :for={serial <- line.serials}>{serial}</span>
         </div>
-        <div :if={@serials? && line.serials != []} class="mt-3">
-          <p class="text-xs font-medium text-thamani-pewter">Serials</p>
-          <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-            <li
-              :for={serial <- line.serials}
-              class="text-sm tracking-tight text-thamani-evergreen tabular-nums"
-            >
-              {serial}
-            </li>
-          </ul>
-        </div>
-      </div>
-    </div>
+      </td>
+      <td>{line.batch || "—"}</td>
+      <td>{short_date(line.expiry)}</td>
+      <td class="is-num">{line.quantity}</td>
+    </tr>
     """
   end
 
@@ -257,12 +316,30 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
   defp document_title(:packing_list), do: "Packing list"
   defp document_title(_action), do: "Delivery note"
 
+  defp logistic_units(shipment) do
+    shipment.shippers
+    |> Enum.filter(&is_nil(&1.parent_shipper_id))
+    |> Enum.map(&(&1.sscc || "—"))
+  end
+
   defp unit_count(shipment) do
     Enum.reduce(shipment.shippers, 0, fn shipper, count -> count + length(shipper.items) end)
   end
 
   defp tally(shipment, unit_count) do
-    "#{count_phrase(length(shipment.shippers), "shipper")} · #{count_phrase(unit_count, "unit")}. Serials are on the packing list."
+    pallets = Enum.count(shipment.shippers, &Shipper.pallet?/1)
+    shippers = length(shipment.shippers) - pallets
+
+    parts =
+      [
+        pallets > 0 && count_phrase(pallets, "pallet"),
+        count_phrase(shippers, "shipper"),
+        count_phrase(unit_count, "unit")
+      ]
+      |> Enum.filter(& &1)
+      |> Enum.join(" · ")
+
+    parts
   end
 
   defp count_phrase(1, word), do: "1 #{word}"
@@ -277,14 +354,36 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
   end
 
   defp packing_sections(shipment) do
-    Enum.map(shipment.shippers, fn shipper ->
-      lines =
-        shipper.items
-        |> Enum.group_by(&line_key/1)
-        |> Enum.map(fn {key, items} -> line(key, items) end)
-        |> Enum.sort_by(&{&1.product_name || "", &1.batch || ""})
+    grouped = Enum.group_by(shipment.shippers, & &1.parent_shipper_id)
 
-      %{shipper: shipper, lines: lines}
+    shipment.shippers
+    |> Enum.filter(&is_nil(&1.parent_shipper_id))
+    |> Enum.map(fn shipper ->
+      nested =
+        grouped
+        |> Map.get(shipper.id, [])
+        |> Enum.map(&%{shipper: &1, lines: section_lines(&1)})
+
+      %{shipper: shipper, lines: section_lines(shipper), nested: nested}
+    end)
+  end
+
+  defp section_lines(shipper) do
+    shipper.items
+    |> Enum.group_by(&line_key/1)
+    |> Enum.map(fn {key, items} -> line(key, items) end)
+    |> Enum.sort_by(&{&1.product_name || "", &1.batch || ""})
+  end
+
+  defp section_title(%{nested: [_ | _]} = section),
+    do: section.shipper.name || "Pallet #{section.shipper.sequence}"
+
+  defp section_title(section),
+    do: section.shipper.name || "Shipper #{section.shipper.sequence}"
+
+  defp nested_units(section) do
+    Enum.reduce(section.nested, 0, fn child, count ->
+      count + Enum.reduce(child.lines, 0, &(&1.quantity + &2))
     end)
   end
 

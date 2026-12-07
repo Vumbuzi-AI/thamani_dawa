@@ -147,7 +147,6 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
     ]
   end
 
-  defp product_name(nil), do: "Unknown product"
   defp product_name(product), do: product.generic_name || product.brand_name || "Unnamed product"
 
   defp attention_tone(count, tone) when is_integer(count) and count > 0, do: tone
@@ -160,9 +159,6 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
 
   defp shipment_label(nil), do: "Unknown"
   defp shipment_label(status), do: status |> to_string() |> Phoenix.Naming.humanize()
-
-  defp phrase(count, singular, plural),
-    do: "#{number(count || 0)} #{if count == 1, do: singular, else: plural}"
 
   def render(assigns) do
     assigns =
@@ -189,8 +185,8 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             id="stat-shipments-submitted"
             navigate={~p"/distributor/shipments?#{%{status: "submitted"}}"}
             tone={attention_tone(@analytics.status_counts["submitted"], "warning")}
-            value={"#{number(@analytics.status_counts["submitted"] || 0)} awaiting review"}
-            caption="Shipments to approve or reject"
+            value={number(@analytics.status_counts["submitted"] || 0)}
+            caption="Awaiting review"
           >
             <:icon><.td_icon name="hourglass" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -198,8 +194,8 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             id="stat-shipments-draft"
             navigate={~p"/distributor/shipments?#{%{status: "draft"}}"}
             tone="neutral"
-            value={phrase(@analytics.status_counts["draft"], "draft", "drafts")}
-            caption="Being packed on mobile"
+            value={number(@analytics.status_counts["draft"] || 0)}
+            caption="Drafts on mobile"
           >
             <:icon><.td_icon name="package" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -207,7 +203,7 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             id="stat-near-expiry-link"
             navigate={~p"/distributor/inventory?filter=near"}
             tone={attention_tone(@stock_counts.near, "expiry")}
-            value={phrase(@stock_counts.near, "near-expiry batch", "near-expiry batches")}
+            value={number(@stock_counts.near || 0)}
             caption={"Expiring within #{@near_expiry_days} days"}
           >
             <:icon><.td_icon name="calendar-x" class="size-[18px]" /></:icon>
@@ -216,8 +212,8 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             id="stat-below-reorder"
             navigate={~p"/distributor/inventory?filter=low"}
             tone={attention_tone(@stock_counts.low, "danger")}
-            value={phrase(@stock_counts.low, "batch below reorder", "batches below reorder")}
-            caption="Products to restock"
+            value={number(@stock_counts.low || 0)}
+            caption="Below reorder"
           >
             <:icon><.td_icon name="trend-down" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -225,8 +221,8 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             id="stat-receipts-to-review"
             navigate={~p"/distributor/receiving?#{%{tab: "review"}}"}
             tone={attention_tone(@receipts_to_review, "warning")}
-            value={phrase(@receipts_to_review, "receipt to review", "receipts to review")}
-            caption="Entered by hand"
+            value={number(@receipts_to_review || 0)}
+            caption="Receipts to review"
           >
             <:icon><.td_icon name="tray-arrow-down" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -235,8 +231,8 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
           <.td_glance_cell
             id="stat-shipments-approved-month"
             tone="success"
-            value={"#{number(@analytics.approved_this_month)} approved this month"}
-            caption={"#{number(@analytics.ssccs_issued)} SSCCs issued"}
+            value={number(@analytics.approved_this_month)}
+            caption={"Approved this month · #{number(@analytics.ssccs_issued)} SSCCs"}
           >
             <:icon><.td_icon name="check-circle" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -244,8 +240,8 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             id="stat-products-in-stock"
             navigate={~p"/distributor/inventory"}
             tone="neutral"
-            value={phrase(@products_in_stock_count, "product in stock", "products in stock")}
-            caption="With usable stock"
+            value={number(@products_in_stock_count)}
+            caption="Products in stock"
           >
             <:icon><.td_icon name="pill" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -253,11 +249,13 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             id="stat-active-batches"
             navigate={~p"/distributor/inventory"}
             tone="neutral"
-            value={phrase(@stock_counts.all, "active batch", "active batches")}
-            caption="Unexpired, with stock"
+            value={number(@stock_counts.all)}
+            caption="Active batches"
           >
             <:icon><.td_icon name="stack" class="size-[18px]" /></:icon>
           </.td_glance_cell>
+        </:strip>
+        <:strip id="distributor-balance">
           <.td_glance_cell
             id="stat-ssccs-issued"
             navigate={
@@ -327,7 +325,6 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             id="distributor-shipment-pipeline"
             title="Shipment pipeline"
             subtitle="Shipments by their current lifecycle stage"
-            width={320}
           >
             <.td_tick_row
               :for={stage <- @pipeline_stages}
@@ -339,33 +336,24 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
               navigate={~p"/distributor/shipments?#{%{status: stage.status}}"}
             />
           </.td_dash_card>
+        </.td_dash_row>
 
+        <.td_dash_row>
           <.td_dash_card
             id="distributor-stock-by-product"
             title="Stock by product"
             subtitle="Top products by current units on hand"
-            width={360}
           >
-            <table :if={@top_products != []} class="td-rows is-tight">
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th class="is-num">Units</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  :for={{product, units} <- @top_products}
-                  class="is-link"
-                  phx-click={JS.navigate(~p"/distributor/products/#{product.id}")}
-                >
-                  <td title={product_name(product)}>{product_name(product)}</td>
-                  <td class="is-num">
-                    <.td_ticks count={units} max={@top_product_units} tone="neutral" />{number(units)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            <.td_tick_row
+              :for={{product, units} <- @top_products}
+              id={"stock-product-#{product.id}"}
+              label={product_name(product)}
+              title={product_name(product)}
+              count={units}
+              max={@top_product_units}
+              tone="neutral"
+              navigate={~p"/distributor/products/#{product.id}"}
+            />
             <p :if={@top_products == []} class="td-dash-empty">No stock on hand yet.</p>
           </.td_dash_card>
         </.td_dash_row>

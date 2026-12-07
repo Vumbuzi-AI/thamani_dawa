@@ -14,19 +14,13 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   @batch_statuses ~w(all generating ready_to_pack packing ready_to_complete completed needs_attention)
 
   def mount(_params, _session, socket) do
-    organization_id = socket.assigns.current_scope.organization_id
-
-    batch_rows = Manufacturing.list_inventory_batches(organization_id)
-    shipper_rows = Manufacturing.list_inventory_shippers(organization_id)
-    pallet_rows = Manufacturing.list_inventory_pallets(organization_id)
-
     {:ok,
      socket
      |> assign(:page_title, "Inventory")
-     |> assign(:batch_rows, batch_rows)
-     |> assign(:shipper_rows, shipper_rows)
-     |> assign(:pallet_rows, pallet_rows)
-     |> assign(:summary, summary(batch_rows, shipper_rows, pallet_rows))
+     |> assign(:batch_rows, nil)
+     |> assign(:shipper_rows, nil)
+     |> assign(:pallet_rows, nil)
+     |> assign(:summary, %{batches: 0, generated_serials: 0, shippers: 0, pallets: 0})
      |> assign(:tab, "batches")
      |> assign(:search, "")
      |> assign(:status_filter, "all")
@@ -47,6 +41,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
       |> assign(:search, search)
       |> assign(:status_filter, if(tab == "batches", do: status_filter, else: "all"))
       |> assign(:sort, sort)
+      |> ensure_inventory()
 
     {:noreply, paginate(socket, DistributorPagination.page_number(params))}
   end
@@ -88,21 +83,21 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
           <.td_tab
             id="inventory-batches-tab"
             label="Batches"
-            count={length(@batch_rows)}
+            count={@summary.batches}
             active={@tab == "batches"}
             patch={inventory_path(assigns, %{tab: "batches"})}
           />
           <.td_tab
             id="inventory-shippers-tab"
             label="Shippers"
-            count={length(@shipper_rows)}
+            count={@summary.shippers}
             active={@tab == "shippers"}
             patch={inventory_path(assigns, %{tab: "shippers"})}
           />
           <.td_tab
             id="inventory-pallets-tab"
             label="Pallets"
-            count={length(@pallet_rows)}
+            count={@summary.pallets}
             active={@tab == "pallets"}
             patch={inventory_path(assigns, %{tab: "pallets"})}
           />
@@ -375,20 +370,52 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
     """
   end
 
+  defp ensure_inventory(socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+
+    socket =
+      if socket.assigns.batch_rows do
+        socket
+      else
+        batch_rows = Manufacturing.list_inventory_batches(organization_id)
+
+        assign(socket,
+          batch_rows: batch_rows,
+          summary: %{
+            batches: length(batch_rows),
+            generated_serials: Enum.reduce(batch_rows, 0, &(&1.generated_count + &2)),
+            shippers: Manufacturing.count_shipper_ssccs(organization_id),
+            pallets: Manufacturing.count_pallets(organization_id)
+          }
+        )
+      end
+
+    case socket.assigns.tab do
+      "shippers" when is_nil(socket.assigns.shipper_rows) ->
+        assign(socket, :shipper_rows, Manufacturing.list_inventory_shippers(organization_id))
+
+      "pallets" when is_nil(socket.assigns.pallet_rows) ->
+        assign(socket, :pallet_rows, Manufacturing.list_inventory_pallets(organization_id))
+
+      _tab ->
+        socket
+    end
+  end
+
   defp visible_rows(%{tab: "batches"} = assigns) do
-    assigns.batch_rows
+    (assigns.batch_rows || [])
     |> Enum.filter(&matches_batch?(&1, assigns.search, assigns.status_filter))
     |> sort_batches(assigns.sort)
   end
 
   defp visible_rows(%{tab: "shippers"} = assigns) do
-    assigns.shipper_rows
+    (assigns.shipper_rows || [])
     |> Enum.filter(&matches_shipper?(&1, assigns.search))
     |> sort_rows(assigns.sort)
   end
 
   defp visible_rows(%{tab: "pallets"} = assigns) do
-    assigns.pallet_rows
+    (assigns.pallet_rows || [])
     |> Enum.filter(&matches_pallet?(&1, assigns.search))
     |> sort_rows(assigns.sort)
   end
@@ -472,17 +499,6 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   defp row_id(%{shipper: shipper}), do: shipper.id
   defp row_id(%{pallet: pallet}), do: pallet.id
 
-  defp summary(batch_rows, shipper_rows, pallet_rows) do
-    generated = Enum.reduce(batch_rows, 0, fn row, acc -> acc + row.generated_count end)
-
-    %{
-      batches: length(batch_rows),
-      generated_serials: generated,
-      shippers: length(shipper_rows),
-      pallets: length(pallet_rows)
-    }
-  end
-
   defp lifecycle_label(:generating), do: "Generating"
   defp lifecycle_label(:ready_to_pack), do: "Ready to pack"
   defp lifecycle_label(:packing), do: "Packing"
@@ -497,6 +513,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
 
   defp shipper_status_tone("available"), do: "info"
   defp shipper_status_tone("awaiting_verification"), do: "warning"
+  defp shipper_status_tone("awaiting_packing"), do: "warning"
   defp shipper_status_tone("completed"), do: "success"
   defp shipper_status_tone("in_transit"), do: "success"
   defp shipper_status_tone(_), do: "neutral"

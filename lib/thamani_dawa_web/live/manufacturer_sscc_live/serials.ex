@@ -12,6 +12,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
   alias ThamaniDawa.Repo
 
   @per_page 8
+  @declare_kinds ~w(damaged unused)
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -48,6 +49,11 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
      |> assign(:serials, [])
      |> assign(:page, 1)
      |> assign(:per_page, @per_page)
+     |> assign(:selected_serials, MapSet.new())
+     |> assign(:declare_kind, nil)
+     |> assign(:declare_errors, [])
+     |> assign(:declare_form, to_form(%{"note" => ""}, as: :declaration))
+     |> assign(:label_stale?, false)
      |> load_serials()}
   end
 
@@ -137,11 +143,134 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
     {:noreply, assign(socket, :page, max(socket.assigns.page - 1, 1))}
   end
 
+  def handle_event("toggle_serial", %{"serial" => serial}, socket) do
+    selected = socket.assigns.selected_serials
+
+    selected =
+      if MapSet.member?(selected, serial),
+        do: MapSet.delete(selected, serial),
+        else: MapSet.put(selected, serial)
+
+    {:noreply, assign(socket, :selected_serials, selected)}
+  end
+
+  def handle_event("clear_selection", _params, socket),
+    do: {:noreply, assign(socket, :selected_serials, MapSet.new())}
+
+  def handle_event("open_declare", %{"mode" => kind}, socket) when kind in @declare_kinds do
+    if declarable?(socket.assigns.sscc) and MapSet.size(socket.assigns.selected_serials) > 0 do
+      {:noreply,
+       socket
+       |> assign(:declare_kind, kind)
+       |> assign(:declare_errors, [])
+       |> assign(:declare_form, to_form(%{"note" => ""}, as: :declaration))}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("open_declare", _params, socket), do: {:noreply, socket}
+
+  def handle_event("set_declare_kind", %{"mode" => kind}, socket)
+      when kind in @declare_kinds and is_binary(socket.assigns.declare_kind),
+      do: {:noreply, assign(socket, :declare_kind, kind)}
+
+  def handle_event("set_declare_kind", _params, socket), do: {:noreply, socket}
+
+  def handle_event("cancel_declare", _params, socket),
+    do: {:noreply, socket |> assign(:declare_kind, nil) |> assign(:declare_errors, [])}
+
+  def handle_event("declare_note", %{"declaration" => params}, socket),
+    do: {:noreply, assign(socket, :declare_form, to_form(params, as: :declaration))}
+
+  def handle_event("declare_note", _params, socket), do: {:noreply, socket}
+
+  def handle_event("confirm_declare", params, %{assigns: %{declare_kind: kind}} = socket)
+      when kind in @declare_kinds do
+    %{current_scope: scope, sscc: sscc} = socket.assigns
+    serials = socket.assigns.selected_serials |> MapSet.to_list() |> Enum.sort()
+    note = get_in(params, ["declaration", "note"]) || ""
+
+    case Manufacturing.declare_shipper_serials(
+           scope,
+           scope.organization_id,
+           sscc.id,
+           kind,
+           serials,
+           note: note
+         ) do
+      {:ok, _declaration} ->
+        {:noreply,
+         socket
+         |> assign(:declare_kind, nil)
+         |> assign(:declare_errors, [])
+         |> assign(:selected_serials, MapSet.new())
+         |> assign(:label_stale?, true)
+         |> reload_shipper()
+         |> put_flash(
+           :info,
+           "#{plural(length(serials))} declared #{kind} and removed from this shipper."
+         )}
+
+      {:error, {:invalid_serials, invalid}} ->
+        errors = Enum.map(invalid, &"#{&1.serial}: #{declare_error(&1.reason)}")
+        {:noreply, assign(socket, :declare_errors, errors)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :declare_errors, [declare_error(reason)])}
+    end
+  end
+
+  def handle_event("confirm_declare", _params, socket), do: {:noreply, socket}
+
   def handle_event("open_label", _params, socket),
     do: {:noreply, assign(socket, :label_open?, true)}
 
   def handle_event("close_label", _params, socket),
     do: {:noreply, assign(socket, :label_open?, false)}
+
+  defp reload_shipper(socket) do
+    organization_id = socket.assigns.current_scope.organization_id
+
+    sscc =
+      organization_id
+      |> Manufacturing.get_sscc_group!(socket.assigns.sscc.id)
+      |> then(&Manufacturing.ensure_shipper_parties(organization_id, &1))
+
+    socket
+    |> assign(:sscc, sscc)
+    |> assign(:page, 1)
+    |> load_serials()
+  end
+
+  defp declarable?(%{status: "awaiting_packing", pallet: nil}), do: true
+  defp declarable?(_sscc), do: false
+
+  defp plural(1), do: "1 serial"
+  defp plural(count), do: "#{count} serials"
+
+  defp declare_error(:unknown), do: "not found in this batch."
+  defp declare_error(:not_in_shipper), do: "is not in this shipper."
+  defp declare_error(:other_batch), do: "belongs to another batch."
+  defp declare_error(:already_declared), do: "already declared."
+
+  defp declare_error(:shipper_locked),
+    do: "Packing is done for this shipper, so its contents are locked."
+
+  defp declare_error(:batch_completed), do: "This batch is already complete."
+  defp declare_error(:unauthorized), do: "You don't have permission to declare serials."
+
+  defp declare_error({:epcis_unbuildable, _reason}),
+    do: "The EPCIS event could not be built. Check the batch's origin GLN, then try again."
+
+  defp declare_error(_reason), do: "The serials could not be declared. Try again."
+
+  defp declare_help("damaged"),
+    do:
+      "Physically spoiled packs. They leave this shipper and are reported to TNT as decommissioned."
+
+  defp declare_help("unused"),
+    do: "Codes printed for this shipper but never applied to a pack. They leave this shipper."
 
   defp page_slice(serials, page) do
     serials |> Enum.drop((page - 1) * @per_page) |> Enum.take(@per_page)
@@ -183,8 +312,15 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
     |> Enum.join()
   end
 
+  defp packed_at_label(%{status: "awaiting_packing"}), do: "Not yet"
+
+  defp packed_at_label(sscc) do
+    "#{ThamaniDawaWeb.TimeFormat.datetime(sscc.packed_at || sscc.completed_at || sscc.inserted_at)} EAT"
+  end
+
   defp shipper_status("available"), do: {"info", "Label ready"}
   defp shipper_status("awaiting_verification"), do: {"warning", "Awaiting label scan"}
+  defp shipper_status("awaiting_packing"), do: {"warning", "Awaiting packing"}
   defp shipper_status("completed"), do: {"success", "Packed"}
   defp shipper_status("in_transit"), do: {"success", "In transit"}
   defp shipper_status(status), do: {"neutral", Phoenix.Naming.humanize(status || "unknown")}
@@ -265,20 +401,11 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             />
           </nav>
           <.td_button
-            :if={!@sscc.pallet and @sscc.status == "completed"}
-            id="ship-sscc"
-            variant="primary"
-            glyph="truck"
-            label="Ship this SSCC"
-            navigate={
-              ~p"/manufacturer/shipments/new?#{%{shipper_id: @sscc.id, return_to: ~p"/manufacturer/sscc/#{@sscc.id}/serials"}}"
-            }
-          />
-          <.td_button
-            :if={@sscc.pallet}
             id="sscc-export"
             glyph="download-simple"
-            label="Export XLSX"
+            label="Export serials"
+            tip="Download this shipper's serials as GS1 element strings (XLSX)."
+            tip_align="end"
             href={~p"/manufacturer/sscc/#{@sscc.id}/export"}
           />
           <.td_button
@@ -317,9 +444,10 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
                 <span class="td-kv-label">Order</span><span class="td-kv-value">{@sscc.order_number}</span>
               </div>
               <div class="td-kv">
-                <span class="td-kv-label">Packed</span><span class="td-kv-value">{ThamaniDawaWeb.TimeFormat.datetime(
-                  @sscc.inserted_at
-                )} EAT</span>
+                <span class="td-kv-label">Packed</span><span
+                  id="sscc-packed-at"
+                  class="td-kv-value"
+                >{packed_at_label(@sscc)}</span>
               </div>
               <div class="td-kv">
                 <span class="td-kv-label">Pallet</span>
@@ -333,7 +461,53 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
           <div class="td-card">
             <div class="td-pad">
               <h2 class="td-idh-title">Serials in this shipper</h2>
-              <p class="td-note">{length(@serials)} units</p>
+              <p class="td-note">
+                {length(@serials)} units<span :if={declarable?(@sscc)}> · select packs to declare damaged or unused</span>
+              </p>
+            </div>
+            <div
+              :if={@label_stale? and declarable?(@sscc)}
+              id="sscc-label-stale"
+              class="td-bnr is-warning td-pad"
+            >
+              <.td_icon name="warning-circle" />
+              <span>
+                This shipper now holds {length(@serials)} packs. Reprint the shipper label and replace
+                the one on the box.
+              </span>
+              <.td_button
+                id="sscc-reprint-label"
+                glyph="printer"
+                label="Reprint label"
+                phx-click="open_label"
+              />
+            </div>
+            <div
+              :if={MapSet.size(@selected_serials) > 0}
+              id="sscc-selection-bar"
+              class="td-batch-toolbar td-batch-selection"
+              role="region"
+              aria-label="Selected serials"
+            >
+              <span class="td-batch-selection-count">
+                <b id="sscc-selection-count">{MapSet.size(@selected_serials)} selected</b>
+              </span>
+              <span class="td-batch-selection-actions">
+                <.td_button id="sscc-selection-clear" label="Clear" phx-click="clear_selection" />
+                <.td_button
+                  id="sscc-mark-unused"
+                  label="Mark unused…"
+                  phx-click="open_declare"
+                  phx-value-mode="unused"
+                />
+                <.td_button
+                  id="sscc-mark-damaged"
+                  variant="danger"
+                  label="Mark damaged…"
+                  phx-click="open_declare"
+                  phx-value-mode="damaged"
+                />
+              </span>
             </div>
             <div :if={@remote_serials.loading} id="sscc-serials-loading" class="td-note td-pad">
               Loading serials from GS1…
@@ -361,6 +535,9 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             >
               <thead>
                 <tr>
+                  <th :if={declarable?(@sscc)} class="td-batch-check-col">
+                    <span class="sr-only">Select</span>
+                  </th>
                   <th>#</th><th>Code</th><th>Serial</th><th>Batch</th><th>Expires</th><th>
                     State
                   </th>
@@ -370,7 +547,20 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
                 <tr
                   :for={{serial, index} <- Enum.with_index(@page_serials, @from_index)}
                   id={"sscc-primary-#{dom_key(serial)}"}
+                  class={[MapSet.member?(@selected_serials, serial.serial) && "is-selected"]}
                 >
+                  <td :if={declarable?(@sscc)} class="td-batch-check-col">
+                    <label class="td-cb">
+                      <input
+                        id={"sscc-select-#{dom_key(serial)}"}
+                        type="checkbox"
+                        checked={MapSet.member?(@selected_serials, serial.serial)}
+                        phx-click="toggle_serial"
+                        phx-value-serial={serial.serial}
+                        aria-label={"Select #{serial.serial}"}
+                      />
+                    </label>
+                  </td>
                   <td>{index}</td>
                   <td>
                     <canvas
@@ -384,7 +574,14 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
                   <td class="font-mono">{serial.serial}</td>
                   <td class="font-mono">{serial.batch}</td>
                   <td>{long_date(serial.expiry_date)}</td>
-                  <td><.td_badge tone="success" label="Packed" /></td>
+                  <td>
+                    <.td_badge
+                      :if={@sscc.status == "awaiting_packing"}
+                      tone="neutral"
+                      label="Planned"
+                    />
+                    <.td_badge :if={@sscc.status != "awaiting_packing"} tone="success" label="Packed" />
+                  </td>
                 </tr>
               </tbody>
             </table>
@@ -459,17 +656,21 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
                 ~p"/manufacturer/aggregations/pallets/new?#{%{sscc: @sscc.id, return_to: ~p"/manufacturer/sscc/#{@sscc.id}/serials"}}"
               }
             />
-            <.td_button
-              :if={@product}
-              id="view-batch-serials"
-              label="View serials"
-              navigate={
-                ~p"/manufacturer/products/#{@sscc.gtin}/serials?#{%{batch: @sscc.batch, view: "serials", return_to: @back_path}}"
-              }
-            />
           </div>
           <div
-            :if={!@sscc.pallet and @sscc.status != "completed"}
+            :if={!@sscc.pallet and @sscc.status == "awaiting_packing"}
+            class="td-card td-pad"
+            id="sscc-next-packing"
+          >
+            <h2 class="td-idh-title">Next: pack, then mark packing done</h2>
+            <p class="td-note">
+              Print this shipper's serial labels, pack them with the shipper label, then mark packing
+              done on batch {@sscc.batch}. That records the packing with EPCIS and locks this
+              shipper's contents.
+            </p>
+          </div>
+          <div
+            :if={!@sscc.pallet and @sscc.status not in ["completed", "awaiting_packing"]}
             class="td-card td-pad"
             id="sscc-next-mobile"
           >
@@ -481,6 +682,78 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
           </div>
         </aside>
       </div>
+
+      <.td_modal
+        :if={@declare_kind}
+        id="sscc-declare-modal"
+        show
+        title={"Write off #{plural(MapSet.size(@selected_serials))}"}
+        subtitle={"Shipper #{@sscc.code} · #{@sscc.batch}"}
+        on_cancel={JS.push("cancel_declare")}
+      >
+        <:body>
+          <.form
+            for={@declare_form}
+            id="sscc-declare-form"
+            class="td-stack"
+            phx-change="declare_note"
+            phx-submit="confirm_declare"
+          >
+            <div class="td-stack">
+              <span class="td-field-label">Declare as</span>
+              <.td_segmented>
+                <.td_segment
+                  :for={kind <- ~w(damaged unused)}
+                  id={"sscc-declare-kind-#{kind}"}
+                  label={String.capitalize(kind)}
+                  active={@declare_kind == kind}
+                  aria-pressed={to_string(@declare_kind == kind)}
+                  phx-click="set_declare_kind"
+                  phx-value-mode={kind}
+                />
+              </.td_segmented>
+              <p id="sscc-declare-help" class="td-note">{declare_help(@declare_kind)}</p>
+            </div>
+            <div id="sscc-declare-serials" class="td-batch-declare-list">
+              <span
+                :for={serial <- @selected_serials |> Enum.sort() |> Enum.take(4)}
+                class="td-batch-code"
+              >
+                {serial}
+              </span>
+              <span :if={MapSet.size(@selected_serials) > 4} class="td-note">
+                and {MapSet.size(@selected_serials) - 4} more
+              </span>
+            </div>
+            <.td_textarea
+              field={@declare_form[:note]}
+              id="sscc-declare-note"
+              label="Note"
+              optional
+              rows="3"
+              placeholder="What happened?"
+            />
+            <p
+              :for={{message, index} <- Enum.with_index(@declare_errors, 1)}
+              id={"sscc-declare-error-#{index}"}
+              class="td-bnr is-warning"
+            >
+              <.td_icon name="warning-circle" /> <span>{message}</span>
+            </p>
+          </.form>
+        </:body>
+        <:footer>
+          <.td_button id="sscc-declare-cancel" label="Cancel" phx-click="cancel_declare" />
+          <.td_button
+            id="sscc-declare-confirm"
+            type="submit"
+            form="sscc-declare-form"
+            variant={if(@declare_kind == "damaged", do: "danger", else: "primary")}
+            label={"Declare #{MapSet.size(@selected_serials)} #{@declare_kind}"}
+            phx-disable-with="Declaring…"
+          />
+        </:footer>
+      </.td_modal>
 
       <ThamaniDawaWeb.ManufacturerSsccLive.Label.modal
         :if={@label_open?}

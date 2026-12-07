@@ -153,6 +153,39 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
       %{warehouse: warehouse, destination: destination}
     end
 
+    test "a shipment packed on the portal names that person", %{
+      conn: conn,
+      distributor: distributor,
+      destination: destination
+    } do
+      warehouse = Sites.get_site!(distributor.organization_id, distributor.current_site_id)
+
+      shipment =
+        shipment_fixture(distributor.organization_id, distributor, %{
+          warehouse: warehouse,
+          destination: destination,
+          order_number: "PO-WEB-PACK"
+        })
+
+      now = DateTime.utc_now(:second)
+
+      shipment
+      |> ThamaniDawa.Repo.reload!()
+      |> Ecto.Changeset.change(status: "submitted", submitted_at: now)
+      |> ThamaniDawa.Repo.update!()
+
+      ThamaniDawa.Repo.insert!(%ThamaniDawa.Distributor.ShipmentEvent{
+        organization_id: distributor.organization_id,
+        shipment_id: shipment.id,
+        event: "submitted",
+        user_id: distributor.id
+      })
+
+      {:ok, index, _html} = live(conn, ~p"/distributor/shipments")
+      assert has_element?(index, "#distributor-shipments", "PO-WEB-PACK")
+      assert has_element?(index, "#distributor-shipments", distributor.name)
+    end
+
     test "creating a draft shipment", %{
       conn: conn,
       destination: destination
@@ -334,6 +367,8 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
       {:ok, view, _html} = live(conn, ~p"/distributor/shipments/#{shipment.id}")
       assert has_element?(view, "#approve-distributor-shipment")
+      assert has_element?(view, "#reject-distributor-shipment")
+      assert has_element?(view, "#export-distributor-shipment")
 
       view |> element("#approve-distributor-shipment") |> render_click()
       assert has_element?(view, "#distributor-approve-modal")
@@ -363,6 +398,8 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
       assert has_element?(view, "#download-all-distributor-labels-svg")
       refute has_element?(view, "#approve-distributor-shipment")
+      refute has_element?(view, "#reject-distributor-shipment")
+      refute has_element?(view, "#export-distributor-shipment")
     end
 
     test "cancel closes the approval modal without approving", %{

@@ -49,7 +49,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
     end
   end
 
-  @active_session_statuses ~w(scanning awaiting_sscc awaiting_label_verification)
+  @active_session_statuses ~w(scanning awaiting_sscc awaiting_label_verification needs_attention)
 
   @doc "PubSub topic for generation updates on a product."
   def product_topic(product_id), do: "manufacturing:product:#{product_id}"
@@ -691,11 +691,10 @@ defmodule ThamaniDawa.Manufacturing.Operations do
         to_contact_name: batch.to_contact_name,
         to_contact_phone: batch.to_contact_phone,
         order_number: batch.order_number,
-        status: "completed",
+        status: "awaiting_packing",
         allocated_at: now,
         label_prepared_at: now,
         verified_at: now,
-        completed_at: now,
         trackiq_status: "pending"
       })
       |> Repo.insert!()
@@ -723,17 +722,6 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       do: Repo.update_all(from(b in Batch, where: b.id == ^batch.id), inc: [packed_count: linked])
 
     ensure_pallet_eligible!(operation.organization_id, nil, shipper)
-
-    pack_result =
-      Epcis.record_manufacturer_serial_pack(
-        operation.organization_id,
-        operation.product,
-        shipper,
-        Enum.map(serials, &%{serial: &1}),
-        batch.from_gln
-      )
-
-    ensure_epcis_recorded!(pack_result)
 
     confirmed = count_generated_shippers(operation.id)
 
@@ -772,7 +760,8 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       from s in ShipperSscc,
         where:
           s.organization_id == ^operation.organization_id and
-            s.generation_operation_id == ^operation.id and s.status == "completed"
+            s.generation_operation_id == ^operation.id and
+            s.status in ["awaiting_packing", "completed"]
 
     Repo.aggregate(query, :count)
   end
@@ -1962,76 +1951,211 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   @doc """
   Called by the allocation worker after loading is deliberately finished.
   `attrs` may override the PO captured on the shippers.
+
+  One session mints one pallet label. The claim is committed before GS1 is
+  called, and the returned code is stored on the session before the pallet
+  row is written, so a retry reuses that code.
   """
   def allocate_pallet_sscc(organization_id, session_id, attrs \\ %{}) do
-    session =
-      Repo.one!(
-        from s in AggregationSession,
-          where: s.id == ^session_id and s.organization_id == ^organization_id
-      )
-
-    if session.status != "awaiting_sscc",
-      do: {:error, :not_actionable},
-      else: do_allocate_pallet_sscc(session, attrs)
+    case claim_pallet_mint(organization_id, session_id) do
+      {:ok, {:reuse, pallet}} -> {:ok, pallet}
+      {:ok, {:finish, session}} -> finish_stored_pallet(session, attrs)
+      {:ok, {:mint, session}} -> mint_claimed_pallet(session, attrs)
+      {:ok, {:attention, reason}} -> {:error, reason}
+      {:error, reason} -> {:error, reason}
+    end
   end
 
-  defp do_allocate_pallet_sscc(session, attrs) do
+  defp claim_pallet_mint(organization_id, session_id) do
+    unwrap_transaction(
+      Repo.transaction(fn ->
+        session = locked_session!(organization_id, session_id, "pallet")
+        decide_pallet_mint(session)
+      end)
+    )
+  end
+
+  defp decide_pallet_mint(%AggregationSession{manufacturer_pallet_id: id}) when is_integer(id) do
+    {:reuse, Repo.get!(Pallet, id)}
+  end
+
+  defp decide_pallet_mint(%AggregationSession{allocated_sscc: code} = session)
+       when is_binary(code) and code != "" do
+    {:finish, session}
+  end
+
+  defp decide_pallet_mint(%AggregationSession{status: "needs_attention"}) do
+    Repo.rollback({:error, :not_actionable})
+  end
+
+  defp decide_pallet_mint(
+         %AggregationSession{status: "awaiting_sscc", mint_claimed_at: %DateTime{} = claimed_at} =
+           session
+       ) do
+    if stale_mint_claim?(claimed_at) do
+      session |> Ecto.Changeset.change(status: "needs_attention") |> Repo.update!()
+      {:attention, :reconciliation_required}
+    else
+      Repo.rollback({:error, :not_actionable})
+    end
+  end
+
+  defp decide_pallet_mint(%AggregationSession{status: "awaiting_sscc"} = session) do
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    updated =
+      session
+      |> Ecto.Changeset.change(mint_claimed_at: now)
+      |> Repo.update!()
+
+    {:mint, updated}
+  end
+
+  defp decide_pallet_mint(%AggregationSession{}), do: Repo.rollback({:error, :not_actionable})
+
+  defp stale_mint_claim?(%DateTime{} = claimed_at) do
+    DateTime.compare(
+      claimed_at,
+      DateTime.add(DateTime.utc_now(), -@sscc_lease_timeout_seconds, :second)
+    ) == :lt
+  end
+
+  defp mint_claimed_pallet(session, attrs) do
     attrs = stringify_keys(attrs)
     shippers = captured_shippers(session.organization_id, session.id)
 
-    with {:ok, pallet_attrs, params} <-
+    with {:ok, pallet_attrs, _params} <-
            Manufacturing.pallet_context(session.organization_id, shippers, attrs),
-         {:ok, code} <-
-           ThamaniDawa.Manufacturing.mint_pallet_sscc(
-             shippers,
-             params,
-             Organizations.gs1_api_key(session.organization_id)
-           ),
+         {:ok, code} <- request_pallet_code(session, shippers),
+         {:ok, session} <- remember_allocated_sscc(session, code),
          :ok <- Organizations.invalidate_serialisation_balance(session.organization_id) do
-      unwrap_transaction(
-        Repo.transaction(fn ->
-          session = locked_session!(session.organization_id, session.id, "pallet")
-          ensure_status!(session, "awaiting_sscc")
-          now = DateTime.utc_now() |> DateTime.truncate(:second)
-
-          pallet =
-            %Pallet{organization_id: session.organization_id}
-            |> Pallet.changeset(
-              Map.merge(pallet_attrs, %{
-                "code" => code,
-                "status" => "awaiting_verification",
-                "allocated_at" => now,
-                "label_prepared_at" => now
-              })
-            )
-            |> Repo.insert!()
-
-          session
-          |> AggregationSession.changeset(%{
-            status: "awaiting_label_verification",
-            manufacturer_pallet_id: pallet.id
-          })
-          |> Repo.update!()
-
-          pallet
-        end)
-      )
+      persist_allocated_pallet(session, session.allocated_sscc, pallet_attrs)
     else
       {:error, :unavailable} ->
-        # GS1 may have minted the pallet label even though the response was
-        # lost. Keep the session in a recoverable state and block another
-        # create until the outcome has been checked.
-        case session
-             |> Ecto.Changeset.change(status: "needs_attention")
-             |> Repo.update() do
-          {:ok, _session} -> {:error, :reconciliation_required}
-          {:error, _changeset} -> {:error, :unavailable}
-        end
+        mark_pallet_needs_attention(session)
 
       {:error, reason} ->
+        release_pallet_mint_claim(session)
         Logger.warning("pallet allocate failed session=#{session.id} reason=#{inspect(reason)}")
         {:error, reason}
     end
+  end
+
+  defp finish_stored_pallet(session, attrs) do
+    attrs = stringify_keys(attrs)
+    shippers = captured_shippers(session.organization_id, session.id)
+
+    with {:ok, pallet_attrs, _params} <-
+           Manufacturing.pallet_context(session.organization_id, shippers, attrs) do
+      persist_allocated_pallet(session, session.allocated_sscc, pallet_attrs)
+    end
+  end
+
+  defp request_pallet_code(session, shippers) do
+    Manufacturing.mint_pallet_sscc(
+      shippers,
+      %{},
+      Organizations.gs1_api_key(session.organization_id)
+    )
+  end
+
+  defp remember_allocated_sscc(session, code) do
+    {count, _} =
+      Repo.update_all(
+        from(s in AggregationSession,
+          where:
+            s.id == ^session.id and s.organization_id == ^session.organization_id and
+              is_nil(s.allocated_sscc)
+        ),
+        set: [allocated_sscc: code]
+      )
+
+    if count == 1 do
+      {:ok, %{session | allocated_sscc: code}}
+    else
+      case Repo.get!(AggregationSession, session.id) do
+        %{allocated_sscc: stored} when is_binary(stored) and stored != "" ->
+          {:ok, %{session | allocated_sscc: stored}}
+
+        _missing ->
+          {:error, :unavailable}
+      end
+    end
+  end
+
+  defp persist_allocated_pallet(session, code, pallet_attrs) do
+    unwrap_transaction(
+      Repo.transaction(fn ->
+        session = locked_session!(session.organization_id, session.id, "pallet")
+
+        cond do
+          is_integer(session.manufacturer_pallet_id) ->
+            Repo.get!(Pallet, session.manufacturer_pallet_id)
+
+          session.status not in ["awaiting_sscc", "needs_attention"] ->
+            Repo.rollback({:error, :not_actionable})
+
+          true ->
+            code = stored_pallet_code(session, code)
+            now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+            pallet =
+              %Pallet{organization_id: session.organization_id}
+              |> Pallet.changeset(
+                Map.merge(pallet_attrs, %{
+                  "code" => code,
+                  "status" => "awaiting_verification",
+                  "allocated_at" => now,
+                  "label_prepared_at" => now
+                })
+              )
+              |> Repo.insert!()
+
+            session
+            |> AggregationSession.changeset(%{
+              status: "awaiting_label_verification",
+              manufacturer_pallet_id: pallet.id
+            })
+            |> Repo.update!()
+
+            pallet
+        end
+      end)
+    )
+  end
+
+  defp stored_pallet_code(%{allocated_sscc: stored}, _code)
+       when is_binary(stored) and stored != "",
+       do: stored
+
+  defp stored_pallet_code(_session, code), do: code
+
+  defp mark_pallet_needs_attention(session) do
+    {count, _} =
+      Repo.update_all(
+        from(s in AggregationSession,
+          where:
+            s.id == ^session.id and s.organization_id == ^session.organization_id and
+              s.status == "awaiting_sscc" and is_nil(s.manufacturer_pallet_id)
+        ),
+        set: [status: "needs_attention"]
+      )
+
+    if count == 1, do: {:error, :reconciliation_required}, else: {:error, :unavailable}
+  end
+
+  defp release_pallet_mint_claim(session) do
+    Repo.update_all(
+      from(s in AggregationSession,
+        where:
+          s.id == ^session.id and s.organization_id == ^session.organization_id and
+            s.status == "awaiting_sscc" and is_nil(s.allocated_sscc) and
+            is_nil(s.manufacturer_pallet_id)
+      ),
+      set: [mint_claimed_at: nil]
+    )
+
+    :ok
   end
 
   def verify_pallet_parent(organization_id, session_id, raw_identifier) do
@@ -2236,53 +2360,93 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   end
 
   @doc """
-  Lists batches prepared for shipper aggregation or already in aggregation.
+  Lists batches prepared for shipper aggregation or already being packed.
 
   Serialized batches that have not been prepared are intentionally excluded;
   those belong in batch inventory until they are prepared for shipper packing.
+  Completed batches are omitted here and counted by
+  `count_completed_shipper_aggregation_batches/1`.
+
+  Packed and generated totals come from the serial rows of the listed batches.
+  Stored counters are not used: they can disagree with those rows. Written-off
+  serials are counted with them.
   """
   def list_shipper_aggregation_batches(organization_id) do
-    serialized = serialized_exists()
-    generated_counts = serial_count_for_batch()
+    rows =
+      organization_id
+      |> shipper_aggregation_batch_query()
+      |> where([b], b.status in ["prepared", "aggregating"])
+      |> join(:inner, [b], p in assoc(b, :product))
+      |> order_by([b], desc: b.inserted_at, desc: b.id)
+      |> select([b, p], %{
+        batch: b,
+        product: p,
+        generated_count: b.issued_count,
+        packed_count: b.packed_count,
+        written_off_count: 0
+      })
+      |> Repo.all()
 
-    packed_counts =
-      from s in Serial,
-        where:
-          s.manufacturer_batch_id == parent_as(:batch).id and
-            not is_nil(s.manufacturer_shipper_sscc_id),
-        select: count(s.id)
+    batch_ids = Enum.map(rows, & &1.batch.id)
+    written_off = aggregation_written_off_counts(organization_id, batch_ids)
+    recounted = aggregation_serial_counts(organization_id, batch_ids)
 
-    written_off_counts =
-      from s in Serial,
-        where:
-          s.manufacturer_batch_id == parent_as(:batch).id and
-            is_nil(s.manufacturer_shipper_sscc_id) and s.status in ["damaged", "unused"],
-        select: count(s.id)
+    Enum.map(rows, fn row ->
+      counts = Map.get(recounted, row.batch.id, %{generated_count: 0, packed_count: 0})
 
-    Repo.all(
-      from b in Batch,
-        as: :batch,
-        join: p in assoc(b, :product),
-        where:
-          b.organization_id == ^organization_id and
-            b.shipper_preparation_method == "during_packing" and
-            b.status in ["prepared", "aggregating", "completed"] and
-            exists(serialized),
-        order_by: [desc: b.inserted_at, desc: b.id],
-        select: %{
-          batch: b,
-          product: p,
-          generated_count: coalesce(subquery(generated_counts), 0),
-          packed_count: coalesce(subquery(packed_counts), 0),
-          written_off_count: coalesce(subquery(written_off_counts), 0)
-        }
-    )
+      row
+      |> Map.put(:written_off_count, Map.get(written_off, row.batch.id, 0))
+      |> Map.merge(counts)
+    end)
   end
 
-  defp serial_count_for_batch do
-    from s in Serial,
-      where: s.manufacturer_batch_id == parent_as(:batch).id,
-      select: count(s.id)
+  @doc """
+  How many prepared shipper batches for this organization are already completed.
+
+  Used with `list_shipper_aggregation_batches/1` so the aggregation page can
+  tell "everything is packed" from "nothing has been prepared" without loading
+  historical batches or their serials.
+  """
+  def count_completed_shipper_aggregation_batches(organization_id) do
+    organization_id
+    |> shipper_aggregation_batch_query()
+    |> where([b], b.status == "completed")
+    |> select([b], count(b.id))
+    |> Repo.one()
+  end
+
+  defp shipper_aggregation_batch_query(organization_id) do
+    serialized = serialized_exists()
+
+    from b in Batch,
+      as: :batch,
+      where:
+        b.organization_id == ^organization_id and
+          b.shipper_preparation_method == "during_packing" and
+          exists(serialized)
+  end
+
+  defp aggregation_written_off_counts(_organization_id, []), do: %{}
+
+  defp aggregation_written_off_counts(organization_id, batch_ids) do
+    Serial
+    |> where(
+      [s],
+      s.organization_id == ^organization_id and s.manufacturer_batch_id in ^batch_ids and
+        is_nil(s.manufacturer_shipper_sscc_id) and s.status in ["damaged", "unused"]
+    )
+    |> group_by([s], s.manufacturer_batch_id)
+    |> select([s], {s.manufacturer_batch_id, count(s.manufacturer_batch_id)})
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp aggregation_serial_counts(organization_id, batch_ids) do
+    organization_id
+    |> Manufacturing.serial_progress_counts(batch_ids)
+    |> Map.new(fn {id, %{issued: issued, packed: packed}} ->
+      {id, %{generated_count: issued, packed_count: packed}}
+    end)
   end
 
   def latest_generation_operation(organization_id, batch_id) do

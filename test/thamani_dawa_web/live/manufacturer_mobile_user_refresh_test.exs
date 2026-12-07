@@ -106,6 +106,66 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserRefreshTest do
     refute render(view) =~ "warehouse.recv"
   end
 
+  test "search narrows the table to matching users", %{conn: conn} do
+    organization = manufacturer_organization_fixture()
+    site = manufacturing_site_fixture(organization.id)
+
+    user =
+      manufacturer_user_fixture(%{
+        organization_id: organization.id,
+        site_id: site.id,
+        roles: [:admin, :manufacturer]
+      })
+
+    searchable =
+      mobile_user_fixture(organization.id, %{
+        "name" => "Searchable Sam",
+        "username" => "searchable.sam",
+        "email" => "searchable.sam@example.com",
+        "phone" => "0712000111"
+      })
+
+    other =
+      mobile_user_fixture(organization.id, %{
+        "name" => "Other Olive",
+        "username" => "other.olive",
+        "email" => "other.olive@example.com",
+        "phone" => "0712000222"
+      })
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/mobile-users")
+
+    assert has_element?(view, "#manufacturer-mobile-user-table-search")
+    assert has_element?(view, "#manufacturer-mobile-user-table-search-form.is-full")
+    refute has_element?(view, "#td-global-search")
+    assert has_element?(view, "#deactivate-mobile-user-#{searchable.id}")
+    assert has_element?(view, "#deactivate-mobile-user-#{other.id}")
+
+    html =
+      view
+      |> form("#manufacturer-mobile-user-table-search-form", search: "0712000111")
+      |> render_change()
+
+    assert html =~ "Searchable Sam"
+    refute has_element?(view, "#deactivate-mobile-user-#{other.id}")
+
+    html =
+      view
+      |> form("#manufacturer-mobile-user-table-search-form", search: "zzz-no-match")
+      |> render_change()
+
+    refute html =~ "Searchable Sam"
+    assert html =~ "No mobile users match your search"
+    refute has_element?(view, "#empty-add-manufacturer-mobile-user")
+
+    view
+    |> form("#manufacturer-mobile-user-table-search-form", search: "")
+    |> render_change()
+
+    assert has_element?(view, "#deactivate-mobile-user-#{searchable.id}")
+    assert has_element?(view, "#deactivate-mobile-user-#{other.id}")
+  end
+
   test "create assigns every manufacturing mobile permission", %{conn: conn} do
     organization = manufacturer_organization_fixture()
     site = manufacturing_site_fixture(organization.id)

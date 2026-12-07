@@ -110,7 +110,7 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
             "name" => "Amoxil",
             "batches" => [
               %{
-                "batch" => "LOT-P",
+                "batch" => "LOTP",
                 "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 400)),
                 "serials" => [%{"serial" => serial}]
               }

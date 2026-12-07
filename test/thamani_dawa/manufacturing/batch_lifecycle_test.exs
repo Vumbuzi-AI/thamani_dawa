@@ -208,6 +208,151 @@ defmodule ThamaniDawa.Manufacturing.BatchLifecycleTest do
     assert awaiting.path == "/manufacturer/aggregations/batches/#{ctx.batch.id}/prepare"
   end
 
+  test "confirming packing packs awaiting shippers and records their aggregation", ctx do
+    serials = serial_fixture(ctx, 3)
+    _operation = operation_fixture(ctx, serials, @allocated_at)
+    shipper = shipper_fixture(ctx, "awaiting_packing")
+    Enum.each(serials, &pack!(&1, shipper))
+    set_status(Enum.at(serials, 2), "damaged")
+
+    batch =
+      ctx.batch
+      |> Ecto.Changeset.change(shipper_labels_requested: true, expected_shipper_count: 1)
+      |> Repo.update!()
+
+    scope = Authorization.scope_for_user(ctx.admin)
+
+    assert Manufacturing.batch_stage(ctx.organization.id, batch.id) ==
+             :ready_to_confirm_packing
+
+    refute Repo.exists?(
+             from e in OutboxEvent,
+               where: e.event_type == "packing" and e.source_id == ^shipper.id
+           )
+
+    assert {:ok, _confirmed} =
+             Manufacturing.confirm_packing(scope, ctx.organization.id, batch.id)
+
+    packed = Repo.reload!(shipper)
+    assert packed.status == "completed"
+    assert packed.packed_by_id == ctx.admin.id
+    assert packed.count_of_trade_items == 2
+
+    assert packed.packed_serials ==
+             serials |> Enum.take(2) |> Enum.map(& &1.serial) |> Enum.sort()
+
+    assert Repo.exists?(
+             from e in OutboxEvent,
+               where:
+                 e.event_type == "packing" and e.source_type == "manufacturer_shipper_sscc" and
+                   e.source_id == ^shipper.id
+           )
+  end
+
+  describe "declaring serials of a shipper awaiting packing" do
+    setup ctx do
+      serials = serial_fixture(ctx, 3)
+      _operation = operation_fixture(ctx, serials, @allocated_at)
+
+      shipper =
+        ctx
+        |> shipper_fixture("awaiting_packing")
+        |> Ecto.Changeset.change(
+          manufacturer_batch_id: ctx.batch.id,
+          count_of_trade_items: 3,
+          packed_serials: Enum.map(serials, & &1.serial)
+        )
+        |> Repo.update!()
+
+      Enum.each(serials, &pack!(&1, shipper))
+
+      batch =
+        ctx.batch
+        |> Ecto.Changeset.change(
+          shipper_labels_requested: true,
+          expected_shipper_count: 1,
+          packed_count: 3
+        )
+        |> Repo.update!()
+
+      %{
+        serials: serials,
+        shipper: shipper,
+        batch: batch,
+        scope: Authorization.scope_for_user(ctx.admin)
+      }
+    end
+
+    test "removes the serials from the shipper and declares them", ctx do
+      [first | _] = ctx.serials
+
+      assert {:ok, declaration} =
+               Manufacturing.declare_shipper_serials(
+                 ctx.scope,
+                 ctx.organization.id,
+                 ctx.shipper.id,
+                 "damaged",
+                 [first.serial],
+                 note: "crushed"
+               )
+
+      assert declaration.kind == "damaged"
+
+      declared = Repo.reload!(first)
+      assert declared.status == "damaged"
+      assert is_nil(declared.manufacturer_shipper_sscc_id)
+
+      shipper = Repo.reload!(ctx.shipper)
+      assert shipper.status == "awaiting_packing"
+      assert shipper.count_of_trade_items == 2
+      refute first.serial in shipper.packed_serials
+      assert Repo.reload!(ctx.batch).packed_count == 2
+
+      assert {:ok, _} =
+               Manufacturing.confirm_packing(ctx.scope, ctx.organization.id, ctx.batch.id)
+
+      packed = Repo.reload!(ctx.shipper)
+      assert packed.status == "completed"
+      assert packed.count_of_trade_items == 2
+    end
+
+    test "refuses serials that are not in the shipper", ctx do
+      other =
+        %Serial{
+          organization_id: ctx.organization.id,
+          manufacturer_product_id: ctx.product.id,
+          manufacturer_batch_id: ctx.batch.id
+        }
+        |> Serial.changeset(%{serial: "LOOSE#{ctx.batch.id}"})
+        |> Repo.insert!()
+
+      assert {:error, {:invalid_serials, [%{reason: :not_in_shipper}]}} =
+               Manufacturing.declare_shipper_serials(
+                 ctx.scope,
+                 ctx.organization.id,
+                 ctx.shipper.id,
+                 "unused",
+                 [other.serial],
+                 []
+               )
+    end
+
+    test "is locked once packing is confirmed", ctx do
+      assert {:ok, _} =
+               Manufacturing.confirm_packing(ctx.scope, ctx.organization.id, ctx.batch.id)
+
+      assert {:error, :shipper_locked} =
+               Manufacturing.declare_shipper_serials(
+                 ctx.scope,
+                 ctx.organization.id,
+                 ctx.shipper.id,
+                 "damaged",
+                 [hd(ctx.serials).serial],
+                 []
+               )
+    end
+  end
+
   test "print-now batches require packing confirmation before completion", ctx do
     serials = serial_fixture(ctx, 2)
     _operation = operation_fixture(ctx, serials, @allocated_at)

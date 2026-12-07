@@ -393,6 +393,28 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     assert EpcisClientStub.submitted_documents() == []
   end
 
+  test "automatic mode sends a distributor shipping event that has no partner parcels", %{
+    organization: organization
+  } do
+    event =
+      enqueue(organization, %{
+        event_type: "shipping",
+        participant_tier: "distributor",
+        source_type: "shipment",
+        source_id: -1,
+        payload: %{
+          "eventID" => "urn:uuid:#{Ecto.UUID.generate()}",
+          "epcList" => ["urn:epc:id:sscc:6164005056.1000044"]
+        }
+      })
+
+    EpcisClientStub.expect([{:ok, 202, %{"status" => "ACCEPTED"}}])
+
+    assert :ok = perform(organization)
+    assert Repo.reload!(event).status == "accepted"
+    assert EpcisClientStub.submitted_documents() != []
+  end
+
   test "manual mode leaves a non-forced job's events pending", %{organization: organization} do
     {:ok, organization} = Organizations.update_epcis_submission_mode(organization, "manual")
     event = enqueue(organization)

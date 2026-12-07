@@ -23,8 +23,11 @@ defmodule ThamaniDawaWeb.ReturnTo do
 
   @doc "A back label for a known list path, e.g. \"Back to Orders\"."
   def label(path, default) do
-    case path |> URI.parse() |> Map.get(:path) do
+    uri = URI.parse(path)
+
+    case uri.path do
       "/distributor" <> rest -> distributor_label(rest, default)
+      "/manufacturer/products/" <> rest -> manufacturer_product_label(rest, uri.query, default)
       "/manufacturer" <> rest -> manufacturer_label(rest, default)
       _ -> default
     end
@@ -40,9 +43,6 @@ defmodule ThamaniDawaWeb.ReturnTo do
   defp manufacturer_label("", _default), do: "Back to Dashboard"
   defp manufacturer_label("/products", _default), do: "Back to Products"
 
-  defp manufacturer_label("/products/" <> rest, default),
-    do: manufacturer_product_label(rest, default)
-
   defp manufacturer_label("/inventory", _default), do: "Back to Inventory"
   defp manufacturer_label("/aggregations", _default), do: "Back to Aggregations"
   defp manufacturer_label("/shipments", _default), do: "Back to Shipments"
@@ -52,8 +52,11 @@ defmodule ThamaniDawaWeb.ReturnTo do
   defp manufacturer_label("/sscc/" <> _rest, _default), do: "Back to shipper"
   defp manufacturer_label(_rest, default), do: default
 
-  defp manufacturer_product_label(rest, default) do
+  defp manufacturer_product_label(rest, query, default) do
+    section = URI.decode_query(query || "")["section"]
+
     case String.split(rest, "/") do
+      [_gtin, "serials"] when section == "shippers" -> "Back to Shipper SSCCs"
       [_gtin, "serials"] -> "Back to Batches"
       [_gtin, "ssccs"] -> "Back to Shipper SSCCs"
       [_id] -> "Back to Product"

@@ -142,7 +142,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel do
       <p
         :if={!@label.single?}
         id={"#{@id_prefix}-mixed-note-#{@pallet.id}"}
-        class="td-note max-w-[400px]"
+        class="td-note no-print max-w-[400px]"
       >
         This pallet mixes products or batches, so the code carries only the SSCC. Scan it to look up everything on the pallet.
       </p>
@@ -208,10 +208,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel do
       "17" <>
       (label.expiry || "") <>
       gs <>
-      "11" <> (label.production || "") <> gs <> "37" <> to_string(label.shipper_count) <> order_part(gs, label)
+      "11" <>
+      (label.production || "") <>
+      gs <> "37" <> to_string(label.shipper_count) <> order_part(gs, label)
   end
 
-  def barcode_payload(code, label), do: <<29>> <> "00" <> to_string(code) <> order_part(<<29>>, label)
+  def barcode_payload(code, label),
+    do: <<29>> <> "00" <> to_string(code) <> order_part(<<29>>, label)
 
   defp order_part(_gs, %{order_number: nil}), do: ""
   defp order_part(gs, %{order_number: po}), do: gs <> "400" <> po

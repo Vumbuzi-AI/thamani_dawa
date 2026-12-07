@@ -3,7 +3,6 @@ defmodule ThamaniDawa.Manufacturing.Generation do
 
   import Ecto.Query, warn: false
 
-  alias ThamaniDawa.Epcis
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Manufacturing.Batch
   alias ThamaniDawa.Manufacturing.GenerationOperation
@@ -13,8 +12,6 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   alias ThamaniDawa.Manufacturing.SsccBatch
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
-
-  require Logger
 
   @insert_chunk_size 1_000
   @default_chunk_size 5_000
@@ -841,11 +838,10 @@ defmodule ThamaniDawa.Manufacturing.Generation do
             to_contact_name: batch.to_contact_name,
             to_contact_phone: batch.to_contact_phone,
             order_number: batch.order_number,
-            status: "completed",
+            status: "awaiting_packing",
             allocated_at: now,
             label_prepared_at: now,
             verified_at: now,
-            completed_at: now,
             trackiq_status: "pending",
             generation_operation_id: operation.id,
             shipper_index: index
@@ -868,10 +864,10 @@ defmodule ThamaniDawa.Manufacturing.Generation do
       manufacturer_batch_id: batch.id,
       generation_operation_id: shipper.generation_operation_id || operation.id,
       shipper_index: shipper.shipper_index || index,
-      status: if(shipper.status in [nil, "available"], do: "completed", else: shipper.status),
+      status:
+        if(shipper.status in [nil, "available"], do: "awaiting_packing", else: shipper.status),
       packed_serials:
-        if(shipper.packed_serials in [nil, []], do: serials, else: shipper.packed_serials),
-      completed_at: shipper.completed_at || now
+        if(shipper.packed_serials in [nil, []], do: serials, else: shipper.packed_serials)
     })
     |> Repo.update!()
 
@@ -885,31 +881,9 @@ defmodule ThamaniDawa.Manufacturing.Generation do
       conflict_target: [:manufacturer_shipper_sscc_id, :manufacturer_batch_id]
     )
 
-    linked = link_shipper_serials(operation.organization_id, batch.id, shipper.id, serials, now)
-
-    if linked > 0, do: record_shipper_pack(operation, batch, shipper, serials)
+    link_shipper_serials(operation.organization_id, batch.id, shipper.id, serials, now)
 
     :ok
-  end
-
-  defp record_shipper_pack(operation, batch, shipper, serials) do
-    case Epcis.record_manufacturer_serial_pack(
-           operation.organization_id,
-           operation.product,
-           shipper,
-           Enum.map(serials, &%{serial: &1}),
-           batch.from_gln
-         ) do
-      {:ok, _event} ->
-        :ok
-
-      other ->
-        Logger.warning(
-          "generation pack event not recorded shipper=#{shipper.id} reason=#{inspect(other)}"
-        )
-
-        :ok
-    end
   end
 
   defp link_shipper_serials(_org_id, _batch_id, _shipper_id, [], _now), do: 0

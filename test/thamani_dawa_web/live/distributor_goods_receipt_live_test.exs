@@ -155,18 +155,9 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLiveTest do
       refute has_element?(view, "#goods-receipt-download-ready")
 
       view |> element("#goods-receipt-print") |> render_click()
-      assert has_element?(view, "#goods-receipt-print-dialog", "Print")
-
-      assert has_element?(
-               view,
-               "#goods-receipt-print-dialog",
-               "Send this document to a printer at your site."
-             )
-
-      assert has_element?(view, "#goods-receipt-print-dialog-printer", "This computer")
-
-      view |> form("#goods-receipt-print-dialog-form") |> render_submit()
-      refute has_element?(view, "#goods-receipt-print-dialog")
+      assert has_element?(view, "#grn-preview-modal #grn-document", receipt.number)
+      view |> element("#grn-preview-modal button", "Close") |> render_click()
+      refute has_element?(view, "#grn-preview-modal")
 
       view |> element("#goods-receipt-document-#{attachment.id}-print") |> render_click()
       assert has_element?(view, "#goods-receipt-print-dialog")
@@ -186,10 +177,11 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLiveTest do
       conn = log_in_user(conn, ctx.user)
       {:ok, view, _html} = live(conn, ~p"/distributor/receiving/#{receipt.id}")
 
-      refute has_element?(view, "#goods-receipt-print-dialog")
+      refute has_element?(view, "#grn-preview-modal")
       view |> element("#goods-receipt-print") |> render_click()
-      assert has_element?(view, "#goods-receipt-print-dialog")
-      refute has_element?(view, "#goods-receipt-download-ready")
+      assert has_element?(view, "#grn-document", receipt.number)
+      view |> element("#grn-print") |> render_click()
+      assert_push_event(view, "td:print", %{url: nil})
     end
 
     defp org_receipt_fixture(admin) do

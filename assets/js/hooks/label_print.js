@@ -10,21 +10,43 @@ async function printLabelDivs(divs, size, copies = 1) {
 
   const images = []
   let resolvedSize = size
+  const restorePreview = showLabelsAtPrintSize(divs)
 
-  for (const div of divs) {
-    const canvas = await window.html2canvas(labelPrintContent(div), {
-      scale: 3,
-      useCORS: true,
-      allowTaint: true,
-    })
-    if (resolvedSize?.endsWith(" auto")) resolvedSize = contentSizedPage(resolvedSize, canvas)
-    const image = canvas.toDataURL("image/png")
-    for (let copy = 0; copy < copies; copy += 1) images.push(image)
+  try {
+    for (const div of divs) {
+      const canvas = await window.html2canvas(labelPrintContent(div), {
+        scale: 3,
+        useCORS: true,
+        allowTaint: true,
+      })
+      if (resolvedSize?.endsWith(" auto")) resolvedSize = contentSizedPage(resolvedSize, canvas)
+      const image = canvas.toDataURL("image/png")
+      for (let copy = 0; copy < copies; copy += 1) images.push(image)
+    }
+  } finally {
+    restorePreview()
   }
 
   if (images.length === 0) return
 
   return printImagesInIframe(images, resolvedSize)
+}
+
+// The shipment page draws a smaller preview. Capture the sheet at its real
+// print size, then put the preview scale back.
+function showLabelsAtPrintSize(divs) {
+  const labels = divs.filter((div) => div.closest("#distributor-sscc-labels"))
+  const previous = labels.map((label) => label.style.zoom)
+  labels.forEach((label) => {
+    label.style.zoom = "1"
+  })
+  if (labels.length > 0) void document.body.offsetHeight
+
+  return () => {
+    labels.forEach((label, index) => {
+      label.style.zoom = previous[index]
+    })
+  }
 }
 
 // Keep the requested physical width while deriving the page height from the

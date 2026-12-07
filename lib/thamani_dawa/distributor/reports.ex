@@ -60,7 +60,11 @@ defmodule ThamaniDawa.Distributor.Reports do
   expiry_date:, product_name:, count:, items:}]}]`.
   """
   def item_groups(%Shipment{shippers: shippers}) do
-    Enum.map(shippers, fn shipper ->
+    # A new pallet holds no items of its own. Its units are on the child
+    # shippers, which are listed separately.
+    shippers
+    |> Enum.reject(&(&1.kind == "new_pallet"))
+    |> Enum.map(fn shipper ->
       groups =
         shipper.items
         |> Enum.group_by(&{&1.gtin, &1.batch, &1.production_date, &1.expiry_date})
@@ -90,40 +94,87 @@ defmodule ThamaniDawa.Distributor.Reports do
   end
 
   @doc """
-  One printable label per shipper of an approved shipment: SSCC, ship
+  One printable shipper label per case of an approved shipment: SSCC, ship
   from/to (company, address, GLN), order details, contents (a single
   GTIN/batch/dates combination, or mixed), and the serials packed inside.
+  Pallets are returned by `pallet_labels/1` instead.
   """
-  def shipper_labels(%Shipment{status: status, shippers: shippers} = shipment)
+  def shipper_labels(%Shipment{status: status} = shipment)
       when status in ["approved", "submitted"] do
-    total = length(shippers)
-
-    shippers
-    |> Enum.filter(& &1.sscc)
-    |> Enum.map(fn shipper ->
-      %{
-        id: shipper.id,
-        sscc: shipper.sscc,
-        name: shipper.name,
-        material_description: shipper.material_description,
-        position: "#{shipper.sequence} of #{total}",
-        order_number: shipment.order_number,
-        reference: shipment.reference,
-        ship_from: party(shipment, :origin),
-        ship_to: party(shipment, :destination),
-        mixed: is_nil(shipper.gtin),
-        gtin: shipper.gtin,
-        batch: shipper.batch,
-        production_date: shipper.production_date,
-        expiry_date: shipper.expiry_date,
-        product_name: shipper.product_name,
-        unit_count: shipper.unit_count || length(shipper.items),
-        serials: shipper.items |> Enum.map(& &1.serial) |> Enum.sort()
-      }
-    end)
+    shipment.shippers
+    |> Enum.filter(&shipper_label?(&1))
+    |> Enum.map(&label_for(shipment, &1))
   end
 
   def shipper_labels(_shipment), do: []
+
+  @doc """
+  One printable pallet label per pallet SSCC on an approved shipment.
+
+  A new pallet has no units of its own: `shippers` are the cases on it and
+  `unit_count` is the packs inside those cases. A received pallet shipped
+  whole has no child shippers; its packs are `serials`.
+  """
+  def pallet_labels(%Shipment{status: status} = shipment)
+      when status in ["approved", "submitted"] do
+    shipment.shippers
+    |> Enum.filter(&(&1.sscc && Shipper.pallet?(&1)))
+    |> Enum.map(&pallet_label(shipment, &1))
+  end
+
+  def pallet_labels(_shipment), do: []
+
+  defp shipper_label?(shipper), do: shipper.sscc && not Shipper.pallet?(shipper)
+
+  defp pallet_label(shipment, pallet) do
+    children =
+      shipment.shippers
+      |> Enum.filter(&(&1.parent_shipper_id == pallet.id))
+      |> Enum.map(&label_for(shipment, &1))
+
+    units =
+      if children == [] do
+        pallet.unit_count || length(pallet.items)
+      else
+        children |> Enum.map(& &1.unit_count) |> Enum.sum()
+      end
+
+    shipment
+    |> label_for(pallet)
+    |> Map.merge(%{
+      shippers: children,
+      shipper_count: length(children),
+      unit_count: units,
+      serials: if(children == [], do: serials_of(pallet), else: [])
+    })
+  end
+
+  defp label_for(shipment, shipper) do
+    total = length(shipment.shippers)
+
+    %{
+      id: shipper.id,
+      sscc: shipper.sscc,
+      name: shipper.name,
+      kind: shipper.kind,
+      material_description: shipper.material_description,
+      position: "#{shipper.sequence} of #{total}",
+      order_number: shipment.order_number,
+      reference: shipment.reference,
+      ship_from: party(shipment, :origin),
+      ship_to: party(shipment, :destination),
+      mixed: is_nil(shipper.gtin),
+      gtin: shipper.gtin,
+      batch: shipper.batch,
+      production_date: shipper.production_date,
+      expiry_date: shipper.expiry_date,
+      product_name: shipper.product_name,
+      unit_count: shipper.unit_count || length(shipper.items),
+      serials: serials_of(shipper)
+    }
+  end
+
+  defp serials_of(shipper), do: shipper.items |> Enum.map(& &1.serial) |> Enum.sort()
 
   defp party(shipment, :origin) do
     %{

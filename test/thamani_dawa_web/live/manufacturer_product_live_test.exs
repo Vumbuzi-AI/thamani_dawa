@@ -1470,6 +1470,81 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(reloaded, "#primary-serial-batch-number", batch.batch_no)
   end
 
+  test "shippers tab pages 50 SSCCs at a time", %{conn: conn} do
+    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
+    batch = manufacturer_batch_fixture(organization.id, product.id)
+
+    assert {:ok, _} =
+             Manufacturing.generate_primary_serials(
+               organization.id,
+               product,
+               %{
+                 "batch_no" => batch.batch_no,
+                 "production_date" => Date.to_iso8601(batch.production_date),
+                 "expiry_date" => Date.to_iso8601(batch.expiry_date)
+               },
+               1,
+               manufacturer_session_gln(user)
+             )
+
+    now = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    Repo.insert_all(
+      ShipperSscc,
+      Enum.map(1..51, fn n ->
+        %{
+          organization_id: organization.id,
+          code: "PGS#{batch.id}#{String.pad_leading(Integer.to_string(n), 3, "0")}",
+          gtin: product.gtin,
+          batch: batch.batch_no,
+          count_of_trade_items: 1,
+          status: "available",
+          trackiq_status: "not_started",
+          packed_serials: [],
+          inserted_at: DateTime.add(now, n, :second),
+          updated_at: now
+        }
+      end)
+    )
+
+    newest = "PGS#{batch.id}051"
+    oldest = "PGS#{batch.id}001"
+    conn = log_in_user(conn, user)
+
+    path =
+      ~p"/manufacturer/products/#{product.gtin}/serials?#{[batch: batch.batch_no, section: "shippers"]}"
+
+    {:ok, view, _} = live(conn, path)
+    await_gs1(view)
+
+    assert has_element?(view, "#serial-batch-tab-shippers", "51")
+    assert has_element?(view, "#batch-shippers-pager", "1 to 50 of 51 shippers")
+    assert has_element?(view, "#batch-shipper-ssccs", newest)
+    refute has_element?(view, "#batch-shipper-ssccs", oldest)
+    assert shipper_row_count(view) == 50
+
+    view |> element("#batch-shippers-pager a[aria-label='Next page']") |> render_click()
+
+    assert_patch(
+      view,
+      ~p"/manufacturer/products/#{product.gtin}/serials?#{[batch: batch.batch_no, section: "shippers", shipper_page: 2]}"
+    )
+
+    assert has_element?(view, "#serial-batch-tab-shippers", "51")
+    assert has_element?(view, "#batch-shippers-pager", "51 to 51 of 51 shippers")
+    assert has_element?(view, "#batch-shipper-ssccs", oldest)
+    refute has_element?(view, "#batch-shipper-ssccs", newest)
+    assert shipper_row_count(view) == 1
+  end
+
+  defp shipper_row_count(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("#batch-shipper-ssccs tbody tr")
+    |> Enum.count()
+  end
+
   test "destination gln input shows only the gln when the company name is blank", %{conn: conn} do
     %{organization: organization, user: user, product: product} = manufacturer_session(conn)
     conn = log_in_user(conn, user)
@@ -1862,5 +1937,38 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
   defp manufacturer_session_gln(user) do
     ThamaniDawa.Sites.get_site!(user.organization_id, user.current_site_id).gln
+  end
+
+  test "a batch made in another system is stored locally and can be exported", %{conn: conn} do
+    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
+
+    ThamaniDawa.GS1.MemberApiStub.post_create_serials(%{
+      "barcode" => product.gtin,
+      "batch" => "EXT-UI",
+      "production" => "260101",
+      "expiry" => "280101",
+      "trade_item_qty" => "3",
+      "create_shippers" => false
+    })
+
+    conn = log_in_user(conn, user)
+
+    {:ok, serials, _html} =
+      live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=EXT-UI")
+
+    await_gs1(serials)
+
+    batch =
+      Repo.get_by!(Manufacturing.Batch,
+        organization_id: organization.id,
+        manufacturer_product_id: product.id,
+        batch_no: "EXT-UI"
+      )
+
+    assert batch.source == "external"
+    assert has_element?(serials, "#export-batch-serials[href*='format=xlsx']")
+    assert has_element?(serials, "#export-batch-serials-csv[href*='format=csv']")
+    refute has_element?(serials, "#export-unavailable-reason")
+    assert has_element?(serials, "#export-serial-labels-svg[data-url*='/serials/labels']")
   end
 end

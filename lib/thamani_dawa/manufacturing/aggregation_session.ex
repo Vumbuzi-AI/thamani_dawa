@@ -14,6 +14,8 @@ defmodule ThamaniDawa.Manufacturing.AggregationSession do
     field :finished_loading_at, :utc_datetime
     field :parent_verified_at, :utc_datetime
     field :completed_at, :utc_datetime
+    field :allocated_sscc, :string
+    field :mint_claimed_at, :utc_datetime
     field :lock_version, :integer, default: 1
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization

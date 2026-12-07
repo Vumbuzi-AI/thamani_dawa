@@ -48,7 +48,7 @@ defmodule ThamaniDawa.Distributor.SupplierReturnTest do
         %{
           gtin: ctx.product.gtin,
           product_name: "Amoxil",
-          batch_no: "LOT-RT",
+          batch_no: "LOTRT",
           production_date: ~D[2026-01-01],
           expiry_date: Date.add(Date.utc_today(), 400),
           serials: serials

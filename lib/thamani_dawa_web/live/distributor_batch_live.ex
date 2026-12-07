@@ -796,7 +796,9 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                   >
                     {@batch.goods_receipt.number}
                   </.link>
-                  <span :if={is_nil(@batch.goods_receipt)}>Legacy receipt</span>
+                  <span :if={is_nil(@batch.goods_receipt)} id="distributor-batch-no-receipt">
+                    No receipt (imported stock)
+                  </span>
                 </dd>
               </div>
 
@@ -806,9 +808,19 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                 </dt>
 
                 <dd class="mt-1 text-sm text-thamani-ink">
-                  <.link patch={section_path(@batch, "serials")} class="td-table-link">
-                    {if @batch.serials == [], do: "Not serialised", else: length(@batch.serials)}
+                  <.link
+                    :if={@batch.serials != []}
+                    patch={section_path(@batch, "serials")}
+                    class="td-table-link"
+                  >
+                    {length(@batch.serials)}
                   </.link>
+                  <span :if={@batch.serials == []} id="distributor-batch-no-serials">
+                    None recorded
+                    <span class="block text-xs text-thamani-subtle">
+                      Received by quantity only. Serial numbers weren't captured for this stock.
+                    </span>
+                  </span>
                 </dd>
               </div>
             </dl>
@@ -827,7 +839,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
             <.td_empty
               :if={@batch.serials == []}
               title="No serials recorded"
-              hint="This batch has no serial numbers recorded in its receiving record."
+              hint="This stock was received by quantity only, so no serial numbers were captured."
             />
             <div :if={@section == "serials" and @batch.serials != []} class="td-table">
               <table id="distributor-batch-serials-table">

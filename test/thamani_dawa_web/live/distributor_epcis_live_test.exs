@@ -124,7 +124,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     assert has_element?(view, "#resubmit-epcis-event-#{rejected.id}", "Resubmit anyway")
   end
 
-  test "opening a rejected event shows the Hub response first", %{
+  test "opening a rejected event shows the overview, with the Hub response one tab away", %{
     conn: conn,
     distributor: distributor
   } do
@@ -134,6 +134,8 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     view |> element("#inspect-epcis-event-#{rejected.id}") |> render_click()
 
+    assert has_element?(view, "#epcis-inspect-overview")
+    view |> element("#epcis-inspect-tab-issues") |> render_click()
     assert has_element?(view, "#epcis-payload-modal", "MISSING_NEEDED_FIELDS")
   end
 
@@ -197,6 +199,8 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     assert has_element?(view, "#epcis-events-#{event.id}", "Sent with warnings")
     view |> element("#inspect-epcis-event-#{event.id}") |> render_click()
+    assert has_element?(view, "#epcis-inspect-overview")
+    view |> element("#epcis-inspect-tab-issues") |> render_click()
     assert has_element?(view, "#epcis-payload-modal", "UNKNOWN_SGLN")
     assert has_element?(view, "#epcis-payload-modal", "Location is not registered")
   end

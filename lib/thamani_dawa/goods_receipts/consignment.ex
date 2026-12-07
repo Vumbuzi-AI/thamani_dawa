@@ -82,24 +82,16 @@ defmodule ThamaniDawa.GoodsReceipts.Consignment do
 
   defp merge(parts) do
     parts
-    |> Enum.group_by(&{&1.gtin, &1.batch_no, &1.expiry_date})
-    |> Enum.sort_by(fn {{gtin, batch_no, expiry}, _} ->
-      {gtin, batch_no, Date.to_iso8601(expiry)}
+    |> Enum.group_by(&{&1.sscc, &1.gtin, &1.batch_no, &1.expiry_date})
+    |> Enum.sort_by(fn {{sscc, gtin, batch_no, expiry}, _} ->
+      {gtin, batch_no, Date.to_iso8601(expiry), sscc}
     end)
     |> Enum.map(fn {_key, [first | _] = rows} ->
       %{
         first
         | quantity: Enum.sum(Enum.map(rows, & &1.quantity)),
-          serials: rows |> Enum.flat_map(& &1.serials) |> Enum.uniq(),
-          sscc: single_sscc(rows)
+          serials: rows |> Enum.flat_map(& &1.serials) |> Enum.uniq()
       }
     end)
-  end
-
-  defp single_sscc(rows) do
-    case rows |> Enum.map(& &1.sscc) |> Enum.uniq() do
-      [sscc] -> sscc
-      _several -> nil
-    end
   end
 end

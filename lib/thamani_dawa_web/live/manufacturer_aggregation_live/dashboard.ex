@@ -8,10 +8,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
-    all_batches = Operations.list_shipper_aggregation_batches(organization_id)
+    open_batches = Operations.list_shipper_aggregation_batches(organization_id)
 
-    {active_batches, packed_batches} =
-      Enum.split_with(all_batches, &(batch_progress(&1) != :packed))
+    {active_batches, packed_open} =
+      Enum.split_with(open_batches, &(batch_progress(&1) != :packed))
+
+    packed_batch_count =
+      length(packed_open) +
+        Operations.count_completed_shipper_aggregation_batches(organization_id)
 
     {:ok,
      socket
@@ -19,7 +23,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
      |> assign(:pallet_site, PalletSite.current(socket.assigns.current_scope))
      |> assign(:tab, "shippers")
      |> assign(:batches, active_batches)
-     |> assign(:packed_batch_count, length(packed_batches))
+     |> assign(:packed_batch_count, packed_batch_count)
      |> assign(:picker_open?, false)
      |> assign(:picker_query, "")
      |> assign_drafts()}

@@ -100,7 +100,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperSscc do
     |> validate_required([:code])
     |> validate_inclusion(
       :status,
-      ~w(available awaiting_verification completed in_transit blocked)
+      ~w(available awaiting_verification awaiting_packing completed in_transit blocked)
     )
     |> validate_inclusion(
       :trackiq_status,

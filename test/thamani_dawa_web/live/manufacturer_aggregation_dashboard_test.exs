@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.GenerationOperation
   alias ThamaniDawa.Manufacturing.PalletPacking
+  alias ThamaniDawa.Manufacturing.Serial
   alias ThamaniDawa.Repo
 
   setup %{conn: conn} do
@@ -292,5 +293,58 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     view |> element("#batch-picker-search") |> render_change(%{"q" => "no-such-batch"})
     refute has_element?(view, "#batch-picker-#{batch.id}")
     assert has_element?(view, "#batch-picker-empty")
+  end
+
+  test "reads packing progress from the serial rows", %{
+    conn: conn,
+    organization: organization
+  } do
+    product = manufacturer_product_fixture(organization.id)
+
+    batch =
+      manufacturer_batch_fixture(organization.id, product.id, %{
+        status: "aggregating",
+        shipper_preparation_method: "during_packing",
+        pack_quantity: 10,
+        packs_per_shipper: 2
+      })
+
+    batch
+    |> Ecto.Changeset.change(%{issued_count: 10, packed_count: 4})
+    |> Repo.update!()
+
+    %GenerationOperation{
+      organization_id: organization.id,
+      manufacturer_product_id: product.id,
+      manufacturer_batch_id: batch.id
+    }
+    |> GenerationOperation.changeset(%{
+      operation_key: Ecto.UUID.generate(),
+      serial_quantity: 10,
+      status: "completed",
+      serial_allocation_status: "completed",
+      sscc_allocation_status: "not_required"
+    })
+    |> Repo.insert!()
+
+    for {serial, status} <- [
+          {"EXTRA-1", "available"},
+          {"EXTRA-2", "available"},
+          {"DAMAGED-1", "damaged"}
+        ] do
+      %Serial{
+        organization_id: organization.id,
+        manufacturer_product_id: product.id,
+        manufacturer_batch_id: batch.id,
+        status: status
+      }
+      |> Serial.changeset(%{serial: serial})
+      |> Repo.insert!()
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations")
+
+    assert has_element?(view, "#aggregation-batch-progress-#{batch.id}", "0 of 3 packed")
+    assert has_element?(view, "#aggregation-batch-progress-#{batch.id}", "2 left")
   end
 end

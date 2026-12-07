@@ -415,7 +415,13 @@ defmodule ThamaniDawa.Epcis.Outbox do
           select: %{id: shipper.id, identifier: shipper.sscc}
       )
 
-    dependencies_for_sources(event, "packing", "shipper", partner_shippers, "parcel SSCC")
+    # A shipment packed here has no partner parcels. An empty source list must
+    # not become a missing dependency, or automatic mode never sends shipping.
+    if partner_shippers == [] do
+      []
+    else
+      dependencies_for_sources(event, "packing", "shipper", partner_shippers, "parcel SSCC")
+    end
   end
 
   def unsatisfied_dependencies(_event), do: []

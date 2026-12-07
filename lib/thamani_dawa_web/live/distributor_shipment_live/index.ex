@@ -177,10 +177,23 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
   defp unit_count(shipment), do: shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum()
 
-  defp holder(%{status: "draft", assigned_to: nil}), do: nil
-  defp holder(%{status: "draft", assigned_to: mobile_user}), do: mobile_user
-  defp holder(%{submitted_by: nil, assigned_to: mobile_user}), do: mobile_user
-  defp holder(%{submitted_by: mobile_user}), do: mobile_user
+  defp holder(%{status: "draft", assigned_to: %{name: _} = mobile_user}), do: mobile_user
+  defp holder(%{submitted_by: %{name: _} = mobile_user}), do: mobile_user
+  defp holder(%{assigned_to: %{name: _} = mobile_user}), do: mobile_user
+  defp holder(shipment), do: portal_packer(shipment)
+
+  defp portal_packer(%{events: events}) when is_list(events) do
+    events
+    |> Enum.filter(&(&1.event == "submitted"))
+    |> Enum.sort_by(& &1.id)
+    |> List.last()
+    |> case do
+      %{user: %{name: _} = user} -> user
+      _ -> nil
+    end
+  end
+
+  defp portal_packer(_shipment), do: nil
 
   defp products(shipment) do
     shipment.shippers

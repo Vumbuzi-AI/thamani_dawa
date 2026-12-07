@@ -223,7 +223,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     assert event.payload["epcList"] == [pallet_epc]
 
     {:ok, show, _html} =
-      live(log_in_user(conn, user), ~p"/manufacturer/shipments/#{shipment.id}")
+      live(log_in_user(conn, user), ~p"/manufacturer/shipments/#{shipment.id}?tab=activity")
 
     refute has_element?(show, "#shipment-status", "EPCIS")
     assert has_element?(show, "#packed-shipment-epcis", "EPCIS shipping event")
@@ -539,9 +539,21 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     assert has_element?(view, "#incoming-#{shipment.id}", shipment.reference)
     assert has_element?(view, "#tab-incoming", "1")
 
-    {:ok, receipt_view, _html} =
+    {:ok, detail, _html} =
       view
-      |> element("#receive-consignment-#{shipment.id}")
+      |> element("#view-incoming-#{shipment.id}")
+      |> render_click()
+      |> follow_redirect(
+        log_in_user(conn, receiver),
+        ~p"/distributor/receiving/incoming/#{shipment.id}"
+      )
+
+    assert has_element?(detail, "#incoming-contents", shipper.code)
+
+    {:ok, receipt_view, _html} =
+      detail
+      |> tap(&(&1 |> element("#receive-consignment") |> render_click()))
+      |> element("#confirm-receive")
       |> render_click()
       |> follow_redirect(
         log_in_user(conn, receiver),
@@ -549,6 +561,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
       )
 
     assert has_element?(receipt_view, "#goods-receipt-items", "LOT-A")
+    assert has_element?(receipt_view, "#receipt-total-ssccs", "1")
+    assert has_element?(receipt_view, "#receipt-source-shipment", shipment.reference)
+    refute has_element?(receipt_view, "#goods-receipt-items", "No case label")
+
+    receipt_view |> element("#goods-receipt-print") |> render_click()
+    assert has_element?(receipt_view, "#grn-lines", "LOT-A")
+
+    receipt_view |> element("#receipt-tab-activity") |> render_click()
+    assert has_element?(receipt_view, "#receipt-epcis")
   end
 
   defp receipt_id(organization_id, shipment_id) do

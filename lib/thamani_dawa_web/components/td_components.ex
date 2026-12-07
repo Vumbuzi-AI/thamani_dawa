@@ -1027,7 +1027,8 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :count, :integer, default: 0
 
   attr :rest, :global,
-    include: ~w(href navigate patch type phx-click phx-value-status phx-value-section phx-value-tab)
+    include:
+      ~w(href navigate patch type phx-click phx-value-status phx-value-section phx-value-tab)
 
   def td_tab(assigns) do
     ~H"""
@@ -1404,7 +1405,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :count, :integer, required: true
   attr :max, :integer, required: true
   attr :tone, :string, default: "neutral"
-  attr :rest, :global, include: ~w(navigate patch href)
+  attr :rest, :global, include: ~w(navigate patch href title)
 
   def td_tick_row(assigns) do
     assigns =
@@ -1527,11 +1528,12 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :shortcut, :string, default: nil
   attr :name, :string, default: "search"
   attr :value, :string, default: ""
+  attr :class, :any, default: nil
   attr :rest, :global, include: ~w(id autofocus autocomplete phx-change phx-debounce)
 
   def td_search(assigns) do
     ~H"""
-    <label class="td-search">
+    <label class={["td-search", @class]}>
       <.td_icon name="magnifying-glass" />
       <input type="search" name={@name} value={@value} placeholder={@placeholder} {@rest} />
       <kbd :if={@shortcut}>{@shortcut}</kbd>
@@ -1830,7 +1832,28 @@ defmodule ThamaniDawaWeb.TDComponents do
               }
               document.body.appendChild(frame)
             } else {
-              window.print()
+              const doc = document.querySelector(".td-print-doc")
+              if (!doc) return window.print()
+              const frame = document.createElement("iframe")
+              frame.setAttribute("hidden", "")
+              document.body.appendChild(frame)
+              const styles = [...document.querySelectorAll('link[rel="stylesheet"], style')]
+                .map(node => node.outerHTML).join("")
+              const target = frame.contentDocument
+              target.open()
+              target.write(`<!doctype html><html data-theme="light"><head><base href="${document.baseURI}">${styles}</head><body>${doc.outerHTML}</body></html>`)
+              target.close()
+              const run = () => {
+                frame.contentWindow.addEventListener("afterprint", () => frame.remove())
+                setTimeout(() => frame.remove(), 60000)
+                frame.contentWindow.focus()
+                frame.contentWindow.print()
+              }
+              const sheets = [...target.querySelectorAll('link[rel="stylesheet"]')]
+              Promise.all(sheets.map(link => link.sheet ? null : new Promise(done => {
+                link.onload = done
+                link.onerror = done
+              }))).then(run)
             }
           })
           this.handleEvent("td:file", ({url, filename}) => {

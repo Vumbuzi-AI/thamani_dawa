@@ -201,7 +201,19 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   def handle_event("confirm_declare", _params, socket), do: {:noreply, socket}
 
   def handle_event("preview_serial", %{"id" => id}, socket) do
-    row = Enum.find(socket.assigns.serial_rows, &(to_string(&1.id) == id))
+    row =
+      case Integer.parse(id) do
+        {serial_id, ""} ->
+          Manufacturing.get_batch_serial_row(
+            socket.assigns.organization_id,
+            socket.assigns.batch.id,
+            serial_id
+          )
+
+        _other ->
+          nil
+      end
+
     {:noreply, assign(socket, :preview_serial, row)}
   end
 
@@ -392,12 +404,6 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       shippers |> Enum.map(& &1.manufacturer_pallet_id) |> Enum.reject(&is_nil/1) |> Enum.uniq()
 
     pallets = Manufacturing.list_pallets_by_ids(org_id, pallet_ids)
-    shipper_codes = Map.new(shippers, &{&1.id, &1.code})
-
-    serial_rows =
-      org_id
-      |> Manufacturing.list_serials(batch.id)
-      |> Enum.map(&serial_row(&1, shipper_codes))
 
     socket
     |> assign(:batch, batch)
@@ -406,32 +412,36 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     |> assign(:events, events)
     |> assign(:shippers, shippers)
     |> assign(:pallets, pallets)
-    |> assign(:serial_rows, serial_rows)
-    |> assign(:serial_counts, serial_counts(serial_rows))
+    |> assign(:serial_counts, Manufacturing.batch_serial_state_counts(org_id, batch.id))
     |> prune_selection()
     |> assign(:report, report_state(events, organization, status.lifecycle))
     |> stream_serials()
   end
 
   defp stream_serials(socket) do
-    %{serial_rows: rows, serial_filter: filter, serial_query: query} = socket.assigns
-    query = String.downcase(query)
+    %{
+      organization_id: org_id,
+      batch: batch,
+      serial_filter: filter,
+      serial_query: query
+    } = socket.assigns
 
-    visible =
-      Enum.filter(rows, fn row ->
-        (filter == "all" or row.state == filter) and
-          (query == "" or String.contains?(String.downcase(row.serial), query))
-      end)
+    page =
+      Manufacturing.page_batch_serials(org_id, batch.id,
+        page: socket.assigns.serial_page,
+        page_size: @serials_per_page,
+        state: filter,
+        search: query
+      )
 
-    total = length(visible)
-    pages = max(div(total + @serials_per_page - 1, @serials_per_page), 1)
-    page = socket.assigns.serial_page |> max(1) |> min(pages)
-    offset = (page - 1) * @serials_per_page
-    page_rows = Enum.slice(visible, offset, @serials_per_page)
+    page_rows = page.entries
+    total = page.total_entries
+    pages = page.total_pages
+    offset = (page.page_number - 1) * @serials_per_page
 
     socket
     |> assign(:serials_visible, total)
-    |> assign(:serial_page, page)
+    |> assign(:serial_page, page.page_number)
     |> assign(:serial_pages, pages)
     |> assign(:serial_offset, offset)
     |> assign(:serial_page_count, length(page_rows))
@@ -443,22 +453,35 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   end
 
   defp prune_selection(socket) do
-    declarable = MapSet.new(declarable_serials(socket))
+    kept =
+      if socket.assigns.status.lifecycle == :completed do
+        []
+      else
+        Manufacturing.declarable_among(
+          socket.assigns.organization_id,
+          socket.assigns.batch.id,
+          MapSet.to_list(socket.assigns.selected_serials)
+        )
+      end
 
-    assign(
-      socket,
-      :selected_serials,
-      MapSet.intersection(socket.assigns.selected_serials, declarable)
-    )
+    assign(socket, :selected_serials, MapSet.new(kept))
   end
 
   defp declarable_serials(socket) do
-    if socket.assigns.status.lifecycle == :completed,
-      do: [],
-      else: for(row <- socket.assigns.serial_rows, row.state == "not_packed", do: row.serial)
+    if socket.assigns.status.lifecycle == :completed do
+      []
+    else
+      Manufacturing.list_declarable_serials(
+        socket.assigns.organization_id,
+        socket.assigns.batch.id
+      )
+    end
   end
 
-  defp declarable?(socket, serial), do: serial in declarable_serials(socket)
+  defp declarable?(socket, serial) do
+    socket.assigns.status.lifecycle != :completed and
+      Enum.any?(socket.assigns.serial_page_declarable, &(&1 == serial))
+  end
 
   defp declarable_row?(socket, row),
     do: row.state == "not_packed" and socket.assigns.status.lifecycle != :completed
@@ -482,29 +505,6 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     Enum.filter(events, fn event ->
       event.payload |> Jason.encode!() |> String.contains?(needle)
     end)
-  end
-
-  defp serial_row(serial, shipper_codes) do
-    state =
-      cond do
-        serial.status == "damaged" -> "damaged"
-        serial.status == "unused" -> "unused"
-        serial.manufacturer_shipper_sscc_id -> "packed"
-        true -> "not_packed"
-      end
-
-    %{
-      id: serial.id,
-      serial: serial.serial,
-      state: state,
-      shipper_id: serial.manufacturer_shipper_sscc_id,
-      shipper_code: Map.get(shipper_codes, serial.manufacturer_shipper_sscc_id)
-    }
-  end
-
-  defp serial_counts(rows) do
-    counts = Enum.frequencies_by(rows, & &1.state)
-    Map.put(counts, "all", length(rows))
   end
 
   defp report_state(events, organization, lifecycle) do
@@ -767,11 +767,11 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       navigate: ctx.pack_path
     }
 
-  defp step_for(:ready_to_confirm_packing, _admin?, %{checked: {checked, total}} = ctx),
+  defp step_for(:ready_to_confirm_packing, _admin?, %{checked: {checked, _total}} = ctx),
     do: %{
       title: "Scan shippers to check packing",
       hint:
-        "Shippers were registered with their serials when the labels were generated. Pack them as printed, then scan each shipper and its serials. #{checked} of #{total} checked.",
+        "Shippers were registered with their serials when the labels were generated. Pack them as printed, then scan each shipper and its serials.",
       label: if(checked > 0, do: "Continue checking", else: "Scan shippers"),
       navigate: ctx.check_path
     }
@@ -818,12 +818,14 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   defp shipper_tone("completed"), do: "success"
   defp shipper_tone("in_transit"), do: "success"
   defp shipper_tone("awaiting_verification"), do: "warning"
+  defp shipper_tone("awaiting_packing"), do: "warning"
   defp shipper_tone("available"), do: "neutral"
   defp shipper_tone(_status), do: "neutral"
 
   defp shipper_label("completed"), do: "Sealed"
   defp shipper_label("in_transit"), do: "Shipped"
   defp shipper_label("awaiting_verification"), do: "Awaiting label scan"
+  defp shipper_label("awaiting_packing"), do: "Awaiting packing"
   defp shipper_label("available"), do: "Empty"
   defp shipper_label(status), do: Phoenix.Naming.humanize(status)
 
@@ -1326,6 +1328,14 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 </span>
                 <span class="td-batch-stat-label">shippers sealed</span>
               </div>
+              <div
+                :if={pre_assigned?(@batch)}
+                id="batch-progress-remaining"
+                class="td-batch-stat is-end"
+              >
+                <span class="td-batch-stat-value">{elem(@checked, 1) - elem(@checked, 0)}</span>
+                <span class="td-batch-stat-label">left to check</span>
+              </div>
             </div>
             <div
               class="td-batch-progress-track"
@@ -1712,7 +1722,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 </td>
               </tr>
               <tr
-                :if={@status.lifecycle != :completed and @needed && @needed > 0}
+                :if={(@status.lifecycle != :completed and @needed) && @needed > 0}
                 id="batch-shippers-needed"
               >
                 <td colspan="5" class="td-note">

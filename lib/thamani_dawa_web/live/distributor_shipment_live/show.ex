@@ -18,8 +18,10 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   alias ThamaniDawa.Distributor.Reports
   alias ThamaniDawa.Distributor.Shipper
   alias ThamaniDawaWeb.DestinationAddress
+  alias ThamaniDawaWeb.DistributorShipmentLive.Document
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
+  alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
   alias ThamaniDawaWeb.SerialisationBalance
   alias ThamaniDawaWeb.SiteScoping
 
@@ -42,6 +44,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
      |> assign(:problems, [])
      |> assign(:expanded, MapSet.new())
      |> assign(:approving?, false)
+     |> assign(:doc, nil)
      |> assign(:approval_confirming?, false)
      |> assign(:serial_shortage?, false)
      |> assign(:rejecting?, false)
@@ -151,9 +154,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     |> assign(:warnings, Reports.shipment_warnings(shipment))
     |> assign(:item_groups, Reports.item_groups(shipment))
     |> assign(:labels, Reports.shipper_labels(shipment))
+    |> assign(:pallet_labels, Reports.pallet_labels(shipment))
     |> assign(:unit_count, shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum())
     |> assign(:shipper_count, shipper_count)
     |> assign(:new_sscc_count, Enum.count(shipment.shippers, &Shipper.needs_new_sscc?/1))
+    |> assign(:doc, if(shipment.status == "approved", do: socket.assigns.doc))
     |> assign_allowance()
   end
 
@@ -191,6 +196,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       |> to_form(as: :shipment)
 
     {:noreply, assign(socket, edit_destination_check: check, edit_form: form)}
+  end
+
+  def handle_event("open_packing_list", _params, socket), do: open_doc(socket, :packing_list)
+
+  def handle_event("open_delivery_note", _params, socket), do: open_doc(socket, :delivery_note)
+
+  def handle_event("close_doc", _params, socket), do: {:noreply, assign(socket, :doc, nil)}
+
+  def handle_event("confirm_print", _params, socket) do
+    {:noreply, push_event(socket, "td:print", %{url: nil})}
   end
 
   def handle_event("open_edit", _params, %{assigns: %{shipment: %{status: "draft"}}} = socket) do
@@ -522,6 +537,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
   def error_message(:already_approved), do: "Approved shipments can't be changed."
   def error_message(:not_found), do: "That item no longer exists."
+
+  def error_message({:batch_not_accepted, batches}),
+    do:
+      "GS1 Kenya won't issue SSCC labels for batch #{Enum.join(batches, ", ")}: batch numbers can only use letters and digits. Take those packs out of the shipment."
+
   def error_message(_reason), do: "Something went wrong. Please try again."
 
   defp update_shipment(socket, attrs) do
@@ -625,11 +645,70 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
   defp header_sub(%{status: "submitted"} = s),
     do:
-      "Shipment #{s.reference} · Submitted by #{(s.submitted_by && s.submitted_by.name) || "the mobile team"} on #{date_time(s.submitted_at)} EAT"
+      "Shipment #{s.reference} · Submitted by #{submitter(s)} on #{date_time(s.submitted_at)} EAT"
 
   defp header_sub(s),
     do:
       "Shipment #{s.reference} · Created by #{user_name(s.created_by)} on #{date_time(s.inserted_at)} EAT"
+
+  defp submitter(%{submitted_by: %{name: name}}) when is_binary(name), do: name
+
+  defp submitter(shipment) do
+    shipment.events
+    |> Enum.filter(&(&1.event == "submitted"))
+    |> List.last()
+    |> case do
+      %{user: %{} = user} -> user_name(user)
+      %{mobile_user: %{name: name}} when is_binary(name) -> name
+      _none -> "the mobile team"
+    end
+  end
+
+  defp shipper_tree(shipment) do
+    {children, top} = Enum.split_with(shipment.shippers, & &1.parent_shipper_id)
+
+    Enum.flat_map(top, fn unit ->
+      [
+        {unit, false}
+        | for(child <- children, child.parent_shipper_id == unit.id, do: {child, true})
+      ]
+    end)
+  end
+
+  defp unit_breakdown(shipment) do
+    pallets = Enum.count(shipment.shippers, &(&1.kind in ["new_pallet", "existing_pallet"]))
+    shippers = length(shipment.shippers) - pallets
+
+    [pallets > 0 && count_phrase(pallets, "pallet"), count_phrase(shippers, "shipper")]
+    |> Enum.filter(& &1)
+    |> Enum.join(" · ")
+  end
+
+  defp pallet_children(shipment, pallet),
+    do: Enum.filter(shipment.shippers, &(&1.parent_shipper_id == pallet.id))
+
+  defp tree_units(shipment, %{kind: "new_pallet"} = pallet),
+    do: shipment |> pallet_children(pallet) |> Enum.map(&length(&1.items)) |> Enum.sum()
+
+  defp tree_units(_shipment, shipper), do: length(shipper.items)
+
+  defp peek_subtitle(shipment, %{kind: "new_pallet"} = pallet) do
+    children = pallet_children(shipment, pallet)
+
+    "#{count_phrase(length(children), "shipper")} · #{count_phrase(tree_units(shipment, pallet), "unit")} inside"
+  end
+
+  defp peek_subtitle(_shipment, shipper), do: shipper_product(shipper)
+
+  defp parent_name(shipment, %{parent_shipper_id: id}) when is_integer(id) do
+    case Enum.find(shipment.shippers, &(&1.id == id)) do
+      %{name: name} when is_binary(name) and name != "" -> name
+      %{} -> "its pallet"
+      nil -> nil
+    end
+  end
+
+  defp parent_name(_shipment, _shipper), do: nil
 
   defp user_name(%{name: name}) when is_binary(name) and name != "", do: name
   defp user_name(%{email: email}) when is_binary(email), do: email
@@ -637,7 +716,17 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
   defp packed_by(%{submitted_by: %{name: name}}), do: name
   defp packed_by(%{assigned_to: %{name: name}}), do: name
-  defp packed_by(_shipment), do: "Not started"
+
+  defp packed_by(%{events: events}) when is_list(events) do
+    events
+    |> Enum.filter(&(&1.event == "submitted"))
+    |> Enum.sort_by(& &1.id)
+    |> List.last()
+    |> case do
+      %{user: %{name: name}} when is_binary(name) and name != "" -> name
+      _ -> "Not started"
+    end
+  end
 
   defp shipper_items_field(shipper, field) do
     shipper.items |> Enum.map(&Map.get(&1, field)) |> Enum.reject(&is_nil/1) |> Enum.uniq()
@@ -703,6 +792,235 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
   defp label_gs1_text(label) do
     label |> label_ai_pairs() |> Enum.map_join(fn {ai, value} -> "(#{ai})#{value}" end)
+  end
+
+  defp labels_subtitle(pallets, shippers) do
+    [
+      pallets != [] && count_phrase(length(pallets), "pallet label"),
+      shippers != [] && count_phrase(length(shippers), "shipper label")
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(" · ")
+  end
+
+  defp pallet_inside(%{shipper_count: count, unit_count: units}) when count > 0 do
+    "#{count_phrase(count, "shipper")} · #{count_phrase(units, "unit")} inside"
+  end
+
+  defp pallet_inside(label), do: "#{count_phrase(label.unit_count, "unit")} inside"
+
+  defp pallet_print_target(%{shippers: [_ | _]} = label),
+    do: "#dist-pallet-label-content-#{label.id}"
+
+  defp pallet_print_target(label), do: "#sscc-label-content-#{label.id}"
+
+  defp download_fields(%{shippers: [_ | _]} = label), do: pallet_download_fields(label)
+  defp download_fields(label), do: shipper_download_fields(label)
+
+  defp shipper_download_fields(label) do
+    %{
+      sscc: label.sscc,
+      gs1: label_gs1_text(label),
+      quantity: label.unit_count,
+      gtin: if(label.mixed, do: "Mixed", else: label.gtin),
+      expiry: if(label.mixed, do: nil, else: short_date(label.expiry_date)),
+      batch: if(label.mixed, do: nil, else: label.batch),
+      production: if(label.mixed, do: nil, else: short_date(label.production_date)),
+      material: label.material_description || label.product_name,
+      order_number: label.order_number,
+      from_company: label.ship_from.company,
+      from_address: label.ship_from.address,
+      to_company: label.ship_to.company,
+      to_address: label.ship_to.address,
+      to_po_box: label.ship_to.po_box
+    }
+  end
+
+  defp pallet_download_fields(label) do
+    meta = label |> pallet_sheet() |> PalletLabel.label()
+
+    %{
+      sscc: label.sscc,
+      gs1: pallet_gs1_text(label.sscc, meta),
+      quantity: meta.shipper_count,
+      gtin: meta.content,
+      expiry: present_ai(meta.expiry),
+      batch: present_ai(meta.batch),
+      production: present_ai(meta.production),
+      material: pallet_material(label),
+      order_number: label.order_number,
+      from_company: label.ship_from.company,
+      from_address: label.ship_from.address,
+      to_company: label.ship_to.company,
+      to_address: label.ship_to.address,
+      to_po_box: label.ship_to.po_box
+    }
+  end
+
+  defp pallet_sheet(label) do
+    %{
+      id: label.id,
+      code: label.sscc,
+      order_number: label.order_number,
+      from_company_name: label.ship_from.company,
+      from_address: label.ship_from.address,
+      from_gln: label.ship_from.gln,
+      to_company_name: label.ship_to.company,
+      to_address: label.ship_to.address,
+      to_gln: label.ship_to.gln,
+      shipper_ssccs:
+        Enum.map(label.shippers, fn shipper ->
+          %{
+            gtin: shipper.gtin,
+            batch: shipper.batch,
+            expiry_date: shipper.expiry_date,
+            production_date: shipper.production_date
+          }
+        end)
+    }
+  end
+
+  defp pallet_material(label) do
+    case label.shippers |> Enum.map(& &1.product_name) |> Enum.reject(&is_nil/1) |> Enum.uniq() do
+      [name] -> name
+      [] -> label.name
+      _many -> "Mixed"
+    end
+  end
+
+  defp pallet_gs1_text(code, %{single?: true} = meta) do
+    [
+      {"00", code},
+      {"01", meta.gtin14},
+      {"10", present_ai(meta.batch)},
+      {"17", present_ai(meta.expiry)},
+      {"11", present_ai(meta.production)},
+      {"37", meta.shipper_count && to_string(meta.shipper_count)},
+      {"400", meta.order_number}
+    ]
+    |> ai_text()
+  end
+
+  defp pallet_gs1_text(code, meta) do
+    [{"00", code}, {"400", meta.order_number}] |> ai_text()
+  end
+
+  defp ai_text(pairs) do
+    pairs
+    |> Enum.reject(fn {_ai, value} -> value in [nil, "", "—"] end)
+    |> Enum.map_join(fn {ai, value} -> "(#{ai})#{value}" end)
+  end
+
+  defp present_ai(nil), do: nil
+  defp present_ai("—"), do: nil
+  defp present_ai(value), do: value
+
+  attr :label, :map, required: true
+
+  defp shipper_sheet(assigns) do
+    ~H"""
+    <div
+      id={"sscc-label-content-#{@label.id}"}
+      class="printable-sscc-label box-border flex h-[6in] w-[4in] flex-col overflow-hidden border-2 border-black bg-white text-black"
+      style="font-family: Arial, Helvetica, sans-serif"
+    >
+      <div class="grid grid-cols-2 border-b-2 border-black">
+        <div class="border-r-2 border-black px-2.5 py-2.5">
+          <p class="text-[15px] font-bold leading-tight">From Address</p>
+          <p class="mt-1 text-[13px] leading-snug">{@label.ship_from.company}</p>
+          <p class="text-[13px] leading-snug">{@label.ship_from.address}</p>
+          <p :if={@label.ship_from.gln} class="text-[13px] leading-snug">
+            GLN {@label.ship_from.gln}
+          </p>
+        </div>
+        <div class="px-2.5 py-2.5">
+          <p class="text-[15px] font-bold leading-tight">To Address</p>
+          <p class="mt-1 text-[13px] leading-snug">{@label.ship_to.company}</p>
+          <p class="text-[13px] leading-snug">{@label.ship_to.address}</p>
+          <p :if={@label.ship_to.po_box} class="text-[13px] leading-snug">{@label.ship_to.po_box}</p>
+          <p :if={@label.ship_to.gln} class="text-[13px] leading-snug">
+            GLN {@label.ship_to.gln}
+          </p>
+        </div>
+      </div>
+      <div class="flex min-h-0 flex-1 flex-col px-2.5 py-3">
+        <div class="grid grid-cols-2 gap-x-4 gap-y-3.5">
+          <.label_field caption="SSCC" value={@label.sscc} />
+          <.label_field caption="QUANTITY" value={@label.unit_count} align="right" />
+          <.label_field
+            caption="CONTENT"
+            value={if(@label.mixed, do: "Mixed", else: @label.gtin)}
+          />
+          <.label_field
+            caption="EXPIRY"
+            value={if(@label.mixed, do: "—", else: label_gs1_date(@label.expiry_date))}
+            align="right"
+          />
+          <.label_field
+            caption="BATCH/LOT"
+            value={if(@label.mixed, do: "—", else: @label.batch)}
+          />
+          <.label_field
+            caption="PROD DATE"
+            value={if(@label.mixed, do: "—", else: label_gs1_date(@label.production_date))}
+            align="right"
+          />
+          <.label_field
+            caption="MATERIAL DESCRIPTION"
+            value={@label.material_description || @label.product_name || "—"}
+          />
+          <.label_field caption="ORDER NUMBER" value={@label.order_number} align="right" />
+        </div>
+        <div class="mt-auto border-t-2 border-black pt-3">
+          <div class="flex items-start gap-3">
+            <canvas
+              id={"sscc-barcode-#{@label.id}"}
+              phx-hook="DataMatrix"
+              phx-update="ignore"
+              data-gs1-text={label_gs1_text(@label)}
+              class="size-[1.35in] shrink-0"
+            ></canvas>
+            <p class="pt-0.5 text-[11px] leading-[1.45] text-black">
+              <span :for={{ai, value} <- label_ai_pairs(@label)} class="block">
+                ({ai}) {value}
+              </span>
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :fields, :map, required: true
+
+  defp svg_download(assigns) do
+    ~H"""
+    <.td_button
+      id={@id}
+      type="button"
+      glyph="download-simple"
+      label="Download SVG"
+      tip="Download this label as an SVG file"
+      phx-hook="LabelSvgDownload"
+      data-role="download-label-svg"
+      data-sscc={@fields.sscc}
+      data-gs1-text={@fields.gs1}
+      data-quantity={@fields.quantity}
+      data-gtin={@fields.gtin}
+      data-expiry={@fields.expiry}
+      data-batch={@fields.batch}
+      data-production={@fields.production}
+      data-material-description={@fields.material}
+      data-order-number={@fields.order_number}
+      data-from-company={@fields.from_company}
+      data-from-address={@fields.from_address}
+      data-to-company={@fields.to_company}
+      data-to-address={@fields.to_address}
+      data-to-po-box={@fields.to_po_box}
+    />
+    """
   end
 
   defp gs1_text(item) do
@@ -776,8 +1094,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               id="pack-distributor-shipment"
               variant="primary"
               glyph="package"
-              label="Pack here"
-              navigate={~p"/distributor/shipments/#{@shipment.id}/pack"}
+              label={if @unit_count > 0, do: "Continue packing", else: "Pack here"}
+              navigate={
+                if @unit_count > 0,
+                  do: ~p"/distributor/shipments/#{@shipment.id}/pack?#{%{tab: "pack"}}",
+                  else: ~p"/distributor/shipments/#{@shipment.id}/pack"
+              }
             />
             <.td_button
               :if={@shipment.status == "draft"}
@@ -787,7 +1109,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               phx-click="open_edit"
             />
             <.td_button
-              :if={@unit_count > 0}
+              :if={@shipment.status in ["draft", "submitted"] and @unit_count > 0}
               id="export-distributor-shipment"
               glyph="download-simple"
               label="Export CSV"
@@ -798,9 +1120,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               id="packing-list"
               glyph="list-checks"
               label="Packing list"
-              navigate={
-                ~p"/distributor/shipments/#{@shipment.id}/packing-list?#{%{return_to: @self_path}}"
-              }
+              phx-click="open_packing_list"
             />
             <.td_button
               :if={@shipment.status == "approved"}
@@ -808,9 +1128,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               variant="primary"
               glyph="file-text"
               label="Delivery note"
-              navigate={
-                ~p"/distributor/shipments/#{@shipment.id}/delivery-note?#{%{return_to: @self_path}}"
-              }
+              phx-click="open_delivery_note"
             />
             <.td_button
               :if={@shipment.status == "submitted"}
@@ -824,7 +1142,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               :if={@shipment.status == "submitted"}
               id="approve-distributor-shipment"
               variant="primary"
-              glyph={if !@approving?, do: "seal-check"}
+              glyph={if @approving?, do: "spinner-gap", else: "seal-check"}
               label={if @approving?, do: "Approving…", else: "Approve and issue SSCCs"}
               phx-click="open_approve"
               disabled={@approving?}
@@ -844,7 +1162,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                 {"units", "Units", @unit_count},
                 {"route", "Route", 0},
                 {"activity", "Activity", length(@shipment.events)},
-                {"labels", "Labels", length(@labels)}
+                {"labels", "Labels", length(@labels) + length(@pallet_labels)}
               ]
             }
             id={"shipment-tab-#{section}"}
@@ -858,11 +1176,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         </nav>
 
         <div class="td-pad td-stack">
+          <div :if={@approving?} id="approving-banner" class="td-ban is-info" role="status">
+            <.td_icon name="spinner-gap" class="size-4 animate-spin" />
+            <span>
+              Issuing SSCCs with GS1 Kenya and recording the dispatch. This can take a few seconds per unit; keep this page open.
+            </span>
+          </div>
+
           <div :if={@shipment.status == "draft"} id="draft-banner" class="td-ban is-info">
             <.td_icon name="info" />
-            <span>
+            <span :if={@unit_count == 0}>
               Pack it here, or let your mobile team pick it up. It moves to Submitted when packing
               is finished, then you can approve it.
+            </span>
+            <span :if={@unit_count > 0 and is_nil(@shipment.assigned_mobile_user_id)}>
+              Packing has started: {count_phrase(@unit_count, "unit")} picked so far. Continue packing
+              to add more or arrange pallets, then submit it for approval.
+            </span>
+            <span :if={@unit_count > 0 and @shipment.assigned_mobile_user_id}>
+              A mobile user is packing this shipment. It moves to Submitted when they finish.
             </span>
           </div>
 
@@ -987,7 +1319,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   subtitle={
                     if @order?,
                       do:
-                        "#{count_phrase(@shipper_count, "shipper")} · #{count_phrase(@unit_count, "unit")} packed on the mobile app",
+                        "#{unit_breakdown(@shipment)} · #{count_phrase(@unit_count, "unit")} packed",
                       else: "Hover an SSCC to preview it. Labels print in this order."
                   }
                 />
@@ -1020,8 +1352,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   </thead>
 
                   <tbody>
-                    <tr :for={shipper <- @shipment.shippers} id={"shipper-row-#{shipper.id}"}>
-                      <td>
+                    <tr
+                      :for={{shipper, nested?} <- shipper_tree(@shipment)}
+                      id={"shipper-row-#{shipper.id}"}
+                      class={[shipper.kind == "new_pallet" && "bg-td-wash"]}
+                    >
+                      <td class={[nested? && "pl-8"]}>
+                        <span :if={nested?} class="td-note">↳</span>
                         <%= if shipper.sscc do %>
                           <.td_pid id={"sscc-#{shipper.id}"} label={shipper.sscc} mono>
                             <:peek>
@@ -1030,7 +1367,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                                 icon="package"
                                 title={shipper.sscc}
                                 mono
-                                subtitle={shipper_product(shipper)}
+                                subtitle={peek_subtitle(@shipment, shipper)}
                               >
                                 <:row label="Batch" mono>{shipper_batch(shipper)}</:row>
 
@@ -1040,7 +1377,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
                                 <:row label="Shipment">{@shipment.reference}</:row>
 
-                                <:row label="Units">{length(shipper.items)}</:row>
+                                <:row label="Units">{tree_units(@shipment, shipper)}</:row>
 
                                 <:row :if={shipper.sscc_assigned_at} label="Issued">
                                   {date_time(shipper.sscc_assigned_at)} EAT
@@ -1053,13 +1390,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                         <% end %>
                       </td>
 
-                      <td>{shipper_product(shipper)}</td>
+                      <%= if shipper.kind == "new_pallet" do %>
+                        <td class="td-note">
+                          Pallet · {count_phrase(
+                            length(pallet_children(@shipment, shipper)),
+                            "shipper"
+                          )}
+                        </td>
+                        <td></td>
+                        <td class="is-num">{tree_units(@shipment, shipper)}</td>
+                        <td></td>
+                      <% else %>
+                        <td>{shipper_product(shipper)}</td>
 
-                      <td><span class="td-mono">{shipper_batch(shipper)}</span></td>
+                        <td><span class="td-mono">{shipper_batch(shipper)}</span></td>
 
-                      <td class="is-num">{length(shipper.items)}</td>
+                        <td class="is-num">{length(shipper.items)}</td>
 
-                      <td>{short_date(shipper_expiry(shipper))}</td>
+                        <td>{short_date(shipper_expiry(shipper))}</td>
+                      <% end %>
                     </tr>
                   </tbody>
                 </table>
@@ -1186,7 +1535,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   <div>
                     <p class="font-medium text-thamani-forest">{shipper.name}</p>
 
-                    <p class="text-xs text-thamani-pewter">{length(shipper.items)} unit(s)</p>
+                    <p class="text-xs text-thamani-pewter">
+                      {count_phrase(length(shipper.items), "unit")}
+                      <span :if={parent_name(@shipment, shipper)}>
+                        · on {parent_name(@shipment, shipper)}
+                      </span>
+                    </p>
                   </div>
                 </div>
 
@@ -1303,184 +1657,192 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         </div>
       </div>
 
-      <div id="shipment-labels-panel" class={["td-pad print:block", @section != "labels" && "hidden"]}>
-        <div :if={@labels == []} class="no-print" id="shipment-labels-empty">
-          <.td_empty
-            title="No SSCC labels yet"
-            hint="Labels appear once the shipment is approved and its SSCCs are issued."
-          />
-        </div>
-
-        <section :if={@labels != []} id="distributor-sscc-labels">
-          <div class="no-print mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 class="text-sm font-semibold uppercase tracking-wide text-thamani-pewter">
-              SSCC labels · one label per shipper
-            </h2>
-
-            <div class="flex flex-wrap items-center gap-3">
-              <.td_button
-                id="print-distributor-labels"
-                type="button"
-                glyph="printer"
-                label="Print labels"
-                phx-hook="PrintAllLabels"
-              />
-              <.button
-                id="download-all-distributor-labels-svg"
-                type="button"
-                variant="primary"
-                phx-hook="DownloadAllLabelsSvg"
-              >
-                <.icon name="hero-arrow-down-tray" class="size-4" /> Download all as SVG
-              </.button>
-            </div>
+      <div
+        id="shipment-labels-panel"
+        hidden={@section != "labels"}
+        class={[@section != "labels" && "hidden"]}
+      >
+        <div class="td-pad td-stack">
+          <div
+            :if={@labels == [] and @pallet_labels == []}
+            class="no-print"
+            id="shipment-labels-empty"
+          >
+            <.td_empty
+              title="No SSCC labels yet"
+              hint="Labels appear once the shipment is approved and its SSCCs are issued."
+            />
           </div>
 
-          <div class="printable-sscc-labels flex flex-wrap justify-center gap-6">
-            <div
-              :for={label <- @labels}
-              id={"sscc-label-#{label.id}"}
-              class="flex w-[4in] shrink-0 flex-col gap-3"
-            >
-              <div
-                id={"sscc-label-content-#{label.id}"}
-                class="printable-sscc-label box-border flex h-[6in] w-[4in] flex-col overflow-hidden border-2 border-black bg-white text-black"
-                style="font-family: Arial, Helvetica, sans-serif"
+          <div
+            :if={@labels != [] or @pallet_labels != []}
+            id="distributor-sscc-labels"
+            class="td-stack"
+          >
+            <div class="no-print td-card">
+              <.td_card_header
+                title="Labels"
+                subtitle={labels_subtitle(@pallet_labels, @labels)}
               >
-                <div class="grid grid-cols-2 border-b-2 border-black">
-                  <div class="border-r-2 border-black px-2.5 py-2.5">
-                    <p class="text-[15px] font-bold leading-tight">From Address</p>
+                <:actions>
+                  <.td_button
+                    id="print-distributor-labels"
+                    type="button"
+                    glyph="printer"
+                    label="Print labels"
+                    phx-hook="PrintAllLabels"
+                    data-print-container="#distributor-sscc-labels"
+                    data-print-target=".printable-sscc-label"
+                  />
+                  <.td_button
+                    id="download-all-distributor-labels-svg"
+                    type="button"
+                    glyph="download-simple"
+                    label="Download all as SVG"
+                    phx-hook="DownloadAllLabelsSvg"
+                    data-download-container="#distributor-sscc-labels"
+                  />
+                </:actions>
+              </.td_card_header>
+            </div>
 
-                    <p class="mt-1 text-[13px] leading-snug">{label.ship_from.company}</p>
-
-                    <p class="text-[13px] leading-snug">{label.ship_from.address}</p>
-
-                    <p :if={label.ship_from.gln} class="text-[13px] leading-snug">
-                      GLN {label.ship_from.gln}
-                    </p>
+            <div class="printable-sscc-labels td-stack">
+              <section :if={@pallet_labels != []} id="distributor-pallet-labels" class="td-stack">
+                <h2 class="td-sec no-print">Pallet labels</h2>
+                <article
+                  :for={label <- @pallet_labels}
+                  id={"pallet-label-card-#{label.id}"}
+                  class="td-card"
+                >
+                  <div class="no-print">
+                    <.td_card_header
+                      title={label.name || "Pallet"}
+                      subtitle={"SSCC #{label.sscc} · #{pallet_inside(label)}"}
+                    >
+                      <:actions>
+                        <.td_button
+                          id={"print-pallet-label-#{label.id}"}
+                          type="button"
+                          glyph="printer"
+                          label="Print"
+                          phx-hook="LabelPrint"
+                          data-print-target={pallet_print_target(label)}
+                          data-label-size={label.shippers != [] && "100mm auto"}
+                        />
+                        <.svg_download
+                          id={"download-svg-pallet-label-#{label.id}"}
+                          fields={download_fields(label)}
+                        />
+                      </:actions>
+                    </.td_card_header>
                   </div>
-
-                  <div class="px-2.5 py-2.5">
-                    <p class="text-[15px] font-bold leading-tight">To Address</p>
-
-                    <p class="mt-1 text-[13px] leading-snug">{label.ship_to.company}</p>
-
-                    <p class="text-[13px] leading-snug">{label.ship_to.address}</p>
-
-                    <p :if={label.ship_to.po_box} class="text-[13px] leading-snug">
-                      {label.ship_to.po_box}
-                    </p>
-
-                    <p :if={label.ship_to.gln} class="text-[13px] leading-snug">
-                      GLN {label.ship_to.gln}
-                    </p>
-                  </div>
-                </div>
-
-                <div class="flex min-h-0 flex-1 flex-col px-2.5 py-3">
-                  <div class="grid grid-cols-2 gap-x-4 gap-y-3.5">
-                    <.label_field caption="SSCC" value={label.sscc} />
-                    <.label_field caption="QUANTITY" value={label.unit_count} align="right" />
-                    <.label_field
-                      caption="CONTENT"
-                      value={if(label.mixed, do: "Mixed", else: label.gtin)}
-                    />
-                    <.label_field
-                      caption="EXPIRY"
-                      value={if(label.mixed, do: "—", else: label_gs1_date(label.expiry_date))}
-                      align="right"
-                    />
-                    <.label_field
-                      caption="BATCH/LOT"
-                      value={if(label.mixed, do: "—", else: label.batch)}
-                    />
-                    <.label_field
-                      caption="PROD DATE"
-                      value={if(label.mixed, do: "—", else: label_gs1_date(label.production_date))}
-                      align="right"
-                    />
-                    <.label_field
-                      caption="MATERIAL DESCRIPTION"
-                      value={label.material_description || label.product_name || "—"}
-                    />
-                    <.label_field caption="ORDER NUMBER" value={label.order_number} align="right" />
-                  </div>
-
-                  <div class="mt-auto border-t-2 border-black pt-3">
-                    <div class="flex items-start gap-3">
-                      <canvas
-                        id={"sscc-barcode-#{label.id}"}
-                        phx-hook="DataMatrix"
-                        phx-update="ignore"
-                        data-gs1-text={label_gs1_text(label)}
-                        class="size-[1.35in] shrink-0"
-                      ></canvas>
-                      <p class="pt-0.5 text-[11px] leading-[1.45] text-black">
-                        <span :for={{ai, value} <- label_ai_pairs(label)} class="block">
-                          ({ai}) {value}
-                        </span>
-                      </p>
+                  <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                    <div class="no-print min-w-0">
+                      <%= if label.shippers != [] do %>
+                        <p class="text-sm font-medium text-thamani-forest">Shippers on this pallet</p>
+                        <p class="td-note mt-1">
+                          {pallet_inside(label)}. Each shipper has its own label below.
+                        </p>
+                        <ul
+                          id={"pallet-contents-#{label.id}"}
+                          class="mt-3 divide-y divide-td-hairline overflow-hidden rounded-xl border border-td-hairline"
+                        >
+                          <li
+                            :for={shipper <- label.shippers}
+                            id={"pallet-shipper-#{shipper.id}"}
+                            class="flex items-center justify-between gap-3 px-3 py-2.5"
+                          >
+                            <span class="min-w-0">
+                              <span class="block truncate font-medium text-thamani-forest">
+                                {shipper.name}
+                              </span>
+                              <span class="td-mono block truncate text-xs text-thamani-pewter">
+                                {shipper.sscc}
+                              </span>
+                            </span>
+                            <span class="shrink-0 text-sm tabular-nums text-thamani-ink">
+                              {count_phrase(shipper.unit_count, "unit")}
+                            </span>
+                          </li>
+                        </ul>
+                      <% else %>
+                        <p class="text-sm font-medium text-thamani-forest">Units in this pallet</p>
+                        <p class="td-note mt-1">{pallet_inside(label)}</p>
+                        <ul
+                          id={"pallet-serials-#{label.id}"}
+                          class="mt-3 flex flex-wrap gap-1.5"
+                        >
+                          <li
+                            :for={serial <- label.serials}
+                            class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
+                          >
+                            {serial}
+                          </li>
+                        </ul>
+                      <% end %>
+                    </div>
+                    <div class="flex justify-center">
+                      <PalletLabel.sheet
+                        :if={label.shippers != []}
+                        pallet={pallet_sheet(label)}
+                        id_prefix="dist-pallet-label"
+                      />
+                      <.shipper_sheet :if={label.shippers == []} label={label} />
                     </div>
                   </div>
-                </div>
-              </div>
+                </article>
+              </section>
 
-              <div class="no-print rounded-2xl ff-surface-card p-4">
-                <div class="flex items-center justify-between gap-3">
-                  <p class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
-                    Serials in this shipper
-                  </p>
-                  <span class="text-xs text-thamani-pewter">{length(label.serials)} unit(s)</span>
-                </div>
-
-                <div class="mt-2 grid grid-cols-2 gap-1.5 font-mono text-xs text-thamani-ink">
-                  <span
-                    :for={serial <- label.serials}
-                    class="truncate rounded bg-thamani-canvas px-2 py-1"
-                  >
-                    {serial}
-                  </span>
-                </div>
-
-                <div class="mt-3 flex flex-wrap gap-2">
-                  <.button
-                    id={"print-distributor-label-#{label.id}"}
-                    type="button"
-                    class="text-xs"
-                    phx-hook="LabelPrint"
-                    data-print-target={"#sscc-label-content-#{label.id}"}
-                  >
-                    <.icon name="hero-printer" class="size-4" /> Print
-                  </.button>
-
-                  <.button
-                    id={"download-svg-distributor-label-#{label.id}"}
-                    type="button"
-                    class="text-xs"
-                    phx-hook="LabelSvgDownload"
-                    data-role="download-label-svg"
-                    data-sscc={label.sscc}
-                    data-gs1-text={label_gs1_text(label)}
-                    data-quantity={label.unit_count}
-                    data-gtin={if label.mixed, do: "Mixed", else: label.gtin}
-                    data-expiry={if label.mixed, do: nil, else: short_date(label.expiry_date)}
-                    data-batch={if label.mixed, do: nil, else: label.batch}
-                    data-production={if label.mixed, do: nil, else: short_date(label.production_date)}
-                    data-material-description={label.material_description || label.product_name}
-                    data-order-number={label.order_number}
-                    data-from-company={label.ship_from.company}
-                    data-from-address={label.ship_from.address}
-                    data-to-company={label.ship_to.company}
-                    data-to-address={label.ship_to.address}
-                    data-to-po-box={label.ship_to.po_box}
-                  >
-                    <.icon name="hero-code-bracket" class="size-4" /> Download as SVG
-                  </.button>
-                </div>
-              </div>
+              <section :if={@labels != []} id="distributor-shipper-labels" class="td-stack">
+                <h2 class="td-sec no-print">Shipper labels</h2>
+                <article
+                  :for={label <- @labels}
+                  id={"sscc-label-#{label.id}"}
+                  class="td-card"
+                >
+                  <div class="no-print">
+                    <.td_card_header
+                      title={label.name || "Shipper"}
+                      subtitle={"SSCC #{label.sscc} · #{count_phrase(label.unit_count, "unit")}"}
+                    >
+                      <:actions>
+                        <.td_button
+                          id={"print-distributor-label-#{label.id}"}
+                          type="button"
+                          glyph="printer"
+                          label="Print"
+                          phx-hook="LabelPrint"
+                          data-print-target={"#sscc-label-content-#{label.id}"}
+                        />
+                        <.svg_download
+                          id={"download-svg-distributor-label-#{label.id}"}
+                          fields={download_fields(label)}
+                        />
+                      </:actions>
+                    </.td_card_header>
+                  </div>
+                  <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                    <div class="no-print min-w-0">
+                      <p class="text-sm font-medium text-thamani-forest">Serials in this shipper</p>
+                      <p class="td-note mt-1">{count_phrase(length(label.serials), "unit")}</p>
+                      <ul id={"label-serials-#{label.id}"} class="mt-3 flex flex-wrap gap-1.5">
+                        <li
+                          :for={serial <- label.serials}
+                          class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
+                        >
+                          {serial}
+                        </li>
+                      </ul>
+                    </div>
+                    <div class="flex justify-center">
+                      <.shipper_sheet label={label} />
+                    </div>
+                  </div>
+                </article>
+              </section>
             </div>
           </div>
-        </section>
+        </div>
       </div>
 
       <.modal
@@ -1748,9 +2110,42 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           />
         </:footer>
       </.modal>
+
+      <.td_modal
+        :if={@doc}
+        id="shipment-document-modal"
+        class="td-doc-modal"
+        show
+        width={900}
+        title={if(@doc == :packing_list, do: "Packing list", else: "Delivery note")}
+        subtitle={@shipment.reference}
+        on_cancel={JS.push("close_doc")}
+      >
+        <:body>
+          <Document.paper kind={@doc} shipment={@shipment} />
+        </:body>
+        <:footer>
+          <.td_button id="close-shipment-document" label="Close" phx-click="close_doc" />
+          <.td_button
+            id="shipment-document-print"
+            variant="primary"
+            glyph="printer"
+            label="Print"
+            phx-click="confirm_print"
+          />
+        </:footer>
+      </.td_modal>
+
+      <.td_browser_file id="distributor-shipment-browser-file" />
     </Layouts.distributor_shell>
     """
   end
+
+  defp open_doc(%{assigns: %{shipment: %{status: "approved"}}} = socket, kind) do
+    {:noreply, assign(socket, :doc, kind)}
+  end
+
+  defp open_doc(socket, _kind), do: {:noreply, socket}
 
   defp destination_place(shipment) do
     [shipment.destination_address, shipment.destination_city]

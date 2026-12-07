@@ -614,16 +614,20 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   defp batches_with_serial_counts(organization_id, product_id) do
-    serial_counts =
+    counts =
       from s in Serial,
-        where: s.manufacturer_batch_id == parent_as(:batch).id,
-        select: count(s.id)
+        join: b in Batch,
+        on: b.id == s.manufacturer_batch_id,
+        where: b.organization_id == ^organization_id and b.manufacturer_product_id == ^product_id,
+        group_by: s.manufacturer_batch_id,
+        select: %{batch_id: s.manufacturer_batch_id, serials: count(s.id)}
 
     from b in Batch,
-      as: :batch,
+      left_join: c in subquery(counts),
+      on: c.batch_id == b.id,
       where: b.organization_id == ^organization_id and b.manufacturer_product_id == ^product_id,
       order_by: [desc: b.inserted_at, desc: b.id],
-      select: {b, subquery(serial_counts)}
+      select: {b, type(coalesce(c.serials, 0), :integer)}
   end
 
   @doc "Fetches a batch scoped to the organization."
@@ -670,34 +674,28 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   def batch_reconciliation(organization_id, %Batch{} = batch) do
-    generated_query =
-      from s in Serial,
-        where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch.id
-
-    generated = Repo.aggregate(generated_query, :count, :id)
-
-    packed_query =
-      from s in Serial,
-        join: shipper in ShipperSscc,
-        on: shipper.id == s.manufacturer_shipper_sscc_id,
-        where:
-          s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch.id and
-            shipper.status in ["completed", "in_transit"]
-
-    packed = Repo.aggregate(packed_query, :count, :id)
-
-    status_rows =
-      Repo.all(
+    counts =
+      Repo.one(
         from s in Serial,
+          left_join: shipper in ShipperSscc,
+          on: shipper.id == s.manufacturer_shipper_sscc_id,
           where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch.id,
-          group_by: s.status,
-          select: {s.status, count(s.id)}
-      )
+          select: %{
+            generated: count(s.id),
+            packed:
+              filter(
+                count(s.id),
+                shipper.status in ["awaiting_packing", "completed", "in_transit"]
+              ),
+            damaged: filter(count(s.id), s.status == "damaged"),
+            unused: filter(count(s.id), s.status == "unused")
+          }
+      ) || %{generated: 0, packed: 0, damaged: 0, unused: 0}
 
-    status_counts = Map.new(status_rows)
-
-    damaged = Map.get(status_counts, "damaged", 0)
-    unused = Map.get(status_counts, "unused", 0)
+    generated = counts.generated
+    packed = counts.packed
+    damaged = counts.damaged
+    unused = counts.unused
 
     open_session_ids =
       Repo.all(
@@ -734,7 +732,8 @@ defmodule ThamaniDawa.Manufacturing do
       open_sessions: length(open_session_ids),
       open_session_ids: open_session_ids,
       awaiting_verification: Enum.count(shippers, &(&1.status == "awaiting_verification")),
-      completed_shippers: Enum.count(shippers, &(&1.status in ["completed", "in_transit"])),
+      completed_shippers:
+        Enum.count(shippers, &(&1.status in ["awaiting_packing", "completed", "in_transit"])),
       allocated_unused_shippers: length(allocated_unused_shipper_codes),
       allocated_unused_shipper_codes: allocated_unused_shipper_codes
     }
@@ -939,6 +938,109 @@ defmodule ThamaniDawa.Manufacturing do
     end
   end
 
+  @doc """
+  Declares serials of a shipper that is still awaiting packing as damaged or
+  unused. The serials leave the shipper's planned contents before they are
+  declared, so the shipper's aggregation is later recorded without them.
+  """
+  def declare_shipper_serials(%Scope{} = scope, organization_id, shipper_id, kind, serials, opts)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :mfg_reconcile) do
+      if kind in SerialDeclaration.kinds() do
+        Repo.transaction(fn ->
+          declare_shipper_serials_in_transaction(
+            organization_id,
+            scope.user,
+            shipper_id,
+            kind,
+            serials,
+            opts
+          )
+        end)
+        |> unwrap_transaction()
+      else
+        {:error, :invalid_kind}
+      end
+    end
+  end
+
+  def declare_shipper_serials(_scope, _organization_id, _shipper_id, _kind, _serials, _opts),
+    do: {:error, :unauthorized}
+
+  defp declare_shipper_serials_in_transaction(
+         organization_id,
+         user,
+         shipper_id,
+         kind,
+         serials,
+         opts
+       ) do
+    shipper =
+      Repo.one(
+        from s in ShipperSscc,
+          where: s.id == ^shipper_id and s.organization_id == ^organization_id,
+          lock: "FOR UPDATE"
+      ) || Repo.rollback(:not_found)
+
+    if shipper.status != "awaiting_packing", do: Repo.rollback(:shipper_locked)
+
+    batch = locked_batch!(organization_id, shipper.manufacturer_batch_id, :batch_completed)
+    product = Repo.get!(Product, batch.manufacturer_product_id)
+
+    values =
+      case parse_declaration_scan(serials, product: product, batch: batch) do
+        {:ok, values} -> values
+        {:error, _reason} = error -> Repo.rollback(error)
+      end
+
+    outside =
+      Repo.all(
+        from s in Serial,
+          where:
+            s.organization_id == ^organization_id and s.serial in ^values and
+              (s.manufacturer_shipper_sscc_id != ^shipper.id or
+                 is_nil(s.manufacturer_shipper_sscc_id)),
+          select: s.serial
+      )
+
+    found =
+      Repo.all(
+        from s in Serial,
+          where: s.organization_id == ^organization_id and s.serial in ^values,
+          select: s.serial
+      )
+
+    invalid =
+      Enum.map(outside, &%{serial: &1, reason: :not_in_shipper}) ++
+        Enum.map(values -- found, &%{serial: &1, reason: :unknown})
+
+    if invalid != [], do: Repo.rollback({:invalid_serials, invalid})
+
+    {removed, _} =
+      Repo.update_all(
+        from(s in Serial,
+          where:
+            s.organization_id == ^organization_id and
+              s.manufacturer_shipper_sscc_id == ^shipper.id and
+              s.serial in ^values
+        ),
+        set: [manufacturer_shipper_sscc_id: nil]
+      )
+
+    remaining = Enum.reject(shipper.packed_serials || [], &(&1 in values))
+
+    shipper
+    |> Ecto.Changeset.change(
+      packed_serials: remaining,
+      count_of_trade_items: max((shipper.count_of_trade_items || 0) - removed, 0)
+    )
+    |> Repo.update!()
+
+    Repo.update_all(from(b in Batch, where: b.id == ^batch.id), inc: [packed_count: -removed])
+
+    declare_serial_values(organization_id, user, batch, product, kind, values, opts)
+  end
+
   defp declare_serials_in_transaction(organization_id, user, batch_id, kind, serials, opts) do
     batch = locked_batch!(organization_id, batch_id, :batch_completed)
     product = Repo.get!(Product, batch.manufacturer_product_id)
@@ -1113,6 +1215,8 @@ defmodule ThamaniDawa.Manufacturing do
 
         confirmed_at = DateTime.utc_now(:second)
 
+        pack_awaiting_shippers!(organization_id, scope.user, batch, confirmed_at)
+
         updated =
           batch
           |> Ecto.Changeset.change(
@@ -1139,6 +1243,64 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   def confirm_packing(_scope, _organization_id, _batch_id), do: {:error, :unauthorized}
+
+  defp pack_awaiting_shippers!(organization_id, user, batch, packed_at) do
+    shippers =
+      Repo.all(
+        from s in ShipperSscc,
+          join: sb in SsccBatch,
+          on: sb.manufacturer_shipper_sscc_id == s.id,
+          where:
+            s.organization_id == ^organization_id and sb.manufacturer_batch_id == ^batch.id and
+              s.status == "awaiting_packing",
+          order_by: [asc: s.shipper_index, asc: s.id]
+      )
+
+    if shippers != [] do
+      product = Repo.get!(Product, batch.manufacturer_product_id)
+
+      Enum.each(
+        shippers,
+        &pack_awaiting_shipper!(organization_id, user, product, batch, &1, packed_at)
+      )
+    end
+  end
+
+  defp pack_awaiting_shipper!(organization_id, user, product, batch, shipper, packed_at) do
+    serials =
+      Repo.all(
+        from s in Serial,
+          where:
+            s.organization_id == ^organization_id and
+              s.manufacturer_shipper_sscc_id == ^shipper.id and
+              s.status not in ["damaged", "unused"],
+          order_by: s.serial,
+          select: s.serial
+      )
+
+    shipper =
+      shipper
+      |> Ecto.Changeset.change(
+        status: "completed",
+        completed_at: packed_at,
+        packed_at: packed_at,
+        packed_by_id: user.id,
+        packed_serials: serials,
+        count_of_trade_items: length(serials)
+      )
+      |> Repo.update!()
+
+    if serials != [] do
+      organization_id
+      |> Epcis.record_manufacturer_serial_pack(
+        product,
+        shipper,
+        Enum.map(serials, &%{serial: &1}),
+        batch.from_gln
+      )
+      |> ensure_epcis_recorded!()
+    end
+  end
 
   @doc """
   Lists the shippers generated together with a print-now batch's serials, in
@@ -2122,6 +2284,99 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   @doc """
+  Fetches a batch's serials from GS1 and stores them locally, creating the
+  batch record first when it was made in another system. `listed` is the
+  batch as `fetch_product_batches/3` returns it, or just `%{batch_no: _}`.
+  Returns the serials and the local batch id, or `nil` when the batch could
+  not be stored (for example GS1 sent no production or expiry date).
+  """
+  def sync_batch_serials(organization_id, %Product{} = product, listed, opts \\ []) do
+    with {:ok, serials} <-
+           fetch_batch_serials(organization_id, product.gtin, listed.batch_no, opts) do
+      batch_id =
+        case local_batch_for_sync(organization_id, product, listed) do
+          {:ok, batch} ->
+            persist_issued_serials(organization_id, product, batch, serials)
+            mark_synced(batch)
+            batch.id
+
+          {:error, reason} ->
+            Logger.warning(
+              "Could not store GS1 batch #{listed.batch_no} for product #{product.id}: #{inspect(reason)}"
+            )
+
+            nil
+        end
+
+      {:ok, %{serials: serials, batch_id: batch_id}}
+    end
+  end
+
+  defp local_batch_for_sync(organization_id, product, listed) do
+    case Repo.get_by(Batch,
+           organization_id: organization_id,
+           manufacturer_product_id: product.id,
+           batch_no: listed.batch_no
+         ) do
+      %Batch{} = batch -> {:ok, batch}
+      nil -> import_external_batch(organization_id, product, listed)
+    end
+  end
+
+  defp import_external_batch(organization_id, product, listed) do
+    with {:ok, listed} <- listed_with_dates(organization_id, product, listed) do
+      %Batch{
+        organization_id: organization_id,
+        manufacturer_product_id: product.id,
+        source: "external"
+      }
+      |> Batch.changeset(%{
+        batch_no: listed.batch_no,
+        production_date: listed.production_date,
+        expiry_date: listed.expiry_date
+      })
+      |> Repo.insert(
+        on_conflict: :nothing,
+        conflict_target: [:manufacturer_product_id, :batch_no]
+      )
+      |> case do
+        {:ok, %Batch{id: nil}} ->
+          {:ok,
+           Repo.get_by!(Batch, manufacturer_product_id: product.id, batch_no: listed.batch_no)}
+
+        {:ok, batch} ->
+          RegistryCache.delete({:gs1_product_batches, organization_id, product.gtin})
+          {:ok, batch}
+
+        error ->
+          error
+      end
+    end
+  end
+
+  defp listed_with_dates(
+         _organization_id,
+         _product,
+         %{production_date: %Date{}, expiry_date: %Date{}} = listed
+       ),
+       do: {:ok, listed}
+
+  defp listed_with_dates(organization_id, product, listed) do
+    with {:ok, batches} <- fetch_product_batches(organization_id, product.gtin) do
+      case Enum.find(batches, &(&1.batch_no == listed.batch_no)) do
+        nil -> {:error, :not_listed}
+        found -> {:ok, found}
+      end
+    end
+  end
+
+  defp mark_synced(batch) do
+    Repo.update_all(from(b in Batch, where: b.id == ^batch.id),
+      set: [synced_at: DateTime.truncate(DateTime.utc_now(), :second)]
+    )
+  end
+
+  @doc """
   Repair path only: copy GS1 serials locally when `issued_count` is
   still 0. Do not call this on the packer lot list.
   """
@@ -2610,6 +2865,7 @@ defmodule ThamaniDawa.Manufacturing do
         conflict_target: [:manufacturer_product_id, :serial]
       )
 
+    bump_issued_count(batch.id, count)
     count
   end
 
@@ -2664,6 +2920,255 @@ defmodule ThamaniDawa.Manufacturing do
     )
   end
 
+  @doc "Counts of a batch's serials by the states shown on the batch page."
+  def batch_serial_state_counts(organization_id, batch_id) do
+    counts =
+      Repo.one(
+        from s in Serial,
+          where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id,
+          select: %{
+            "all" => count(s.id),
+            "damaged" => filter(count(s.id), s.status == "damaged"),
+            "unused" => filter(count(s.id), s.status == "unused"),
+            "packed" =>
+              filter(
+                count(s.id),
+                s.status not in ["damaged", "unused"] and
+                  not is_nil(s.manufacturer_shipper_sscc_id)
+              ),
+            "not_packed" =>
+              filter(
+                count(s.id),
+                s.status not in ["damaged", "unused"] and is_nil(s.manufacturer_shipper_sscc_id)
+              )
+          }
+      )
+
+    counts || %{"all" => 0, "damaged" => 0, "unused" => 0, "packed" => 0, "not_packed" => 0}
+  end
+
+  @doc """
+  One page of a batch's serial rows for the batch screen.
+
+  Options: `:page`, `:page_size`, `:state` (`all`, `not_packed`, `packed`,
+  `damaged`, `unused`) and `:search` (serial substring).
+  """
+  def page_batch_serials(organization_id, batch_id, opts \\ []) do
+    page = max(Keyword.get(opts, :page, 1), 1)
+    page_size = max(Keyword.get(opts, :page_size, 10), 1)
+    state = Keyword.get(opts, :state, "all")
+    search = opts |> Keyword.get(:search, "") |> to_string() |> String.trim()
+
+    base =
+      Serial
+      |> join(:left, [s], shipper in ShipperSscc,
+        on: shipper.id == s.manufacturer_shipper_sscc_id
+      )
+      |> where(
+        [s],
+        s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id
+      )
+      |> where([s], ^serial_state_filter(state))
+
+    base =
+      if search == "" do
+        base
+      else
+        where(base, [s], ilike(s.serial, ^"%#{search}%"))
+      end
+
+    total_entries = Repo.aggregate(base, :count)
+    {page, total_pages} = page_bounds(total_entries, page, page_size)
+
+    entries =
+      base
+      |> order_by([s], asc: s.serial)
+      |> limit(^page_size)
+      |> offset(^((page - 1) * page_size))
+      |> select([s, shipper], %{
+        id: s.id,
+        serial: s.serial,
+        status: s.status,
+        shipper_id: s.manufacturer_shipper_sscc_id,
+        shipper_code: shipper.code
+      })
+      |> Repo.all()
+      |> Enum.map(&batch_serial_row/1)
+
+    %{
+      entries: entries,
+      page_number: page,
+      page_size: page_size,
+      total_entries: total_entries,
+      total_pages: total_pages
+    }
+  end
+
+  @doc "Serial codes in this batch that can still be declared damaged or unused."
+  def list_declarable_serials(organization_id, batch_id) do
+    Serial
+    |> where([s], ^declarable_serial_filter(organization_id, batch_id))
+    |> order_by([s], asc: s.serial)
+    |> select([s], s.serial)
+    |> Repo.all()
+  end
+
+  @doc "The given serial codes that are still unpacked and undeclared."
+  def declarable_among(_organization_id, _batch_id, serials) when serials == [], do: []
+
+  def declarable_among(organization_id, batch_id, serials) do
+    Serial
+    |> where([s], ^declarable_serial_filter(organization_id, batch_id))
+    |> where([s], s.serial in ^serials)
+    |> select([s], s.serial)
+    |> Repo.all()
+  end
+
+  @doc "One serial row for the batch preview, or nil."
+  def get_batch_serial_row(organization_id, batch_id, serial_id) do
+    Serial
+    |> join(:left, [s], shipper in ShipperSscc, on: shipper.id == s.manufacturer_shipper_sscc_id)
+    |> where(
+      [s],
+      s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id and
+        s.id == ^serial_id
+    )
+    |> select([s, shipper], %{
+      id: s.id,
+      serial: s.serial,
+      status: s.status,
+      shipper_id: s.manufacturer_shipper_sscc_id,
+      shipper_code: shipper.code
+    })
+    |> Repo.one()
+    |> case do
+      nil -> nil
+      row -> batch_serial_row(row)
+    end
+  end
+
+  @doc "How many serials in a batch are still packable, and how many are already in a shipper."
+  def batch_packing_counts(organization_id, batch_id) do
+    Repo.one(
+      from s in Serial,
+        where:
+          s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id and
+            s.status not in ["damaged", "unused"],
+        select: %{
+          total: count(s.id),
+          unpacked: filter(count(s.id), is_nil(s.manufacturer_shipper_sscc_id)),
+          packed: filter(count(s.id), not is_nil(s.manufacturer_shipper_sscc_id))
+        }
+    ) || %{total: 0, unpacked: 0, packed: 0}
+  end
+
+  @doc "One page of unpacked serials for the create-shippers screen, in serial order."
+  def page_unpacked_serials(organization_id, batch_id, page, page_size, exclude \\ []) do
+    page = max(page, 1)
+    page_size = max(page_size, 1)
+
+    base =
+      from(s in Serial, where: ^declarable_serial_filter(organization_id, batch_id))
+      |> exclude_serials(exclude)
+
+    total_entries = Repo.aggregate(base, :count)
+    {page, total_pages} = page_bounds(total_entries, page, page_size)
+
+    entries =
+      base
+      |> order_by([s], asc: s.serial)
+      |> limit(^page_size)
+      |> offset(^((page - 1) * page_size))
+      |> select([s], %{id: s.id, serial: s.serial})
+      |> Repo.all()
+
+    %{
+      entries: entries,
+      page_number: page,
+      page_size: page_size,
+      total_entries: total_entries,
+      total_pages: total_pages
+    }
+  end
+
+  @doc "The next unpacked serial codes, in serial order, up to `limit`."
+  def next_unpacked_serials(organization_id, batch_id, limit, exclude \\ [])
+
+  def next_unpacked_serials(organization_id, batch_id, limit, exclude)
+      when is_integer(limit) and limit > 0 do
+    Serial
+    |> where([s], ^declarable_serial_filter(organization_id, batch_id))
+    |> exclude_serials(exclude)
+    |> order_by([s], asc: s.serial)
+    |> limit(^limit)
+    |> select([s], s.serial)
+    |> Repo.all()
+  end
+
+  def next_unpacked_serials(_organization_id, _batch_id, _limit, _exclude), do: []
+
+  defp exclude_serials(query, []), do: query
+  defp exclude_serials(query, serials), do: where(query, [s], s.serial not in ^serials)
+
+  @doc "Selected serial codes for a batch, returned in serial order."
+  def ordered_batch_serials(_organization_id, _batch_id, []), do: []
+
+  def ordered_batch_serials(organization_id, batch_id, serials) do
+    Serial
+    |> where(
+      [s],
+      s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id and
+        s.serial in ^serials
+    )
+    |> order_by([s], asc: s.serial)
+    |> select([s], s.serial)
+    |> Repo.all()
+  end
+
+  defp page_bounds(total_entries, page, page_size) do
+    total_pages = max(div(total_entries + page_size - 1, page_size), 1)
+    {min(max(page, 1), total_pages), total_pages}
+  end
+
+  defp declarable_serial_filter(organization_id, batch_id) do
+    dynamic(
+      [s],
+      s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id and
+        s.status not in ["damaged", "unused"] and is_nil(s.manufacturer_shipper_sscc_id)
+    )
+  end
+
+  defp serial_state_filter("damaged"), do: dynamic([s], s.status == "damaged")
+  defp serial_state_filter("unused"), do: dynamic([s], s.status == "unused")
+
+  defp serial_state_filter("packed") do
+    dynamic(
+      [s],
+      s.status not in ["damaged", "unused"] and not is_nil(s.manufacturer_shipper_sscc_id)
+    )
+  end
+
+  defp serial_state_filter("not_packed") do
+    dynamic(
+      [s],
+      s.status not in ["damaged", "unused"] and is_nil(s.manufacturer_shipper_sscc_id)
+    )
+  end
+
+  defp serial_state_filter(_state), do: dynamic(true)
+
+  defp batch_serial_row(row) do
+    state =
+      cond do
+        row.status == "damaged" -> "damaged"
+        row.status == "unused" -> "unused"
+        row.shipper_id -> "packed"
+        true -> "not_packed"
+      end
+
+    Map.put(row, :state, state)
+  end
+
   @doc "Streams export rows for batch serials with optional shipper context."
   def export_serial_rows(organization_id, batch_id, opts \\ []) do
     limit = Keyword.get(opts, :limit, 1000)
@@ -2694,8 +3199,10 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   @doc """
-  Header counts for a batch. Uses the stored counters once serials have
-  been written through, and counts rows when those counters are still 0.
+  Header counts for a batch, taken from its serial rows.
+
+  `issued_count` and `packed_count` are a cache and are not used here: a
+  counter can stay put after rows are added, removed, packed, or unpacked.
   """
   def batch_serial_stats(organization_id, batch_id) do
     organization_id
@@ -2714,20 +3221,41 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   defp base_batch_serial_stats(organization_id, batch_id) do
-    case Repo.get_by(Batch, id: batch_id, organization_id: organization_id) do
-      %Batch{issued_count: issued, packed_count: packed} when is_integer(issued) and issued > 0 ->
-        %{total: issued, packed: packed || 0}
+    Repo.one(
+      from s in Serial,
+        where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id,
+        select: %{
+          total: count(s.id),
+          packed: filter(count(s.id), not is_nil(s.manufacturer_shipper_sscc_id))
+        }
+    ) || %{total: 0, packed: 0}
+  end
 
-      _ ->
-        Repo.one(
-          from s in Serial,
-            where: s.organization_id == ^organization_id and s.manufacturer_batch_id == ^batch_id,
-            select: %{
-              total: count(s.id),
-              packed: filter(count(s.id), not is_nil(s.manufacturer_shipper_sscc_id))
-            }
-        ) || %{total: 0, packed: 0}
-    end
+  @doc """
+  Issued and packed row counts for the given batches.
+
+  Packed means the serial is linked to a shipper. One grouped query, so a
+  stale `issued_count` or `packed_count` cannot change the result. Batches
+  with no serial rows are absent from the map.
+  """
+  def serial_progress_counts(_organization_id, []), do: %{}
+
+  def serial_progress_counts(organization_id, batch_ids) do
+    Serial
+    |> where(
+      [s],
+      s.organization_id == ^organization_id and s.manufacturer_batch_id in ^batch_ids
+    )
+    |> group_by([s], s.manufacturer_batch_id)
+    |> select([s], {
+      s.manufacturer_batch_id,
+      %{
+        issued: count(s.id),
+        packed: filter(count(s.id), not is_nil(s.manufacturer_shipper_sscc_id))
+      }
+    })
+    |> Repo.all()
+    |> Map.new()
   end
 
   @doc """
@@ -2756,7 +3284,12 @@ defmodule ThamaniDawa.Manufacturing do
       |> order_by([s, _sscc], asc: s.serial, asc: s.id)
       |> limit(^per_page)
       |> offset(^((page - 1) * per_page))
-      |> select([s, sscc], %{serial: s.serial, shipper_id: sscc.id, shipper_code: sscc.code})
+      |> select([s, sscc], %{
+        serial: s.serial,
+        shipper_id: sscc.id,
+        shipper_code: sscc.code,
+        shipper_status: sscc.status
+      })
       |> Repo.all()
       |> Enum.map(&issued_serial_entry/1)
 
@@ -2821,8 +3354,8 @@ defmodule ThamaniDawa.Manufacturing do
   defp issued_serial_entry(%{shipper_id: nil, serial: serial}),
     do: %{serial: serial, shipper: nil}
 
-  defp issued_serial_entry(%{serial: serial, shipper_id: id, shipper_code: code}),
-    do: %{serial: serial, shipper: %{id: id, code: code}}
+  defp issued_serial_entry(%{serial: serial, shipper_id: id} = row),
+    do: %{serial: serial, shipper: %{id: id, code: row.shipper_code, status: row.shipper_status}}
 
   def generate_primary_serials(
         organization_id,
@@ -3254,18 +3787,213 @@ defmodule ThamaniDawa.Manufacturing do
           select: %{batch: b, product: p}
       )
 
+    batch_ids = Enum.map(rows, & &1.batch.id)
+
+    open_ids =
+      MapSet.new(for %{batch: %Batch{id: id, manufacturing_completed_at: nil}} <- rows, do: id)
+
+    stats = inventory_serial_stats(organization_id, batch_ids)
+    sessions = inventory_open_sessions(organization_id, MapSet.to_list(open_ids))
+    awaiting = inventory_awaiting_verification(organization_id, MapSet.to_list(open_ids))
+    operations = inventory_latest_operations(organization_id, MapSet.to_list(open_ids))
+    attention = inventory_attention_ids(organization_id, batch_ids)
+
     Enum.map(rows, fn %{batch: batch} = row ->
-      reconciliation = batch_reconciliation(organization_id, batch)
-      lifecycle = batch_lifecycle(organization_id, batch)
+      stat = Map.get(stats, batch.id)
+      generated = inventory_generated(stat)
+      packed = inventory_packed(stat)
+      damaged = if(stat, do: stat.damaged, else: 0)
+      unused = if(stat, do: stat.unused, else: 0)
+
+      progress = %{
+        generated: generated,
+        packed: packed,
+        damaged: damaged,
+        unused: unused,
+        open_sessions: Map.get(sessions, batch.id, 0),
+        awaiting_verification: Map.get(awaiting, batch.id, 0)
+      }
 
       row
-      |> Map.put(:reconciliation, reconciliation)
-      |> Map.put(:lifecycle, lifecycle)
-      |> Map.put(:needs_attention?, batch_needs_attention?(organization_id, batch))
-      |> Map.put(:generated_count, reconciliation.generated)
-      |> Map.put(:packed_count, reconciliation.packed)
-      |> Map.put(:outstanding_count, reconciliation.outstanding)
+      |> Map.put(:lifecycle, inventory_lifecycle(batch, Map.get(operations, batch.id), progress))
+      |> Map.put(:needs_attention?, MapSet.member?(attention, batch.id))
+      |> Map.put(:generated_count, generated)
+      |> Map.put(:packed_count, packed)
+      |> Map.put(:outstanding_count, inventory_outstanding(progress))
     end)
+  end
+
+  def count_shipper_ssccs(organization_id), do: count(ShipperSscc, organization_id)
+
+  def count_pallets(organization_id), do: count(Pallet, organization_id)
+
+  defp inventory_generated(nil), do: 0
+  defp inventory_generated(stat), do: stat.generated
+
+  defp inventory_packed(nil), do: 0
+  defp inventory_packed(stat), do: stat.packed
+
+  defp inventory_outstanding(progress) do
+    max(progress.generated - progress.packed - progress.damaged - progress.unused, 0)
+  end
+
+  defp inventory_lifecycle(%Batch{manufacturing_completed_at: at}, _operation, _progress)
+       when not is_nil(at),
+       do: :completed
+
+  defp inventory_lifecycle(_batch, nil, %{generated: 0}), do: :generating
+
+  defp inventory_lifecycle(_batch, nil, progress), do: inventory_packing_lifecycle(progress)
+
+  defp inventory_lifecycle(_batch, %{serial_allocation_status: status}, _progress)
+       when status != "completed",
+       do: :generating
+
+  defp inventory_lifecycle(batch, operation, progress) do
+    if prepacked_shippers_pending?(batch, operation),
+      do: :generating,
+      else: inventory_packing_lifecycle(progress)
+  end
+
+  defp inventory_packing_lifecycle(progress) do
+    outstanding = inventory_outstanding(progress)
+
+    cond do
+      outstanding == 0 and progress.open_sessions == 0 and progress.awaiting_verification == 0 ->
+        :ready_to_complete
+
+      progress.generated > 0 and progress.packed == 0 and progress.open_sessions == 0 ->
+        :ready_to_pack
+
+      true ->
+        :packing
+    end
+  end
+
+  defp inventory_serial_stats(_organization_id, []), do: %{}
+
+  defp inventory_serial_stats(organization_id, batch_ids) do
+    Serial
+    |> join(:left, [s], shipper in ShipperSscc, on: shipper.id == s.manufacturer_shipper_sscc_id)
+    |> where(
+      [s],
+      s.organization_id == ^organization_id and s.manufacturer_batch_id in ^batch_ids
+    )
+    |> group_by([s], s.manufacturer_batch_id)
+    |> select([s, shipper], {
+      s.manufacturer_batch_id,
+      %{
+        generated: count(s.id),
+        packed:
+          filter(
+            count(s.id),
+            not is_nil(s.manufacturer_shipper_sscc_id) and s.status not in ["damaged", "unused"]
+          ),
+        damaged: filter(count(s.id), s.status == "damaged"),
+        unused: filter(count(s.id), s.status == "unused")
+      }
+    })
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp inventory_open_sessions(_organization_id, []), do: %{}
+
+  defp inventory_open_sessions(organization_id, batch_ids) do
+    AggregationSession
+    |> where(
+      [s],
+      s.organization_id == ^organization_id and s.manufacturer_batch_id in ^batch_ids and
+        s.session_type == "shipper" and s.status not in ["completed", "cancelled"]
+    )
+    |> group_by([s], s.manufacturer_batch_id)
+    |> select([s], {s.manufacturer_batch_id, count(s.id)})
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp inventory_awaiting_verification(_organization_id, []), do: %{}
+
+  defp inventory_awaiting_verification(organization_id, batch_ids) do
+    ShipperSscc
+    |> join(:inner, [s], sb in SsccBatch, on: sb.manufacturer_shipper_sscc_id == s.id)
+    |> where(
+      [s, sb],
+      s.organization_id == ^organization_id and sb.manufacturer_batch_id in ^batch_ids and
+        s.status == "awaiting_verification"
+    )
+    |> group_by([s, sb], sb.manufacturer_batch_id)
+    |> select([s, sb], {sb.manufacturer_batch_id, count(s.id)})
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp inventory_latest_operations(_organization_id, []), do: %{}
+
+  defp inventory_latest_operations(organization_id, batch_ids) do
+    GenerationOperation
+    |> where(
+      [o],
+      o.organization_id == ^organization_id and o.manufacturer_batch_id in ^batch_ids
+    )
+    |> distinct([o], o.manufacturer_batch_id)
+    |> order_by([o], asc: o.manufacturer_batch_id, desc: o.id)
+    |> Repo.all()
+    |> Map.new(&{&1.manufacturer_batch_id, &1})
+  end
+
+  defp inventory_attention_ids(_organization_id, []), do: MapSet.new()
+
+  defp inventory_attention_ids(organization_id, batch_ids) do
+    if manufacturer_reporting_paused?(organization_id) do
+      MapSet.new(batch_ids)
+    else
+      MapSet.new(
+        attention_generation_ids(organization_id, batch_ids) ++
+          attention_reported_ids(organization_id, batch_ids) ++
+          attention_linked_ids(organization_id, batch_ids)
+      )
+    end
+  end
+
+  defp attention_generation_ids(organization_id, batch_ids) do
+    statuses = ["reconciliation_required", "needs_attention", "failed"]
+
+    GenerationOperation
+    |> where(
+      [o],
+      o.organization_id == ^organization_id and o.manufacturer_batch_id in ^batch_ids and
+        (o.status in ^statuses or o.serial_allocation_status in ^statuses or
+           o.sscc_allocation_status in ^statuses)
+    )
+    |> distinct([o], true)
+    |> select([o], o.manufacturer_batch_id)
+    |> Repo.all()
+  end
+
+  defp attention_reported_ids(organization_id, batch_ids) do
+    OutboxEvent
+    |> where(
+      [e],
+      e.organization_id == ^organization_id and e.manufacturer_batch_id in ^batch_ids and
+        e.status in ["rejected", "dead"]
+    )
+    |> distinct([e], true)
+    |> select([e], e.manufacturer_batch_id)
+    |> Repo.all()
+  end
+
+  defp attention_linked_ids(organization_id, batch_ids) do
+    OutboxEvent
+    |> join(:inner, [e], l in "epcis_outbox_event_batches", on: l.outbox_event_id == e.id)
+    |> where(
+      [e, l],
+      e.organization_id == ^organization_id and l.manufacturer_batch_id in ^batch_ids and
+        e.status in ["rejected", "dead"]
+    )
+    |> distinct([e, l], true)
+    |> select([e, l], l.manufacturer_batch_id)
+    |> Repo.all()
   end
 
   @doc "Lists all shipper SSCCs for the manufacturer inventory view."
@@ -3622,16 +4350,32 @@ defmodule ThamaniDawa.Manufacturing do
           where:
             s.organization_id == ^organization_id and s.gtin == ^gtin and
               s.batch == ^batch_no,
-          order_by: [desc: s.inserted_at, desc: s.id],
-          preload: [
-            serials: ^from(se in Serial, select: [:id, :serial, :manufacturer_shipper_sscc_id])
-          ]
+          order_by: [desc: s.inserted_at, desc: s.id]
       )
+
+    by_id = Map.new(shippers, &{&1.id, &1})
+
+    linked =
+      case Map.keys(by_id) do
+        [] ->
+          []
+
+        ids ->
+          Repo.all(
+            from s in Serial,
+              where:
+                s.organization_id == ^organization_id and
+                  s.manufacturer_shipper_sscc_id in ^ids,
+              select: {s.serial, s.manufacturer_shipper_sscc_id}
+          )
+      end
+
+    from_rows = for {serial, id} <- linked, into: %{}, do: {serial, Map.fetch!(by_id, id)}
 
     by_serial =
       for shipper <- Enum.reverse(shippers),
-          serial <- Enum.uniq(shipper.packed_serials ++ Enum.map(shipper.serials, & &1.serial)),
-          into: %{},
+          serial <- shipper.packed_serials || [],
+          into: from_rows,
           do: {serial, shipper}
 
     {shippers, by_serial}
@@ -3642,18 +4386,71 @@ defmodule ThamaniDawa.Manufacturing do
   shipper's serial list.
   """
   def list_batch_shipper_cards(organization_id, gtin, batch_no) do
-    Repo.all(
+    organization_id
+    |> batch_shipper_cards_query(gtin, batch_no)
+    |> order_batch_shipper_cards()
+    |> select_batch_shipper_cards()
+    |> Repo.all()
+  end
+
+  @doc """
+  One page of shipper rows for a batch table, newest first.
+  """
+  def page_batch_shipper_cards(organization_id, gtin, batch_no, opts \\ []) do
+    per_page = Keyword.get(opts, :per_page, 50)
+    requested = max(Keyword.get(opts, :page, 1), 1)
+    filtered = batch_shipper_cards_query(organization_id, gtin, batch_no)
+    total = Repo.aggregate(filtered, :count)
+    pages = if total == 0, do: 1, else: div(total + per_page - 1, per_page)
+    page = min(requested, pages)
+
+    entries =
+      filtered
+      |> order_batch_shipper_cards()
+      |> select_batch_shipper_cards()
+      |> limit(^per_page)
+      |> offset(^((page - 1) * per_page))
+      |> Repo.all()
+
+    %{
+      entries: entries,
+      page_number: page,
+      page_size: per_page,
+      total_entries: total,
+      total_pages: pages
+    }
+  end
+
+  @doc "The earliest shipper SSCC recorded for a GTIN and batch."
+  def first_batch_shipper(organization_id, gtin, batch_no) do
+    Repo.one(
       from s in ShipperSscc,
         where: s.organization_id == ^organization_id and s.gtin == ^gtin and s.batch == ^batch_no,
-        order_by: [desc: s.inserted_at, desc: s.id],
-        select: %{
-          id: s.id,
-          code: s.code,
-          to_gln: s.to_gln,
-          count_of_trade_items: s.count_of_trade_items,
-          inserted_at: s.inserted_at
-        }
+        order_by: [asc: s.id],
+        limit: 1
     )
+  end
+
+  defp batch_shipper_cards_query(organization_id, gtin, batch_no) do
+    from s in ShipperSscc,
+      where: s.organization_id == ^organization_id and s.gtin == ^gtin and s.batch == ^batch_no
+  end
+
+  defp order_batch_shipper_cards(query) do
+    order_by(query, [s], desc: s.inserted_at, desc: s.id)
+  end
+
+  defp select_batch_shipper_cards(query) do
+    select(query, [s], %{
+      id: s.id,
+      code: s.code,
+      to_gln: s.to_gln,
+      count_of_trade_items: s.count_of_trade_items,
+      status: s.status,
+      packed_at: s.packed_at,
+      completed_at: s.completed_at,
+      inserted_at: s.inserted_at
+    })
   end
 
   @doc "The earliest generated shipper for a batch, if one was minted with its serials."
@@ -4546,6 +5343,20 @@ defmodule ThamaniDawa.Manufacturing do
   defp blank_gln(value), do: value
 
   def list_available_ssccs(organization_id) do
+    organization_id
+    |> available_sscc_query()
+    |> order_by([s], desc: s.inserted_at, desc: s.id)
+    |> preload([:pallet, batches: :product])
+    |> Repo.all()
+  end
+
+  defp count_available_ssccs(organization_id) do
+    organization_id
+    |> available_sscc_query()
+    |> Repo.aggregate(:count)
+  end
+
+  defp available_sscc_query(organization_id) do
     used =
       from i in ShipmentItem,
         join: s in Shipment,
@@ -4580,20 +5391,42 @@ defmodule ThamaniDawa.Manufacturing do
 
     today = BusinessDate.today()
 
-    Repo.all(
-      from s in ShipperSscc,
-        where: s.organization_id == ^organization_id,
-        where: is_nil(s.expiry_date) or s.expiry_date >= ^today,
-        where: s.status == "completed",
-        where: is_nil(s.manufacturer_pallet_id),
-        where: coalesce(s.count_of_trade_items, 0) > 0 or s.packed_serials != [],
-        where: s.id not in subquery(used),
-        where: s.id not in subquery(palletised),
-        where: s.id not in subquery(claimed_boxes),
-        where: s.id not in subquery(claimed_sessions),
-        order_by: [desc: s.inserted_at, desc: s.id],
-        preload: [:pallet, batches: :product]
-    )
+    from s in ShipperSscc,
+      where: s.organization_id == ^organization_id,
+      where: is_nil(s.expiry_date) or s.expiry_date >= ^today,
+      where: s.status == "completed",
+      where: is_nil(s.manufacturer_pallet_id),
+      where: coalesce(s.count_of_trade_items, 0) > 0 or s.packed_serials != [],
+      where: s.id not in subquery(used),
+      where: s.id not in subquery(palletised),
+      where: s.id not in subquery(claimed_boxes),
+      where: s.id not in subquery(claimed_sessions)
+  end
+
+  defp count_dispatchable_pallets(organization_id) do
+    shipped =
+      from i in ShipmentItem,
+        join: sh in Shipment,
+        on: sh.id == i.manufacturer_shipment_id,
+        join: ss in ShipperSscc,
+        on: ss.id == i.manufacturer_shipper_sscc_id,
+        where: sh.organization_id == ^organization_id and sh.status != "cancelled",
+        where: not is_nil(ss.manufacturer_pallet_id),
+        select: ss.manufacturer_pallet_id
+
+    Pallet
+    |> where([p], p.organization_id == ^organization_id and p.status == "completed")
+    |> where([p], p.id not in subquery(shipped))
+    |> preload(:shipper_ssccs)
+    |> Repo.all()
+    |> Enum.count(&pallet_shippable?(organization_id, &1))
+  end
+
+  def count_dispatchable_units(organization_id) do
+    %{
+      pallets: count_dispatchable_pallets(organization_id),
+      shippers: count_available_ssccs(organization_id)
+    }
   end
 
   def list_dispatchable_units(organization_id, opts \\ []) do
@@ -5960,7 +6793,7 @@ defmodule ThamaniDawa.Manufacturing do
     %{
       products: count(Product, organization_id),
       batches: count(Batch, organization_id),
-      serials: count(Serial, organization_id),
+      serials: count_serial_rows(organization_id),
       pallets: count(Pallet, organization_id),
       ssccs: count(ShipperSscc, organization_id)
     }
@@ -5973,32 +6806,12 @@ defmodule ThamaniDawa.Manufacturing do
   dispatched in the last 7 days.
   """
   def dashboard_summary(organization_id, limit \\ 5) do
-    serial_counts =
-      from s in Serial,
-        where: s.organization_id == ^organization_id,
-        group_by: s.manufacturer_batch_id,
-        select: %{batch_id: s.manufacturer_batch_id, count: count(s.id)}
-
     recent_jobs =
-      Repo.all(
-        from b in Batch,
-          join: p in assoc(b, :product),
-          left_join: c in subquery(serial_counts),
-          on: c.batch_id == b.id,
-          where: b.organization_id == ^organization_id,
-          order_by: [desc: b.inserted_at, desc: b.id],
-          limit: ^limit,
-          select: %{
-            batch_id: b.id,
-            batch_no: b.batch_no,
-            product_id: p.id,
-            product_name: p.name,
-            gtin: p.gtin,
-            serials: coalesce(c.count, 0)
-          }
-      )
+      organization_id
+      |> recent_batch_jobs(limit)
+      |> fill_serial_counts(organization_id)
 
-    ready = list_dispatchable_units(organization_id)
+    ready = count_dispatchable_units(organization_id)
     open_packing = count_open_packing(organization_id)
     cutoff = recent_dispatch_cutoff()
     shipments = where(Shipment, [s], s.organization_id == ^organization_id)
@@ -6011,8 +6824,8 @@ defmodule ThamaniDawa.Manufacturing do
       recent_jobs: recent_jobs,
       open_packing: open_packing,
       packing_total: open_packing + count_finished_packing(organization_id, cutoff),
-      ready_pallets: length(ready.pallets),
-      ready_shippers: length(ready.shippers),
+      ready_pallets: ready.pallets,
+      ready_shippers: ready.shippers,
       unshipped_units: count_unshipped_units(organization_id),
       shipped_last_7_days: shipped,
       dispatch_total: shipped + awaiting_dispatch
@@ -6021,6 +6834,39 @@ defmodule ThamaniDawa.Manufacturing do
 
   @doc "The earliest dispatch time counted as being in the last 7 days."
   def recent_dispatch_cutoff, do: DateTime.add(DateTime.utc_now(:second), -7, :day)
+
+  defp recent_batch_jobs(organization_id, limit) do
+    Repo.all(
+      from b in Batch,
+        join: p in assoc(b, :product),
+        where: b.organization_id == ^organization_id,
+        order_by: [desc: b.inserted_at, desc: b.id],
+        limit: ^limit,
+        select: %{
+          batch_id: b.id,
+          batch_no: b.batch_no,
+          product_id: p.id,
+          product_name: p.name,
+          gtin: p.gtin,
+          serials: b.issued_count
+        }
+    )
+  end
+
+  defp fill_serial_counts(jobs, organization_id) do
+    counts = serial_progress_counts(organization_id, Enum.map(jobs, & &1.batch_id))
+
+    Enum.map(jobs, fn job ->
+      issued = counts |> Map.get(job.batch_id, %{issued: 0}) |> Map.fetch!(:issued)
+      %{job | serials: issued}
+    end)
+  end
+
+  defp count_serial_rows(organization_id) do
+    Serial
+    |> where([s], s.organization_id == ^organization_id)
+    |> Repo.aggregate(:count)
+  end
 
   defp count_finished_packing(organization_id, cutoff) do
     sessions =

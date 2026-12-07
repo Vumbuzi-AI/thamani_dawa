@@ -3,12 +3,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
 
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
   alias ThamaniDawaWeb.ManufacturerSsccLive.Label
   alias ThamaniDawaWeb.SerialLabelComponents
+
+  @tabs ~w(contents labels activity)
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
@@ -19,11 +22,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
      |> assign(:confirming?, false)
      |> assign(:change_destination, nil)
      |> assign(:expanded_ssccs, MapSet.new())
+     |> assign(:tab, "contents")
      |> assign(:doc, nil)}
   end
 
   @impl true
-  def handle_params(_params, _url, socket), do: {:noreply, socket}
+  def handle_params(params, _url, socket) do
+    tab = if params["tab"] in @tabs, do: params["tab"], else: "contents"
+    {:noreply, assign(socket, :tab, tab)}
+  end
 
   defp maybe_subscribe(socket) do
     if connected?(socket),
@@ -409,24 +416,62 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         to={~p"/manufacturer/shipments"}
         label="Back to Shipments"
       />
-      <.td_page_header
-        title={@shipment.reference}
-        subtitle={header_sub(@shipment)}
-      >
+      <.td_page_header title={@shipment.reference}>
         <:status>
           <div id="shipment-status" class="flex flex-wrap items-center gap-2">
-            <.td_badge
-              :if={@shipment.status != "approved" or @shipment.goods_receipt}
-              tone={physical_tone(@shipment)}
-              label={physical_status(@shipment)}
-            />
-            <.td_badge
-              :if={@shipment.status == "approved"}
-              tone={epcis_tone(@reporting_event)}
-              label={"EPCIS: " <> epcis_status_label(@reporting_event)}
-            />
+            <.td_badge tone={status_tone(@shipment)} label={status_label(@shipment.status)} />
           </div>
+          <span :if={@shipment.status == "approved"} id="shipment-reporting">
+            <.td_badge
+              tone={epcis_tone(@reporting_event)}
+              label={reporting_label(@shipment, @reporting_event)}
+            />
+          </span>
         </:status>
+        <:meta>
+          <div id="shipment-route-line" class="td-shipment-route-line">
+            <.td_pid id="packed-shipment-origin" label={@shipment.origin_company || "—"}>
+              <:peek>
+                <.td_peek
+                  kind="Ship from"
+                  title={@shipment.origin_company || "—"}
+                  icon="factory"
+                  hint="Also printed on the delivery note"
+                >
+                  <:row label="GLN" mono>{@shipment.origin_gln || "—"}</:row>
+                  <:row :if={@shipment.origin_address} label="Address">
+                    {@shipment.origin_address}
+                  </:row>
+                </.td_peek>
+              </:peek>
+            </.td_pid>
+            <.td_icon name="arrow-right" class="size-3.5" />
+            <.td_pid id="packed-shipment-destination" label={@shipment.destination_company || "—"}>
+              <:peek>
+                <.td_peek
+                  kind="Ship to"
+                  title={@shipment.destination_company || "—"}
+                  icon="warehouse"
+                  hint="Also printed on the delivery note"
+                >
+                  <:row label="GLN" mono>
+                    {@shipment.destination_gln || "No GLN · not reported to TNT"}
+                  </:row>
+                  <:row :if={destination_address(@shipment)} label="Address">
+                    {destination_address(@shipment)}
+                  </:row>
+                  <:row :if={destination_contact(@shipment)} label="Contact">
+                    {destination_contact(@shipment)}
+                  </:row>
+                </.td_peek>
+              </:peek>
+            </.td_pid>
+            <span :if={@shipment.destination_gln} class="td-mono">
+              GLN {@shipment.destination_gln}
+            </span>
+            <span :if={@shipment.order_number}>· Order {@shipment.order_number}</span>
+          </div>
+        </:meta>
         <:actions>
           <.td_button
             :if={@shipment.status in ["draft", "submitted"]}
@@ -436,73 +481,76 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
             phx-click="open_dispatch"
           />
           <.td_button
-            id="shipment-packing-list"
+            :if={changeable_destination?(@shipment)}
+            id="change-destination"
             variant="secondary"
-            label="Packing list"
-            phx-click="open_doc"
-            phx-value-mode="packing_list"
+            label="Change destination"
+            phx-click="open_change_destination"
           />
           <.td_button
-            id="shipment-delivery-note"
-            variant="secondary"
-            label="Delivery note"
-            phx-click="open_doc"
-            phx-value-mode="delivery_note"
+            :if={@shipment.status == "approved" and epcis_failed?(@reporting_event)}
+            id="retry-epcis"
+            variant="primary"
+            label="Retry sending to TNT"
+            phx-click="retry_epcis"
+            phx-disable-with="Requeuing…"
           />
+          <div class="td-view-menu" id="shipment-documents">
+            <.td_button
+              id="shipment-documents-trigger"
+              variant="secondary"
+              label="Documents"
+              aria-haspopup="menu"
+              phx-click={JS.toggle(to: "#shipment-documents-menu")}
+            />
+            <div
+              id="shipment-documents-menu"
+              class="td-popover td-view-menu-pop hidden"
+              role="menu"
+              phx-click-away={JS.hide(to: "#shipment-documents-menu")}
+            >
+              <.td_menu_item
+                id="shipment-packing-list"
+                icon="list-checks"
+                label="Packing list"
+                phx-click={
+                  JS.hide(to: "#shipment-documents-menu")
+                  |> JS.push("open_doc", value: %{mode: "packing_list"})
+                }
+              />
+              <.td_menu_item
+                id="shipment-delivery-note"
+                icon="file-text"
+                label="Delivery note"
+                phx-click={
+                  JS.hide(to: "#shipment-documents-menu")
+                  |> JS.push("open_doc", value: %{mode: "delivery_note"})
+                }
+              />
+              <.td_menu_item
+                :if={@shipment.shipper_ssccs != []}
+                id="shipment-labels-link"
+                icon="barcode"
+                label="Labels"
+                patch={tab_path(@shipment, "labels")}
+              />
+            </div>
+          </div>
         </:actions>
       </.td_page_header>
 
       <div class="no-print td-recipe td-list-page td-detail-page" id="manufacturer-shipment-detail">
         <div class="td-pad td-stack">
           <div
-            :if={@shipment.status == "draft"}
-            id="packed-shipment-draft-note"
-            class="td-ban is-info"
-          >
-            <.td_icon name="info" />
-            <span>
-              Nothing has shipped yet. Dispatch records the shipping event and locks this shipment.
-            </span>
-          </div>
-
-          <div
             :if={@shipment.status == "approved" and epcis_failed?(@reporting_event)}
             id="epcis-failed-banner"
-            class="td-ban is-danger flex flex-wrap items-center gap-3"
+            class="td-ban is-danger"
           >
             <.td_icon name="warning" />
-            <span class="min-w-[220px] flex-1">
+            <span>
               <b class="font-medium">TNT hasn't recorded this shipment.</b>
               The stock has left the plant. {epcis_failure(@reporting_event)}
             </span>
-            <.td_button
-              id="retry-epcis"
-              variant="primary"
-              label="Retry sending"
-              phx-click="retry_epcis"
-              phx-disable-with="Requeuing…"
-            />
-          </div>
-
-          <div
-            :if={@shipment.status == "approved" and match?(%{status: "blocked"}, @reporting_event)}
-            id="epcis-blocked-banner"
-            class="td-ban is-warning"
-          >
-            <.td_icon name="warning" />
-            <span>
-              TNT was not sent this shipment. {epcis_note(@reporting_event) ||
-                "The destination has no GLN."}
-            </span>
-          </div>
-
-          <div
-            :if={@shipment.status == "approved" and match?(%{status: "pending"}, @reporting_event)}
-            id="epcis-pending-banner"
-            class="td-ban is-info"
-          >
-            <.td_icon name="info" />
-            <span>Sending the shipping event to TNT…</span>
           </div>
 
           <div
@@ -516,135 +564,79 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
             </span>
           </div>
 
-          <section class="td-card" id="packed-shipment-route">
-            <.td_card_header title="Route">
-              <:actions>
-                <.td_button
-                  :if={changeable_destination?(@shipment)}
-                  id="change-destination"
-                  variant="secondary"
-                  label="Change destination"
-                  phx-click="open_change_destination"
-                />
-              </:actions>
-            </.td_card_header>
-            <div class="td-receive-route is-flush">
-              <div class="td-receive-party" id="packed-shipment-origin">
-                <span class="td-receive-party-icon is-destination">
-                  <.td_icon name="factory" />
-                </span>
-                <div>
-                  <span>Ship from</span>
-                  <strong>{@shipment.origin_company || "—"}</strong>
-                  <small class="td-mono">GLN {@shipment.origin_gln || "—"}</small>
-                  <small :if={@shipment.origin_address}>{@shipment.origin_address}</small>
-                  <small>Created by {actor(@shipment.created_by)}</small>
-                </div>
-              </div>
+          <.td_glance_strip id="packed-shipment-totals">
+            <.td_glance_cell
+              :for={{key, caption, value, icon} <- totals(@shipment)}
+              id={"shipment-total-#{key}"}
+              caption={caption}
+              value={to_string(value)}
+            >
+              <:icon><.td_icon name={icon} /></:icon>
+            </.td_glance_cell>
+          </.td_glance_strip>
+        </div>
 
-              <span class="td-receive-route-arrow" aria-hidden="true">
-                <.td_icon name="arrow-right" />
-              </span>
+        <nav id="shipment-tabs" class="td-tabs" aria-label="Shipment sections">
+          <.td_tab
+            id="shipment-tab-contents"
+            label="Contents"
+            active={@tab == "contents"}
+            aria-current={@tab == "contents" && "page"}
+            patch={tab_path(@shipment, "contents")}
+          />
+          <.td_tab
+            :if={@shipment.shipper_ssccs != []}
+            id="shipment-tab-labels"
+            label="Labels"
+            count={label_count(@shipment)}
+            active={@tab == "labels"}
+            aria-current={@tab == "labels" && "page"}
+            patch={tab_path(@shipment, "labels")}
+          />
+          <.td_tab
+            id="shipment-tab-activity"
+            label="Activity"
+            active={@tab == "activity"}
+            aria-current={@tab == "activity" && "page"}
+            patch={tab_path(@shipment, "activity")}
+          />
+        </nav>
 
-              <div class="td-receive-party" id="packed-shipment-destination">
-                <span class="td-receive-party-icon"><.td_icon name="warehouse" /></span>
-                <div>
-                  <span>Ship to</span>
-                  <strong>{@shipment.destination_company || "—"}</strong>
-                  <small :if={@shipment.destination_gln} class="td-mono">
-                    GLN {@shipment.destination_gln}
-                  </small>
-                  <small :if={is_nil(@shipment.destination_gln)}>
-                    No GLN · not reported to TNT
-                  </small>
-                  <small :if={
-                    ThamaniDawa.Manufacturing.Destination.address_line(
-                      ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
-                    )
-                  }>
-                    {ThamaniDawa.Manufacturing.Destination.address_line(
-                      ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
-                    )}
-                  </small>
-                  <small :if={
-                    ThamaniDawa.Manufacturing.Destination.contact_line(
-                      ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
-                    )
-                  }>
-                    Contact {ThamaniDawa.Manufacturing.Destination.contact_line(
-                      ThamaniDawa.Manufacturing.Destination.from_shipment(@shipment)
-                    )}
-                  </small>
-                  <small>Shipped by {actor(@shipment.shipped_by)}</small>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <section :if={@shipment.goods_receipt} class="td-card" id="packed-shipment-receipt">
+        <div :if={@tab == "contents"} class="td-pad" id="shipment-contents">
+          <section class="td-card min-w-0" id="packed-shipment-packing">
             <.td_card_header
-              title="Received"
-              subtitle="This consignment has been checked in by the destination organisation."
+              title="Pallets and shippers"
+              subtitle="Shippers grouped by pallet. Open a shipper to see its serials."
             />
-            <div class="td-pad">
-              <dl class="td-kv-grid is-4">
-                <.td_key_value label="Receipt" value={@shipment.goods_receipt.number} mono />
-                <.td_key_value label="Received" value={eat(@shipment.goods_receipt.received_at)} />
-                <.td_key_value
-                  label="Received by"
-                  value={actor(@shipment.goods_receipt.received_by)}
-                />
-              </dl>
+
+            <div :if={@shipment.shipper_ssccs == []} class="td-pad">
+              <.td_empty
+                title="Nothing packed yet"
+                hint="Shippers are added from packed SSCCs before dispatch."
+              />
             </div>
-          </section>
 
-          <div class="grid grid-cols-2 gap-3 md:grid-cols-4" id="packed-shipment-totals">
-            <div :for={{label, value} <- totals(@shipment)} class="td-card px-4 py-3">
-              <div class="td-hint">{label}</div>
-              <div class="text-[22px] font-medium tabular-nums">{value}</div>
-            </div>
-          </div>
-
-          <div class="td-shipment-split">
-            <section class="td-card min-w-0" id="packed-shipment-packing">
-              <div :if={@shipment.shipper_ssccs == []} class="td-pad">
-                <.td_empty
-                  title="Nothing packed yet"
-                  hint="Shippers are added from packed SSCCs before dispatch."
-                />
-              </div>
-
-              <div :if={@shipment.shipper_ssccs != []} class="td-packing-sections">
-                <section
-                  :if={pallet_groups(@shipment) != []}
-                  class="td-packing-section"
-                  aria-labelledby="shipment-pallets-heading"
-                >
-                  <div class="td-packing-section-header">
-                    <div>
-                      <h3 id="shipment-pallets-heading">Pallets</h3>
-                      <p>Pallets and their included shippers</p>
-                    </div>
-                    <span class="td-note">{count_phrase(length(pallet_groups(@shipment)), "pallet")}</span>
-                  </div>
-
-                  <div class="td-packing-table-wrap">
-                    <table class="td-packing-table" id="shipment-pallets-table">
-                      <thead>
-                        <tr>
-                          <th>Pallet</th>
-                          <th>Included shippers</th>
-                          <th class="is-num">Units</th>
-                          <th>Verified</th>
-                          <th><span class="sr-only">Actions</span></th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr
-                          :for={group <- pallet_groups(@shipment)}
-                          id={"shipment-pallet-#{group.pallet.id}"}
-                        >
-                          <td>
+            <div :if={@shipment.shipper_ssccs != []} class="td-packing-table-wrap">
+              <table class="td-packing-table td-shipment-tree" id="shipment-tree">
+                <thead>
+                  <tr>
+                    <th>Shipper SSCC</th>
+                    <th>Product &amp; batch</th>
+                    <th>Expiry</th>
+                    <th class="is-num">Units</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <%= for group <- packing_groups(@shipment) do %>
+                    <tr
+                      :if={group.pallet || pallet_groups(@shipment) != []}
+                      id={"shipment-group-#{group_key(group)}"}
+                      class="td-tree-group"
+                    >
+                      <td colspan="4">
+                        <div class="td-tree-group-row">
+                          <%= if group.pallet do %>
+                            <.td_badge label="Pallet" />
                             <.td_pid
                               id={"shipment-pallet-id-#{group.pallet.id}"}
                               label={pallet_label(group.pallet)}
@@ -667,283 +659,36 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                                 </.td_peek>
                               </:peek>
                             </.td_pid>
-                          </td>
-                          <td>
-                            <div class="td-included-shippers">
-                              <.link
-                                :for={sscc <- group.shippers}
-                                navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
-                                class="td-code-chip tabular-nums"
-                              >
-                                {sscc.code}
-                              </.link>
-                            </div>
-                          </td>
-                          <td class="is-num">{units_for(group.shippers)}</td>
-                          <td>{eat(group.pallet.verified_at)}</td>
-                          <td class="is-num">
-                            <.td_button
-                              id={"view-pallet-#{group.pallet.id}"}
-                              variant="secondary"
-                              label="View"
-                              navigate={
-                                ThamaniDawaWeb.ReturnTo.with_query(
-                                  ~p"/manufacturer/aggregations/pallets/#{group.pallet.id}",
-                                  ~p"/manufacturer/shipments/#{@shipment.id}"
-                                )
-                              }
-                            />
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
+                          <% else %>
+                            <span class="td-tree-group-title">Not on a pallet</span>
+                          <% end %>
+                          <span class="td-tree-group-meta">
+                            {count_phrase(length(group.shippers), "shipper")} · {units_for(
+                              group.shippers
+                            )} units
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                    <.shipper_rows
+                      shippers={group.shippers}
+                      expanded_ssccs={@expanded_ssccs}
+                      nested={pallet_groups(@shipment) != []}
+                    />
+                  <% end %>
+                </tbody>
+              </table>
+            </div>
+          </section>
 
-                <section class="td-packing-section" aria-labelledby="shipment-shippers-heading">
-                  <div class="td-packing-section-header">
-                    <div>
-                      <h3 id="shipment-shippers-heading">Shippers</h3>
-                      <p>All shippers and their packed serials</p>
-                    </div>
-                    <span class="td-note">{count_phrase(length(@shipment.shipper_ssccs), "shipper")}</span>
-                  </div>
+        </div>
 
-                  <div class="td-packing-table-wrap">
-                    <table
-                      class={[
-                        "td-packing-table td-shippers-table",
-                        pallet_groups(@shipment) == [] && "is-without-pallets"
-                      ]}
-                      id="shipment-shippers-table"
-                    >
-                      <thead>
-                        <tr>
-                          <th>Shipper</th>
-                          <th :if={pallet_groups(@shipment) != []}>Pallet</th>
-                          <th>Product &amp; batch</th>
-                          <th>Production &amp; expiry</th>
-                          <th>Serials</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <%= for sscc <- @shipment.shipper_ssccs do %>
-                          <tr class="td-shipper-row" id={"shipment-sscc-#{sscc.id}"}>
-                            <td class="td-shipper-identity">
-                              <div class="td-shipper-cell">
-                                <.td_pid
-                                  id={"shipment-sscc-id-#{sscc.id}"}
-                                  label={sscc.code}
-                                  navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
-                                >
-                                  <:peek>
-                                    <.td_peek
-                                      kind="Shipper SSCC"
-                                      title={sscc.code}
-                                      subtitle={product_batch(sscc)}
-                                      icon="cube"
-                                    >
-                                      <:body>
-                                        <Label.sheet
-                                          sscc={sscc}
-                                          product_name={shipper_product_name(sscc)}
-                                          id_prefix={"shipment-peek-#{sscc.id}"}
-                                        />
-                                      </:body>
-                                      <:action>
-                                        <.td_button
-                                          label="Open SSCC"
-                                          navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
-                                        />
-                                      </:action>
-                                    </.td_peek>
-                                  </:peek>
-                                </.td_pid>
-                              </div>
-                              <span class="td-sub tabular-nums">GTIN {sscc.gtin || "—"}</span>
-                            </td>
-                            <td :if={pallet_groups(@shipment) != []}>
-                              <%= if sscc.pallet do %>
-                                <.link
-                                  navigate={
-                                    ThamaniDawaWeb.ReturnTo.with_query(
-                                      ~p"/manufacturer/aggregations/pallets/#{sscc.pallet.id}",
-                                      ~p"/manufacturer/shipments/#{@shipment.id}"
-                                    )
-                                  }
-                                  class="td-table-link tabular-nums"
-                                >
-                                  {pallet_label(sscc.pallet)}
-                                </.link>
-                              <% else %>
-                                <span class="td-note">Standalone</span>
-                              <% end %>
-                            </td>
-                            <td class="td-product-cell">{product_batch(sscc)}</td>
-                            <td class="td-date-cell">
-                              <span>
-                                <span class="td-k">Produced</span>
-                                {formatted_date(sscc.production_date)}
-                              </span>
-                              <span>
-                                <span class="td-k">Expires</span>
-                                {formatted_date(sscc.expiry_date)}
-                              </span>
-                            </td>
-                            <td>
-                              <button
-                                type="button"
-                                class="td-row-toggle"
-                                id={"expand-sscc-#{sscc.id}"}
-                                phx-click="toggle_sscc"
-                                phx-value-id={sscc.id}
-                                aria-expanded={expanded?(@expanded_ssccs, to_string(sscc.id))}
-                                aria-controls={"shipper-serials-#{sscc.id}"}
-                                aria-label="Toggle serials"
-                              >
-                                <span class="td-row-chevron" aria-hidden="true">›</span>
-                                <span>{count_phrase(length(serials(sscc)), "serial")}</span>
-                              </button>
-                            </td>
-                          </tr>
-                          <tr
-                            :if={expanded?(@expanded_ssccs, to_string(sscc.id))}
-                            class="td-serials-row"
-                            id={"shipper-serials-#{sscc.id}"}
-                          >
-                            <td colspan={if(pallet_groups(@shipment) == [], do: "4", else: "5")}>
-                              <div class="td-serials-panel">
-                                <span class="td-k">
-                                  {count_phrase(length(serials(sscc)), "serial")}
-                                </span>
-                                <div class="td-serials-list">
-                                  <%= for item <- Enum.take(serial_label_items(sscc), 25) do %>
-                                    <%= if item.batch && item.product do %>
-                                      <SerialLabelComponents.serial_label
-                                        id={"shipment-serial-label-#{sscc.id}-#{SerialLabelComponents.dom_key(item.serial.serial)}"}
-                                        product={item.product}
-                                        batch={item.batch}
-                                        serial={item.serial}
-                                      />
-                                    <% else %>
-                                      <span class="td-serial-chip td-mono">{item.serial.serial}</span>
-                                    <% end %>
-                                  <% end %>
-                                  <span :if={serials(sscc) == []} class="td-note">
-                                    No serials recorded
-                                  </span>
-                                  <.link
-                                    :if={length(serials(sscc)) > 25}
-                                    navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
-                                    class="td-note"
-                                  >
-                                    View all serials →
-                                  </.link>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        <% end %>
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              </div>
-            </section>
-
-            <section class="td-card td-shipment-aside flex min-w-0 flex-col" id="packed-shipment-lifecycle">
-              <.td_card_header title="Timeline" subtitle="Times in EAT" />
-              <ol class="td-list">
-                <li class="td-li">
-                  <.td_orb seed={actor(@shipment.created_by)} size={24} />
-                  <div class="td-li-g">
-                    <b>Shipment created</b>
-                    <span>{actor(@shipment.created_by)} · {eat(@shipment.inserted_at)}</span>
-                  </div>
-                </li>
-                <li :if={packed_at(@shipment)} class="td-li">
-                  <.td_orb seed="packer" size={24} />
-                  <div class="td-li-g">
-                    <b>Units packed and verified</b>
-                    <span>{eat(packed_at(@shipment))}</span>
-                  </div>
-                </li>
-                <li
-                  :for={change <- Enum.reverse(@destination_changes)}
-                  id={"destination-change-#{change.id}"}
-                  class="td-li"
-                >
-                  <.td_orb seed={actor(change.changed_by)} size={24} />
-                  <div class="td-li-g">
-                    <b>Destination changed</b>
-                    <span>{actor(change.changed_by)} · {eat(change.inserted_at)}</span>
-                    <span class="td-note">
-                      {change.from_company || "—"} → {change.to_company || "—"}. {change.reason}
-                    </span>
-                  </div>
-                </li>
-                <li :if={@shipment.status == "approved"} class="td-li">
-                  <.td_orb seed={actor(@shipment.shipped_by)} size={24} />
-                  <div class="td-li-g">
-                    <b>Dispatched</b>
-                    <span>{actor(@shipment.shipped_by)} · {eat(@shipment.shipped_at)}</span>
-                  </div>
-                </li>
-                <li
-                  :if={@reporting_event || @shipment.status == "approved"}
-                  id="packed-shipment-epcis"
-                  class="td-li"
-                >
-                  <.td_orb seed="epcis" size={24} />
-                  <div class="td-li-g">
-                    <b>{epcis_title(@reporting_event)}</b>
-                    <span>{epcis_subtitle(@reporting_event)}</span>
-                    <span :if={epcis_note(@reporting_event)} class="td-note">
-                      {epcis_note(@reporting_event)}
-                    </span>
-                  </div>
-                  <.td_badge
-                    tone={epcis_tone(@reporting_event)}
-                    label={epcis_status_label(@reporting_event)}
-                  />
-                </li>
-                <li :if={@shipment.goods_receipt} class="td-li">
-                  <.td_orb seed="receiver" size={24} />
-                  <div class="td-li-g">
-                    <b>Received</b>
-                    <span>
-                      {actor(@shipment.goods_receipt.received_by)} · {eat(
-                        @shipment.goods_receipt.received_at
-                      )}
-                    </span>
-                  </div>
-                </li>
-                <li :if={@shipment.status == "rejected"} class="td-li">
-                  <.td_orb seed="rejected" size={24} />
-                  <div class="td-li-g">
-                    <b>Rejected</b>
-                    <span>{status_label(@shipment.status)}</span>
-                  </div>
-                </li>
-              </ol>
-              <div
-                :if={@reporting_event}
-                id="packed-shipment-event-id"
-                class="mt-auto border-t border-td-hairline px-4 py-3"
-              >
-                <div class="td-hint">EPCIS event ID</div>
-                <div class="td-mono select-all break-all text-[13px]">
-                  {@reporting_event.event_id}
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <section
-            :if={@shipment.shipper_ssccs != []}
-            class="td-card"
-            id="packed-shipment-labels"
-          >
+        <div
+          :if={@tab == "labels" and @shipment.shipper_ssccs != []}
+          class="td-pad"
+          id="packed-shipment-labels"
+        >
+          <section class="td-card">
             <.td_card_header
               title="Labels"
               subtitle="Pallet and shipper logistic labels with their GS1 DataMatrix codes"
@@ -975,6 +720,84 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                     />
                   </div>
                 </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div :if={@tab == "activity"} class="td-pad" id="shipment-activity">
+          <section class="td-card flex min-w-0 flex-col" id="packed-shipment-lifecycle">
+            <.td_card_header title="Activity" subtitle="Times in EAT" />
+            <ol class="td-list">
+              <li class="td-li">
+                <.td_orb seed={actor(@shipment.created_by)} size={24} />
+                <div class="td-li-g">
+                  <b>Shipment created</b>
+                  <span>{actor(@shipment.created_by)} · {eat(@shipment.inserted_at)}</span>
+                </div>
+              </li>
+              <li :if={packed_at(@shipment)} class="td-li">
+                <.td_orb seed="packer" size={24} />
+                <div class="td-li-g">
+                  <b>Units packed and verified</b>
+                  <span>{eat(packed_at(@shipment))}</span>
+                </div>
+              </li>
+              <li
+                :for={change <- Enum.reverse(@destination_changes)}
+                id={"destination-change-#{change.id}"}
+                class="td-li"
+              >
+                <.td_orb seed={actor(change.changed_by)} size={24} />
+                <div class="td-li-g">
+                  <b>Destination changed</b>
+                  <span>{actor(change.changed_by)} · {eat(change.inserted_at)}</span>
+                  <span class="td-note">
+                    {change.from_company || "—"} → {change.to_company || "—"}. {change.reason}
+                  </span>
+                </div>
+              </li>
+              <li :if={@shipment.status == "approved"} class="td-li">
+                <.td_orb seed={actor(@shipment.shipped_by)} size={24} />
+                <div class="td-li-g">
+                  <b>Dispatched</b>
+                  <span>{actor(@shipment.shipped_by)} · {eat(@shipment.shipped_at)}</span>
+                </div>
+              </li>
+              <li
+                :if={@reporting_event || @shipment.status == "approved"}
+                id="packed-shipment-epcis"
+                class="td-li"
+              >
+                <.td_orb seed="epcis" size={24} />
+                <div class="td-li-g">
+                  <b>{epcis_title(@reporting_event)}</b>
+                  <span>{epcis_subtitle(@reporting_event)}</span>
+                  <span :if={epcis_note(@reporting_event)} class="td-note">
+                    {epcis_note(@reporting_event)}
+                  </span>
+                </div>
+                <.td_badge
+                  tone={epcis_tone(@reporting_event)}
+                  label={epcis_status_label(@reporting_event)}
+                />
+              </li>
+              <li :if={@shipment.status == "rejected"} class="td-li">
+                <.td_orb seed="rejected" size={24} />
+                <div class="td-li-g">
+                  <b>Rejected</b>
+                  <span>{status_label(@shipment.status)}</span>
+                </div>
+              </li>
+            </ol>
+            <div
+              :if={@reporting_event}
+              id="packed-shipment-event-id"
+              class="border-t border-td-hairline px-4 py-3"
+            >
+              <div class="td-hint">EPCIS event ID</div>
+              <div class="td-mono select-all break-all text-[13px]">
+                {@reporting_event.event_id}
               </div>
             </div>
           </section>
@@ -1119,6 +942,94 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
 
       <.td_browser_file id="manufacturer-shipment-browser-file" />
     </Layouts.manufacturer_shell>
+    """
+  end
+
+  attr :shippers, :list, required: true
+  attr :expanded_ssccs, :any, required: true
+  attr :nested, :boolean, default: false
+
+  defp shipper_rows(assigns) do
+    ~H"""
+    <%= for sscc <- @shippers do %>
+      <tr class={["td-tree-row td-shipper-row", @nested && "is-nested"]} id={"shipment-sscc-#{sscc.id}"}>
+        <td class="td-shipper-identity">
+          <div class="td-tree-cell">
+            <button
+              type="button"
+              class="td-row-toggle is-icon"
+              id={"expand-sscc-#{sscc.id}"}
+              phx-click="toggle_sscc"
+              phx-value-id={sscc.id}
+              aria-expanded={expanded?(@expanded_ssccs, to_string(sscc.id))}
+              aria-controls={"shipper-serials-#{sscc.id}"}
+              aria-label="Toggle serials"
+            >
+              <span class="td-row-chevron" aria-hidden="true">›</span>
+            </button>
+            <.td_pid
+              id={"shipment-sscc-id-#{sscc.id}"}
+              label={sscc.code}
+              navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
+            >
+              <:peek>
+                <.td_peek kind="Shipper SSCC" title={sscc.code} subtitle={product_batch(sscc)} icon="cube">
+                  <:body>
+                    <Label.sheet
+                      sscc={sscc}
+                      product_name={shipper_product_name(sscc)}
+                      id_prefix={"shipment-peek-#{sscc.id}"}
+                    />
+                  </:body>
+                  <:action>
+                    <.td_button label="Open SSCC" navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"} />
+                  </:action>
+                </.td_peek>
+              </:peek>
+            </.td_pid>
+          </div>
+          <span class="td-sub tabular-nums">
+            GTIN {sscc.gtin || "—"} · {count_phrase(length(serials(sscc)), "serial")}
+          </span>
+        </td>
+        <td class="td-product-cell">{product_batch(sscc)}</td>
+        <td>{formatted_date(sscc.expiry_date)}</td>
+        <td class="is-num">{units_for([sscc])}</td>
+      </tr>
+      <tr
+        :if={expanded?(@expanded_ssccs, to_string(sscc.id))}
+        class={["td-serials-row", @nested && "is-nested"]}
+        id={"shipper-serials-#{sscc.id}"}
+      >
+        <td colspan="4">
+          <div class="td-serials-panel">
+            <span class="td-k">{count_phrase(length(serials(sscc)), "serial")}</span>
+            <div class="td-serials-list">
+              <%= for item <- Enum.take(serial_label_items(sscc), 25) do %>
+                <%= if item.batch && item.product do %>
+                  <SerialLabelComponents.serial_label
+                    id={"shipment-serial-label-#{sscc.id}-#{SerialLabelComponents.dom_key(item.serial.serial)}"}
+                    product={item.product}
+                    batch={item.batch}
+                    serial={item.serial}
+                  />
+                <% else %>
+                  <span class="td-serial-chip td-mono">{item.serial.serial}</span>
+                <% end %>
+              <% end %>
+              <span :if={serials(sscc) == []} class="td-note">No serials recorded</span>
+              <.link
+                :if={length(serials(sscc)) > 25}
+                navigate={~p"/manufacturer/aggregations/ssccs/#{sscc.id}"}
+                class="td-note"
+              >
+                View all serials →
+              </.link>
+            </div>
+          </div>
+        </td>
+      </tr>
+    <% end %>
     """
   end
 
@@ -1365,34 +1276,48 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   defp count_phrase(1, noun), do: "1 #{noun}"
   defp count_phrase(count, noun), do: "#{count} #{noun}s"
 
-  defp header_sub(shipment) do
+  defp totals(shipment) do
     batches =
       shipment.shipper_ssccs
-      |> Enum.map(&product_batch/1)
-      |> Enum.reject(&(&1 == "—"))
+      |> Enum.flat_map(&List.wrap(&1.batches))
+      |> Enum.map(& &1.id)
       |> Enum.uniq()
-      |> Enum.join(", ")
-
-    dispatched =
-      if shipment.status == "approved",
-        do: "Dispatched #{eat(shipment.shipped_at)} by #{actor(shipment.shipped_by)}",
-        else: "Last updated #{eat(shipment.updated_at)}"
-
-    [batches, dispatched]
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.join(" · ")
-  end
-
-  defp totals(shipment) do
-    standalone = Enum.count(shipment.shipper_ssccs, &is_nil(&1.manufacturer_pallet_id))
+      |> length()
 
     [
-      {"Pallets", length(pallet_groups(shipment))},
-      {"Loose shippers", standalone},
-      {"Packs", unit_count(shipment)},
-      {"Order ref", shipment.order_number || "—"}
+      {"pallets", "Pallets", length(pallet_groups(shipment)), "stack"},
+      {"shippers", "Shippers", length(shipment.shipper_ssccs), "package"},
+      {"packs", "Packs", unit_count(shipment), "pill"},
+      {"batches", "Batches", batches, "barcode"}
     ]
   end
+
+  defp tab_path(shipment, "contents"), do: ~p"/manufacturer/shipments/#{shipment.id}"
+  defp tab_path(shipment, tab), do: ~p"/manufacturer/shipments/#{shipment.id}?tab=#{tab}"
+
+  defp label_count(shipment), do: length(pallet_groups(shipment)) + length(shipment.shipper_ssccs)
+
+
+  defp destination_address(shipment),
+    do: Destination.address_line(Destination.from_shipment(shipment))
+
+  defp destination_contact(shipment),
+    do: Destination.contact_line(Destination.from_shipment(shipment))
+
+  defp reporting_label(_shipment, nil), do: "Not sent to TNT"
+  defp reporting_label(_shipment, %{status: "accepted"}), do: "Sent to TNT"
+  defp reporting_label(_shipment, %{status: "warning"}), do: "Sent to TNT with warnings"
+  defp reporting_label(_shipment, %{status: "pending"}), do: "Sending to TNT"
+
+  defp reporting_label(%{destination_gln: nil}, %{status: "blocked"}),
+    do: "Not sent to TNT · no GLN"
+
+  defp reporting_label(_shipment, %{status: "blocked"}), do: "Not sent to TNT"
+
+  defp reporting_label(_shipment, %{status: status}) when status in ["rejected", "dead"],
+    do: "TNT sending failed"
+
+  defp reporting_label(_shipment, event), do: "TNT: " <> epcis_status_label(event)
 
   defp epcis_failed?(%{status: status}) when status in ["rejected", "dead"], do: true
   defp epcis_failed?(_event), do: false
@@ -1411,18 +1336,11 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   defp status_label(status) when is_binary(status), do: Phoenix.Naming.humanize(status)
   defp status_label(_), do: "Unknown"
 
-  defp physical_status(%{goods_receipt: %{number: number}})
-       when is_binary(number) and number != "",
-       do: "Received · #{number}"
-
-  defp physical_status(shipment), do: status_label(shipment.status)
-
-  defp physical_tone(%{goods_receipt: %{}}), do: "success"
-  defp physical_tone(%{status: "approved"}), do: "success"
-  defp physical_tone(%{status: "draft"}), do: "neutral"
-  defp physical_tone(%{status: "submitted"}), do: "warning"
-  defp physical_tone(%{status: "cancelled"}), do: "neutral"
-  defp physical_tone(_shipment), do: "danger"
+  defp status_tone(%{status: "approved"}), do: "success"
+  defp status_tone(%{status: "draft"}), do: "neutral"
+  defp status_tone(%{status: "submitted"}), do: "warning"
+  defp status_tone(%{status: "cancelled"}), do: "neutral"
+  defp status_tone(_shipment), do: "danger"
 
   defp epcis_title(%{event_type: type}) when is_binary(type) and type != "",
     do: "EPCIS #{type} event"

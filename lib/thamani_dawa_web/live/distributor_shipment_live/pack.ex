@@ -1,13 +1,19 @@
 defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
   @moduledoc """
-  Packing a draft shipment on the portal. Scanning a received pallet or
-  shipper asks how it ships: with the same contents, onto a new pallet, or
-  broken into single packs. Every unit gets a new SSCC on approval.
+  Packing a draft shipment on the portal, in two tabs. Pick says what goes:
+  one field takes a product
+  name (listing matching products with free stock; choosing one shows its stock
+  at the origin site by batch (pallets, shippers, loose packs) to add whole
+  or add packs from), a GTIN, a pallet or shipper SSCC (added whole) or a
+  pack's DataMatrix (added to the break-bulk shipper). Pack says how it
+  travels: shippers as they are or on new pallets, and loose packs split
+  across break-bulk shippers. Every unit gets a new SSCC on approval.
   """
 
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.Distributor.Packing
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawaWeb.LiveAuthorization
 
@@ -17,15 +23,26 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
 
     {:ok,
      socket
-     |> assign(:scan_form, to_form(%{"code" => ""}, as: :scan))
-     |> assign(:choice, nil)
-     |> assign(:pack_as, "as_received")
-     |> assign(:scan_error, nil)
+     |> assign(:find_error, nil)
+     |> assign(:remove_offer, nil)
+     |> assign(:serial_hit, nil)
+     |> assign(:search_form, to_form(%{"q" => ""}, as: :search))
+     |> assign(:results, [])
+     |> assign(:product, nil)
+     |> assign(:stock, [])
+     |> assign(:tab, "pick")
+     |> assign(:selected, MapSet.new())
+     |> assign(:selected_packs, MapSet.new())
+     |> assign(:open_shippers, MapSet.new())
+     |> assign(:open_groups, MapSet.new())
      |> load(id)}
   end
 
   @impl true
-  def handle_params(_params, _url, socket), do: {:noreply, socket}
+  def handle_params(params, _url, socket) do
+    tab = if params["tab"] == "pack", do: "pack", else: "pick"
+    {:noreply, assign(socket, :tab, tab)}
+  end
 
   @impl true
   def handle_info({:distributor_shipment, _event, id}, socket)
@@ -35,24 +52,113 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event("scan", %{"scan" => %{"code" => code}}, socket) do
+  def handle_event("find", %{"q" => q}, socket),
+    do: handle_event("find", %{"search" => %{"q" => q}}, socket)
+
+  def handle_event("find", %{"search" => %{"q" => q}}, socket) do
     if LiveAuthorization.can?(socket, :dist_shipment_prepare),
-      do: do_scan(socket, String.trim(code)),
+      do: do_find(socket, String.trim(q)),
       else: LiveAuthorization.deny(socket)
   end
 
-  def handle_event("pick", %{"pack_as" => pack_as}, socket)
-      when pack_as in ["as_received", "new_pallet", "break_bulk"],
-      do: {:noreply, assign(socket, :pack_as, pack_as)}
-
-  def handle_event("close_choice", _params, socket),
-    do: {:noreply, assign(socket, :choice, nil)}
-
-  def handle_event("confirm_choice", _params, socket) do
+  def handle_event("search", %{"search" => %{"q" => q}}, socket) do
     if LiveAuthorization.can?(socket, :dist_shipment_prepare),
-      do: do_confirm(socket),
+      do: do_search(socket, q),
       else: LiveAuthorization.deny(socket)
   end
+
+  def handle_event("select_product", %{"id" => product_id}, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+      do: do_select_product(socket, product_id),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("change_product", _params, socket),
+    do: {:noreply, socket |> assign(:product, nil) |> assign(:stock, [])}
+
+  def handle_event("add_unit", %{"sscc" => sscc}, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+      do: do_add_unit(socket, sscc),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("take_packs", %{"take" => take}, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+      do: do_take_packs(socket, take),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("tab", %{"tab" => tab}, socket) when tab in ["pick", "pack"] do
+    {:noreply,
+     push_patch(socket,
+       to: ~p"/distributor/shipments/#{socket.assigns.shipment.id}/pack?#{%{tab: tab}}"
+     )}
+  end
+
+  def handle_event("toggle_select", %{"id" => id}, socket),
+    do: {:noreply, update(socket, :selected, &toggle(&1, String.to_integer(id)))}
+
+  def handle_event("select_all_shippers", _params, socket) do
+    ids = socket.assigns.shipment.shippers |> Enum.filter(&movable?/1) |> MapSet.new(& &1.id)
+    selected = if MapSet.subset?(ids, socket.assigns.selected), do: MapSet.new(), else: ids
+    {:noreply, assign(socket, :selected, selected)}
+  end
+
+  def handle_event("select_all_packs", %{"id" => id}, socket) do
+    id = String.to_integer(id)
+
+    ids =
+      socket.assigns.shipment.shippers
+      |> Enum.find(%{items: []}, &(&1.id == id))
+      |> Map.get(:items)
+      |> MapSet.new(& &1.id)
+
+    selected =
+      if MapSet.subset?(ids, socket.assigns.selected_packs),
+        do: MapSet.difference(socket.assigns.selected_packs, ids),
+        else: MapSet.union(socket.assigns.selected_packs, ids)
+
+    {:noreply, assign(socket, :selected_packs, selected)}
+  end
+
+  def handle_event("toggle_pack", %{"id" => id}, socket),
+    do: {:noreply, update(socket, :selected_packs, &toggle(&1, String.to_integer(id)))}
+
+  def handle_event("toggle_open", %{"id" => id}, socket),
+    do: {:noreply, update(socket, :open_shippers, &toggle(&1, String.to_integer(id)))}
+
+  def handle_event("to_pallet", %{"target" => target}, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+      do: do_to_pallet(socket, target),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("take_off", %{"id" => shipper_id}, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+      do: do_take_off(socket, shipper_id),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("move_packs", %{"target" => target}, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+      do: do_move_packs(socket, target),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("unwrap", %{"id" => pallet_id}, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+      do: do_unwrap(socket, pallet_id),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("remove_packs", %{"ids" => ids}, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+      do: do_remove_packs(socket, String.split(ids, ",", trim: true)),
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("toggle_group", %{"key" => key}, socket),
+    do: {:noreply, update(socket, :open_groups, &toggle(&1, key))}
 
   def handle_event("remove", %{"id" => shipper_id}, socket) do
     if LiveAuthorization.can?(socket, :dist_shipment_prepare),
@@ -68,62 +174,412 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp do_scan(socket, ""), do: {:noreply, socket}
-
-  defp do_scan(socket, code) do
+  defp do_search(socket, q) do
     scope = socket.assigns.current_scope
-    shipment = socket.assigns.shipment
+    term = String.trim(q)
 
-    case GS1Decoder.extract_sscc(code) do
-      {:ok, sscc} ->
-        case Distributor.packable_unit(scope.organization_id, shipment.id, sscc) do
-          {:ok, unit} ->
-            {:noreply,
-             socket
-             |> assign(:choice, unit)
-             |> assign(:pack_as, "as_received")
-             |> assign(:scan_error, nil)
-             |> assign(:scan_form, to_form(%{"code" => ""}, as: :scan))}
+    results =
+      if String.length(term) < 2 or match?({kind, _} when kind != :name, classify(term)) do
+        []
+      else
+        {:ok, results} =
+          Distributor.search_pack_products(
+            scope,
+            scope.organization_id,
+            socket.assigns.shipment.id,
+            term
+          )
 
-          {:error, reason} ->
-            {:noreply, assign(socket, :scan_error, error_message(reason))}
+        results
+      end
+
+    serial_hit =
+      if results == [] and String.length(term) >= 2 and match?({:name, _}, classify(term)) do
+        case Distributor.find_pack_by_serial(
+               scope,
+               scope.organization_id,
+               socket.assigns.shipment.id,
+               term
+             ) do
+          {:ok, pack} -> pack
+          _none -> nil
         end
+      end
 
-      _not_sscc ->
-        {:noreply,
-         push_navigate(socket,
-           to: ~p"/distributor/shipments/#{shipment.id}/break-bulk?#{%{code: code}}"
-         )}
+    {:noreply,
+     socket
+     |> assign(:search_form, to_form(%{"q" => q}, as: :search))
+     |> assign(:serial_hit, serial_hit)
+     |> assign(:results, results)
+     |> assign(:find_error, nil)
+     |> assign(:product, nil)
+     |> assign(:stock, [])}
+  end
+
+  defp classify(code) do
+    digits? = Regex.match?(~r/^\d+$/, code)
+
+    cond do
+      code == "" ->
+        {:name, code}
+
+      match?({:ok, _}, GS1Decoder.extract_sscc(code)) ->
+        {:ok, sscc} = GS1Decoder.extract_sscc(code)
+        {:sscc, sscc}
+
+      digits? and String.length(code) in [8, 12, 13, 14] ->
+        {:gtin, String.pad_leading(code, 14, "0")}
+
+      digits? and String.length(code) == 16 and String.starts_with?(code, "01") ->
+        {:gtin, String.slice(code, 2, 14)}
+
+      true ->
+        case GS1Decoder.parse(code) do
+          {:ok, %{gtin: gtin, serial: serial}} when is_binary(gtin) and is_binary(serial) ->
+            {:pack, code}
+
+          {:ok, %{gtin: gtin}} when is_binary(gtin) ->
+            {:gtin, gtin}
+
+          _ ->
+            {:name, code}
+        end
     end
   end
 
-  defp do_confirm(%{assigns: %{choice: nil}} = socket), do: {:noreply, socket}
+  defp do_find(socket, ""), do: {:noreply, socket}
 
-  defp do_confirm(%{assigns: %{pack_as: "break_bulk"}} = socket) do
-    {:noreply,
-     push_navigate(socket,
-       to: ~p"/distributor/shipments/#{socket.assigns.shipment.id}/break-bulk"
-     )}
+  defp do_find(socket, code) do
+    case classify(code) do
+      {:sscc, sscc} -> socket |> clear_find() |> do_add_unit(sscc)
+      {:gtin, gtin} -> find_by_gtin(socket, gtin)
+      {:pack, raw} -> add_scanned_pack(socket, raw)
+      {:name, _term} -> find_by_name(socket, code)
+    end
   end
 
-  defp do_confirm(socket) do
-    scope = socket.assigns.current_scope
-    %{shipment: shipment, choice: choice, pack_as: pack_as} = socket.assigns
+  defp clear_find(socket) do
+    socket
+    |> assign(:search_form, to_form(%{"q" => ""}, as: :search))
+    |> assign(:find_error, nil)
+    |> assign(:remove_offer, nil)
+    |> assign(:serial_hit, nil)
+  end
 
-    case Distributor.pack_unit(scope, scope.organization_id, shipment.id, choice.sscc, pack_as) do
+  defp find_by_gtin(socket, gtin) do
+    scope = socket.assigns.current_scope
+
+    case Distributor.find_pack_product_by_gtin(
+           scope,
+           scope.organization_id,
+           socket.assigns.shipment.id,
+           gtin
+         ) do
+      {:ok, product} ->
+        {:noreply,
+         socket
+         |> clear_find()
+         |> assign(:results, [product])
+         |> assign(:product, product)
+         |> load_stock()}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :find_error, error_message(reason))}
+    end
+  end
+
+  defp find_by_name(socket, term) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+
+    case Distributor.find_pack_by_serial(scope, scope.organization_id, shipment.id, term) do
+      {:ok, pack} ->
+        add_scanned_pack(socket, "01" <> pack.gtin <> "21" <> pack.serial)
+
+      {:error, :ambiguous_serial} ->
+        {:noreply,
+         assign(
+           socket,
+           :find_error,
+           "More than one product has serial #{term}. Scan the pack's barcode instead."
+         )}
+
+      {:error, _not_a_serial} ->
+        case socket.assigns.results do
+          [product] -> {:noreply, socket |> assign(:product, product) |> load_stock()}
+          _many -> do_search(socket, term)
+        end
+    end
+  end
+
+  defp add_scanned_pack(socket, raw) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+
+    case Distributor.add_scanned_pack(scope, scope.organization_id, shipment.id, raw, :latest) do
+      {:ok, %{serial: serial}} ->
+        {:noreply,
+         socket
+         |> clear_find()
+         |> load(shipment.id)
+         |> load_stock()
+         |> put_flash(:info, "Pack #{serial.serial} added to the break-bulk shipper.")}
+
+      {:error, :already_in_shipment} ->
+        {:noreply, pack_already_in(socket, raw)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :find_error, error_message(reason))}
+    end
+  end
+
+  defp unit_offer(socket, sscc) do
+    case Enum.find(socket.assigns.shipment.shippers, &(&1.name =~ sscc)) do
+      nil -> nil
+      shipper -> {:unit, shipper.id}
+    end
+  end
+
+  defp pack_already_in(socket, raw) do
+    with {:ok, %{gtin: gtin, serial: serial}} <- GS1Decoder.parse(raw),
+         {shipper, item} <- find_item(socket.assigns.shipment, gtin, serial) do
+      if shipper.kind == "new_shipper" do
+        socket
+        |> assign(:find_error, "Pack #{serial} is already in #{unit_title(shipper)}.")
+        |> assign(:remove_offer, {:pack, item.id})
+      else
+        socket
+        |> assign(
+          :find_error,
+          "Pack #{serial} is inside #{unit_title(shipper)}, which is already in this shipment."
+        )
+        |> assign(:remove_offer, nil)
+      end
+    else
+      _ -> assign(socket, :find_error, "That pack is already in this shipment.")
+    end
+  end
+
+  defp find_item(shipment, gtin, serial) do
+    Enum.find_value(shipment.shippers, fn shipper ->
+      case Enum.find(shipper.items, &(&1.gtin == gtin and &1.serial == serial)) do
+        nil -> nil
+        item -> {shipper, item}
+      end
+    end)
+  end
+
+  defp do_select_product(socket, product_id) do
+    case Enum.find(socket.assigns.results, &(to_string(&1.id) == product_id)) do
+      nil -> {:noreply, socket}
+      product -> {:noreply, socket |> assign(:product, product) |> load_stock()}
+    end
+  end
+
+  defp load_stock(%{assigns: %{product: nil}} = socket), do: assign(socket, :stock, [])
+
+  defp load_stock(socket) do
+    scope = socket.assigns.current_scope
+
+    {:ok, stock} =
+      Distributor.pack_product_stock(
+        scope,
+        scope.organization_id,
+        socket.assigns.shipment.id,
+        socket.assigns.product.id
+      )
+
+    assign(socket, :stock, stock)
+  end
+
+  defp do_add_unit(socket, sscc) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+
+    case Distributor.pack_unit(scope, scope.organization_id, shipment.id, sscc, "as_received") do
       {:ok, _shipper} ->
         {:noreply,
          socket
-         |> assign(:choice, nil)
          |> load(shipment.id)
-         |> put_flash(:info, "#{kind_label(choice.kind)} #{choice.sscc} added.")}
+         |> load_stock()
+         |> put_flash(:info, "#{sscc} added.")}
 
-      {:error, reason} ->
+      {:error, :already_in_shipment} ->
         {:noreply,
          socket
-         |> assign(:choice, nil)
-         |> assign(:scan_error, error_message(reason))
-         |> load(shipment.id)}
+         |> load_stock()
+         |> assign(
+           :find_error,
+           "#{unit_label(socket, sscc)} #{sscc} is already in this shipment."
+         )
+         |> assign(:remove_offer, unit_offer(socket, sscc))}
+
+      {:error, reason} ->
+        {:noreply, socket |> load_stock() |> assign(:find_error, error_message(reason))}
+    end
+  end
+
+  defp unit_label(socket, sscc) do
+    socket.assigns.shipment.shippers
+    |> Enum.find(&(&1.name =~ sscc))
+    |> case do
+      %{kind: "existing_pallet"} -> "Pallet"
+      %{kind: "existing_shipper"} -> "Shipper"
+      _other -> "This unit, or the pallet or shipper it belongs to,"
+    end
+  end
+
+  defp do_take_packs(socket, take) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+
+    with {count, ""} when count > 0 <- Integer.parse(Map.get(take, "count", "")),
+         {:ok, source} <- take_source(socket.assigns.stock, take),
+         {:ok, _shipper} <-
+           Distributor.add_packs(
+             scope,
+             scope.organization_id,
+             shipment.id,
+             source,
+             count,
+             :latest
+           ) do
+      {:noreply,
+       socket
+       |> load(shipment.id)
+       |> load_stock()
+       |> put_flash(
+         :info,
+         "#{count} #{if count == 1, do: "pack", else: "packs"} added to the break-bulk shipper."
+       )}
+    else
+      {:error, reason} ->
+        {:noreply, socket |> load_stock() |> put_flash(:error, error_message(reason))}
+
+      _invalid ->
+        {:noreply, put_flash(socket, :error, "Enter how many packs to take.")}
+    end
+  end
+
+  defp take_source(stock, %{"batch_id" => batch_id} = take) do
+    unit_id = Map.get(take, "unit_id", "")
+
+    case Enum.find(stock, &(to_string(&1.batch_id) == batch_id)) do
+      nil ->
+        {:error, :not_enough_packs}
+
+      batch ->
+        if unit_id == "" do
+          {:ok, %{batch_id: batch.batch_id, logistic_unit_id: nil}}
+        else
+          batch
+          |> batch_units()
+          |> Enum.find(&(to_string(&1.id) == unit_id))
+          |> case do
+            nil -> {:error, :not_enough_packs}
+            unit -> {:ok, %{batch_id: batch.batch_id, logistic_unit_id: unit.id}}
+          end
+        end
+    end
+  end
+
+  defp take_source(_stock, _take), do: {:error, :not_enough_packs}
+
+  defp batch_units(batch),
+    do:
+      Enum.flat_map(batch.pallets, & &1.shippers) ++
+        batch.shippers ++ Enum.filter(batch.pallets, &(&1.shippers == []))
+
+  defp addable?(%{status: :active, in_shipment?: false}), do: true
+  defp addable?(_unit), do: false
+
+  defp product_label(product) do
+    [product.name, product.strength]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" ")
+  end
+
+  defp toggle(set, id),
+    do: if(MapSet.member?(set, id), do: MapSet.delete(set, id), else: MapSet.put(set, id))
+
+  defp parse_target("new"), do: :new
+  defp parse_target(id), do: String.to_integer(id)
+
+  defp do_to_pallet(socket, target) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+    ids = MapSet.to_list(socket.assigns.selected)
+
+    case Distributor.move_shippers_to_pallet(
+           scope,
+           scope.organization_id,
+           shipment.id,
+           ids,
+           parse_target(target)
+         ) do
+      {:ok, pallet} ->
+        {:noreply,
+         socket
+         |> assign(:selected, MapSet.new())
+         |> load(shipment.id)
+         |> put_flash(:info, "#{plural(length(ids), "shipper")} put on #{pallet.name}.")}
+
+      {:error, reason} ->
+        {:noreply, socket |> load(shipment.id) |> put_flash(:error, error_message(reason))}
+    end
+  end
+
+  defp do_take_off(socket, shipper_id) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+
+    case Distributor.take_off_pallet(scope, scope.organization_id, shipment.id, shipper_id) do
+      {:ok, _shipper} -> {:noreply, load(socket, shipment.id)}
+      {:error, reason} -> {:noreply, put_flash(socket, :error, error_message(reason))}
+    end
+  end
+
+  defp do_move_packs(socket, target) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+    ids = MapSet.to_list(socket.assigns.selected_packs)
+
+    case Distributor.move_packs(
+           scope,
+           scope.organization_id,
+           shipment.id,
+           ids,
+           parse_target(target)
+         ) do
+      {:ok, shipper} ->
+        {:noreply,
+         socket
+         |> assign(:selected_packs, MapSet.new())
+         |> update(:open_shippers, &MapSet.put(&1, shipper.id))
+         |> load(shipment.id)
+         |> put_flash(:info, "#{plural(length(ids), "pack")} moved to #{shipper.name}.")}
+
+      {:error, reason} ->
+        {:noreply, socket |> load(shipment.id) |> put_flash(:error, error_message(reason))}
+    end
+  end
+
+  defp plural(1, word), do: "1 #{word}"
+  defp plural(n, word), do: "#{n} #{word}s"
+
+  defp do_unwrap(socket, pallet_id) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+
+    case Distributor.unwrap_shipment_pallet(scope, scope.organization_id, shipment.id, pallet_id) do
+      {:ok, _pallet} ->
+        {:noreply,
+         socket
+         |> load(shipment.id)
+         |> put_flash(:info, "Pallet unpacked. Its shippers stay in the shipment.")}
+
+      {:error, reason} ->
+        {:noreply, socket |> load(shipment.id) |> put_flash(:error, error_message(reason))}
     end
   end
 
@@ -132,8 +588,34 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
     shipment = socket.assigns.shipment
 
     case Distributor.remove_packed_unit(scope, scope.organization_id, shipment.id, shipper_id) do
-      {:ok, _} -> {:noreply, load(socket, shipment.id)}
-      {:error, reason} -> {:noreply, put_flash(socket, :error, error_message(reason))}
+      {:ok, shipper} ->
+        {:noreply,
+         socket
+         |> clear_find()
+         |> load(shipment.id)
+         |> load_stock()
+         |> put_flash(:info, "#{unit_title(shipper)} removed from the shipment.")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, error_message(reason))}
+    end
+  end
+
+  defp do_remove_packs(socket, item_ids) do
+    scope = socket.assigns.current_scope
+    shipment = socket.assigns.shipment
+
+    case Distributor.remove_packs(scope, scope.organization_id, shipment.id, item_ids) do
+      {:ok, count} ->
+        {:noreply,
+         socket
+         |> clear_find()
+         |> load(shipment.id)
+         |> load_stock()
+         |> put_flash(:info, "#{plural(count, "pack")} removed from the shipment.")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, error_message(reason))}
     end
   end
 
@@ -162,13 +644,30 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
 
     if shipment.status == "draft" and is_nil(shipment.assigned_mobile_user_id) do
       top = Enum.filter(shipment.shippers, &is_nil(&1.parent_shipper_id))
+      shipper_ids = shipment.shippers |> Enum.filter(&movable?/1) |> MapSet.new(& &1.id)
+
+      item_ids =
+        shipment.shippers
+        |> Enum.filter(&(&1.kind == "new_shipper"))
+        |> Enum.flat_map(& &1.items)
+        |> MapSet.new(& &1.id)
 
       socket
       |> assign(:shipment, shipment)
       |> assign(:page_title, "Pack #{shipment.reference}")
       |> assign(:top_units, top)
+      |> assign(:pallets, Enum.filter(shipment.shippers, &(&1.kind == "new_pallet")))
+      |> assign(:bulk_shippers, Enum.filter(shipment.shippers, &(&1.kind == "new_shipper")))
+      |> assign(:selected, MapSet.intersection(socket.assigns.selected, shipper_ids))
+      |> assign(:movable_ids, MapSet.to_list(shipper_ids))
+      |> assign(
+        :picked_units,
+        Enum.filter(shipment.shippers, &(&1.kind in ["existing_shipper", "existing_pallet"]))
+      )
+      |> assign(:loose_groups, Packing.loose_pack_sources(shipment))
+      |> assign(:selected_packs, MapSet.intersection(socket.assigns.selected_packs, item_ids))
       |> assign(:unit_count, shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum())
-      |> assign(:sscc_count, length(shipment.shippers))
+      |> assign(:sscc_count, outgoing_count(shipment))
     else
       socket
       |> assign(:shipment, shipment)
@@ -176,6 +675,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
       |> push_navigate(to: ~p"/distributor/shipments/#{shipment.id}")
     end
   end
+
+  defp movable?(%{kind: kind, parent_shipper_id: nil}),
+    do: kind in ["new_shipper", "existing_shipper"]
+
+  defp movable?(_shipper), do: false
+
+  defp outgoing_count(shipment), do: length(shipment.shippers)
 
   defp children(shipment, pallet),
     do: Enum.filter(shipment.shippers, &(&1.parent_shipper_id == pallet.id))
@@ -185,24 +691,58 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
 
   defp unit_total(_shipment, shipper), do: length(shipper.items)
 
-  defp packed_as("existing_shipper"), do: "Shipper, as received"
-  defp packed_as("existing_pallet"), do: "Pallet, as received"
-  defp packed_as("new_pallet"), do: "New pallet"
-  defp packed_as(_kind), do: "New shipper (break bulk)"
-
-  defp kind_label(:pallet), do: "Pallet"
-  defp kind_label(_kind), do: "Shipper"
-
   defp contents_line(shipper) do
-    shipper.items
-    |> Enum.map(& &1.product_name)
-    |> Enum.reject(&is_nil/1)
-    |> Enum.uniq()
-    |> case do
-      [] -> "—"
-      [one] -> one
-      many -> "Mixed · #{length(many)} products"
+    products =
+      shipper.items |> Enum.map(& &1.product_name) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    batches = shipper.items |> Enum.map(& &1.batch) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    product =
+      case products do
+        [] -> "—"
+        [one] -> one
+        many -> "#{length(many)} products"
+      end
+
+    case batches do
+      [] -> product
+      [one] -> "#{product} · #{one}"
+      many -> "#{product} · #{length(many)} batches"
     end
+  end
+
+  defp picked_summary(packs, units, groups) do
+    loose = groups |> Enum.map(&length(&1.items)) |> Enum.sum()
+
+    parts =
+      [
+        units != [] && "#{plural(length(units), "unit")} whole",
+        loose > 0 && "#{plural(loose, "loose pack")}"
+      ]
+      |> Enum.filter(& &1)
+      |> Enum.join(", ")
+
+    "#{plural(packs, "pack")}: #{parts}"
+  end
+
+  defp unit_title(%{kind: "existing_shipper", name: "Shipper from " <> sscc}),
+    do: "Shipper #{sscc}"
+
+  defp unit_title(%{kind: "existing_pallet", name: "Pallet from " <> sscc}), do: "Pallet #{sscc}"
+  defp unit_title(shipper), do: shipper.name
+
+  defp kind_note("new_shipper"), do: "New shipper of loose packs"
+  defp kind_note("new_pallet"), do: "New pallet"
+  defp kind_note(_kind), do: "As received"
+
+  defp outgoing_phrase(shipment) do
+    top = Enum.filter(shipment.shippers, &is_nil(&1.parent_shipper_id))
+    pallets = Enum.count(top, &(&1.kind in ["new_pallet", "existing_pallet"]))
+    shippers = length(top) - pallets
+
+    [pallets > 0 && plural(pallets, "pallet"), shippers > 0 && plural(shippers, "loose shipper")]
+    |> Enum.filter(& &1)
+    |> Enum.join(" and ")
   end
 
   defp problem_text(problems) when is_list(problems),
@@ -218,8 +758,23 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
   defp error_message(:duplicate_scan), do: "Some of its packs are already in this shipment."
   defp error_message(:serial_already_shipped), do: "Some of its packs are in another shipment."
   defp error_message(:pallet_has_no_shippers), do: "This pallet has no shippers to move."
+  defp error_message(:product_not_in_stock), do: "No free stock of that GTIN at this site."
+  defp error_message(:not_in_stock), do: "That pack is not in stock at this site."
+  defp error_message({:invalid_scan, _reason}), do: "That code could not be read. Scan it again."
+  defp error_message(:no_shippers), do: "Tick the shippers to put on a pallet first."
+  defp error_message(:no_packs), do: "Tick the packs to move first."
+  defp error_message(:invalid_shipper), do: "That shipper can't be moved."
+  defp error_message(:invalid_pack), do: "Only packs in break-bulk shippers can be moved."
+  defp error_message(:invalid_target), do: "That pallet or shipper is no longer in the shipment."
+
+  defp error_message(:not_enough_packs), do: "There are not that many free packs left there."
   defp error_message(:held_by_mobile), do: "A mobile user is packing this shipment."
   defp error_message({:invalid_state, _status}), do: "This shipment is no longer a draft."
+
+  defp error_message({:batch_not_accepted, batches}),
+    do:
+      "GS1 Kenya won't issue SSCC labels for batch #{Enum.join(batches, ", ")}: batch numbers can only use letters and digits. Pick another batch."
+
   defp error_message(_reason), do: "That did not work. Try again."
 
   @impl true
@@ -253,92 +808,282 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
           </:actions>
         </.td_page_header>
 
+        <nav class="td-tabs overflow-x-auto" id="pack-tabs" aria-label="Packing steps">
+          <.td_tab
+            id="pack-tab-pick"
+            label="Pick"
+            active={@tab == "pick"}
+            patch={~p"/distributor/shipments/#{@shipment.id}/pack?#{%{tab: "pick"}}"}
+          />
+          <.td_tab
+            id="pack-tab-pack"
+            label="Pack"
+            count={@unit_count}
+            active={@tab == "pack"}
+            patch={~p"/distributor/shipments/#{@shipment.id}/pack?#{%{tab: "pack"}}"}
+          />
+        </nav>
+
         <div class="td-pad td-stack">
-          <section class="td-card" id="pack-scan">
+          <section :if={@tab == "pick"} class="td-card" id="pack-add-stock">
             <.td_card_header
-              title="Scan"
-              subtitle="Scan a pallet or shipper SSCC, or a single pack to break bulk."
+              title="Add stock"
+              subtitle={"Type a product name, or scan a GTIN, pallet, shipper, pack barcode or serial. Stock is from #{@shipment.origin_company || "this site"}."}
             />
-            <div class="td-pad">
-              <.form for={@scan_form} id="pack-scan-form" phx-submit="scan" class="td-stack">
-                <.td_input
-                  field={@scan_form[:code]}
-                  id="pack-scan-code"
-                  label="SSCC or pack code"
-                  placeholder="Scan or type"
+            <div class="td-pad td-stack">
+              <.form for={@search_form} id="pack-search-form" phx-change="search" phx-submit="find">
+                <.td_search
+                  id="pack-search"
+                  class="is-wide"
+                  name={@search_form[:q].name}
+                  value={@search_form[:q].value}
+                  placeholder="Product name, GTIN, SSCC, serial or pack barcode"
+                  phx-debounce="250"
                   autocomplete="off"
                   autofocus
                 />
-                <p :if={@scan_error} id="pack-scan-error" class="td-field-error">{@scan_error}</p>
-                <div class="flex flex-wrap gap-2">
-                  <.td_button id="pack-scan-submit" type="submit" label="Look up" />
+                <div :if={@find_error} class="flex flex-wrap items-center gap-3 pt-2">
+                  <p id="pack-find-error" class="td-field-error">{@find_error}</p>
                   <.td_button
-                    id="pack-open-break-bulk"
-                    label="Break bulk"
-                    navigate={~p"/distributor/shipments/#{@shipment.id}/break-bulk"}
+                    :if={match?({:unit, _}, @remove_offer)}
+                    id="pack-remove-offered"
+                    label="Remove it from the shipment"
+                    phx-click="remove"
+                    phx-value-id={elem(@remove_offer, 1)}
+                  />
+                  <.td_button
+                    :if={match?({:pack, _}, @remove_offer)}
+                    id="pack-remove-offered"
+                    label="Remove it from the shipment"
+                    phx-click="remove_packs"
+                    phx-value-ids={elem(@remove_offer, 1)}
                   />
                 </div>
               </.form>
+
+              <%= cond do %>
+                <% @serial_hit -> %>
+                  <div class="flex flex-wrap items-center justify-between gap-3" id="pack-serial-hit">
+                    <div>
+                      <div class="font-medium">
+                        Pack <span class="font-mono">{@serial_hit.serial}</span>
+                      </div>
+                      <div class="td-note">
+                        {@serial_hit.product_name} · {@serial_hit.batch_no}{if @serial_hit.source_sscc,
+                          do: " · in shipper #{@serial_hit.source_sscc}"}
+                      </div>
+                    </div>
+                    <.td_button
+                      id="pack-add-serial"
+                      variant="primary"
+                      label="Add pack (Enter)"
+                      phx-click="find"
+                      phx-value-q={@serial_hit.serial}
+                    />
+                  </div>
+                <% @product -> %>
+                  <div class="flex items-center justify-between gap-3" id="pack-product">
+                    <div>
+                      <div class="font-medium">{product_label(@product)}</div>
+                      <div class="td-note">{@product.packs} packs free</div>
+                    </div>
+                    <.td_button id="pack-change-product" label="Change" phx-click="change_product" />
+                  </div>
+                <% @results != [] -> %>
+                  <div class="td-stack" id="pack-results">
+                    <button
+                      :for={product <- @results}
+                      type="button"
+                      id={"pack-result-#{product.id}"}
+                      class="td-option"
+                      phx-click="select_product"
+                      phx-value-id={product.id}
+                    >
+                      <span class="td-option-title">{product_label(product)}</span>
+                      <span class="td-note">
+                        {if product.brand_name, do: "#{product.brand_name} · "}{product.packs} packs free
+                      </span>
+                    </button>
+                  </div>
+                <% @find_error == nil and String.length(String.trim(@search_form[:q].value || "")) >= 2 and match?({:name, _}, classify(String.trim(@search_form[:q].value))) -> %>
+                  <p class="td-note" id="pack-no-results">No free stock matches that name.</p>
+                <% true -> %>
+              <% end %>
+            </div>
+
+            <div :if={@product} class="overflow-x-auto" id="pack-stock">
+              <table class="td-rows is-tight">
+                <thead>
+                  <tr>
+                    <th>Stock</th>
+                    <th class="td-num">Packs</th>
+                    <th class="text-right">Add whole</th>
+                    <th class="text-right">Break bulk</th>
+                  </tr>
+                </thead>
+                <%= for batch <- @stock do %>
+                  <tbody id={"pack-batch-#{batch.batch_id}"}>
+                    <tr class="bg-td-wash">
+                      <td colspan="4">
+                        <span class="font-medium">Batch {batch.batch_no}</span>
+                        <span class="td-note">
+                          · exp {batch.expiry_date || "—"} · {batch.packs} packs free
+                        </span>
+                        <span :if={batch.in_shipment > 0} class="td-note">
+                          · {batch.in_shipment} already in this shipment
+                        </span>
+                        <span
+                          :if={not batch.sscc_ok?}
+                          class="block td-field-error"
+                          id={"pack-batch-blocked-#{batch.batch_id}"}
+                        >
+                          Can't ship: GS1 Kenya only issues SSCC labels for batch numbers made of letters and digits.
+                        </span>
+                      </td>
+                    </tr>
+                    <%= for pallet <- batch.pallets do %>
+                      <.stock_row
+                        unit={pallet}
+                        batch={batch}
+                        label="Pallet"
+                        detail={"#{length(pallet.shippers)} shippers"}
+                        take?={pallet.shippers == []}
+                      />
+                      <.stock_row
+                        :for={shipper <- pallet.shippers}
+                        unit={shipper}
+                        batch={batch}
+                        label="↳ Shipper"
+                        indent
+                        take?
+                        whole?={not pallet.in_shipment?}
+                      />
+                    <% end %>
+                    <.stock_row
+                      :for={shipper <- batch.shippers}
+                      unit={shipper}
+                      batch={batch}
+                      label="Shipper"
+                      take?
+                    />
+                    <tr :if={batch.loose > 0} id={"pack-loose-#{batch.batch_id}"}>
+                      <td>Loose packs</td>
+                      <td class="td-num">{batch.loose}</td>
+                      <td></td>
+                      <td class="text-right">
+                        <.take_form :if={batch.sscc_ok?} batch={batch} unit_id="" max={batch.loose} />
+                      </td>
+                    </tr>
+                  </tbody>
+                <% end %>
+                <tbody :if={@stock == []}>
+                  <tr>
+                    <td colspan="4" class="td-note">No free stock left for this product.</td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </section>
 
-          <section class="td-card" id="pack-contents">
+          <section
+            :if={@tab == "pick" and @top_units != []}
+            class="td-card"
+            id="pack-picked"
+          >
             <.td_card_header
-              title="In this shipment"
-              subtitle={"#{@unit_count} packs · #{@sscc_count} new SSCCs on approval"}
-            />
+              title="Picked"
+              subtitle={picked_summary(@unit_count, @picked_units, @loose_groups)}
+            >
+              <:actions>
+                <.td_button
+                  id="pack-go-pack"
+                  variant="primary"
+                  label="Arrange packing →"
+                  patch={~p"/distributor/shipments/#{@shipment.id}/pack?#{%{tab: "pack"}}"}
+                />
+              </:actions>
+            </.td_card_header>
             <div class="overflow-x-auto">
-              <table class="td-rows is-tight" id="pack-units">
+              <table class="td-rows is-tight" id="pack-picked-units">
                 <thead>
                   <tr>
-                    <th>Packed as</th>
-                    <th>Contents</th>
+                    <th>Picked</th>
+                    <th>Product · batch</th>
                     <th class="td-num">Packs</th>
-                    <th>SSCC</th>
                     <th></th>
                   </tr>
                 </thead>
                 <tbody>
-                  <tr :if={@top_units == []}>
-                    <td colspan="5" class="td-note">Nothing packed yet. Scan a unit above.</td>
+                  <tr :for={unit <- @picked_units} id={"picked-unit-#{unit.id}"}>
+                    <td>
+                      <span class="font-medium">{unit_title(unit)}</span>
+                      <span class="block td-note text-td-12">Whole, as received</span>
+                    </td>
+                    <td class="max-w-[28rem] truncate" title={contents_line(unit)}>
+                      {contents_line(unit)}
+                    </td>
+                    <td class="td-num">{length(unit.items)}</td>
+                    <td class="text-right">
+                      <.td_button
+                        id={"remove-packed-unit-#{unit.id}"}
+                        label="Remove"
+                        phx-click="remove"
+                        phx-value-id={unit.id}
+                      />
+                    </td>
                   </tr>
-                  <%= for unit <- @top_units do %>
-                    <tr id={"packed-unit-#{unit.id}"}>
-                      <td>{packed_as(unit.kind)}</td>
+                  <%= for group <- @loose_groups do %>
+                    <tr id={"picked-group-#{group.key}"}>
                       <td>
-                        {if unit.kind == "new_pallet",
-                          do: "#{length(children(@shipment, unit))} shippers",
-                          else: unit.name}
-                        <span :if={unit.kind != "new_pallet"} class="td-note">
-                          · {contents_line(unit)}
+                        <span class="font-medium">Loose packs</span>
+                        <span class="block td-note text-td-12">
+                          {if group.source_sscc,
+                            do: "From shipper #{group.source_sscc}",
+                            else: "Not in a received unit"}
                         </span>
                       </td>
-                      <td class="td-num">{unit_total(@shipment, unit)}</td>
-                      <td class="td-note">Issued on approval</td>
+                      <td class="max-w-[28rem] truncate" title={group.product_name}>
+                        {group.product_name} · {group.batch}
+                      </td>
+                      <td class="td-num">
+                        <button
+                          type="button"
+                          id={"toggle-group-#{group.key}"}
+                          class="inline-flex items-center gap-1 underline decoration-dotted underline-offset-4"
+                          aria-expanded={to_string(MapSet.member?(@open_groups, group.key))}
+                          title="Show serials"
+                          phx-click="toggle_group"
+                          phx-value-key={group.key}
+                        >
+                          {length(group.items)}
+                          <.td_icon name={
+                            if MapSet.member?(@open_groups, group.key),
+                              do: "caret-up",
+                              else: "caret-down"
+                          } />
+                        </button>
+                      </td>
                       <td class="text-right">
                         <.td_button
-                          id={"remove-packed-unit-#{unit.id}"}
+                          id={"remove-group-#{group.key}"}
                           label="Remove"
-                          phx-click="remove"
-                          phx-value-id={unit.id}
+                          phx-click="remove_packs"
+                          phx-value-ids={Enum.map_join(group.items, ",", & &1.id)}
                         />
                       </td>
                     </tr>
                     <tr
-                      :for={child <- children(@shipment, unit)}
-                      :if={unit.kind == "new_pallet"}
-                      id={"packed-unit-#{child.id}"}
+                      :for={item <- group.items}
+                      :if={MapSet.member?(@open_groups, group.key)}
+                      id={"picked-item-#{item.id}"}
                     >
-                      <td class="pl-8">↳ {packed_as(child.kind)}</td>
-                      <td>{child.name} <span class="td-note">· {contents_line(child)}</span></td>
-                      <td class="td-num">{length(child.items)}</td>
-                      <td class="td-note">Issued on approval</td>
+                      <td colspan="3" class="pl-8 font-mono text-td-12">{item.serial}</td>
                       <td class="text-right">
                         <.td_button
-                          id={"remove-packed-unit-#{child.id}"}
+                          id={"remove-item-#{item.id}"}
                           label="Remove"
-                          phx-click="remove"
-                          phx-value-id={child.id}
+                          phx-click="remove_packs"
+                          phx-value-ids={item.id}
                         />
                       </td>
                     </tr>
@@ -347,64 +1092,314 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
               </table>
             </div>
           </section>
+
+          <section :if={@tab == "pack"} class="td-card" id="pack-contents">
+            <.td_card_header
+              title="How it travels"
+              subtitle={"#{plural(@unit_count, "pack")} leave as #{outgoing_phrase(@shipment)}. Each gets a new SSCC label on approval."}
+            />
+
+            <div :if={@top_units == []} class="td-pad td-note" id="pack-empty">
+              Nothing picked yet. Add stock on the Pick tab.
+            </div>
+
+            <p
+              :if={
+                @top_units != [] and MapSet.size(@selected) == 0 and MapSet.size(@selected_packs) == 0
+              }
+              class="td-pad td-note border-b border-td-hairline"
+              id="pack-hint"
+            >
+              Shippers travel as they are. Tick loose shippers to put them on a pallet, or open a
+              loose-pack shipper's count to move its packs.
+            </p>
+
+            <div
+              :if={MapSet.size(@selected) > 0}
+              class="flex flex-row flex-wrap items-center justify-start gap-2 px-4 py-3 border-b border-td-hairline"
+              id="pack-pallet-bar"
+            >
+              <span class="td-note">Put {plural(MapSet.size(@selected), "shipper")} on</span>
+              <.td_button
+                :for={pallet <- @pallets}
+                id={"pack-to-pallet-#{pallet.id}"}
+                label={pallet.name}
+                phx-click="to_pallet"
+                phx-value-target={pallet.id}
+              />
+              <.td_button
+                id="pack-to-new-pallet"
+                variant="primary"
+                label="New pallet"
+                phx-click="to_pallet"
+                phx-value-target="new"
+              />
+            </div>
+
+            <div
+              :if={MapSet.size(@selected_packs) > 0}
+              class="flex flex-row flex-wrap items-center justify-start gap-2 px-4 py-3 border-b border-td-hairline"
+              id="pack-move-bar"
+            >
+              <span class="td-note">Move {plural(MapSet.size(@selected_packs), "pack")} to</span>
+              <.td_button
+                :for={shipper <- @bulk_shippers}
+                id={"pack-move-to-#{shipper.id}"}
+                label={shipper.name}
+                phx-click="move_packs"
+                phx-value-target={shipper.id}
+              />
+              <.td_button
+                id="pack-move-to-new"
+                variant="primary"
+                label="New shipper"
+                phx-click="move_packs"
+                phx-value-target="new"
+              />
+            </div>
+
+            <div :if={@top_units != []} class="overflow-x-auto">
+              <table class="td-rows is-tight" id="pack-units">
+                <thead>
+                  <tr>
+                    <th class="w-8">
+                      <label
+                        :if={@movable_ids != []}
+                        class="td-check"
+                        for="pack-select-all"
+                      >
+                        <input
+                          type="checkbox"
+                          id="pack-select-all"
+                          aria-label="Select all loose shippers"
+                          title="Select all loose shippers"
+                          checked={Enum.all?(@movable_ids, &MapSet.member?(@selected, &1))}
+                          phx-click="select_all_shippers"
+                        />
+                      </label>
+                    </th>
+                    <th>Unit</th>
+                    <th>Product · batch</th>
+                    <th class="td-num">Packs</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <%= for unit <- @top_units do %>
+                  <tbody id={"packed-group-#{unit.id}"}>
+                    <%= if unit.kind == "new_pallet" do %>
+                      <tr id={"packed-unit-#{unit.id}"} class="bg-td-wash">
+                        <td></td>
+                        <td>
+                          <span class="font-medium">{unit.name}</span>
+                          <span class="block td-note text-td-12">New pallet</span>
+                        </td>
+                        <td class="td-note">
+                          {plural(length(children(@shipment, unit)), "shipper")}
+                        </td>
+                        <td class="td-num">{unit_total(@shipment, unit)}</td>
+                        <td class="text-right whitespace-nowrap">
+                          <.td_button
+                            id={"unwrap-pallet-#{unit.id}"}
+                            label="Unpack"
+                            tip="Take every shipper off; they stay in the shipment"
+                            phx-click="unwrap"
+                            phx-value-id={unit.id}
+                          />
+                        </td>
+                      </tr>
+                      <.shipper_rows
+                        :for={child <- children(@shipment, unit)}
+                        shipper={child}
+                        on_pallet
+                        selected={@selected}
+                        selected_packs={@selected_packs}
+                        open={MapSet.member?(@open_shippers, child.id)}
+                      />
+                    <% else %>
+                      <.shipper_rows
+                        shipper={unit}
+                        selected={@selected}
+                        selected_packs={@selected_packs}
+                        open={MapSet.member?(@open_shippers, unit.id)}
+                      />
+                    <% end %>
+                  </tbody>
+                <% end %>
+              </table>
+            </div>
+          </section>
         </div>
       </div>
-
-      <.td_modal
-        :if={@choice}
-        id="pack-choice-modal"
-        show
-        title={"How should this #{String.downcase(kind_label(@choice.kind))} ship?"}
-        subtitle={"#{@choice.sscc} · #{@choice.units} packs#{if @choice.kind == :pallet, do: " · #{@choice.shippers} shippers"}"}
-        on_cancel={JS.push("close_choice")}
-      >
-        <:body>
-          <div class="td-stack" id="pack-choice-options">
-            <.td_option_card
-              id="pack-as-received"
-              title="Ship as received"
-              body="Same contents, new SSCC and label. The original SSCC is retired."
-              selected={@pack_as == "as_received"}
-              phx-click="pick"
-              phx-value-pack_as="as_received"
-            />
-            <.td_option_card
-              id="pack-new-pallet"
-              title="Put on a new pallet"
-              body={
-                if @choice.kind == :pallet,
-                  do: "Its shippers move onto this shipment's new pallet. Each gets a new SSCC.",
-                  else: "Goes onto this shipment's new pallet with other shippers."
-              }
-              selected={@pack_as == "new_pallet"}
-              phx-click="pick"
-              phx-value-pack_as="new_pallet"
-            />
-            <.td_option_card
-              id="pack-break-bulk"
-              title="Break bulk"
-              body="Open it and scan single packs into a new shipper."
-              selected={@pack_as == "break_bulk"}
-              phx-click="pick"
-              phx-value-pack_as="break_bulk"
-            />
-            <div class="td-ban is-info">
-              <.td_icon name="info" />
-              <span>Every option uses new SSCCs from your GS1 Kenya balance on approval.</span>
-            </div>
-          </div>
-        </:body>
-        <:footer>
-          <.td_button label="Cancel" phx-click="close_choice" />
-          <.td_button
-            id="confirm-pack-choice"
-            variant="primary"
-            label={if @pack_as == "break_bulk", do: "Open break bulk", else: "Add to shipment"}
-            phx-click="confirm_choice"
-          />
-        </:footer>
-      </.td_modal>
     </Layouts.distributor_shell>
+    """
+  end
+
+  attr :shipper, :map, required: true
+  attr :on_pallet, :boolean, default: false
+  attr :selected, :any, required: true
+  attr :selected_packs, :any, required: true
+  attr :open, :boolean, default: false
+
+  defp shipper_rows(assigns) do
+    ~H"""
+    <tr id={"packed-unit-#{@shipper.id}"}>
+      <td>
+        <label
+          :if={movable?(@shipper)}
+          class="td-check"
+          for={"pack-select-#{@shipper.id}"}
+        >
+          <input
+            type="checkbox"
+            id={"pack-select-#{@shipper.id}"}
+            aria-label={"Select #{@shipper.name}"}
+            checked={MapSet.member?(@selected, @shipper.id)}
+            phx-click="toggle_select"
+            phx-value-id={@shipper.id}
+          />
+        </label>
+      </td>
+      <td class={[@on_pallet && "pl-8"]}>
+        <span :if={@on_pallet} class="td-note">↳</span>
+        <span class="font-medium">{unit_title(@shipper)}</span>
+        <span class={["block td-note text-td-12", @on_pallet && "pl-4"]}>
+          {kind_note(@shipper.kind)}
+        </span>
+      </td>
+      <td class="max-w-[28rem] truncate" title={contents_line(@shipper)}>
+        {contents_line(@shipper)}
+      </td>
+      <td class="td-num">
+        <button
+          :if={@shipper.kind == "new_shipper"}
+          type="button"
+          id={"toggle-packs-#{@shipper.id}"}
+          class="inline-flex items-center gap-1 underline decoration-dotted underline-offset-4"
+          aria-expanded={to_string(@open)}
+          title={if @open, do: "Hide packs", else: "Show packs"}
+          phx-click="toggle_open"
+          phx-value-id={@shipper.id}
+        >
+          {length(@shipper.items)} <.td_icon name={if @open, do: "caret-up", else: "caret-down"} />
+        </button>
+        <span :if={@shipper.kind != "new_shipper"}>{length(@shipper.items)}</span>
+      </td>
+      <td class="text-right whitespace-nowrap">
+        <.td_button
+          :if={@on_pallet}
+          id={"take-off-#{@shipper.id}"}
+          label="Take off pallet"
+          phx-click="take_off"
+          phx-value-id={@shipper.id}
+        />
+      </td>
+    </tr>
+    <tr :if={@open and @shipper.kind == "new_shipper"} id={"packed-items-all-#{@shipper.id}"}>
+      <td></td>
+      <td colspan="4" class={[@on_pallet && "pl-12", !@on_pallet && "pl-8"]}>
+        <label class="td-check" for={"pack-items-all-#{@shipper.id}"}>
+          <input
+            type="checkbox"
+            id={"pack-items-all-#{@shipper.id}"}
+            checked={
+              @shipper.items != [] and
+                Enum.all?(@shipper.items, &MapSet.member?(@selected_packs, &1.id))
+            }
+            phx-click="select_all_packs"
+            phx-value-id={@shipper.id}
+          />
+          <span class="td-note">Select all {length(@shipper.items)} packs</span>
+        </label>
+      </td>
+    </tr>
+    <tr
+      :for={item <- @shipper.items}
+      :if={@open and @shipper.kind == "new_shipper"}
+      id={"packed-item-#{item.id}"}
+    >
+      <td></td>
+      <td colspan="4" class={[@on_pallet && "pl-12", !@on_pallet && "pl-8"]}>
+        <label class="td-check" for={"pack-item-#{item.id}"}>
+          <input
+            type="checkbox"
+            id={"pack-item-#{item.id}"}
+            checked={MapSet.member?(@selected_packs, item.id)}
+            phx-click="toggle_pack"
+            phx-value-id={item.id}
+          />
+          <span>
+            <span class="font-mono text-td-12">{item.serial}</span>
+            <span class="td-note">· {item.product_name} · {item.batch}</span>
+          </span>
+        </label>
+      </td>
+    </tr>
+    """
+  end
+
+  attr :unit, :map, required: true
+  attr :batch, :map, required: true
+  attr :label, :string, required: true
+  attr :detail, :string, default: nil
+  attr :indent, :boolean, default: false
+  attr :take?, :boolean, default: false
+  attr :whole?, :boolean, default: true
+
+  defp stock_row(assigns) do
+    ~H"""
+    <tr id={"pack-unit-#{@batch.batch_id}-#{@unit.id}"}>
+      <td class={[@indent && "pl-8"]}>
+        {@label} <span class="font-mono text-td-12">{@unit.sscc}</span>
+        <span :if={@detail} class="td-note">· {@detail}</span>
+        <.td_badge :if={@unit.status == :disaggregated} tone="info" label="Opened" />
+        <.td_badge :if={@unit.in_shipment?} tone="success" label="In shipment" />
+      </td>
+      <td class="td-num">{@unit.packs}</td>
+      <td class="text-right">
+        <.td_button
+          :if={@whole? and @batch.sscc_ok? and addable?(@unit)}
+          id={"pack-add-#{@batch.batch_id}-#{@unit.id}"}
+          label={"Add #{if @unit[:shippers], do: "pallet", else: "shipper"}"}
+          phx-click="add_unit"
+          phx-value-sscc={@unit.sscc}
+        />
+      </td>
+      <td class="text-right">
+        <.take_form
+          :if={@take? and @batch.sscc_ok? and not @unit.in_shipment?}
+          batch={@batch}
+          unit_id={@unit.id}
+          max={@unit.packs}
+        />
+      </td>
+    </tr>
+    """
+  end
+
+  attr :batch, :map, required: true
+  attr :unit_id, :any, required: true
+  attr :max, :integer, required: true
+
+  defp take_form(assigns) do
+    ~H"""
+    <form
+      id={"pack-take-#{@batch.batch_id}-#{@unit_id}"}
+      phx-submit="take_packs"
+      class="inline-flex items-center justify-end gap-2"
+    >
+      <input type="hidden" name="take[batch_id]" value={@batch.batch_id} />
+      <input type="hidden" name="take[unit_id]" value={@unit_id} />
+      <input
+        type="number"
+        name="take[count]"
+        min="1"
+        max={@max}
+        placeholder="Qty"
+        aria-label="Packs to add"
+        class="td-field-control w-20 text-right"
+      />
+      <.td_button type="submit" label="Add packs" />
+    </form>
     """
   end
 end

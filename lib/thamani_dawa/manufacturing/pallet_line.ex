@@ -9,7 +9,7 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
   alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.Repo
 
-  @open_stages ~w(scanning awaiting_sscc awaiting_label_verification)
+  @open_stages ~w(scanning awaiting_sscc awaiting_label_verification needs_attention)
 
   def current(organization_id) do
     case find_open(organization_id) do

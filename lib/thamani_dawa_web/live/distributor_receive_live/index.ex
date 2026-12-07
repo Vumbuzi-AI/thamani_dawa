@@ -4,7 +4,6 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
   alias ThamaniDawa.GoodsReceipts
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawaWeb.DistributorReceiveLive.ReceivingSite
-  alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.TimeFormat
 
   @tabs ~w(all incoming review)
@@ -31,7 +30,12 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
   end
 
   def handle_params(params, _url, socket) do
-    tab = if params["tab"] in @tabs, do: params["tab"], else: "all"
+    tab =
+      cond do
+        params["tab"] in @tabs -> params["tab"]
+        socket.assigns.incoming != [] -> "incoming"
+        true -> "all"
+      end
 
     page =
       case Integer.parse(params["page"] || "1") do
@@ -51,29 +55,6 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
      |> assign(:page, page)
      |> assign(:new_receipt_id, new_id)
      |> load_tab()}
-  end
-
-  def handle_event("receive_consignment", %{"id" => id}, socket) do
-    scope = socket.assigns.current_scope
-
-    with %{} = site <- socket.assigns.site,
-         {shipment_id, ""} <- Integer.parse(id),
-         {:ok, receipt} <- GoodsReceipts.receive_consignment(scope, site, shipment_id) do
-      {:noreply,
-       socket
-       |> put_flash(:info, "Consignment received into stock on #{receipt.number}.")
-       |> push_navigate(to: ~p"/distributor/receiving/#{receipt.id}")}
-    else
-      {:error, :forbidden} ->
-        LiveAuthorization.deny(socket)
-
-      {:error, reason} ->
-        {:noreply,
-         socket |> put_flash(:error, consignment_error(reason)) |> load_counts() |> load_tab()}
-
-      _other ->
-        {:noreply, put_flash(socket, :error, "This consignment can't be received here.")}
-    end
   end
 
   def handle_info({:manufacturer_incoming_shipment, _event, _id}, socket) do
@@ -117,20 +98,6 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
     |> assign(:page_info, Map.delete(result, :entries))
     |> stream(:receipts, result.entries, reset: true)
   end
-
-  defp consignment_error(:already_received),
-    do: "This consignment, or part of it, has already been received."
-
-  defp consignment_error(:expired_stock),
-    do: "This consignment has expired stock, so nothing was received."
-
-  defp consignment_error(:lot_conflict),
-    do: "A lot in stock has different details from this consignment, so nothing was received."
-
-  defp consignment_error({:epcis, _reason}),
-    do: "The receiving event couldn't be created, so nothing was received."
-
-  defp consignment_error(_reason), do: "The consignment couldn't be received."
 
   defp units(receipt), do: receipt.items |> Enum.map(& &1.quantity) |> Enum.sum()
 
@@ -219,17 +186,25 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
               </thead>
               <tbody>
                 <tr :for={shipment <- @incoming} id={"incoming-#{shipment.id}"}>
-                  <td><span class="td-mono">{shipment.reference}</span></td>
-                  <td>{shipment.organization && shipment.organization.name}</td>
+                  <td>
+                    <.link
+                      navigate={~p"/distributor/receiving/incoming/#{shipment.id}"}
+                      class="td-mono"
+                    >
+                      {shipment.reference}
+                    </.link>
+                  </td>
+                  <td>
+                    {shipment.origin_company ||
+                      (shipment.organization && shipment.organization.name)}
+                  </td>
                   <td class="is-num">{length(shipment.items)}</td>
                   <td>{TimeFormat.datetime(shipment.shipped_at)}</td>
                   <td class="td-row-actions">
                     <.td_button
-                      id={"receive-consignment-#{shipment.id}"}
-                      label="Receive"
-                      phx-click="receive_consignment"
-                      phx-value-id={shipment.id}
-                      phx-disable-with="Receiving…"
+                      id={"view-incoming-#{shipment.id}"}
+                      label="View"
+                      navigate={~p"/distributor/receiving/incoming/#{shipment.id}"}
                     />
                   </td>
                 </tr>

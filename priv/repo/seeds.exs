@@ -366,7 +366,7 @@ warehouse_site =
     %{organization_id: organization_id, name: "Demo Care Central Warehouse"},
     %{
       activities: [:distribution],
-      gln: gln.("616000100003"),
+      gln: "6164005056876",
       address: "Mombasa Road Logistics Park, Nairobi",
       lat: -1.3197,
       long: 36.8276,
@@ -379,7 +379,7 @@ warehouse_site =
 {:ok, warehouse_site} =
   Sites.update_site(warehouse_site, %{
     activities: [:distribution],
-    gln: gln.("616000100003"),
+    gln: "6164005056876",
     address: "Mombasa Road Logistics Park, Nairobi",
     lat: -1.3197,
     long: 36.8276,
@@ -450,7 +450,7 @@ manufacturing_distribution_site =
     %{organization_id: organization_id, name: "Demo Care Manufacturing & Distribution Hub"},
     %{
       activities: [:manufacturing, :distribution],
-      gln: gln.("616000100006"),
+      gln: gln.("616400505675"),
       address: "Nakuru Industrial Park",
       lat: -0.2827,
       long: 36.0667,
@@ -463,7 +463,7 @@ manufacturing_distribution_site =
 {:ok, manufacturing_distribution_site} =
   Sites.update_site(manufacturing_distribution_site, %{
     activities: [:manufacturing, :distribution],
-    gln: gln.("616000100006"),
+    gln: gln.("616400505675"),
     address: "Nakuru Industrial Park",
     lat: -0.2827,
     long: 36.0667,

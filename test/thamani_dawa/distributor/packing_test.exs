@@ -42,7 +42,7 @@ defmodule ThamaniDawa.Distributor.PackingTest do
     %{
       gtin: ctx.product.gtin,
       product_name: "Amoxil",
-      batch_no: "LOT-P",
+      batch_no: "LOTP",
       production_date: ~D[2026-01-01],
       expiry_date: Date.add(Date.utc_today(), 400),
       serials: serials
@@ -166,7 +166,7 @@ defmodule ThamaniDawa.Distributor.PackingTest do
     batch = Repo.preload(batch, :batch).batch
 
     raw =
-      "01#{ctx.product.gtin}17#{Calendar.strftime(batch.expiry_date, "%y%m%d")}10LOT-P" <>
+      "01#{ctx.product.gtin}17#{Calendar.strftime(batch.expiry_date, "%y%m%d")}10LOTP" <>
         <<29>> <> "21B1"
 
     assert {:ok, item} =

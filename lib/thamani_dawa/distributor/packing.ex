@@ -18,7 +18,9 @@ defmodule ThamaniDawa.Distributor.Packing do
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Batches.StockSerial
+  alias ThamaniDawa.Distributor.SerialReservation
   alias ThamaniDawa.Distributor.Shipment
+  alias ThamaniDawa.Distributor.ShipmentItem
   alias ThamaniDawa.Distributor.Shipper
   alias ThamaniDawa.Repo
 
@@ -112,6 +114,263 @@ defmodule ThamaniDawa.Distributor.Packing do
       )
 
     if pack, do: {:ok, pack}, else: {:error, :not_in_stock}
+  end
+
+  @doc """
+  Products with free stock at `site_id` whose generic or brand name matches
+  `term`, most stock first: `[%{id, name, brand_name, strength, packs}]`.
+  Packs already in `shipment` or held by another shipment are not counted.
+  """
+  def search_products(%Shipment{} = shipment, term, limit \\ 8) do
+    pattern = "%" <> escape_like(String.trim(term)) <> "%"
+
+    shipment
+    |> products_query()
+    |> where([product: p], ilike(p.generic_name, ^pattern) or ilike(p.brand_name, ^pattern))
+    |> limit(^limit)
+    |> Repo.all()
+  end
+
+  @doc "The product with `gtin` if it has free stock at the shipment's origin site, else nil."
+  def product_by_gtin(%Shipment{} = shipment, gtin) do
+    shipment
+    |> products_query()
+    |> where([product: p], p.gtin == ^gtin)
+    |> limit(1)
+    |> Repo.one()
+  end
+
+  defp products_query(shipment) do
+    shipment
+    |> free_serials_query()
+    |> join(:inner, [batch: b], p in assoc(b, :product), as: :product)
+    |> group_by([product: p], p.id)
+    |> order_by([s], desc: count(s.id))
+    |> select([s, product: p], %{
+      id: p.id,
+      name: p.generic_name,
+      brand_name: p.brand_name,
+      strength: p.strength,
+      packs: count(s.id)
+    })
+  end
+
+  defp escape_like(term), do: String.replace(term, ~r/[\\%_]/, "\\\\\\0")
+
+  @doc """
+  Free stock of one product at the shipment's origin site, soonest expiry
+  first, laid out the way it sits in the warehouse:
+  `[%{batch_id, batch_no, expiry_date, packs, pallets, shippers, loose}]`.
+  A pallet is `%{id, sscc, status, packs, in_shipment?, shippers}`, a shipper
+  `%{id, sscc, status, packs, in_shipment?}`, and `loose` counts packs
+  that sit in no unit.
+  """
+  def product_stock(%Shipment{} = shipment, product_id) do
+    rows =
+      shipment
+      |> free_serials_query()
+      |> where([batch: b], b.product_id == ^product_id)
+      |> join(:left, [s], u in LogisticUnit, on: u.id == s.logistic_unit_id, as: :unit)
+      |> group_by([s, batch: b, unit: u], [b.id, u.id])
+      |> select([s, batch: b, unit: u], %{
+        batch_id: b.id,
+        batch_no: b.batch_no,
+        expiry_date: b.expiry_date,
+        unit_id: u.id,
+        packs: count(s.id)
+      })
+      |> Repo.all()
+
+    units = rows |> Enum.map(& &1.unit_id) |> Enum.reject(&is_nil/1) |> load_with_parents()
+    taken = taken_unit_ids(shipment)
+    packed = packed_by_batch(shipment, product_id)
+
+    rows
+    |> Enum.group_by(&{&1.batch_id, &1.batch_no, &1.expiry_date})
+    |> Enum.map(fn {{batch_id, batch_no, expiry}, batch_rows} ->
+      batch_id
+      |> layout_batch(batch_no, expiry, batch_rows, units, taken)
+      |> Map.put(:in_shipment, Map.get(packed, batch_id, 0))
+    end)
+    |> Enum.sort_by(&{&1.expiry_date || ~D[9999-12-31], &1.batch_no})
+  end
+
+  defp packed_by_batch(%Shipment{id: shipment_id}, product_id) do
+    from(i in ShipmentItem,
+      where: i.shipment_id == ^shipment_id and i.product_id == ^product_id,
+      where: not is_nil(i.batch_id),
+      group_by: i.batch_id,
+      select: {i.batch_id, count(i.id)}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp layout_batch(batch_id, batch_no, expiry, rows, units, taken) do
+    {loose_rows, unit_rows} = Enum.split_with(rows, &is_nil(&1.unit_id))
+
+    shippers =
+      Enum.map(unit_rows, fn row ->
+        unit = Map.fetch!(units, row.unit_id)
+
+        %{
+          id: unit.id,
+          sscc: unit.sscc,
+          kind: unit.kind,
+          status: unit.status,
+          parent_id: unit.parent_logistic_unit_id,
+          packs: row.packs,
+          in_shipment?: MapSet.member?(taken, unit.id)
+        }
+      end)
+
+    {on_pallets, alone} =
+      Enum.split_with(shippers, &(&1.kind == :case and not is_nil(&1.parent_id)))
+
+    pallets =
+      on_pallets
+      |> Enum.group_by(& &1.parent_id)
+      |> Enum.map(fn {pallet_id, children} ->
+        pallet = Map.fetch!(units, pallet_id)
+
+        %{
+          id: pallet.id,
+          sscc: pallet.sscc,
+          status: pallet.status,
+          packs: Enum.sum_by(children, & &1.packs),
+          in_shipment?: MapSet.member?(taken, pallet.id),
+          shippers: Enum.sort_by(children, & &1.sscc)
+        }
+      end)
+
+    {own_pallets, loose_shippers} = Enum.split_with(alone, &(&1.kind == :pallet))
+
+    pallets =
+      pallets ++
+        Enum.map(own_pallets, &Map.merge(&1, %{shippers: []}))
+
+    %{
+      batch_id: batch_id,
+      batch_no: batch_no,
+      sscc_ok?: ThamaniDawa.GS1.BatchNumber.valid?(batch_no),
+      expiry_date: expiry,
+      packs: Enum.sum_by(rows, & &1.packs),
+      pallets: Enum.sort_by(pallets, & &1.sscc),
+      shippers: Enum.sort_by(loose_shippers, & &1.sscc),
+      loose: Enum.sum_by(loose_rows, & &1.packs)
+    }
+  end
+
+  defp load_with_parents([]), do: %{}
+
+  defp load_with_parents(ids) do
+    units = Repo.all(from u in LogisticUnit, where: u.id in ^Enum.uniq(ids))
+
+    parent_ids =
+      units
+      |> Enum.map(& &1.parent_logistic_unit_id)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    parents = Repo.all(from u in LogisticUnit, where: u.id in ^parent_ids)
+    Map.new(units ++ parents, &{&1.id, &1})
+  end
+
+  defp taken_unit_ids(%Shipment{id: shipment_id}) do
+    from(sh in Shipper,
+      where: sh.shipment_id == ^shipment_id and not is_nil(sh.source_logistic_unit_id),
+      select: sh.source_logistic_unit_id
+    )
+    |> Repo.all()
+    |> MapSet.new()
+  end
+
+  @doc """
+  Up to `count` free packs of `batch_id` at the shipment's origin site that
+  sit in `logistic_unit_id` (nil for packs in no unit), in serial order.
+  """
+  def free_packs(%Shipment{} = shipment, batch_id, logistic_unit_id, count) do
+    shipment
+    |> free_serials_query()
+    |> where([batch: b], b.id == ^batch_id)
+    |> in_unit(logistic_unit_id)
+    |> join(:left, [batch: b], p in assoc(b, :product), as: :product)
+    |> order_by([s], asc: s.gtin, asc: s.serial)
+    |> limit(^count)
+    |> select([s, batch: b, product: p], %{
+      gtin: s.gtin,
+      serial: s.serial,
+      batch_id: b.id,
+      batch_no: b.batch_no,
+      production_date: b.manufacture_date,
+      expiry_date: b.expiry_date,
+      product_id: b.product_id,
+      product_name: p.generic_name,
+      logistic_unit_id: s.logistic_unit_id
+    })
+    |> Repo.all()
+  end
+
+  defp in_unit(query, nil), do: where(query, [s], is_nil(s.logistic_unit_id))
+  defp in_unit(query, unit_id), do: where(query, [s], s.logistic_unit_id == ^unit_id)
+
+  defp free_serials_query(%Shipment{} = shipment) do
+    from s in StockSerial,
+      as: :serial,
+      join: b in Batch,
+      as: :batch,
+      on: b.id == s.batch_id,
+      where: s.organization_id == ^shipment.organization_id,
+      where: s.site_id == ^shipment.origin_site_id and s.status == :in_stock,
+      where:
+        not exists(
+          from i in ShipmentItem,
+            where: i.shipment_id == ^shipment.id,
+            where: i.gtin == parent_as(:serial).gtin and i.serial == parent_as(:serial).serial
+        ),
+      where:
+        not exists(
+          from r in SerialReservation,
+            where: r.shipment_id != ^shipment.id,
+            where: r.barcode == parent_as(:serial).gtin and r.serial == parent_as(:serial).serial
+        )
+  end
+
+  @doc """
+  The loose packs in a shipment's break-bulk shippers, grouped by where they
+  were picked from: `[%{key, product_name, batch, source_sscc, items}]`,
+  each item `%{id, serial}`. `source_sscc` is nil for packs that were in no
+  received unit.
+  """
+  def loose_pack_sources(%Shipment{id: shipment_id, organization_id: organization_id}) do
+    from(i in ShipmentItem,
+      join: sh in Shipper,
+      on: sh.id == i.shipper_id,
+      left_join: s in StockSerial,
+      on: s.organization_id == ^organization_id and s.gtin == i.gtin and s.serial == i.serial,
+      left_join: u in LogisticUnit,
+      on: u.id == s.logistic_unit_id,
+      where: i.shipment_id == ^shipment_id and sh.kind == "new_shipper",
+      order_by: [asc: i.product_name, asc: i.batch, asc: u.sscc, asc: i.serial],
+      select: %{
+        id: i.id,
+        serial: i.serial,
+        product_name: i.product_name,
+        batch: i.batch,
+        source_sscc: u.sscc
+      }
+    )
+    |> Repo.all()
+    |> Enum.chunk_by(&{&1.product_name, &1.batch, &1.source_sscc})
+    |> Enum.map(fn [first | _] = items ->
+      %{
+        key: Enum.join([first.batch, first.source_sscc || "loose", first.id], "-"),
+        product_name: first.product_name,
+        batch: first.batch,
+        source_sscc: first.source_sscc,
+        items: Enum.map(items, &Map.take(&1, [:id, :serial]))
+      }
+    end)
   end
 
   @doc "How many packs are still in stock in a received unit."

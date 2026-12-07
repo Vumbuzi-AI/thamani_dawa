@@ -6,7 +6,9 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
 
   alias ThamaniDawa.GS1.MemberApiStub
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Serial
   alias ThamaniDawa.Manufacturing.ShipperSscc
+  alias ThamaniDawa.Manufacturing.SsccBatch
   alias ThamaniDawa.Repo
 
   setup %{conn: conn} do
@@ -231,5 +233,100 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
 
     refute has_element?(lv, "#shipper-label-modal")
     assert has_element?(lv, "#sscc-serials-back")
+  end
+
+  describe "a generated shipper awaiting packing" do
+    setup %{conn: conn, organization: organization} do
+      site = manufacturing_site_fixture(organization.id)
+
+      admin =
+        ThamaniDawa.AccountsFixtures.staff_fixture(%{
+          organization_id: organization.id,
+          role: :admin,
+          site_id: site.id
+        })
+
+      product = manufacturer_product_fixture(organization.id)
+      batch = manufacturer_batch_fixture(organization.id, product.id, %{from_gln: site.gln})
+
+      number = rem(System.unique_integer([:positive]), 1_000_000_000)
+      body = "06160000" <> String.pad_leading(Integer.to_string(number), 9, "0")
+      code = body <> Integer.to_string(ThamaniDawa.GS1.Sscc.mod10_check_digit(body))
+      values = ["AP#{batch.id}1", "AP#{batch.id}2"]
+
+      shipper =
+        Repo.insert!(%ShipperSscc{
+          organization_id: organization.id,
+          code: code,
+          gtin: product.gtin,
+          batch: batch.batch_no,
+          manufacturer_batch_id: batch.id,
+          status: "awaiting_packing",
+          count_of_trade_items: 2,
+          packed_serials: values
+        })
+
+      Repo.insert!(%SsccBatch{
+        manufacturer_shipper_sscc_id: shipper.id,
+        manufacturer_batch_id: batch.id
+      })
+
+      for value <- values do
+        %Serial{
+          organization_id: organization.id,
+          manufacturer_product_id: product.id,
+          manufacturer_batch_id: batch.id,
+          manufacturer_shipper_sscc_id: shipper.id
+        }
+        |> Serial.changeset(%{serial: value})
+        |> Repo.insert!()
+      end
+
+      %{conn: log_in_user(conn, admin), shipper: shipper, values: values}
+    end
+
+    test "shows it as awaiting packing with planned serials", %{conn: conn, shipper: shipper} do
+      {:ok, lv, _html} = live(conn, ~p"/manufacturer/sscc/#{shipper.id}/serials")
+      render_async(lv)
+
+      assert has_element?(lv, "#sscc-packed-at", "Not yet")
+      assert has_element?(lv, "#sscc-next-packing")
+      refute has_element?(lv, "#ship-sscc")
+      assert has_element?(lv, "#sscc-export")
+    end
+
+    test "declares a selected serial damaged and removes it", %{
+      conn: conn,
+      shipper: shipper,
+      values: [first, second]
+    } do
+      {:ok, lv, _html} = live(conn, ~p"/manufacturer/sscc/#{shipper.id}/serials")
+      render_async(lv)
+
+      lv |> element("input[phx-value-serial='#{first}']") |> render_click()
+      assert has_element?(lv, "#sscc-selection-bar")
+
+      lv |> element("#sscc-mark-damaged") |> render_click()
+      assert has_element?(lv, "#sscc-declare-modal")
+
+      lv |> form("#sscc-declare-form", declaration: %{note: "crushed"}) |> render_submit()
+      render_async(lv)
+
+      refute has_element?(lv, "input[phx-value-serial='#{first}']")
+      assert has_element?(lv, "input[phx-value-serial='#{second}']")
+      assert has_element?(lv, "#sscc-label-stale")
+
+      assert Repo.get_by!(Serial, serial: first).status == "damaged"
+      assert Repo.reload!(shipper).count_of_trade_items == 1
+    end
+
+    test "hides declaring once the shipper is packed", %{conn: conn, shipper: shipper} do
+      shipper |> Ecto.Changeset.change(status: "completed") |> Repo.update!()
+
+      {:ok, lv, _html} = live(conn, ~p"/manufacturer/sscc/#{shipper.id}/serials")
+      render_async(lv)
+
+      refute has_element?(lv, "input[phx-click='toggle_serial']")
+    end
   end
 end

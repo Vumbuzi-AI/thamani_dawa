@@ -45,6 +45,7 @@ defmodule ThamaniDawa.Distributor do
 
   import Ecto.Query, warn: false
 
+  alias ThamaniDawa.Batches.StockSerial
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Accounts.UserNotifier
   alias ThamaniDawa.Authorization
@@ -64,8 +65,10 @@ defmodule ThamaniDawa.Distributor do
     Shipper
   }
 
+  alias ThamaniDawa.GS1.BatchNumber
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.GS1Decoder
+  alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Repo
@@ -329,7 +332,14 @@ defmodule ThamaniDawa.Distributor do
           order_by: [desc: s.updated_at, desc: s.id],
           limit: ^page_size,
           offset: ^((page_number - 1) * page_size),
-          preload: [:assigned_to, :submitted_by, :approved_by, :created_by, shippers: :items]
+          preload: [
+            :assigned_to,
+            :submitted_by,
+            :approved_by,
+            :created_by,
+            shippers: :items,
+            events: :user
+          ]
       )
 
     %{
@@ -1098,6 +1108,7 @@ defmodule ThamaniDawa.Distributor do
 
   defp add_whole_unit!(scanner_id, shipment, unit, serials, parent_id \\ nil) do
     if Packing.unit_in_shipment?(shipment, unit), do: Repo.rollback(:already_in_shipment)
+    serials |> Enum.map(& &1.batch_no) |> Enum.uniq() |> Enum.each(&ensure_batch_number!/1)
 
     Enum.each(serials, fn serial ->
       parsed = %{gtin: serial.gtin, serial: serial.serial}
@@ -1176,6 +1187,56 @@ defmodule ThamaniDawa.Distributor do
 
   def pack_unit(_organization_id, _shipment_id, _sscc, _pack_as), do: {:error, :invalid_pack_as}
 
+  @doc false
+  def pack_unit_on_pallet(%Scope{} = scope, organization_id, shipment_id, sscc, target)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      pack_unit_on_pallet(organization_id, shipment_id, sscc, target)
+    end
+  end
+
+  @doc """
+  Adds a received pallet or shipper onto one of the draft's new pallets:
+  `target` is a new pallet's shipper id, or `:new` to start one. A received
+  pallet goes on as its shippers. Returns `{:ok, pallet}`.
+  """
+  def pack_unit_on_pallet(organization_id, shipment_id, sscc, target) when is_binary(sscc) do
+    sscc = sscc |> String.trim() |> strip_sscc_ai()
+
+    result =
+      edit_portal_draft(organization_id, shipment_id, fn shipment ->
+        case Packing.whole_unit(organization_id, shipment.origin_site_id, sscc) do
+          {:ok, unit, serials} ->
+            if Packing.unit_in_shipment?(shipment, unit), do: Repo.rollback(:already_in_shipment)
+            pallet = target_pallet!(shipment, target)
+            place_on_pallet!(nil, shipment, unit, serials, pallet)
+            pallet
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+        end
+      end)
+
+    tap_broadcast(result, "updated")
+  end
+
+  defp target_pallet!(shipment, :new) do
+    Repo.audited_insert!(%Shipper{
+      organization_id: shipment.organization_id,
+      shipment_id: shipment.id,
+      sequence: next_shipper_sequence(shipment),
+      kind: "new_pallet",
+      name: "Pallet #{next_shipper_sequence(shipment)}"
+    })
+  end
+
+  defp target_pallet!(shipment, pallet_id) do
+    case Repo.get_by(Shipper, id: to_id(pallet_id), shipment_id: shipment.id, kind: "new_pallet") do
+      nil -> Repo.rollback(:invalid_target)
+      pallet -> pallet
+    end
+  end
+
   @doc """
   What a received SSCC at the draft's origin site would bring in, for the
   packing choice: `{:ok, %{sscc, kind, units, shippers}}` or the errors of
@@ -1206,8 +1267,10 @@ defmodule ThamaniDawa.Distributor do
 
   defp pack_whole_unit!(scanner_id, shipment, unit, serials, "new_pallet") do
     if Packing.unit_in_shipment?(shipment, unit), do: Repo.rollback(:already_in_shipment)
-    pallet = open_new_pallet!(shipment)
+    place_on_pallet!(scanner_id, shipment, unit, serials, open_new_pallet!(shipment))
+  end
 
+  defp place_on_pallet!(scanner_id, shipment, unit, serials, pallet) do
     case Packing.whole_kind(unit) do
       "existing_shipper" ->
         add_whole_unit!(scanner_id, shipment, unit, serials, pallet.id)
@@ -1352,6 +1415,8 @@ defmodule ThamaniDawa.Distributor do
   end
 
   defp insert_stock_item!(scanner_id, shipment, shipper, serial, scanned_at) do
+    ensure_batch_number!(serial.batch_no)
+
     Repo.audited_insert!(%ShipmentItem{
       organization_id: shipment.organization_id,
       shipment_id: shipment.id,
@@ -1373,6 +1438,205 @@ defmodule ThamaniDawa.Distributor do
   end
 
   @doc false
+  def search_pack_products(%Scope{} = scope, organization_id, shipment_id, term)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
+      {:ok, Packing.search_products(shipment, term)}
+    end
+  end
+
+  @doc false
+  def pack_product_stock(%Scope{} = scope, organization_id, shipment_id, product_id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
+      {:ok, Packing.product_stock(shipment, product_id)}
+    end
+  end
+
+  @doc false
+  def find_pack_product_by_gtin(%Scope{} = scope, organization_id, shipment_id, gtin)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
+
+      case Packing.product_by_gtin(shipment, gtin) do
+        nil -> {:error, :product_not_in_stock}
+        product -> {:ok, product}
+      end
+    end
+  end
+
+  @doc false
+  def find_pack_by_serial(%Scope{} = scope, organization_id, shipment_id, serial)
+      when scope.organization_id == organization_id and is_binary(serial) do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
+
+      from(s in StockSerial,
+        join: b in assoc(s, :batch),
+        left_join: p in assoc(b, :product),
+        left_join: u in assoc(s, :logistic_unit),
+        where: s.organization_id == ^organization_id and s.site_id == ^shipment.origin_site_id,
+        where: s.serial == ^String.trim(serial) and s.status == :in_stock,
+        select: %{
+          gtin: s.gtin,
+          serial: s.serial,
+          product_name: p.generic_name,
+          batch_no: b.batch_no,
+          source_sscc: u.sscc
+        },
+        limit: 2
+      )
+      |> Repo.all()
+      |> case do
+        [pack] -> {:ok, pack}
+        [] -> {:error, :not_found}
+        _many -> {:error, :ambiguous_serial}
+      end
+    end
+  end
+
+  @doc false
+  def add_scanned_pack(%Scope{} = scope, organization_id, shipment_id, code, target)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      add_scanned_pack(organization_id, shipment_id, code, target)
+    end
+  end
+
+  @doc """
+  Puts one scanned pack (a GS1 DataMatrix with GTIN and serial) into the
+  draft's break-bulk shipper `target` (see `add_packs/5`). Returns
+  `{:ok, %{serial, shipper}}`. Errors: those of `break_bulk_lookup/3`.
+  """
+  def add_scanned_pack(organization_id, shipment_id, code, target \\ :latest)
+      when is_binary(code) do
+    with {:ok, pack} <- break_bulk_lookup(organization_id, shipment_id, code) do
+      result =
+        edit_portal_draft(organization_id, shipment_id, fn shipment ->
+          serial =
+            case Packing.stock_pack(organization_id, shipment.origin_site_id, pack) do
+              {:ok, serial} -> serial
+              {:error, reason} -> Repo.rollback(reason)
+            end
+
+          parsed = %{gtin: serial.gtin, serial: serial.serial}
+          ensure_not_scanned!(shipment, parsed)
+          ensure_not_committed!(shipment, parsed)
+          shipper = break_bulk_target!(shipment, target)
+          insert_stock_item!(nil, shipment, shipper, serial, now())
+          %{serial: serial, shipper: shipper}
+        end)
+
+      tap_broadcast(result, "updated")
+    end
+  end
+
+  @doc false
+  def add_packs(%Scope{} = scope, organization_id, shipment_id, source, count, target)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      add_packs(organization_id, shipment_id, source, count, target)
+    end
+  end
+
+  @doc """
+  Break bulk by selection: takes `count` free packs of a batch out of one
+  received unit (`logistic_unit_id`, nil for packs in no unit) into the
+  draft's break-bulk shipper `target`: a new shipper's id, `:latest` (the
+  newest, started if there is none) or `{:new, pallet_id | nil}` to start
+  one, optionally on a new pallet. Returns `{:ok, shipper}`. Errors:
+  `:not_enough_packs`, `:invalid_target` and the draft errors.
+  """
+  def add_packs(organization_id, shipment_id, source, count, target \\ :latest)
+
+  def add_packs(organization_id, shipment_id, %{batch_id: batch_id} = source, count, target)
+      when is_integer(count) and count > 0 do
+    result =
+      edit_portal_draft(organization_id, shipment_id, fn shipment ->
+        serials =
+          Packing.free_packs(shipment, batch_id, Map.get(source, :logistic_unit_id), count)
+
+        if length(serials) < count, do: Repo.rollback(:not_enough_packs)
+
+        shipper = break_bulk_target!(shipment, target)
+        scanned_at = now()
+
+        Enum.each(serials, fn serial ->
+          parsed = %{gtin: serial.gtin, serial: serial.serial}
+          ensure_not_scanned!(shipment, parsed)
+          ensure_not_committed!(shipment, parsed)
+          insert_stock_item!(nil, shipment, shipper, serial, scanned_at)
+        end)
+
+        Repo.preload(shipper, :items, force: true)
+      end)
+
+    tap_broadcast(result, "updated")
+  end
+
+  def add_packs(_organization_id, _shipment_id, _source, _count, _target),
+    do: {:error, :invalid_count}
+
+  defp break_bulk_target!(shipment, :latest), do: open_break_bulk_shipper!(shipment)
+
+  defp break_bulk_target!(shipment, {:new, pallet_id}) do
+    parent_id =
+      case pallet_id do
+        nil -> nil
+        id -> target_pallet!(shipment, id).id
+      end
+
+    sequence = next_shipper_sequence(shipment)
+
+    Repo.audited_insert!(%Shipper{
+      organization_id: shipment.organization_id,
+      shipment_id: shipment.id,
+      sequence: sequence,
+      kind: "new_shipper",
+      name: "Shipper #{sequence}",
+      parent_shipper_id: parent_id
+    })
+  end
+
+  defp break_bulk_target!(shipment, shipper_id) do
+    case Repo.get_by(Shipper,
+           id: to_id(shipper_id),
+           shipment_id: shipment.id,
+           kind: "new_shipper"
+         ) do
+      nil -> Repo.rollback(:invalid_target)
+      shipper -> shipper
+    end
+  end
+
+  defp open_break_bulk_shipper!(shipment) do
+    case Repo.one(
+           from sh in Shipper,
+             where: sh.shipment_id == ^shipment.id and sh.kind == "new_shipper",
+             where: is_nil(sh.parent_shipper_id),
+             order_by: [desc: sh.sequence],
+             limit: 1
+         ) do
+      %Shipper{} = shipper ->
+        shipper
+
+      nil ->
+        sequence = next_shipper_sequence(shipment)
+
+        Repo.audited_insert!(%Shipper{
+          organization_id: shipment.organization_id,
+          shipment_id: shipment.id,
+          sequence: sequence,
+          kind: "new_shipper",
+          name: "Shipper #{sequence}"
+        })
+    end
+  end
+
+  @doc false
   def remove_packed_unit(%Scope{} = scope, organization_id, shipment_id, shipper_id)
       when scope.organization_id == organization_id do
     with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
@@ -1389,9 +1653,162 @@ defmodule ThamaniDawa.Distributor do
 
         Repo.delete_all(from sh in Shipper, where: sh.parent_shipper_id == ^shipper.id)
         Repo.delete!(shipper)
+        prune_empty!(shipment)
+        shipper
       end)
 
     tap_broadcast(result, "updated")
+  end
+
+  @doc false
+  def remove_packs(%Scope{} = scope, organization_id, shipment_id, item_ids)
+      when scope.organization_id == organization_id and is_list(item_ids) do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      result =
+        edit_portal_draft(organization_id, shipment_id, fn shipment ->
+          ids = item_ids |> Enum.map(&to_id/1) |> Enum.uniq()
+          if ids == [] or Enum.any?(ids, &is_nil/1), do: Repo.rollback(:no_packs)
+
+          {count, _} =
+            Repo.delete_all(
+              from i in ShipmentItem,
+                where: i.shipment_id == ^shipment.id and i.id in ^ids,
+                where:
+                  i.shipper_id in subquery(
+                    from sh in Shipper,
+                      where: sh.shipment_id == ^shipment.id and sh.kind == "new_shipper",
+                      select: sh.id
+                  )
+            )
+
+          if count != length(ids), do: Repo.rollback(:invalid_pack)
+          prune_empty!(shipment)
+          count
+        end)
+
+      tap_broadcast(result, "updated")
+    end
+  end
+
+  @doc false
+  def move_shippers_to_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_ids, target)
+      when scope.organization_id == organization_id and is_list(shipper_ids) do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      result =
+        edit_portal_draft(organization_id, shipment_id, fn shipment ->
+          ids = shipper_ids |> Enum.map(&to_id/1) |> Enum.uniq()
+          if ids == [] or Enum.any?(ids, &is_nil/1), do: Repo.rollback(:no_shippers)
+
+          count =
+            Repo.aggregate(
+              from(sh in Shipper,
+                where: sh.shipment_id == ^shipment.id and sh.id in ^ids,
+                where: sh.kind in ["new_shipper", "existing_shipper"],
+                where: is_nil(sh.parent_shipper_id)
+              ),
+              :count
+            )
+
+          if count != length(ids), do: Repo.rollback(:invalid_shipper)
+          pallet = target_pallet!(shipment, target)
+
+          Repo.update_all(from(sh in Shipper, where: sh.id in ^ids),
+            set: [parent_shipper_id: pallet.id, updated_at: now()]
+          )
+
+          prune_empty!(shipment)
+          pallet
+        end)
+
+      tap_broadcast(result, "updated")
+    end
+  end
+
+  @doc false
+  def take_off_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      result =
+        edit_portal_draft(organization_id, shipment_id, fn shipment ->
+          shipper = Repo.get_by(Shipper, id: to_id(shipper_id), shipment_id: shipment.id)
+
+          if is_nil(shipper) or is_nil(shipper.parent_shipper_id),
+            do: Repo.rollback(:invalid_shipper)
+
+          shipper =
+            shipper
+            |> Ecto.Changeset.change(parent_shipper_id: nil)
+            |> Repo.audited_update!()
+
+          prune_empty!(shipment)
+          shipper
+        end)
+
+      tap_broadcast(result, "updated")
+    end
+  end
+
+  @doc false
+  def move_packs(%Scope{} = scope, organization_id, shipment_id, item_ids, target)
+      when scope.organization_id == organization_id and is_list(item_ids) do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      move_packs(organization_id, shipment_id, item_ids, target)
+    end
+  end
+
+  @doc """
+  Moves loose packs between the draft's break-bulk shippers. `target` is a
+  break-bulk shipper's id or `:new` to start one. Shippers left empty are
+  removed. Returns `{:ok, shipper}`. Errors: `:no_packs`, `:invalid_pack`
+  and `:invalid_target`.
+  """
+  def move_packs(organization_id, shipment_id, item_ids, target) do
+    result =
+      edit_portal_draft(organization_id, shipment_id, fn shipment ->
+        ids = item_ids |> Enum.map(&to_id/1) |> Enum.uniq()
+        if ids == [] or Enum.any?(ids, &is_nil/1), do: Repo.rollback(:no_packs)
+
+        count =
+          Repo.aggregate(
+            from(i in ShipmentItem,
+              join: sh in Shipper,
+              on: sh.id == i.shipper_id,
+              where: i.shipment_id == ^shipment.id and i.id in ^ids,
+              where: sh.kind == "new_shipper"
+            ),
+            :count
+          )
+
+        if count != length(ids), do: Repo.rollback(:invalid_pack)
+        shipper = break_bulk_target!(shipment, if(target == :new, do: {:new, nil}, else: target))
+
+        Repo.update_all(from(i in ShipmentItem, where: i.id in ^ids),
+          set: [shipper_id: shipper.id, updated_at: now()]
+        )
+
+        prune_empty!(shipment)
+        shipper
+      end)
+
+    tap_broadcast(result, "updated")
+  end
+
+  defp prune_empty!(shipment) do
+    Repo.delete_all(
+      from sh in Shipper,
+        as: :shipper,
+        where: sh.shipment_id == ^shipment.id and sh.kind == "new_shipper",
+        where: not exists(from i in ShipmentItem, where: i.shipper_id == parent_as(:shipper).id)
+    )
+
+    Repo.delete_all(
+      from sh in Shipper,
+        as: :pallet,
+        where: sh.shipment_id == ^shipment.id and sh.kind == "new_pallet",
+        where: not exists(from c in Shipper, where: c.parent_shipper_id == parent_as(:pallet).id)
+    )
+
+    :ok
   end
 
   @doc false
@@ -1412,6 +1829,8 @@ defmodule ThamaniDawa.Distributor do
           [] -> :ok
           problems -> Repo.rollback({:invalid, problems})
         end
+
+        with {:error, reason} <- check_batch_numbers(shipment), do: Repo.rollback(reason)
 
         reserve_serials!(shipment)
 
@@ -1460,38 +1879,78 @@ defmodule ThamaniDawa.Distributor do
   """
   def wrap_in_pallet(%MobileUser{} = mobile_user, shipment_id, shipper_ids, attrs \\ %{})
       when is_list(shipper_ids) do
-    edit_draft(mobile_user, shipment_id, fn shipment ->
-      ids = shipper_ids |> Enum.map(&to_id/1) |> Enum.uniq()
-      if ids == [] or Enum.any?(ids, &is_nil/1), do: Repo.rollback(:no_shippers)
+    edit_draft(mobile_user, shipment_id, &wrap_shippers!(&1, shipper_ids, attrs))
+  end
 
-      shippers =
-        Repo.all(
-          from sh in Shipper,
-            where: sh.shipment_id == ^shipment.id and sh.id in ^ids,
-            where: sh.kind in ["new_shipper", "existing_shipper"],
-            where: is_nil(sh.parent_shipper_id)
-        )
+  @doc false
+  def wrap_shippers_on_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_ids)
+      when scope.organization_id == organization_id and is_list(shipper_ids) do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      result =
+        edit_portal_draft(organization_id, shipment_id, &wrap_shippers!(&1, shipper_ids, %{}))
 
-      if length(shippers) != length(ids), do: Repo.rollback(:invalid_shipper)
+      tap_broadcast(result, "updated")
+    end
+  end
 
-      sequence = next_shipper_sequence(shipment)
+  @doc false
+  def unwrap_shipment_pallet(%Scope{} = scope, organization_id, shipment_id, pallet_id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      result =
+        edit_portal_draft(organization_id, shipment_id, fn shipment ->
+          case Repo.get_by(Shipper,
+                 id: to_id(pallet_id),
+                 shipment_id: shipment.id,
+                 kind: "new_pallet"
+               ) do
+            nil ->
+              Repo.rollback(:invalid_shipper)
 
-      pallet =
-        Repo.audited_insert!(%Shipper{
-          organization_id: shipment.organization_id,
-          shipment_id: shipment.id,
-          sequence: sequence,
-          kind: "new_pallet",
-          name: shipper_name(attrs, sequence, "Pallet"),
-          material_description: shipper_material_description(attrs)
-        })
+            pallet ->
+              Repo.update_all(from(sh in Shipper, where: sh.parent_shipper_id == ^pallet.id),
+                set: [parent_shipper_id: nil, updated_at: now()]
+              )
 
-      Repo.update_all(from(sh in Shipper, where: sh.id in ^ids),
-        set: [parent_shipper_id: pallet.id, updated_at: now()]
+              Repo.delete!(pallet)
+          end
+        end)
+
+      tap_broadcast(result, "updated")
+    end
+  end
+
+  defp wrap_shippers!(shipment, shipper_ids, attrs) do
+    ids = shipper_ids |> Enum.map(&to_id/1) |> Enum.uniq()
+    if ids == [] or Enum.any?(ids, &is_nil/1), do: Repo.rollback(:no_shippers)
+
+    shippers =
+      Repo.all(
+        from sh in Shipper,
+          where: sh.shipment_id == ^shipment.id and sh.id in ^ids,
+          where: sh.kind in ["new_shipper", "existing_shipper"],
+          where: is_nil(sh.parent_shipper_id)
       )
 
-      Repo.preload(pallet, :children)
-    end)
+    if length(shippers) != length(ids), do: Repo.rollback(:invalid_shipper)
+
+    sequence = next_shipper_sequence(shipment)
+
+    pallet =
+      Repo.audited_insert!(%Shipper{
+        organization_id: shipment.organization_id,
+        shipment_id: shipment.id,
+        sequence: sequence,
+        kind: "new_pallet",
+        name: shipper_name(attrs, sequence, "Pallet"),
+        material_description: shipper_material_description(attrs)
+      })
+
+    Repo.update_all(from(sh in Shipper, where: sh.id in ^ids),
+      set: [parent_shipper_id: pallet.id, updated_at: now()]
+    )
+
+    Repo.preload(pallet, :children)
   end
 
   @doc "Takes a new pallet apart again; its shippers stay in the shipment."
@@ -1985,6 +2444,7 @@ defmodule ThamaniDawa.Distributor do
   """
   def approve_shipment(organization_id, user, id) do
     with {:ok, shipment} <- claim_approval(organization_id, id),
+         :ok <- release_on_error(check_batch_numbers(shipment), shipment),
          :ok <- release_on_error(mint_ssccs(shipment), shipment),
          {:ok, shipment} <-
            release_on_error(finish_approval(organization_id, user, id), shipment) do
@@ -2046,6 +2506,21 @@ defmodule ThamaniDawa.Distributor do
     error
   end
 
+  defp check_batch_numbers(shipment) do
+    shipment.shippers
+    |> Enum.flat_map(& &1.items)
+    |> Enum.map(& &1.batch)
+    |> BatchNumber.rejected()
+    |> case do
+      [] -> :ok
+      batches -> {:error, {:batch_not_accepted, batches}}
+    end
+  end
+
+  defp ensure_batch_number!(batch_no) do
+    unless BatchNumber.valid?(batch_no), do: Repo.rollback({:batch_not_accepted, [batch_no]})
+  end
+
   defp mint_ssccs(shipment) do
     api_token = Organizations.gs1_api_key(shipment.organization_id)
     shippers = Enum.reject(shipment.shippers, &(&1.kind == "new_pallet"))
@@ -2075,21 +2550,218 @@ defmodule ThamaniDawa.Distributor do
   end
 
   defp mint_sscc(shipment, %Shipper{kind: "new_pallet"} = pallet, api_token) do
-    children = Enum.filter(shipment.shippers, &(&1.parent_shipper_id == pallet.id))
-
-    MemberApi.create_pallet_sscc(%{"ssccs" => Enum.map(children, & &1.sscc)},
-      api_token: api_token
-    )
+    issue_pallet(shipment, pallet, api_token, _replace_foreign? = true)
   end
 
-  defp mint_sscc(shipment, shipper, api_token),
-    do: MemberApi.create_sscc(sscc_request(shipment, shipper), api_token: api_token)
+  # A pallet can only be built from shipper SSCCs GS1 has registered with
+  # create_shipper_sscc. create_sscc allocates a label code GS1 will not
+  # aggregate, which is what "aren't on your account" means.
+  defp mint_sscc(shipment, shipper, api_token) do
+    if pallet_child?(shipment, shipper) do
+      mint_registered_shipper(shipment, shipper, api_token)
+    else
+      MemberApi.create_sscc(sscc_request(shipment, shipper), api_token: api_token)
+    end
+  end
 
-  defp save_sscc!(shipper, sscc) do
-    Repo.update_all(
-      from(sh in Shipper, where: sh.id == ^shipper.id and is_nil(sh.sscc)),
-      set: [sscc: sscc, sscc_assigned_at: now(), updated_at: now()]
-    )
+  defp issue_pallet(shipment, pallet, api_token, replace_foreign?) do
+    children = pallet_children(shipment, pallet)
+
+    case MemberApi.create_pallet_sscc(%{"ssccs" => Enum.map(children, & &1.sscc)},
+           api_token: api_token
+         ) do
+      {:error, {:invalid, message}} when replace_foreign? ->
+        case replace_unregistered(shipment, children, message, api_token) do
+          {:ok, shipment} -> issue_pallet(shipment, pallet, api_token, false)
+          :unchanged -> {:error, {:invalid, message}}
+          {:error, reason} -> {:error, reason}
+        end
+
+      result ->
+        result
+    end
+  end
+
+  defp replace_unregistered(shipment, children, message, api_token) do
+    targets =
+      children
+      |> Enum.filter(&(&1.sscc in foreign_ssccs(message)))
+
+    if targets == [] do
+      :unchanged
+    else
+      remint_registered(shipment, targets, api_token)
+    end
+  end
+
+  defp remint_registered(shipment, shippers, api_token) do
+    result =
+      Enum.reduce_while(shippers, :ok, fn shipper, :ok ->
+        case mint_registered_shipper(shipment, shipper, api_token) do
+          {:ok, sscc} ->
+            Organizations.invalidate_serialisation_balance(shipment.organization_id)
+            replace_sscc!(shipper, sscc)
+            {:cont, :ok}
+
+          {:error, reason} ->
+            {:halt, {:error, reason}}
+        end
+      end)
+
+    case result do
+      :ok -> {:ok, preload_shipment(shipment)}
+      error -> error
+    end
+  end
+
+  defp mint_registered_shipper(shipment, shipper, api_token) do
+    params = shipper_sscc_request(shipment, shipper)
+
+    if params["serials"] in [nil, []] do
+      {:error, {:invalid, "This shipper has no units, so it cannot be registered for a pallet."}}
+    else
+      case MemberApi.create_shipper_sscc(params, api_token: api_token) do
+        {:error, {:invalid, message}} = error ->
+          if unknown_destination_gln?(message),
+            do: register_by_address(shipment, params, api_token, error),
+            else: error
+
+        result ->
+          result
+      end
+    end
+  end
+
+  # create_shipper_sscc looks the destination GLN up at GS1. A GLN this
+  # platform resolved locally can still be unknown there. The same call
+  # accepts a postal address instead, and the rejection happens before GS1
+  # charges a serial or unpacks the units, so the retry is safe.
+  defp unknown_destination_gln?(message) when is_binary(message) do
+    String.contains?(String.downcase(message), "to.gln not found")
+  end
+
+  defp unknown_destination_gln?(_message), do: false
+
+  defp register_by_address(shipment, params, api_token, error) do
+    case address_destination(shipment) do
+      nil ->
+        error
+
+      to ->
+        MemberApi.create_shipper_sscc(Map.put(params, "to", to), api_token: api_token)
+    end
+  end
+
+  defp pallet_child?(shipment, %Shipper{parent_shipper_id: parent_id})
+       when is_integer(parent_id) do
+    Enum.any?(shipment.shippers, &(&1.id == parent_id and &1.kind == "new_pallet"))
+  end
+
+  defp pallet_child?(_shipment, _shipper), do: false
+
+  defp pallet_children(shipment, pallet) do
+    Enum.filter(shipment.shippers, &(&1.parent_shipper_id == pallet.id))
+  end
+
+  defp foreign_ssccs(message) do
+    if String.contains?(String.downcase(message), "aren't on your account") do
+      case String.split(message, ":", parts: 2) do
+        [_, codes] ->
+          codes |> String.split(",") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))
+
+        _ ->
+          []
+      end
+    else
+      []
+    end
+  end
+
+  defp shipper_sscc_request(shipment, shipper) do
+    %{
+      "serials" => shipper.items |> Enum.map(& &1.serial) |> Enum.reject(&(&1 in [nil, ""])),
+      "from" => %{"gln" => shipment.origin_gln},
+      "to" => Destination.gs1_to(Destination.from_shipment(shipment)),
+      "order_number" => shipment.order_number || shipment.reference,
+      "material_description" =>
+        shipper.material_description || Enum.find_value(shipper.items, & &1.product_name)
+    }
+    |> Enum.reject(fn {_key, value} -> value in [nil, "", []] end)
+    |> Map.new()
+  end
+
+  # GS1's address form needs a company, a street and a city. Shipments store
+  # the town in the address line ("Kimathi Street, Nairobi CBD") when the
+  # destination was picked by GLN, so the last comma-separated part is the city.
+  defp address_destination(shipment) do
+    company = present_text(shipment.destination_company)
+    {street, city} = street_and_city(shipment)
+
+    if company && street && city do
+      %{
+        "company_name" => company,
+        "address" => street,
+        "city" => city,
+        "country" => destination_country(shipment.destination_country)
+      }
+    end
+  end
+
+  defp street_and_city(shipment) do
+    street = present_text(shipment.destination_address)
+    city = present_text(shipment.destination_city)
+
+    cond do
+      street && city && String.length(street) <= 120 && String.length(city) <= 60 ->
+        {street, city}
+
+      street && is_nil(city) ->
+        split_locality(street)
+
+      true ->
+        {nil, nil}
+    end
+  end
+
+  defp split_locality(address) do
+    case address |> String.reverse() |> String.split(",", parts: 2) do
+      [city, street] ->
+        street = street |> String.reverse() |> String.trim()
+        city = city |> String.reverse() |> String.trim()
+
+        if street != "" and city != "" and String.length(street) <= 120 and
+             String.length(city) <= 60,
+           do: {street, city},
+           else: {nil, nil}
+
+      _ ->
+        {nil, nil}
+    end
+  end
+
+  defp destination_country(country) do
+    code = country |> to_string() |> String.trim() |> String.upcase()
+    if String.match?(code, ~r/\A[A-Z]{2}\z/), do: code, else: "KE"
+  end
+
+  defp present_text(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      text -> text
+    end
+  end
+
+  defp present_text(_value), do: nil
+
+  defp save_sscc!(shipper, sscc), do: write_sscc!(shipper, sscc, _only_blank? = true)
+
+  defp replace_sscc!(shipper, sscc), do: write_sscc!(shipper, sscc, _only_blank? = false)
+
+  defp write_sscc!(shipper, sscc, only_blank?) do
+    query = from(sh in Shipper, where: sh.id == ^shipper.id)
+    query = if only_blank?, do: from(sh in query, where: is_nil(sh.sscc)), else: query
+
+    Repo.update_all(query, set: [sscc: sscc, sscc_assigned_at: now(), updated_at: now()])
   end
 
   defp finish_approval(organization_id, user, id) do

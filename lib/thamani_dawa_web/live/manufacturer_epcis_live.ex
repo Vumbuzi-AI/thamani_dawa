@@ -68,12 +68,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
     organization_id = socket.assigns.current_scope.organization_id
     event = Outbox.get_event!(organization_id, id)
 
-    tab =
-      cond do
-        params["tab"] == "diagnostics" -> :issues
-        event.status in ["warning", "rejected", "dead"] -> :issues
-        true -> :overview
-      end
+    tab = if params["tab"] == "diagnostics", do: :issues, else: :overview
 
     {:noreply, socket |> assign(:inspecting_event, event) |> assign(:inspection_tab, tab)}
   end

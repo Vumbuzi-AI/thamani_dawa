@@ -173,6 +173,27 @@ defmodule ThamaniDawa.GoodsReceipts do
     Enum.map(receipts, &with_consignment_lines/1)
   end
 
+  @doc """
+  The source shipment and latest EPCIS receiving event of a receipt that came
+  from an own-site shipment, or `nil` for any other receipt.
+  """
+  def consignment_context(%GoodsReceipt{manufacturer_shipment_id: nil}), do: nil
+
+  def consignment_context(%GoodsReceipt{} = receipt) do
+    %{
+      shipment: Repo.get(Shipment, receipt.manufacturer_shipment_id),
+      reporting_event:
+        Repo.one(
+          from e in ThamaniDawa.Epcis.OutboxEvent,
+            where:
+              e.organization_id == ^receipt.organization_id and
+                e.source_type == "goods_receipt" and e.source_id == ^receipt.id,
+            order_by: [desc: e.id],
+            limit: 1
+        )
+    }
+  end
+
   def get_receipt!(organization_id, id) do
     receipt =
       Repo.one!(
@@ -974,16 +995,33 @@ defmodule ThamaniDawa.GoodsReceipts do
       )
       when is_list(items) and is_binary(posting_key) do
     Repo.transaction(fn ->
+      lock_delivery_ssccs(organization_id, items)
+
       case Repo.get_by(GoodsReceipt, organization_id: organization_id, posting_key: posting_key) do
         %GoodsReceipt{} = receipt ->
           preload_receipt(receipt)
 
         nil ->
           case received_sscc_receipt(organization_id, items) do
-            %GoodsReceipt{} = receipt -> preload_receipt(receipt)
-            nil -> create_and_post(organization_id, user_id, items, posting_key, origin, return_opts)
+            %GoodsReceipt{} = receipt ->
+              preload_receipt(receipt)
+
+            nil ->
+              create_and_post(organization_id, user_id, items, posting_key, origin, return_opts)
           end
       end
+    end)
+  end
+
+  defp lock_delivery_ssccs(organization_id, items) do
+    items
+    |> Enum.map(&item_sscc/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq()
+    |> Enum.sort()
+    |> Enum.each(fn sscc ->
+      key = "goods-receipt:#{organization_id}:#{sscc}"
+      Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key])
     end)
   end
 
@@ -1048,7 +1086,14 @@ defmodule ThamaniDawa.GoodsReceipts do
     end
   end
 
-  defp insert_posted_receipt(organization_id, user_id, posting_key, origin, return_opts, attempts \\ 2) do
+  defp insert_posted_receipt(
+         organization_id,
+         user_id,
+         posting_key,
+         origin,
+         return_opts,
+         attempts \\ 2
+       ) do
     changeset =
       %GoodsReceipt{}
       |> GoodsReceipt.changeset(%{
@@ -1225,7 +1270,8 @@ defmodule ThamaniDawa.GoodsReceipts do
 
   defp already_posted_unit?(organization_id, unit_id, receipt_id) do
     case Repo.get_by(LogisticUnit, id: unit_id, organization_id: organization_id) do
-      %LogisticUnit{goods_receipt_id: other_id} when is_integer(other_id) and other_id != receipt_id ->
+      %LogisticUnit{goods_receipt_id: other_id}
+      when is_integer(other_id) and other_id != receipt_id ->
         true
 
       _unit ->
@@ -1249,10 +1295,17 @@ defmodule ThamaniDawa.GoodsReceipts do
             Batches.receive_batch(batch, user_id)
 
           {:error, changeset} = error ->
-            if constraint_taken?(changeset, :batch_no, "batches_org_product_site_batch_no_status_index") do
+            if constraint_taken?(
+                 changeset,
+                 :batch_no,
+                 "batches_org_product_site_batch_no_status_index"
+               ) do
               case lock_site_batch(organization_id, product_id, site_id, batch_no, status) do
-                %Batch{} = batch -> merge_or_reject_duplicate_site_batch!(organization_id, user_id, batch, attrs)
-                nil -> error
+                %Batch{} = batch ->
+                  merge_or_reject_duplicate_site_batch!(organization_id, user_id, batch, attrs)
+
+                nil ->
+                  error
               end
             else
               error
@@ -1280,10 +1333,17 @@ defmodule ThamaniDawa.GoodsReceipts do
             ok
 
           {:error, changeset} = error ->
-            if constraint_taken?(changeset, :batch_no, "batches_org_product_batch_no_undispatched_index") do
+            if constraint_taken?(
+                 changeset,
+                 :batch_no,
+                 "batches_org_product_batch_no_undispatched_index"
+               ) do
               case lock_org_batch(organization_id, product_id, batch_no) do
-                %Batch{status: ^status} = batch -> merge_or_reject_duplicate_org_batch!(organization_id, batch, attrs)
-                _missing_or_other_status -> error
+                %Batch{status: ^status} = batch ->
+                  merge_or_reject_duplicate_org_batch!(organization_id, batch, attrs)
+
+                _missing_or_other_status ->
+                  error
               end
             else
               error
@@ -1419,7 +1479,9 @@ defmodule ThamaniDawa.GoodsReceipts do
   defp attr_id(attrs, key) do
     atom_key =
       case key do
-        key when is_atom(key) -> key
+        key when is_atom(key) ->
+          key
+
         key when is_binary(key) ->
           try do
             String.to_existing_atom(key)
@@ -1431,7 +1493,9 @@ defmodule ThamaniDawa.GoodsReceipts do
     raw = Map.get(attrs, key) || (atom_key && Map.get(attrs, atom_key))
 
     case raw do
-      id when is_integer(id) -> id
+      id when is_integer(id) ->
+        id
+
       id when is_binary(id) ->
         case Integer.parse(id) do
           {parsed, ""} -> parsed
@@ -1477,7 +1541,9 @@ defmodule ThamaniDawa.GoodsReceipts do
     raw = Map.get(attrs, "quantity") || Map.get(attrs, :quantity) || 0
 
     cond do
-      is_integer(raw) -> raw
+      is_integer(raw) ->
+        raw
+
       is_binary(raw) ->
         case Integer.parse(String.trim(raw)) do
           {parsed, ""} -> parsed

@@ -606,6 +606,7 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/inventory", DistributorInventoryLive, :index
       live "/distributor/receiving", DistributorReceiveLive.Index, :index
       live "/distributor/receiving/new", DistributorReceiveLive.New, :new
+      live "/distributor/receiving/incoming/:id", DistributorReceiveLive.Incoming, :show
       live "/distributor/receiving/:id", DistributorGoodsReceiptLive, :distributor_show
 
       live "/distributor/returns", DistributorReturnsLive.Index, :index

@@ -38,7 +38,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
      |> assign(:serials_loading_batch, nil)
      |> assign(:serial_page, nil)
      |> assign(:print_serials, [])
-     |> assign(:batch_shippers, [])
+     |> assign(:batch_shipper_page, empty_shipper_page())
      |> assign(:generated_shipper_sets, [])
      |> assign(:selected_shipper_set, nil)
      |> assign(:shipper_progress, 0)
@@ -273,7 +273,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           serials_error: nil,
           serials_loading: false,
           serials_loading_batch: nil,
-          batch_shippers: [],
+          batch_shipper_page: empty_shipper_page(),
           generated_shipper_sets: [],
           selected_shipper_set: nil,
           batch_fully_packed: false,
@@ -282,24 +282,26 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
       batch ->
         socket
-        |> assign_selected_batch(batch)
+        |> assign_selected_batch(batch, params)
         |> load_batch_serials(batch, search, params)
     end
   end
 
-  defp assign_selected_batch(socket, batch) do
+  defp assign_selected_batch(socket, batch, params) do
     same_batch? =
       is_map(socket.assigns.selected_batch) &&
         socket.assigns.selected_batch.batch_no == batch.batch_no
 
-    shippers =
-      Manufacturing.list_batch_shipper_cards(
+    shipper_page =
+      Manufacturing.page_batch_shipper_cards(
         org_id(socket),
         socket.assigns.product.gtin,
-        batch.batch_no
+        batch.batch_no,
+        page: DistributorPagination.page_number(params, "shipper_page"),
+        per_page: @page_size
       )
 
-    set = selected_shipper_set(socket, batch, shippers)
+    set = selected_shipper_set(socket, batch)
 
     socket =
       if same_batch?,
@@ -308,22 +310,34 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
     assign(socket,
       selected_batch: batch,
-      batch_shippers: shippers,
+      batch_shipper_page: shipper_page,
       generated_shipper_sets: List.wrap(set),
       selected_shipper_set: set
     )
   end
 
-  defp selected_shipper_set(socket, batch, cards) do
+  defp empty_shipper_page do
+    %{
+      entries: [],
+      page_number: 1,
+      page_size: @page_size,
+      total_entries: 0,
+      total_pages: 1
+    }
+  end
+
+  defp selected_shipper_set(socket, batch) do
     org = org_id(socket)
+    gtin = socket.assigns.product.gtin
 
     shipper =
       case Map.get(batch, :local_id) do
         id when is_integer(id) ->
-          Manufacturing.first_generated_shipper(org, id) || first_card_shipper(org, cards)
+          Manufacturing.first_generated_shipper(org, id) ||
+            Manufacturing.first_batch_shipper(org, gtin, batch.batch_no)
 
         _ ->
-          first_card_shipper(org, cards)
+          Manufacturing.first_batch_shipper(org, gtin, batch.batch_no)
       end
 
     case shipper do
@@ -333,14 +347,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       shipper ->
         %{shipper: shipper, serials: Manufacturing.shipper_label_serials(org, shipper)}
     end
-  end
-
-  defp first_card_shipper(_org, []), do: nil
-
-  defp first_card_shipper(org, cards) do
-    cards
-    |> Enum.min_by(& &1.id)
-    |> then(&Manufacturing.get_shipper_sscc(org, &1.id))
   end
 
   defp load_batch_serials(socket, batch, search, params) do
@@ -389,19 +395,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
       true ->
         org_id = org_id(socket)
-        gtin = socket.assigns.product.gtin
+        product = socket.assigns.product
         batch_no = batch.batch_no
 
         socket
         |> assign(:serials_loading_batch, batch_no)
         |> start_async(:serials, fn ->
-          {batch_no, Manufacturing.fetch_batch_serials(org_id, gtin, batch_no)}
+          {batch_no, Manufacturing.sync_batch_serials(org_id, product, batch)}
         end)
     end
   end
 
-  defp finish_serials(socket, batch_no, {:ok, serials}) do
-    persist_fetched_serials(socket, batch_no, serials)
+  defp finish_serials(socket, batch_no, {:ok, %{serials: serials, batch_id: batch_id}}) do
+    socket =
+      socket
+      |> put_local_id(batch_no, batch_id)
+      |> assign(:serials_cache, Map.put(socket.assigns.serials_cache, batch_no, serials))
 
     socket =
       if socket.assigns.serials_loading_batch == batch_no do
@@ -441,12 +450,41 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   defp show_fetched_serials(socket, batch, serials) do
     if is_integer(batch.local_id) and
          Manufacturing.issued_serials?(org_id(socket), batch.local_id) do
-      assign_local_serials(socket, batch, socket.assigns.search, socket.assigns.page_params)
-    else
       socket
-      |> assign(:serials_cache, Map.put(socket.assigns.serials_cache, batch.batch_no, serials))
-      |> assign_memory_serials(batch, serials, socket.assigns.search, socket.assigns.page_params)
+      |> assign_selected_batch(batch, socket.assigns.page_params)
+      |> assign_local_serials(batch, socket.assigns.search, socket.assigns.page_params)
+    else
+      assign_memory_serials(
+        socket,
+        batch,
+        serials,
+        socket.assigns.search,
+        socket.assigns.page_params
+      )
     end
+  end
+
+  defp put_local_id(socket, _batch_no, nil), do: socket
+
+  defp put_local_id(socket, batch_no, batch_id) do
+    set = fn
+      %{batch_no: ^batch_no} = batch -> %{batch | local_id: batch_id}
+      batch -> batch
+    end
+
+    batches =
+      case socket.assigns.batches do
+        list when is_list(list) -> Enum.map(list, set)
+        other -> other
+      end
+
+    selected =
+      case socket.assigns.selected_batch do
+        %{} = batch -> set.(batch)
+        other -> other
+      end
+
+    assign(socket, batches: batches, selected_batch: selected)
   end
 
   defp assign_local_serials(socket, batch, search, params) do
@@ -509,32 +547,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
   defp fully_packed?(_result, _by_serial), do: false
 
-  defp shipper_label_id(set),
-    do: "batch-product-shipper-label-content-#{set.shipper.id}"
-
   defp shipper_serial_container_id(set),
     do: "shipper-set-serials-#{set.shipper.id}"
-
-  # The full GS1 list is the write-through into local issued_count. A paged
-  # view is not, and a cache hit already did this.
-  defp persist_fetched_serials(socket, batch_no, serials) do
-    batches = socket.assigns[:batches] || []
-
-    case Enum.find(batches, &(&1.batch_no == batch_no)) do
-      %{local_id: id} when is_integer(id) ->
-        local = Manufacturing.get_batch!(org_id(socket), id)
-
-        Manufacturing.persist_issued_serials(
-          org_id(socket),
-          socket.assigns.product,
-          local,
-          serials
-        )
-
-      _ ->
-        :ok
-    end
-  end
 
   # A search matching the batch number shows the whole batch; otherwise it
   # narrows the batch's serials.
@@ -953,47 +967,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           </div>
 
           <div class="td-idh-actions">
-            <.td_button
-              :if={@selected_batch && @selected_batch.local_id}
-              id="export-batch-serials"
-              glyph="download-simple"
-              label="Export XLSX"
-              tip="Download this batch's serials as XLSX."
-              href={
-                ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export?format=xlsx"
-              }
-            />
-            <.td_button
-              :if={@selected_batch && @selected_batch.local_id}
-              id="export-batch-serials-csv"
-              glyph="download-simple"
-              label="Export CSV"
-              tip="Download this batch's serials as CSV."
-              href={
-                ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export?format=csv"
-              }
-            />
-            <.td_button
-              :if={@label_serial && @selected_batch}
-              id="export-serial-labels-svg"
-              glyph="download-simple"
-              label="Export SVG"
-              phx-hook="SerialLabelsSvg"
-              data-url={svg_labels_url(assigns)}
-              data-labels={svg_labels_json(assigns)}
-              data-filename={"#{@product.gtin}-#{@selected_batch.batch_no}-labels.svg"}
-              tip="Download every serial label in this batch as one SVG sheet."
-              tip_align="end"
-            />
-            <.td_button
-              :if={@label_serial}
-              id="open-print-labels"
-              glyph="printer"
-              label="Print serial labels"
-              phx-click="open_print"
-              tip="Print a 50 × 25 mm DataMatrix label for every serial in this batch."
-              tip_align="end"
-            />
+            <.export_menu :if={@selected_batch} {assigns} />
             <.td_button
               :if={@selected_batch && !@batch_fully_packed}
               id="prepare-batch-shippers"
@@ -1174,7 +1148,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               <.td_tab
                 id="serial-batch-tab-shippers"
                 label="Shipper SSCCs"
-                count={length(@batch_shippers)}
+                count={@batch_shipper_page.total_entries}
                 active={@section == "shippers"}
                 aria-current={@section == "shippers" && "page"}
                 aria-controls="batch-shipper-panel"
@@ -1366,7 +1340,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               class={[@section != "shippers" && "hidden"]}
               aria-label="Shipper SSCCs"
             >
-              <div :if={@batch_shippers == []} id="batch-shippers-empty" class="td-card td-pad">
+              <div
+                :if={@batch_shipper_page.total_entries == 0}
+                id="batch-shippers-empty"
+                class="td-card td-pad"
+              >
                 <.td_empty
                   title="No shipper SSCCs yet"
                   hint="Create shippers from this batch to see their SSCCs and packed serials here."
@@ -1378,10 +1356,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                 />
               </div>
 
-              <div :if={@batch_shippers != []} id="batch-shipper-ssccs" class="td-card">
+              <div
+                :if={@batch_shipper_page.total_entries > 0}
+                id="batch-shipper-ssccs"
+                class="td-card"
+              >
                 <.td_card_header
                   title={"Shipper SSCCs for #{@selected_batch.batch_no}"}
-                  subtitle={"#{length(@batch_shippers)} #{if length(@batch_shippers) == 1, do: "shipper", else: "shippers"} packed from this batch"}
+                  subtitle={"#{@batch_shipper_page.total_entries} #{if @batch_shipper_page.total_entries == 1, do: "shipper", else: "shippers"} packed from this batch"}
                 />
                 <table class="td-rows is-static">
                   <thead>
@@ -1393,14 +1375,28 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                   </thead>
 
                   <tbody>
-                    <tr :for={shipper <- @batch_shippers} id={"batch-shipper-#{shipper.id}"}>
+                    <tr
+                      :for={shipper <- @batch_shipper_page.entries}
+                      id={"batch-shipper-#{shipper.id}"}
+                    >
                       <td class="font-mono">{shipper.code}</td>
 
                       <td class="font-mono">{shipper.to_gln || "Not set"}</td>
 
                       <td class="is-num">{shipper.count_of_trade_items || 0}</td>
 
-                      <td>{ThamaniDawaWeb.TimeFormat.date(shipper.inserted_at)}</td>
+                      <td>
+                        <.td_badge
+                          :if={shipper.status == "awaiting_packing"}
+                          tone="warning"
+                          label="Awaiting packing"
+                        />
+                        <span :if={shipper.status != "awaiting_packing"}>
+                          {ThamaniDawaWeb.TimeFormat.date(
+                            shipper.packed_at || shipper.completed_at || shipper.inserted_at
+                          )}
+                        </span>
+                      </td>
 
                       <td class="td-row-actions">
                         <.td_button
@@ -1419,6 +1415,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                     </tr>
                   </tbody>
                 </table>
+
+                <.pagination
+                  id="batch-shippers-pager"
+                  page={@batch_shipper_page}
+                  path={batch_section_path(assigns, "shippers")}
+                  query_param="shipper_page"
+                  noun="shippers"
+                  patch
+                />
               </div>
             </section>
           </div>
@@ -1484,6 +1489,109 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         on_cancel={JS.push("close_shipper_label")}
       />
     </Layouts.manufacturer_shell>
+    """
+  end
+
+  defp export_menu(assigns) do
+    local? = is_integer(assigns.selected_batch.local_id)
+
+    base =
+      ~p"/manufacturer/products/#{assigns.product.gtin}/batches/#{assigns.selected_batch.batch_no}/serials/export"
+
+    assigns =
+      assign(assigns,
+        local?: local?,
+        xlsx_url: "#{base}?format=xlsx",
+        csv_url: "#{base}?format=csv",
+        close:
+          JS.hide(to: "#export-menu-pop")
+          |> JS.set_attribute({"aria-expanded", "false"}, to: "#export-menu-trigger")
+      )
+
+    ~H"""
+    <div id="export-menu" class="td-view-menu" phx-click-away={@close}>
+      <.td_button
+        id="export-menu-trigger"
+        glyph="download-simple"
+        label="Export serials"
+        aria-haspopup="menu"
+        aria-expanded="false"
+        phx-click={
+          JS.toggle(to: "#export-menu-pop")
+          |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#export-menu-trigger")
+        }
+      >
+        <.td_icon name="caret-down" class="size-3.5" />
+      </.td_button>
+
+      <div
+        id="export-menu-pop"
+        class="td-popover td-export-menu-pop hidden"
+        role="menu"
+      >
+        <p class="td-popover-label">Serial data</p>
+        <%= if @local? do %>
+          <.link
+            id="export-batch-serials"
+            href={@xlsx_url}
+            role="menuitem"
+            class="td-menu-item"
+            phx-click={@close}
+          >
+            <.td_icon name="file-xls" /> <span class="flex-1">XLSX</span>
+          </.link>
+          <.link
+            id="export-batch-serials-csv"
+            href={@csv_url}
+            role="menuitem"
+            class="td-menu-item"
+            phx-click={@close}
+          >
+            <.td_icon name="file-csv" /> <span class="flex-1">CSV</span>
+          </.link>
+        <% else %>
+          <button
+            :for={{fmt, icon} <- [{"XLSX", "file-xls"}, {"CSV", "file-csv"}]}
+            id={"export-batch-serials-#{String.downcase(fmt)}-unavailable"}
+            type="button"
+            role="menuitem"
+            class="td-menu-item"
+            disabled
+          >
+            <.td_icon name={icon} /> <span class="flex-1">{fmt}</span>
+          </button>
+          <p id="export-unavailable-reason" class="td-note td-export-menu-note">
+            This batch isn't stored locally yet, so its serial data can't be exported.
+          </p>
+        <% end %>
+
+        <p class="td-popover-label">Labels</p>
+        <button
+          id="export-serial-labels-svg"
+          type="button"
+          role="menuitem"
+          class="td-menu-item"
+          disabled={is_nil(@label_serial)}
+          phx-hook="SerialLabelsSvg"
+          phx-click={@close}
+          data-url={svg_labels_url(assigns)}
+          data-labels={svg_labels_json(assigns)}
+          data-filename={"#{@product.gtin}-#{@selected_batch.batch_no}-labels.svg"}
+        >
+          <.td_icon name="file-svg" /> <span class="flex-1">SVG sheet</span>
+        </button>
+        <button
+          id="open-print-labels"
+          type="button"
+          role="menuitem"
+          class="td-menu-item"
+          disabled={is_nil(@label_serial)}
+          phx-click={@close |> JS.push("open_print")}
+        >
+          <.td_icon name="printer" /> <span class="flex-1">Print serial labels</span>
+        </button>
+      </div>
+    </div>
     """
   end
 
@@ -1624,7 +1732,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         <span :if={is_nil(@shipper)} id={"serial-unpacked-#{dom_key(@serial.serial)}"}>
           <.td_badge tone="neutral" label="Unpacked" />
         </span>
-        <.td_badge :if={@shipper} tone="success" label="Packed" />
+        <.td_badge
+          :if={@shipper && @shipper.status == "awaiting_packing"}
+          tone="neutral"
+          label="Planned"
+        />
+        <.td_badge
+          :if={@shipper && @shipper.status != "awaiting_packing"}
+          tone="success"
+          label="Packed"
+        />
       </td>
 
       <td>
@@ -1662,47 +1779,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       </div>
 
       <div class="td-idh-actions">
-        <.td_button
-          :if={@selected_batch.local_id}
-          id="export-batch-serials"
-          glyph="download-simple"
-          label="Export XLSX"
-          tip="Download this batch's serials as XLSX."
-          href={
-            ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export?format=xlsx"
-          }
-        />
-        <.td_button
-          :if={@selected_batch.local_id}
-          id="export-batch-serials-csv"
-          glyph="download-simple"
-          label="Export CSV"
-          tip="Download this batch's serials as CSV."
-          href={
-            ~p"/manufacturer/products/#{@product.gtin}/batches/#{@selected_batch.batch_no}/serials/export?format=csv"
-          }
-        />
-        <.td_button
-          :if={@label_serial}
-          id="export-serial-labels-svg"
-          glyph="download-simple"
-          label="Export SVG"
-          phx-hook="SerialLabelsSvg"
-          data-url={svg_labels_url(assigns)}
-          data-labels={svg_labels_json(assigns)}
-          data-filename={"#{@product.gtin}-#{@selected_batch.batch_no}-labels.svg"}
-          tip="Download every serial label in this batch as one SVG sheet."
-          tip_align="end"
-        />
-        <.td_button
-          :if={@label_serial}
-          id="open-print-labels"
-          glyph="printer"
-          label="Print serial labels"
-          phx-click="open_print"
-          tip="Print a 50 × 25 mm DataMatrix label for every serial in this batch."
-          tip_align="end"
-        />
+        <.export_menu {assigns} />
         <.td_button
           :if={!@batch_fully_packed}
           id="prepare-batch-shippers"
@@ -1710,19 +1787,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           label="Create shippers"
           navigate={prepare_shippers_path(assigns)}
           tip="Prepare this batch for physical aggregation in the mobile app."
-          tip_align="end"
-        />
-        <.td_button
-          :if={@selected_shipper_set}
-          id="print-shipper-set-modal"
-          glyph="printer"
-          label="Print shipper set"
-          phx-hook="PrintShipperSet"
-          data-shipper-target={"##{shipper_label_id(@selected_shipper_set)}"}
-          data-serial-container={"##{shipper_serial_container_id(@selected_shipper_set)}"}
-          data-shipper-size="100mm auto"
-          data-serial-size="50mm 25mm"
-          tip="Print this shipper label followed by its unit labels."
           tip_align="end"
         />
       </div>

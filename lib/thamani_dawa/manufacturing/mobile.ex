@@ -28,9 +28,11 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     drafts = drafts_by_batch_id(organization_id, mobile_user.id)
 
     batches = local_batches(organization_id)
-    written_off = written_off_counts(organization_id, Enum.map(batches, & &1.id))
+    batch_ids = Enum.map(batches, & &1.id)
+    written_off = written_off_counts(organization_id, batch_ids)
+    progress = Manufacturing.serial_progress_counts(organization_id, batch_ids)
 
-    Enum.map(batches, &batch_payload(&1, drafts, written_off, nil, :summary))
+    Enum.map(batches, &batch_payload(&1, drafts, written_off, progress, nil, :summary))
   end
 
   def get_batch(organization_id, id, %MobileUser{} = mobile_user) do
@@ -38,7 +40,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       batch = repair_issued(organization_id, batch)
       drafts = drafts_by_batch_id(organization_id, mobile_user.id)
       written_off = written_off_counts(organization_id, [batch.id])
-      {:ok, batch_payload(batch, drafts, written_off, mobile_user, :full)}
+      progress = Manufacturing.serial_progress_counts(organization_id, [batch.id])
+      {:ok, batch_payload(batch, drafts, written_off, progress, mobile_user, :full)}
     end
   end
 
@@ -626,15 +629,15 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     |> Map.new()
   end
 
-  defp loose_count(batch, written_off) do
-    max(batch.issued_count - batch.packed_count - Map.get(written_off, batch.id, 0), 0)
+  defp loose_count(issued, packed, written_off) do
+    max(issued - packed - written_off, 0)
   end
 
-  defp batch_payload(batch, drafts, written_off, mobile_user, detail) do
+  defp batch_payload(batch, drafts, written_off, progress, mobile_user, detail) do
     product = batch.product
     open_box_id = drafts |> Map.get(batch.id) |> then(&(&1 && &1.id))
-    packed = batch.packed_count
-    unpacked = loose_count(batch, written_off)
+    %{issued: issued, packed: packed} = Map.get(progress, batch.id, %{issued: 0, packed: 0})
+    unpacked = loose_count(issued, packed, Map.get(written_off, batch.id, 0))
 
     summary = %{
       id: to_string(batch.id),
@@ -704,7 +707,15 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       :ok
     else
       written_off = written_off_counts(batch.organization_id, [batch.id])
-      if loose_count(batch, written_off) > 0, do: :ok, else: {:error, :no_unpacked}
+
+      %{issued: issued, packed: packed} =
+        batch.organization_id
+        |> Manufacturing.serial_progress_counts([batch.id])
+        |> Map.get(batch.id, %{issued: 0, packed: 0})
+
+      if loose_count(issued, packed, Map.get(written_off, batch.id, 0)) > 0,
+        do: :ok,
+        else: {:error, :no_unpacked}
     end
   end
 

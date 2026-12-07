@@ -7,6 +7,7 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
   alias ThamaniDawa.Manufacturing.AggregationSessionItem
   alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.Manufacturing.Pallet
+  alias ThamaniDawa.Manufacturing.PalletLine
   alias ThamaniDawa.Manufacturing.Serial
   alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Manufacturing.SsccBatch
@@ -160,8 +161,8 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
       shippers = batch_shippers(organization.id, batch.id)
       [first_shipper, second_shipper] = Enum.sort_by(shippers, & &1.shipper_index)
 
-      assert first_shipper.status == "completed"
-      assert second_shipper.status == "completed"
+      assert first_shipper.status == "awaiting_packing"
+      assert second_shipper.status == "awaiting_packing"
       assert first_shipper.packed_serials == ["0001", "0002"]
       assert second_shipper.packed_serials == ["0003", "0004"]
       assert first_shipper.count_of_trade_items == 2
@@ -634,6 +635,94 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
 
       assert {:error, :not_actionable} =
                Operations.allocate_pallet_sscc(organization.id, session.id)
+    end
+
+    test "a second mint reuses the pallet label", ctx do
+      %{organization: organization, user: user, site: site, product: product} = ctx
+      batch = serialized_batch(product, batch_attrs(site, order_attrs()))
+      shipper = completed_shipper(ctx, batch)
+
+      assert {:ok, session} = Operations.start_pallet_session(organization.id, user.id)
+      assert {:ok, _} = Operations.capture_shipper_scan(organization.id, session.id, shipper.code)
+      assert {:ok, _} = Operations.finish_pallet_loading(organization.id, session.id)
+
+      assert {:ok, first} = Operations.allocate_pallet_sscc(organization.id, session.id)
+      assert {:ok, second} = Operations.allocate_pallet_sscc(organization.id, session.id)
+
+      assert first.id == second.id
+      assert first.code == second.code
+      assert length(MemberApiStub.pallet_requests()) == 1
+    end
+
+    test "a mint already in flight does not ask GS1 for another label", ctx do
+      %{organization: organization, user: user, site: site, product: product} = ctx
+      batch = serialized_batch(product, batch_attrs(site, order_attrs()))
+      shipper = completed_shipper(ctx, batch)
+
+      assert {:ok, session} = Operations.start_pallet_session(organization.id, user.id)
+      assert {:ok, _} = Operations.capture_shipper_scan(organization.id, session.id, shipper.code)
+      assert {:ok, _} = Operations.finish_pallet_loading(organization.id, session.id)
+
+      session
+      |> Ecto.Changeset.change(mint_claimed_at: DateTime.utc_now() |> DateTime.truncate(:second))
+      |> Repo.update!()
+
+      assert {:error, :not_actionable} =
+               Operations.allocate_pallet_sscc(organization.id, session.id)
+
+      assert MemberApiStub.pallet_requests() == []
+    end
+
+    test "a stored pallet code is reused without calling GS1", ctx do
+      %{organization: organization, user: user, site: site, product: product} = ctx
+      batch = serialized_batch(product, batch_attrs(site, order_attrs()))
+      shipper = completed_shipper(ctx, batch)
+      code = "061414100000000011"
+
+      assert {:ok, session} = Operations.start_pallet_session(organization.id, user.id)
+      assert {:ok, _} = Operations.capture_shipper_scan(organization.id, session.id, shipper.code)
+      assert {:ok, _} = Operations.finish_pallet_loading(organization.id, session.id)
+
+      session
+      |> Ecto.Changeset.change(
+        allocated_sscc: code,
+        mint_claimed_at: DateTime.utc_now() |> DateTime.truncate(:second)
+      )
+      |> Repo.update!()
+
+      assert {:ok, %Pallet{code: ^code}} =
+               Operations.allocate_pallet_sscc(organization.id, session.id)
+
+      assert MemberApiStub.pallet_requests() == []
+    end
+
+    test "an abandoned mint blocks another pallet", ctx do
+      %{organization: organization, user: user, site: site, product: product} = ctx
+      batch = serialized_batch(product, batch_attrs(site, order_attrs()))
+      shipper = completed_shipper(ctx, batch)
+
+      assert {:ok, session} = Operations.start_pallet_session(organization.id, user.id)
+      assert {:ok, _} = Operations.capture_shipper_scan(organization.id, session.id, shipper.code)
+      assert {:ok, _} = Operations.finish_pallet_loading(organization.id, session.id)
+
+      claimed_at =
+        DateTime.utc_now() |> DateTime.add(-16 * 60, :second) |> DateTime.truncate(:second)
+
+      session
+      |> Ecto.Changeset.change(mint_claimed_at: claimed_at)
+      |> Repo.update!()
+
+      assert {:error, :reconciliation_required} =
+               Operations.allocate_pallet_sscc(organization.id, session.id)
+
+      assert Operations.get_session(organization.id, session.id).status == "needs_attention"
+      assert MemberApiStub.pallet_requests() == []
+
+      assert {:error, :active_session_exists} =
+               Operations.start_pallet_session(organization.id, user.id)
+
+      assert {:ok, %{id: id, stage: "needs_attention"}} = PalletLine.open(organization.id)
+      assert id == to_string(session.id)
     end
   end
 

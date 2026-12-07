@@ -97,20 +97,23 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
       {:ok, site} ->
         query = owned_query(PalletBox, organization_id, owner, site)
 
-        Repo.all(
-          from b in query,
-            where: b.status == "draft",
-            left_join: s in assoc(b, :scans),
-            group_by: b.id,
-            order_by: [desc: b.updated_at, desc: b.inserted_at],
-            select: %{
-              id: b.id,
-              to_gln: b.to_gln,
-              shipper_count: count(s.id),
-              updated_at: b.updated_at
-            }
-        )
-        |> Enum.map(&Map.put(&1, :to_name, destination_name(&1.to_gln)))
+        drafts =
+          Repo.all(
+            from b in query,
+              where: b.status == "draft",
+              left_join: s in assoc(b, :scans),
+              group_by: b.id,
+              order_by: [desc: b.updated_at, desc: b.inserted_at],
+              select: %{
+                id: b.id,
+                to_gln: b.to_gln,
+                shipper_count: count(s.id),
+                updated_at: b.updated_at
+              }
+          )
+
+        names = local_destination_names(drafts)
+        Enum.map(drafts, &Map.put(&1, :to_name, Map.get(names, &1.to_gln)))
 
       {:error, _reason} ->
         []
@@ -803,6 +806,24 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
           scan_payload(scan.shipper_sscc, scan.claimed_at)
         end)
     }
+  end
+
+  defp local_destination_names(drafts) do
+    glns =
+      drafts
+      |> Enum.map(& &1.to_gln)
+      |> Enum.filter(&present?/1)
+      |> Enum.uniq()
+
+    if glns == [] do
+      %{}
+    else
+      Site
+      |> where([s], s.gln in ^glns and s.is_active == true)
+      |> select([s], {s.gln, s.name})
+      |> Repo.all()
+      |> Map.new()
+    end
   end
 
   defp destination_name(gln) when is_binary(gln) and gln != "" do
