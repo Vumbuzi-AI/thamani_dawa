@@ -5,7 +5,7 @@ defmodule ThamaniDawa.PartnerDocs.Spec.Parser do
 
   alias ThamaniDawa.PartnerDocs.Spec.Operation
 
-  @methods ~w(get post)
+  @methods ~w(get post patch delete)
 
   def operations(document) do
     for {path, item} <- document["paths"],
@@ -23,14 +23,21 @@ defmodule ThamaniDawa.PartnerDocs.Spec.Parser do
 
   def deref(other, _doc), do: other
 
+  defp status("live", _id), do: :live
+  defp status("planned", _id), do: :planned
+
+  defp status(other, id),
+    do: raise("#{id}: x-status must be live or planned, got #{inspect(other)}")
+
   defp operation(path, method, op, doc) do
     parameters = for p <- op["parameters"] || [], do: deref(p, doc)
     roles = op["x-role"] |> List.wrap() |> Enum.map(&String.to_existing_atom/1)
     grant = op["x-grant"]
-    grants = Enum.uniq([grant | op["x-required-grants"] || []])
+    grants = Enum.uniq(Enum.reject([grant | op["x-required-grants"] || []], &is_nil/1))
 
     %Operation{
       id: op["operationId"],
+      status: status(op["x-status"], op["operationId"]),
       method: String.to_existing_atom(method),
       path: path,
       summary: op["summary"],

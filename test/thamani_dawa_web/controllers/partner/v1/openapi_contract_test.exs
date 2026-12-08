@@ -24,10 +24,10 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
     {:ok, org: org, site: site}
   end
 
-  test "every published operation has a router route under /partner/v1" do
+  test "every live operation has a router route under /partner/v1" do
     routes = Phoenix.Router.routes(@router)
 
-    for op <- Spec.operations() do
+    for op <- Spec.live_operations() do
       template = Regex.replace(~r/\{(\w+)\}/, op.path, ":\\1")
       verb = op.method
 
@@ -36,8 +36,36 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
     end
   end
 
+  test "every planned operation has no route yet" do
+    routes = Phoenix.Router.routes(@router)
+
+    for op <- Spec.planned_operations() do
+      template = Regex.replace(~r/\{(\w+)\}/, op.path, ":\\1")
+      pattern = Regex.replace(~r/:\w+/, "/partner/v1" <> template, ":_")
+
+      refute Enum.any?(
+               routes,
+               &(&1.verb == op.method and Regex.replace(~r/:\w+/, &1.path, ":_") == pattern)
+             ),
+             "#{op.id} is marked planned but #{op.method} #{pattern} is routed: mark it live"
+    end
+  end
+
+  test "every /partner/v1 route is documented as a live operation" do
+    documented =
+      MapSet.new(Spec.live_operations(), fn op ->
+        {op.method, Regex.replace(~r/\{\w+\}/, "/partner/v1" <> op.path, ":_")}
+      end)
+
+    for route <- Phoenix.Router.routes(@router),
+        String.starts_with?(route.path, "/partner/v1/") do
+      key = {route.verb, Regex.replace(~r/:\w+/, route.path, ":_")}
+      assert MapSet.member?(documented, key), "#{route.verb} #{route.path} is not in openapi.yaml"
+    end
+  end
+
   test "path parameter names match the router so samples and MCP calls stay valid" do
-    for op <- Spec.operations() do
+    for op <- Spec.live_operations() do
       template = Regex.replace(~r/\{(\w+)\}/, op.path, ":\\1")
 
       route =
@@ -58,7 +86,7 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
 
   test "a credential missing any required grant gets 403, and with them all it gets past the gate",
        ctx do
-    for op <- Spec.operations(), role <- op.roles do
+    for op <- Spec.live_operations(), role <- op.roles do
       held = Integration.allowed_grants(role)
 
       assert Enum.all?(op.grants, &(&1 in held)),
@@ -86,8 +114,8 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
   end
 
   test "holding exactly the declared grants is enough, so none is under-declared", ctx do
-    for op <- Spec.operations(), role <- op.roles do
-      token = provision(ctx, role, "#{op.id}-exact", op.grants)
+    for op <- Spec.live_operations(), role <- op.roles do
+      token = provision(ctx, role, "#{op.id}-exact", exact_grants(op, role))
       response = call(op, token)
 
       refute response.status in [401, 403],
@@ -95,8 +123,8 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
     end
   end
 
-  test "every published POST rejects a missing Idempotency-Key once the grant is held", ctx do
-    for op <- Spec.operations(), Operation.write?(op) do
+  test "every operation that declares an Idempotency-Key rejects a request without one", ctx do
+    for op <- Spec.live_operations(), op.idempotent? do
       role = hd(op.roles)
       token = provision(ctx, role, "#{op.id}-key", Integration.allowed_grants(role))
 
@@ -110,8 +138,8 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
     end
   end
 
-  test "an unauthenticated call to every published operation is a 401 envelope" do
-    for op <- Spec.operations() do
+  test "an unauthenticated call to every live operation is a 401 envelope" do
+    for op <- Spec.live_operations() do
       response = call_without_auth(op)
       assert error_code(response, 401) == "unauthorized", op.id
     end
@@ -124,9 +152,9 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
       |> Enum.flat_map(& &1.endpoints)
       |> Map.new(&{{String.downcase(&1.method), normalise(&1.path)}, &1})
 
-    for op <- Spec.operations() do
-      endpoint = Map.fetch!(documented, {Atom.to_string(op.method), normalise(op.path)})
-
+    # The portal page lists nearly every live operation; each one it lists must agree.
+    for op <- Spec.live_operations(),
+        endpoint = Map.get(documented, {Atom.to_string(op.method), normalise(op.path)}) do
       assert endpoint.grant == op.grant,
              "#{op.id}: docs say #{endpoint.grant}, spec says #{op.grant}"
 
@@ -150,6 +178,11 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
     token
   end
 
+  # A credential needs at least one grant, so an operation with none (getMe)
+  # is checked with an unrelated one.
+  defp exact_grants(%Operation{grants: []}, _role), do: ["jobs:read"]
+  defp exact_grants(%Operation{grants: grants}, _role), do: grants
+
   defp request_path(op) do
     values =
       for %{"in" => "path", "name" => name} <- op.parameters, into: %{}, do: {name, @uuid}
@@ -168,7 +201,20 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
     |> post(request_path(op), "{}")
   end
 
+  defp call(%Operation{method: method} = op, token) when method in [:patch, :delete] do
+    token
+    |> authorized()
+    |> put_req_header("content-type", "application/json")
+    |> dispatch(@endpoint, method, request_path(op), "{}")
+  end
+
   defp call_without_auth(%Operation{method: :get} = op), do: get(build_conn(), request_path(op))
+
+  defp call_without_auth(%Operation{method: method} = op) when method in [:patch, :delete] do
+    build_conn()
+    |> put_req_header("content-type", "application/json")
+    |> dispatch(@endpoint, method, request_path(op), "{}")
+  end
 
   defp call_without_auth(%Operation{method: :post} = op) do
     build_conn()

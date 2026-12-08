@@ -19,7 +19,7 @@ defmodule ThamaniDawa.PartnerDocs.SamplesTest do
   end
 
   defp cases do
-    for op <- Spec.operations(),
+    for op <- Spec.live_operations(),
         {variant, opts} <- Samples.variants(op),
         language <- Samples.languages(),
         do: {op, variant, opts, language}
@@ -37,9 +37,9 @@ defmodule ThamaniDawa.PartnerDocs.SamplesTest do
 
   describe "golden files" do
     test "every operation has a sample in every language" do
-      assert length(cases()) >= 15 * 4
+      assert length(cases()) >= length(Spec.live_operations()) * 4
 
-      for op <- Spec.operations(), language <- Samples.languages() do
+      for op <- Spec.live_operations(), language <- Samples.languages() do
         assert {:ok, code} = Samples.generate(op, language)
         assert code =~ "TD_API_KEY"
       end
@@ -90,7 +90,7 @@ defmodule ThamaniDawa.PartnerDocs.SamplesTest do
       assert code =~
                ~s("https://api.example.test/partner/v1/orders/7c9e6679-7425-40de-944b-e07fc1f90ae7")
 
-      for op <- Spec.operations() do
+      for op <- Spec.live_operations() do
         assert sample!(op, :curl, []) =~ op.path |> String.split("{") |> hd()
       end
     end
@@ -114,6 +114,13 @@ defmodule ThamaniDawa.PartnerDocs.SamplesTest do
       assert csv =~ "Content-Type: text/csv"
       assert csv =~ "--data-binary @manifest.csv"
       assert csv =~ "mode=validate"
+    end
+
+    test "planned operations have no sample" do
+      for op <- Spec.planned_operations(), language <- Samples.languages() do
+        assert {:error, message} = Samples.generate(op, language)
+        assert message =~ "planned"
+      end
     end
 
     test "bad input returns an error instead of raising" do
@@ -224,6 +231,7 @@ defmodule ThamaniDawa.PartnerDocs.SamplesTest do
       import json, sys
 
       class _Response:
+          status_code = 200
           def raise_for_status(self): pass
           def json(self): return {}
 
@@ -245,6 +253,8 @@ defmodule ThamaniDawa.PartnerDocs.SamplesTest do
 
       get = _call("get")
       post = _call("post")
+      patch = _call("patch")
+      delete = _call("delete")
       """
     end
 

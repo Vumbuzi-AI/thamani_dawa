@@ -4,6 +4,12 @@ defmodule ThamaniDawa.PartnerDocs.Content.Reference do
   alias ThamaniDawa.PartnerDocs.{Samples, Spec}
   alias ThamaniDawa.PartnerDocs.Spec.Operation
 
+  def title(%Operation{status: :planned, id: id}), do: id <> " (planned)"
+  def title(%Operation{id: id}), do: id
+
+  def summary(%Operation{status: :planned} = op),
+    do: "Planned, not available yet. #{op.summary} (#{method(op)} #{op.path})"
+
   def summary(%Operation{} = op), do: "#{op.summary} (#{method(op)} #{op.path})"
 
   defp method(%Operation{method: method}), do: method |> to_string() |> String.upcase()
@@ -12,8 +18,9 @@ defmodule ThamaniDawa.PartnerDocs.Content.Reference do
   @spec markdown(Operation.t()) :: String.t()
   def markdown(%Operation{} = op) do
     [
-      "# #{op.id}",
+      "# #{title(op)}",
       "`#{method(op)} /partner/v1#{op.path}`",
+      status_note(op),
       op.summary,
       op.description,
       facts(op),
@@ -26,6 +33,12 @@ defmodule ThamaniDawa.PartnerDocs.Content.Reference do
     |> Enum.join("\n\n")
     |> Kernel.<>("\n")
   end
+
+  defp status_note(%Operation{status: :planned}),
+    do:
+      "**Status: planned.** Not available yet. Calls to this path return 404 until it ships, and the shape may change."
+
+  defp status_note(_op), do: nil
 
   defp facts(op) do
     [

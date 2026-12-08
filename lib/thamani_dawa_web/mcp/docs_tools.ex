@@ -1,7 +1,7 @@
 defmodule ThamaniDawaWeb.MCP.DocsTools do
   @moduledoc """
   The tools of the public docs MCP server. All are read-only and cover only the
-  15 published Partner API operations and their guides.
+  documented Partner API operations (live and planned) and their guides.
 
   `definitions/0` is what `tools/list` returns. `call/2` runs a tool and returns
   `{:ok, text, structured}` or `{:error, message}`. Bad arguments are tool errors
@@ -66,21 +66,22 @@ defmodule ThamaniDawaWeb.MCP.DocsTools do
       tool(
         "get_page",
         "Read a docs page",
-        "Read one page as Markdown. Slugs are guides (overview, authentication, idempotency, async-jobs, errors, orders-and-shipments, manufacturer-workflow, bulk-import) and reference/<operationId>.",
+        "Read one page as Markdown. Slugs are guides (overview, authentication, idempotency, async-jobs, errors, orders-and-shipments, manufacturer-workflow, bulk-import, webhooks) and reference/<operationId>.",
         %{"slug" => %{"type" => "string", "maxLength" => @max_name}},
         ["slug"]
       ),
       tool(
         "list_operations",
         "List API operations",
-        "List the 15 Partner API operations with method, path, summary, roles and grants. Optionally filter by tag or role.",
+        "List the Partner API operations with method, path, summary, roles, grants and status. Status is live (available now) or planned (designed, not available yet). Optionally filter by tag, role or status.",
         %{
           "tag" => %{
             "type" => "string",
             "description" =>
               "A tag such as Orders, Shipments, Serial batches, Logistic units, Imports or Jobs."
           },
-          "role" => %{"type" => "string", "enum" => ["distributor", "manufacturer"]}
+          "role" => %{"type" => "string", "enum" => ["distributor", "manufacturer"]},
+          "status" => %{"type" => "string", "enum" => ["live", "planned"]}
         },
         []
       ),
@@ -175,26 +176,17 @@ defmodule ThamaniDawaWeb.MCP.DocsTools do
 
   def call("list_operations", args) do
     with {:ok, tag} <- string(args, "tag", max: @max_name),
-         {:ok, role} <- enum(args, "role", ["distributor", "manufacturer"]) do
-      operations =
-        Enum.filter(Spec.operations(), fn op ->
-          (is_nil(tag) or String.downcase(op.tag || "") == String.downcase(tag)) and
-            (is_nil(role) or String.to_existing_atom(role) in op.roles)
-        end)
-
-      summaries = Enum.map(operations, &summary/1)
+         {:ok, role} <- enum(args, "role", ["distributor", "manufacturer"]),
+         {:ok, status} <- enum(args, "status", ["live", "planned"]) do
+      summaries =
+        Spec.operations()
+        |> Enum.filter(&matches?(&1, tag, role, status))
+        |> Enum.map(&summary/1)
 
       text =
         case summaries do
-          [] ->
-            "No operations match."
-
-          _ ->
-            Enum.map_join(
-              summaries,
-              "\n",
-              &"#{&1["operation_id"]}: #{&1["method"]} #{&1["path"]} - #{&1["summary"]}"
-            )
+          [] -> "No operations match."
+          _ -> Enum.map_join(summaries, "\n", &operation_line/1)
         end
 
       {:ok, text, %{"operations" => summaries}}
@@ -281,6 +273,18 @@ defmodule ThamaniDawaWeb.MCP.DocsTools do
     end
   end
 
+  defp matches?(op, tag, role, status) do
+    (is_nil(tag) or String.downcase(op.tag || "") == String.downcase(tag)) and
+      (is_nil(role) or String.to_existing_atom(role) in op.roles) and
+      (is_nil(status) or Atom.to_string(op.status) == status)
+  end
+
+  defp operation_line(summary) do
+    label = if summary["status"] == "planned", do: " (planned)", else: ""
+
+    "#{summary["operation_id"]}#{label}: #{summary["method"]} #{summary["path"]} - #{summary["summary"]}"
+  end
+
   defp result_text(result), do: "#{result.slug}: #{result.title}\n#{result.snippet}"
 
   defp explain([], label, _status),
@@ -311,6 +315,7 @@ defmodule ThamaniDawaWeb.MCP.DocsTools do
   defp summary(%Operation{} = op) do
     %{
       "operation_id" => op.id,
+      "status" => Atom.to_string(op.status),
       "method" => op.method |> to_string() |> String.upcase(),
       "path" => "/partner/v1" <> op.path,
       "summary" => op.summary,

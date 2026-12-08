@@ -26,8 +26,12 @@ defmodule ThamaniDawa.PartnerDocs.Samples.Python do
       Enum.join(note) <>
       "response = requests.#{request.method}(\n" <>
       Enum.join(args, "\n") <>
-      "\n    timeout=30,\n)\nresponse.raise_for_status()\n" <> "print(response.json())\n"
+      "\n    timeout=30,\n)\nresponse.raise_for_status()\n" <> print_line(request)
   end
+
+  # A DELETE answers 204 with no body.
+  defp print_line(%Request{method: :delete}), do: "print(response.status_code)\n"
+  defp print_line(_request), do: "print(response.json())\n"
 
   defp header_lines(request) do
     [~S|        "Authorization": f"Bearer {os.environ['TD_API_KEY']}",|] ++

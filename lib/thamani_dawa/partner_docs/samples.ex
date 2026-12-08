@@ -29,7 +29,7 @@ defmodule ThamaniDawa.PartnerDocs.Samples do
     @type body :: nil | {:json, term()} | {:csv, String.t()}
     @type t :: %__MODULE__{
             operation_id: String.t(),
-            method: :get | :post,
+            method: :get | :post | :patch | :delete,
             url: String.t(),
             query: [{String.t(), String.t()}],
             idempotent?: boolean(),
@@ -91,6 +91,9 @@ defmodule ThamaniDawa.PartnerDocs.Samples do
       :error -> {:error, "Unknown operation #{inspect(operation_id)}."}
     end
   end
+
+  def generate(%Operation{status: :planned} = operation, _language, _opts),
+    do: {:error, "#{operation.id} is planned and not available yet, so it has no sample."}
 
   def generate(%Operation{} = operation, language, opts) when language in @languages do
     with {:ok, request} <- request(operation, opts) do

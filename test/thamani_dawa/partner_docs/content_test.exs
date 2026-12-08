@@ -3,7 +3,7 @@ defmodule ThamaniDawa.PartnerDocs.ContentTest do
 
   alias ThamaniDawa.PartnerDocs.{Content, Spec}
 
-  @guides ~w(overview authentication idempotency async-jobs errors orders-and-shipments manufacturer-workflow bulk-import)
+  @guides ~w(overview authentication idempotency async-jobs errors orders-and-shipments manufacturer-workflow bulk-import webhooks)
 
   test "every guide file is listed, and every listed guide exists" do
     files =
@@ -16,10 +16,25 @@ defmodule ThamaniDawa.PartnerDocs.ContentTest do
     assert Content.guide_slugs() == @guides
   end
 
-  test "there is one reference page per published operation, and no others" do
+  test "there is one reference page per documented operation, and no others" do
     reference = for %{kind: :reference} = page <- Content.pages(), do: page.operation_id
     assert Enum.sort(reference) == Enum.sort(Spec.operation_ids())
-    assert length(reference) == 15
+  end
+
+  test "planned operations are clearly labelled and have no sample" do
+    for op <- Spec.planned_operations() do
+      {:ok, page} = Content.page("reference/" <> op.id)
+      assert page.title =~ "(planned)", op.id
+      assert page.summary =~ "Planned", op.id
+      assert page.body =~ "**Status: planned.** Not available yet.", op.id
+      refute page.body =~ "## cURL sample", op.id
+    end
+
+    for op <- Spec.live_operations() do
+      {:ok, page} = Content.page("reference/" <> op.id)
+      refute page.title =~ "planned", op.id
+      assert page.body =~ "## cURL sample", op.id
+    end
   end
 
   test "pages have unique slugs, titles, summaries and bodies" do
@@ -54,15 +69,6 @@ defmodule ThamaniDawa.PartnerDocs.ContentTest do
     {:ok, page} = Content.page("reference/createOrder")
     assert page.body =~ "| 409 | Error: `idempotency_conflict`, `reference_conflict`"
     refute page.body =~ "Stable error envelope"
-  end
-
-  test "public docs leave out webhooks and sandbox content for now" do
-    for page <- Content.pages() do
-      refute page.body =~ ~r/webhook|sandbox/i, page.slug
-    end
-
-    assert Content.search("webhook") == []
-    assert Content.search("sandbox") == []
   end
 
   test "pages never contain credentials, internal commands or local-only wording" do

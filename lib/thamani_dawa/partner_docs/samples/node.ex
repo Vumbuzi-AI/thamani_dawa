@@ -44,8 +44,12 @@ defmodule ThamaniDawa.PartnerDocs.Samples.Node do
       Enum.join(options, "\n") <>
       "\n});\n" <>
       "if (!response.ok) {\n  throw new Error(`${response.status} ${await response.text()}`);\n}\n" <>
-      "console.log(await response.json());\n"
+      print_line(request)
   end
+
+  # A DELETE answers 204 with no body.
+  defp print_line(%Request{method: :delete}), do: "console.log(response.status);\n"
+  defp print_line(_request), do: "console.log(await response.json());\n"
 
   defp body_lines(nil), do: []
 

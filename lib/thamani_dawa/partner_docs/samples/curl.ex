@@ -19,6 +19,8 @@ defmodule ThamaniDawa.PartnerDocs.Samples.Curl do
 
   defp method(:get), do: "GET"
   defp method(:post), do: "POST"
+  defp method(:patch), do: "PATCH"
+  defp method(:delete), do: "DELETE"
 
   defp idempotency(%Request{idempotent?: true}),
     do: [header("Idempotency-Key: $(uuidgen)", :raw)]

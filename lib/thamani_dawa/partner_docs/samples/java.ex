@@ -92,6 +92,14 @@ defmodule ThamaniDawa.PartnerDocs.Samples.Java do
 
   defp method_call(%Request{method: :get}), do: ".GET()"
 
+  defp method_call(%Request{method: :delete}), do: ".DELETE()"
+
+  defp method_call(%Request{method: :post, body: nil}),
+    do: ".POST(HttpRequest.BodyPublishers.noBody())"
+
   defp method_call(%Request{method: :post}),
     do: ".POST(HttpRequest.BodyPublishers.ofString(body))"
+
+  defp method_call(%Request{method: :patch}),
+    do: ".method(\"PATCH\", HttpRequest.BodyPublishers.ofString(body))"
 end

@@ -23,10 +23,25 @@ tags:
     description: Distributor CSV and bulk JSON intake.
   - name: Jobs
     description: Asynchronous work behind 202 responses.
+  - name: Account
+    description: The integration behind the credential.
+  - name: Master data
+    description: Your locations and products.
+  - name: GS1
+    description: GS1 lookups and scan parsing.
+  - name: Receiving and stock
+    description: Distributor receiving, stock on hand and disposals.
+  - name: Events
+    description: EPCIS events and their PPB submission state.
+  - name: Webhooks
+    description: Signed notifications to your endpoints.
+  - name: Traceability
+    description: Chain of custody and recalls.
 paths:
   /orders:
     post:
       operationId: createOrder
+      x-status: live
       tags: [Orders]
       summary: "Create a draft order"
       description: "Registers the ERP order with the ship-from and destination GLNs and the expected GTIN quantities. A new order returns 201 with a Location header. A fresh Idempotency-Key with a matching external_order_id and ship_from_gln resolves to the existing order (200)."
@@ -100,6 +115,7 @@ paths:
           $ref: '#/components/responses/Limited'
     get:
       operationId: lookupOrder
+      x-status: live
       tags: [Orders]
       summary: "Look up an order by your reference"
       description: "Finds an order by external_order_id and ship_from_gln."
@@ -145,6 +161,7 @@ paths:
   /orders/{order_id}/shipments:
     post:
       operationId: createShipment
+      x-status: live
       tags: [Shipments]
       summary: "Create a shipment manifest for an order"
       description: "Distributor integrations send parcels of serialized items. GS1 labels are allocated in a job, so the response is 202 with a Location header for the job. Manufacturer integrations send units (shipper or pallet SSCCs) and the manifest is stored immediately (201). Several manifests may fulfil one order up to its GTIN quantities. Reservations do not move physical stock."
@@ -251,6 +268,7 @@ paths:
   /orders/{id}:
     get:
       operationId: getOrder
+      x-status: live
       tags: [Orders]
       summary: "Get an order"
       description: "Reads one order created by this integration."
@@ -291,6 +309,7 @@ paths:
   /shipments:
     get:
       operationId: lookupShipment
+      x-status: live
       tags: [Shipments]
       summary: "Look up a shipment by your reference"
       description: "Finds a shipment by external_shipment_id and ship_from_gln."
@@ -340,6 +359,7 @@ paths:
   /shipments/{id}:
     get:
       operationId: getShipment
+      x-status: live
       tags: [Shipments]
       summary: "Get a shipment"
       description: "Returns the shipment with its three separate states: allocation_state, physical_state and epcis_state. Do not read one state as proof of another."
@@ -384,6 +404,7 @@ paths:
   /shipments/{id}/dispatch:
     post:
       operationId: dispatchShipment
+      x-status: live
       tags: [Shipments]
       summary: "Dispatch a shipment"
       description: "Report physical dispatch with the real event time (whole seconds, with an offset) and all confirmed SSCCs. The stock movement and the EPCIS outbox record are written atomically. Labels, previews and manifests never initiate dispatch."
@@ -447,6 +468,7 @@ paths:
   /serial-batches:
     post:
       operationId: createSerialBatch
+      x-status: live
       tags: [Serial batches]
       summary: "Issue serials for a lot"
       description: "Manufacturer only. Issuance runs in the generation queue and is independent of orders, so the response is 202 with a Location header for the job. Poll the batch or the job until it is confirmed."
@@ -506,6 +528,7 @@ paths:
   /serial-batches/{id}:
     get:
       operationId: getSerialBatch
+      x-status: live
       tags: [Serial batches]
       summary: "Get a serial batch"
       description: "Returns the batch job and its generation state."
@@ -545,6 +568,7 @@ paths:
   /serial-batches/{id}/serials:
     get:
       operationId: listSerials
+      x-status: live
       tags: [Serial batches]
       summary: "List the serials of a batch"
       description: "Stored serials in pages of up to 100. Pass back next_cursor to read the next page. A generated serial is issued; the packed flag shows an association with a shipper."
@@ -584,9 +608,71 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+    post:
+      operationId: pushSerials
+      x-status: planned
+      tags:
+      - Serial batches
+      summary: Push your own serials
+      description: "Planned. Not available yet: the request and response shapes may change before release. For partners that serialize on their own line: push externally generated serials, which are checked for format and duplicates, then commissioned."
+      x-role:
+      - manufacturer
+      x-grant: "serials:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      - name: id
+        in: path
+        required: true
+        description: Serial batch ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              serials:
+              - "000043"
+              - "000044"
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                job_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          headers:
+            Location:
+              description: Path of the created resource.
+              schema:
+                type: string
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
   /logistic-units:
     post:
       operationId: packLogisticUnit
+      x-status: live
       tags: [Logistic units]
       summary: "Pack a shipper or pallet"
       description: "Manufacturer only. kind=shipper packs actual distinct serials from a confirmed serial batch. kind=pallet packs confirmed child SSCCs under a GS1 packing order number (label metadata only; packing does not create an order or shipment). Returns 202 with a Location header for the job."
@@ -656,6 +742,7 @@ paths:
   /logistic-units/{id}:
     get:
       operationId: getLogisticUnit
+      x-status: live
       tags: [Logistic units]
       summary: "Get a logistic unit"
       description: "Returns the job state and, when confirmed, the parent SSCC and its packed contents."
@@ -696,6 +783,7 @@ paths:
   /imports:
     post:
       operationId: createImport
+      x-status: live
       tags: [Imports]
       summary: "Validate or submit a bulk import"
       description: "Distributor only. Send CSV (Content-Type: text/csv, with mode and ship_from_gln in the query string) or JSON with mode, ship_from_gln and either csv or entries. mode=validate runs read-only stock checks and stores a report; mode=submit rechecks stock and rights and holds each invalid shipment as a whole while others progress. The caller needs imports:write, orders:write and shipments:write; an entry with a dispatch object also needs shipments:dispatch. Returns 202 with a Location header for the job."
@@ -782,6 +870,7 @@ paths:
   /jobs/{id}:
     get:
       operationId: getJob
+      x-status: live
       tags: [Jobs]
       summary: "Get a job"
       description: "Reads the current state of an asynchronous job."
@@ -818,6 +907,7 @@ paths:
   /jobs/{id}/results:
     get:
       operationId: listJobResults
+      x-status: live
       tags: [Jobs]
       summary: "List job results"
       description: "Cursor-paginated JSON results. For an import job, format=csv returns a dated Excel-safe attachment."
@@ -867,6 +957,1633 @@ paths:
           $ref: '#/components/responses/Error'
         '422':
           $ref: '#/components/responses/Error'
+  /me:
+    get:
+      operationId: getMe
+      x-status: live
+      tags:
+      - Account
+      summary: Describe this integration
+      description: "The integration behind the credential: organization, role, grants and the locations it may use. Needs no grant."
+      x-role:
+      - distributor
+      - manufacturer
+      responses:
+        "200":
+          description: This integration
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                integration_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                namespace: erp
+                role: manufacturer
+                organization:
+                  id: 12
+                  name: Acme Pharma
+                grants:
+                - "events:read"
+                - "serial_batches:write"
+                locations:
+                - gln: "0614141000012"
+                  name: Ruaraka plant
+                  address: Ruaraka, Nairobi
+                  activities:
+                  - manufacturing
+                  gln_verified: true
+                  ppb_verification_status: verified
+        "401":
+          "$ref": "#/components/responses/Error"
+  /locations:
+    get:
+      operationId: listLocations
+      x-status: live
+      tags:
+      - Master data
+      summary: List your locations
+      description: Sites and GLNs this integration may use.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "locations:read"
+      responses:
+        "200":
+          description: Your locations
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+              - gln: "0614141000012"
+                name: Ruaraka plant
+                address: Ruaraka, Nairobi
+                activities:
+                - manufacturing
+                gln_verified: true
+                ppb_verification_status: verified
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+  /products:
+    get:
+      operationId: listProducts
+      x-status: live
+      tags:
+      - Master data
+      summary: List your products
+      description: Your organization's GTIN master, 100 per page.
+      x-role:
+      - manufacturer
+      x-grant: "products:read"
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        description: Pass next_cursor from the previous page.
+        example: "100"
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        description: Only products with this status.
+        example: active
+        schema:
+          type: string
+      responses:
+        "200":
+          description: A page of products
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+                  next_cursor:
+                    type:
+                    - string
+                    - "null"
+              example:
+              - gtin: "00012345600012"
+                name: Amoxicillin 500 mg capsules
+                description: Box of 100
+                brand_owner: Acme Pharma
+                status: active
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+  /products/{gtin}:
+    get:
+      operationId: getProduct
+      x-status: live
+      tags:
+      - Master data
+      summary: Get a product
+      description: One product from your GTIN master.
+      x-role:
+      - manufacturer
+      x-grant: "products:read"
+      parameters:
+      - name: gtin
+        in: path
+        required: true
+        description: The 14-digit GTIN.
+        example: "00012345600012"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The product
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                gtin: "00012345600012"
+                name: Amoxicillin 500 mg capsules
+                description: Box of 100
+                brand_owner: Acme Pharma
+                status: active
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+  /gs1/gtin/{gtin}:
+    get:
+      operationId: lookupGtin
+      x-status: live
+      tags:
+      - GS1
+      summary: Verify a GTIN with GS1
+      description: Checks any GTIN against the GS1 registry. Results are cached briefly.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "gs1:read"
+      parameters:
+      - name: gtin
+        in: path
+        required: true
+        description: The GTIN to verify.
+        example: "00012345600012"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The GS1 record
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                gtin: "00012345600012"
+                valid: true
+                company: Acme Pharma
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "503":
+          "$ref": "#/components/responses/Error"
+  /gs1/gln/{gln}:
+    get:
+      operationId: lookupGln
+      x-status: live
+      tags:
+      - GS1
+      summary: Look up a trading partner's GLN
+      description: Resolves a GLN on the platform first, then with GS1.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "gs1:read"
+      parameters:
+      - name: gln
+        in: path
+        required: true
+        description: The 13-digit GLN.
+        example: "0614141000029"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The location
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                gln: "0614141000029"
+                company: Mfano Pharmacy
+                address: Moi Avenue, Nairobi
+                po_box: null
+                on_platform: true
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "503":
+          "$ref": "#/components/responses/Error"
+  /gs1/parse:
+    post:
+      operationId: parseScan
+      x-status: live
+      tags:
+      - GS1
+      summary: Parse a GS1 scan
+      description: Turns a raw scanner read into GTIN, serial, lot, expiry and SSCC. Read-only, so no Idempotency-Key is needed.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "gs1:read"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              scan: (01)00012345600012(17)271231(10)LOT1(21)ABC123
+      responses:
+        "200":
+          description: The parsed identifiers
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                gtin: "00012345600012"
+                serial: ABC123
+                batch_no: LOT1
+                expiry_date: "2027-12-31"
+                production_date: null
+                sscc: null
+                gln: null
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+  /gs1/balance:
+    get:
+      operationId: getSerialisationBalance
+      x-status: live
+      tags:
+      - GS1
+      summary: Get your serialisation balance
+      description: Your GS1 Kenya serialisation plan and how many codes you can still issue. Cached briefly.
+      x-role:
+      - manufacturer
+      x-grant: "gs1:read"
+      responses:
+        "200":
+          description: The balance
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                plan: Standard
+                remaining: 48000
+                next_billing_date: "2027-01-01"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "503":
+          "$ref": "#/components/responses/Error"
+  /ssccs/{sscc}:
+    get:
+      operationId: getSsccContents
+      x-status: live
+      tags:
+      - Logistic units
+      summary: Read an SSCC's contents from GS1
+      description: "What GS1 holds inside an SSCC your organization minted: every serial with GTIN, lot and dates. Read live from GS1."
+      x-role:
+      - manufacturer
+      x-grant: "logistic_units:read"
+      parameters:
+      - name: sscc
+        in: path
+        required: true
+        description: The 18-digit SSCC.
+        example: "061600000000000050"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The contents
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                sscc: "061600000000000050"
+                count: 1
+                items:
+                - gtin: "00012345600012"
+                  serial: "000042"
+                  lot: LOT1
+                  production_date: "2026-11-01"
+                  expiry_date: "2028-10-31"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "503":
+          "$ref": "#/components/responses/Error"
+  /shipments/{id}/cancel:
+    post:
+      operationId: cancelShipment
+      x-status: live
+      tags:
+      - Shipments
+      summary: Cancel a shipment
+      description: Withdraws a shipment before dispatch and frees its stock and the order's quantities. Returns 409 allocation_in_progress while GS1 labels are still being allocated.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "shipments:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      - name: id
+        in: path
+        required: true
+        description: Shipment ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              reason: Customer cancelled the order
+      responses:
+        "200":
+          description: The cancelled shipment
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                physical_state: cancelled
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
+  /receipts/incoming:
+    get:
+      operationId: listIncomingReceipts
+      x-status: live
+      tags:
+      - Receiving and stock
+      summary: List incoming deliveries
+      description: Approved transfers addressed to one of your GLNs that have not been received yet.
+      x-role:
+      - distributor
+      x-grant: "receipts:read"
+      parameters:
+      - name: ship_to_gln
+        in: query
+        required: true
+        description: Your receiving GLN.
+        example: "0614141000012"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Incoming deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+              - consignment_id: 41
+                reference: TRF-0041
+                shipped_at: "2026-12-03T15:00:00Z"
+                origin_gln: "0614141000029"
+                origin_company: Acme Pharma
+                ssccs:
+                - "061600000000000050"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+  /receipts:
+    post:
+      operationId: createReceipt
+      x-status: live
+      tags:
+      - Receiving and stock
+      summary: Receive a delivery
+      description: Receives 1 to 100 SSCCs as one goods receipt, or a consignment_id from listIncomingReceipts. Stock is booked and the receiving event is queued for PPB.
+      x-role:
+      - distributor
+      x-grant: "receipts:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              ship_to_gln: "0614141000012"
+              from_gln: "0614141000029"
+              ssccs:
+              - "061600000000000050"
+      responses:
+        "201":
+          description: Goods receipt posted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: 812
+                number: GRN-2026-00812
+                received_at: "2026-12-04T09:10:00Z"
+                ssccs:
+                - "061600000000000050"
+                consignment_id: null
+          headers:
+            Location:
+              description: Path of the created resource.
+              schema:
+                type: string
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
+  /stock:
+    get:
+      operationId: listStock
+      x-status: live
+      tags:
+      - Receiving and stock
+      summary: List stock on hand
+      description: Lots on hand at a site, soonest expiry first.
+      x-role:
+      - distributor
+      x-grant: "stock:read"
+      parameters:
+      - name: site_gln
+        in: query
+        required: true
+        description: The site's GLN.
+        example: "0614141000012"
+        schema:
+          type: string
+      - name: filter
+        in: query
+        required: false
+        description: all, near_expiry or low.
+        example: near_expiry
+        schema:
+          type: string
+          enum:
+          - all
+          - near_expiry
+          - low
+      responses:
+        "200":
+          description: Stock rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+              - batch_id: 3301
+                product_name: Amoxicillin 500 mg capsules
+                lot: LOT1
+                expiry_date: "2028-10-31"
+                units: 1200
+                opened: false
+                needs_review: false
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+  /stock/resolve:
+    post:
+      operationId: resolveStock
+      x-status: live
+      tags:
+      - Receiving and stock
+      summary: Resolve a scan at a site
+      description: What an SSCC or unit scan is at a site, and its status. Read-only, so no Idempotency-Key is needed.
+      x-role:
+      - distributor
+      x-grant: "stock:read"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              site_gln: "0614141000012"
+              scan: (00)061600000000000050
+      responses:
+        "200":
+          description: What the scan is
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                kind: sscc
+                sscc: "061600000000000050"
+                status: in_stock
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+  /disposals:
+    post:
+      operationId: createDisposal
+      x-status: live
+      tags:
+      - Receiving and stock
+      summary: Request a disposal
+      description: Requests an expiry write-off (kind expiry) or a supplier return (kind supplier_return). It waits for an administrator to approve it in the portal.
+      x-role:
+      - distributor
+      x-grant: "disposals:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              site_gln: "0614141000012"
+              kind: supplier_return
+              reason: Damaged in transit
+              items:
+              - batch_id: 3301
+                quantity: 12
+      responses:
+        "201":
+          description: Disposal requested
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: 57
+                kind: supplier_return
+                status: pending
+                site_gln: "0614141000012"
+                reason: Damaged in transit
+                rejection_reason: null
+                approved_at: null
+                items:
+                - batch_id: 3301
+                  lot: LOT1
+                  quantity: 12
+          headers:
+            Location:
+              description: Path of the created resource.
+              schema:
+                type: string
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
+  /disposals/{id}:
+    get:
+      operationId: getDisposal
+      x-status: live
+      tags:
+      - Receiving and stock
+      summary: Get a disposal
+      description: "A disposal request and its status: pending, approved or rejected, with rejection_reason."
+      x-role:
+      - distributor
+      x-grant: "disposals:read"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Disposal ID.
+        example: "57"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The disposal
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: 57
+                kind: supplier_return
+                status: approved
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+  /events:
+    get:
+      operationId: listEvents
+      x-status: live
+      tags:
+      - Events
+      summary: List EPCIS events
+      description: Your EPCIS events, newest first, with their PPB submission state.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "events:read"
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        description: Pass next_cursor from the previous page.
+        example: "100"
+        schema:
+          type: string
+      - name: type
+        in: query
+        required: false
+        description: Business step, for example shipping or receiving.
+        example: shipping
+        schema:
+          type: string
+      - name: state
+        in: query
+        required: false
+        description: epcis_state to filter by.
+        example: rejected
+        schema:
+          type: string
+      - name: since
+        in: query
+        required: false
+        description: Only events at or after this ISO 8601 time.
+        example: "2026-12-01T00:00:00+03:00"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: A page of events
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+                  next_cursor:
+                    type:
+                    - string
+                    - "null"
+              example:
+              - id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                type: shipping
+                occurred_at: "2026-12-02T09:35:00+03:00"
+                epcis_state: confirmed
+                attempts: 1
+                rejection: null
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+    post:
+      operationId: pushEvent
+      x-status: planned
+      tags:
+      - Events
+      summary: Push an EPCIS event
+      description: "Planned. Not available yet: the request and response shapes may change before release. Bring your own events: EPCIS 2.0 JSON-LD, validated against the PPB profile, then queued for PPB."
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "events:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              type: ObjectEvent
+              action: OBSERVE
+              bizStep: shipping
+      responses:
+        "202":
+          description: Event queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                type: shipping
+                occurred_at: "2026-12-02T09:35:00+03:00"
+                epcis_state: confirmed
+                attempts: 1
+                rejection: null
+          headers:
+            Location:
+              description: Path of the created resource.
+              schema:
+                type: string
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
+  /events/{id}:
+    get:
+      operationId: getEvent
+      x-status: live
+      tags:
+      - Events
+      summary: Get an EPCIS event
+      description: One event, including the EPCIS document sent and any rejection.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "events:read"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Event ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The event
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                type: shipping
+                occurred_at: "2026-12-02T09:35:00+03:00"
+                epcis_state: confirmed
+                attempts: 1
+                rejection: null
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+  /webhooks:
+    get:
+      operationId: listWebhooks
+      x-status: live
+      tags:
+      - Webhooks
+      summary: List webhook endpoints
+      description: Your registered webhook endpoints.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      responses:
+        "200":
+          description: Endpoints
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+              - id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                url: "https://erp.example.com/hooks/thamani"
+                event_types:
+                - job.completed
+                - shipment.dispatched
+                active: true
+                disabled_reason: null
+                created_at: "2026-12-04T09:00:00Z"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+    post:
+      operationId: createWebhook
+      x-status: live
+      tags:
+      - Webhooks
+      summary: Register a webhook endpoint
+      description: "Registers an HTTPS endpoint for the given event types. The signing secret is returned once, in this response. Does not take an Idempotency-Key: a duplicate endpoint is visible and can be deleted."
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              url: "https://erp.example.com/hooks/thamani"
+              event_types:
+              - job.completed
+              - job.failed
+              - shipment.dispatched
+              - shipment.cancelled
+              - event.confirmed
+              - event.rejected
+              - event.unknown
+      responses:
+        "201":
+          description: Endpoint registered
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                url: "https://erp.example.com/hooks/thamani"
+                event_types:
+                - job.completed
+                - shipment.dispatched
+                active: true
+                disabled_reason: null
+                created_at: "2026-12-04T09:00:00Z"
+                secret: whsec_example
+          headers:
+            Location:
+              description: Path of the created resource.
+              schema:
+                type: string
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+  /webhooks/{id}:
+    get:
+      operationId: getWebhook
+      x-status: live
+      tags:
+      - Webhooks
+      summary: Get a webhook endpoint
+      description: One endpoint.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Endpoint ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The endpoint
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                url: "https://erp.example.com/hooks/thamani"
+                event_types:
+                - job.completed
+                - shipment.dispatched
+                active: true
+                disabled_reason: null
+                created_at: "2026-12-04T09:00:00Z"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+    patch:
+      operationId: updateWebhook
+      x-status: live
+      tags:
+      - Webhooks
+      summary: Pause or resume a webhook endpoint
+      description: Sets active to false to pause deliveries or true to resume them.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Endpoint ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              active: false
+      responses:
+        "200":
+          description: The endpoint
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                url: "https://erp.example.com/hooks/thamani"
+                event_types:
+                - job.completed
+                - shipment.dispatched
+                active: false
+                disabled_reason: null
+                created_at: "2026-12-04T09:00:00Z"
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+    delete:
+      operationId: deleteWebhook
+      x-status: live
+      tags:
+      - Webhooks
+      summary: Delete a webhook endpoint
+      description: Removes an endpoint. Pending deliveries to it stop.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Endpoint ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+  /webhook-deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      x-status: live
+      tags:
+      - Webhooks
+      summary: List webhook deliveries
+      description: The delivery log, newest first.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      parameters:
+      - name: cursor
+        in: query
+        required: false
+        description: Pass next_cursor from the previous page.
+        example: "100"
+        schema:
+          type: string
+      - name: state
+        in: query
+        required: false
+        description: Only deliveries in this state.
+        example: failed
+        schema:
+          type: string
+      responses:
+        "200":
+          description: A page of deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+                  next_cursor:
+                    type:
+                    - string
+                    - "null"
+              example:
+              - id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                event_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                event_type: shipment.dispatched
+                endpoint_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                url: "https://erp.example.com/hooks/thamani"
+                state: failed
+                attempts: 8
+                last_status: 500
+                last_error: HTTP 500
+                delivered_at: null
+                created_at: "2026-12-04T09:00:00Z"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+  /webhook-deliveries/{id}/redeliver:
+    post:
+      operationId: redeliverWebhook
+      x-status: live
+      tags:
+      - Webhooks
+      summary: Redeliver a webhook
+      description: Sends a delivery again with the same event id, so receivers that deduplicate on id stay correct. Does not take an Idempotency-Key.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Delivery ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      responses:
+        "202":
+          description: Redelivery queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                event_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                event_type: shipment.dispatched
+                endpoint_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                url: "https://erp.example.com/hooks/thamani"
+                state: pending
+                attempts: 8
+                last_status: 500
+                last_error: HTTP 500
+                delivered_at: null
+                created_at: "2026-12-04T09:00:00Z"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+  /serial-batches/{id}/decommission:
+    post:
+      operationId: decommissionSerials
+      x-status: planned
+      tags:
+      - Serial batches
+      summary: Decommission serials
+      description: "Planned. Not available yet: the request and response shapes may change before release. Marks damaged or unused serials as decommissioned and reports it to PPB."
+      x-role:
+      - manufacturer
+      x-grant: "serial_batches:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      - name: id
+        in: path
+        required: true
+        description: Serial batch ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              serials:
+              - "000043"
+              reason: damaged
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                job_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          headers:
+            Location:
+              description: Path of the created resource.
+              schema:
+                type: string
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
+  /logistic-units/{id}/unpack:
+    post:
+      operationId: unpackLogisticUnit
+      x-status: planned
+      tags:
+      - Logistic units
+      summary: Unpack or repack a logistic unit
+      description: "Planned. Not available yet: the request and response shapes may change before release. Disaggregates a shipper or pallet so its contents can be repacked."
+      x-role:
+      - manufacturer
+      x-grant: "logistic_units:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      - name: id
+        in: path
+        required: true
+        description: Logistic unit ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              reason: repack
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                job_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          headers:
+            Location:
+              description: Path of the created resource.
+              schema:
+                type: string
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
+  /logistic-units/{id}/label:
+    get:
+      operationId: getLogisticUnitLabel
+      x-status: planned
+      tags:
+      - Logistic units
+      summary: Get a logistic unit label
+      description: "Planned. Not available yet: the request and response shapes may change before release. A GS1-128 label for the unit as ZPL or PDF."
+      x-role:
+      - manufacturer
+      x-grant: "logistic_units:read"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Logistic unit ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      - name: format
+        in: query
+        required: false
+        description: zpl or pdf.
+        example: zpl
+        schema:
+          type: string
+          enum:
+          - zpl
+          - pdf
+      responses:
+        "200":
+          description: The label
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+  /hierarchies:
+    post:
+      operationId: pushHierarchy
+      x-status: planned
+      tags:
+      - Logistic units
+      summary: Push a packing hierarchy
+      description: "Planned. Not available yet: the request and response shapes may change before release. For partners that aggregate on their own line: push a full pallet, shipper and item tree in one call."
+      x-role:
+      - manufacturer
+      x-grant: "serials:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              sscc: "061600000000000050"
+              children:
+              - sscc: "061600000000000067"
+                items:
+                - gtin: "00012345600012"
+                  serial: "000042"
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                job_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          headers:
+            Location:
+              description: Path of the created resource.
+              schema:
+                type: string
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
+  /events/{id}/retry:
+    post:
+      operationId: retryEvent
+      x-status: planned
+      tags:
+      - Events
+      summary: Retry a rejected event
+      description: "Planned. Not available yet: the request and response shapes may change before release. Re-queues a rejected event after the cause is fixed."
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "events:write"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
+      - name: id
+        in: path
+        required: true
+        description: Event ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      responses:
+        "202":
+          description: Event re-queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                type: shipping
+                occurred_at: "2026-12-02T09:35:00+03:00"
+                epcis_state: confirmed
+                attempts: 1
+                rejection: null
+        "400":
+          "$ref": "#/components/responses/Error"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
+          "$ref": "#/components/responses/Error"
+        "429":
+          "$ref": "#/components/responses/Limited"
+  /trace/{identifier}:
+    get:
+      operationId: traceIdentifier
+      x-status: planned
+      tags:
+      - Traceability
+      summary: Trace an SGTIN or SSCC
+      description: "Planned. Not available yet: the request and response shapes may change before release. The full chain of custody for one serialized item or logistic unit."
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "events:read"
+      parameters:
+      - name: identifier
+        in: path
+        required: true
+        description: An SSCC, or a GTIN and serial as a GS1 element string.
+        example: "061600000000000050"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The chain of custody
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                identifier: "061600000000000050"
+                events:
+                - id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  type: shipping
+                  occurred_at: "2026-12-02T09:35:00+03:00"
+                  epcis_state: confirmed
+                  attempts: 1
+                  rejection: null
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+  /recalls:
+    get:
+      operationId: listRecalls
+      x-status: planned
+      tags:
+      - Traceability
+      summary: List active recalls
+      description: "Planned. Not available yet: the request and response shapes may change before release. Active recalls that touch stock you hold."
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "events:read"
+      responses:
+        "200":
+          description: Active recalls
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+              - id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                gtin: "00012345600012"
+                lot: LOT1
+                issued_at: "2026-12-01T08:00:00+03:00"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
 components:
   securitySchemes:
     bearer:
@@ -1221,3 +2938,7 @@ x-error-codes:
   - {code: validation_failed, status: 422, meaning: "A named field or row failed validation. See details.fields."}
   - {code: reporting_unbuildable, status: 422, meaning: "The configured identifiers cannot produce the dispatch events."}
   - {code: rate_limited, status: 429, meaning: "The integration write limit was reached. Wait for the Retry-After interval."}
+  - {code: gs1_unconfigured, status: 409, meaning: "The organization has no GS1 member API key. Add it in the portal settings."}
+  - {code: allocation_in_progress, status: 409, meaning: "GS1 label allocation is still running. Retry once allocation_state settles."}
+  - {code: receipt_rejected, status: 422, meaning: "The goods receipt could not be posted. See details.reason."}
+  - {code: upstream_unavailable, status: 503, meaning: "GS1 could not be reached. Retry later."}
