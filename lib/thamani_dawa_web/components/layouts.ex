@@ -1012,6 +1012,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
+         {"Developer docs", "hero-code-bracket", ~p"/developers"},
          {"Org settings", "gear", ~p"/distributor/settings"}
        ]}
     ]
@@ -1038,6 +1039,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Account",
        [
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
+         {"Developer docs", "hero-code-bracket", ~p"/developers"},
          {"Org settings", "gear", ~p"/manufacturer/settings"}
        ]}
     ]
@@ -1123,7 +1125,8 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Developers",
        [
-         {"Partner API", "hero-code-bracket", ~p"/org/partner-api"}
+         {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
+         {"Public documentation", "hero-book-open", ~p"/developers"}
        ]}
     ]
   end
@@ -1144,6 +1147,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"TNT reporting", "broadcast", ~p"/org/epcis"},
          {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
+         {"Developer docs", "hero-book-open", ~p"/developers"},
          {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
        ]}
     ]

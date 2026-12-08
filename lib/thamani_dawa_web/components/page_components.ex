@@ -437,6 +437,11 @@ defmodule ThamaniDawaWeb.PageComponents do
           >Features</a>
 
           <a
+            href="/developers"
+            style="font-size: 14px; font-weight: 500; color: var(--thamani-forest); text-decoration: none;"
+          >Developers</a>
+
+          <a
             href="/contact"
             style="font-size: 14px; font-weight: 500; color: var(--thamani-forest); text-decoration: none;"
           >Contact</a>
