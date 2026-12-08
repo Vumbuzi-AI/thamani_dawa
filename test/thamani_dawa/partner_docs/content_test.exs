@@ -3,7 +3,7 @@ defmodule ThamaniDawa.PartnerDocs.ContentTest do
 
   alias ThamaniDawa.PartnerDocs.{Content, Spec}
 
-  @guides ~w(overview authentication idempotency async-jobs errors orders-and-shipments manufacturer-workflow bulk-import webhooks)
+  @guides ~w(overview authentication idempotency async-jobs errors orders-and-shipments manufacturer-workflow bulk-import webhooks connect-agents)
 
   test "every guide file is listed, and every listed guide exists" do
     files =
