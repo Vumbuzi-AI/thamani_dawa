@@ -43,6 +43,8 @@ defmodule ThamaniDawaWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
+  plug ThamaniDawaWeb.Plugs.HostGateway
+
   plug :parse_non_partner_body
 
   plug Plug.MethodOverride
