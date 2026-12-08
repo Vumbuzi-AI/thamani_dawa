@@ -8,7 +8,7 @@ defmodule ThamaniDawaWeb.Plugs.HostGateway do
   request up in the router and lets it through only when the matched route was
   declared for the host's surface:
 
-    * docs host:           routes behind `:docs_html` or `:docs_asset`
+    * docs host:           routes behind `:docs_html`, `:docs_asset` or `:docs_mcp`
     * API and sandbox API: routes behind `:partner_api`
 
   Everything else on those hosts is a 404 (a JSON error envelope on API hosts).
@@ -27,7 +27,7 @@ defmodule ThamaniDawaWeb.Plugs.HostGateway do
   alias ThamaniDawaWeb.Partner.V1.ErrorJSON
 
   @allowed_pipelines %{
-    docs: [:docs_html, :docs_asset],
+    docs: [:docs_html, :docs_asset, :docs_mcp],
     api: [:partner_api],
     sandbox_api: [:partner_api]
   }

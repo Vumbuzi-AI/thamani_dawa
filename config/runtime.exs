@@ -81,6 +81,35 @@ config :thamani_dawa, ThamaniDawaWeb.Hosts,
   sandbox_api: td_hosts[:sandbox_api],
   redirect_developers: System.get_env("TD_DOCS_REDIRECT_DEVELOPERS") in ["1", "true"]
 
+# The public docs MCP endpoint (POST /mcp on the docs host). All optional.
+#   TD_MCP_RATE_LIMIT        requests per client IP per minute (default 60)
+#   TD_MCP_ALLOWED_ORIGINS   comma-separated browser origins allowed besides the
+#                            app's own hosts, e.g. https://claude.ai
+#   TD_TRUSTED_PROXY_HOPS    reverse proxies that append to x-forwarded-for
+#                            (default 0, which uses the socket address)
+mcp_integer = fn name, default, min, max ->
+  case System.get_env(name) do
+    value when value in [nil, ""] ->
+      default
+
+    value ->
+      case Integer.parse(value) do
+        {number, ""} when number >= min and number <= max -> number
+        _ -> raise "#{name} must be an integer from #{min} to #{max} (got #{inspect(value)})"
+      end
+  end
+end
+
+config :thamani_dawa, ThamaniDawaWeb.MCP,
+  rate_limit: mcp_integer.("TD_MCP_RATE_LIMIT", 60, 1, 100_000),
+  trusted_proxy_hops: mcp_integer.("TD_TRUSTED_PROXY_HOPS", 0, 0, 10),
+  allowed_origins:
+    "TD_MCP_ALLOWED_ORIGINS"
+    |> System.get_env("")
+    |> String.split(",", trim: true)
+    |> Enum.map(&(&1 |> String.trim() |> String.trim_trailing("/")))
+    |> Enum.reject(&(&1 == ""))
+
 email_asset_base_url =
   case System.get_env("EMAIL_ASSET_BASE_URL") do
     url when is_binary(url) and url != "" -> String.trim_trailing(url, "/")

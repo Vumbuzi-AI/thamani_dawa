@@ -24,6 +24,15 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
 
   defp surface_url(surface, path \\ ""), do: Hosts.url(surface, path)
 
+  @initialize ~s({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}})
+
+  defp mcp_post(host, path \\ "/mcp") do
+    build_conn()
+    |> Map.put(:host, host)
+    |> put_req_header("content-type", "application/json")
+    |> dispatch(@endpoint, :post, path, @initialize)
+  end
+
   defp enable_redirect do
     Application.put_env(
       :thamani_dawa,
@@ -84,6 +93,23 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
       assert conn.status == 404
     end
 
+    test "serves the MCP endpoint at /mcp, and only at /mcp" do
+      conn = mcp_post("docs.localhost")
+
+      assert %{"result" => %{"serverInfo" => %{"name" => "thamani-dawa-docs"}}} =
+               json_response(conn, 200)
+
+      assert conn.private[:td_surface] == :docs
+
+      # Reaches the MCP plug, which answers verbs it does not support with its own 405.
+      assert request("docs.localhost", :get, "/mcp").status == 405
+      assert request("docs.localhost", :options, "/mcp").status == 204
+
+      # Nothing underneath it, and no other path, is an MCP endpoint.
+      assert mcp_post("docs.localhost", "/mcp/extra").status == 404
+      assert mcp_post("docs.localhost", "/mcp-other").status == 404
+    end
+
     test "matches the host ignoring case" do
       conn = request("DOCS.LOCALHOST", "/")
       assert html_response(conn, 200) =~ "Partner API v1"
@@ -105,6 +131,13 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
           conn = request(unquote(host), path)
           assert conn |> json_response(404) |> get_in(["error", "code"]) == "not_found", path
         end
+      end
+    end
+
+    for host <- ["api.localhost", "sandbox-api.localhost"] do
+      test "#{host}: /mcp is a 404 error envelope" do
+        conn = mcp_post(unquote(host))
+        assert conn |> json_response(404) |> get_in(["error", "code"]) == "not_found"
       end
     end
 
@@ -136,6 +169,12 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
 
     test "the docs host routes are not reachable on the app host" do
       assert request("localhost", "/openapi.yaml").status == 404
+    end
+
+    test "/mcp is not served on the app host, nor on an unknown host" do
+      assert mcp_post("localhost").status == 404
+      assert mcp_post("some-platform-host.example").status == 404
+      assert request("localhost", :get, "/mcp").status == 404
     end
   end
 
