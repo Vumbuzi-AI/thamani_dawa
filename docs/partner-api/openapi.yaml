@@ -2,15 +2,34 @@ openapi: 3.1.0
 info:
   title: Thamani Dawa Partner API
   version: 1.0.0
-  description: Serialized fulfilment for Distributor and Manufacturer integrations.
+  description: |-
+    Serialized fulfilment for Distributor and Manufacturer integrations. The ERP owns the order. Thamani Dawa owns serialized stock, packaging, dispatch and the EPCIS outbox.
+
+    Authenticate with `Authorization: Bearer tdp_<credential_id>.<secret>` over HTTPS. Every POST needs an `Idempotency-Key` header of 1 to 128 printable ASCII characters. GTINs, GLNs, serials and SSCCs are strings, so keep leading zeros.
 servers:
   - url: /partner/v1
 security:
   - bearer: []
+tags:
+  - name: Orders
+    description: Partner-owned demand with expected GTIN quantities.
+  - name: Shipments
+    description: Manifests, allocation, dispatch and the three shipment states.
+  - name: Serial batches
+    description: Manufacturer serial issuance for a lot.
+  - name: Logistic units
+    description: Manufacturer shipper and pallet packing.
+  - name: Imports
+    description: Distributor CSV and bulk JSON intake.
+  - name: Jobs
+    description: Asynchronous work behind 202 responses.
 paths:
   /orders:
     post:
       operationId: createOrder
+      tags: [Orders]
+      summary: "Create a draft order"
+      description: "Registers the ERP order with the ship-from and destination GLNs and the expected GTIN quantities. A new order returns 201 with a Location header. A fresh Idempotency-Key with a matching external_order_id and ship_from_gln resolves to the existing order (200)."
       x-role: [distributor, manufacturer]
       x-grant: orders:write
       parameters:
@@ -21,11 +40,48 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/OrderDraft'
+            example:
+              external_order_id: "ERP-001"
+              ship_from_gln: "0614141000012"
+              destination_gln: "0614141000029"
+              lines:
+                - gtin: "00012345600012"
+                  quantity: 2
       responses:
         '201':
-          $ref: '#/components/responses/Created'
+          description: "Draft order created"
+          headers:
+            Location:
+              description: "Path of the created resource."
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Order"}}}
+              example:
+                data:
+                  id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_order_id: "ERP-001"
+                  ship_from_gln: "0614141000012"
+                  destination_gln: "0614141000029"
+                  lines:
+                    - gtin: "00012345600012"
+                      quantity: 2
+                  state: "draft"
         '200':
-          $ref: '#/components/responses/Data'
+          description: "Matching external reference resolved to the existing order"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Order"}}}
+              example:
+                data:
+                  id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_order_id: "ERP-001"
+                  ship_from_gln: "0614141000012"
+                  destination_gln: "0614141000029"
+                  lines:
+                    - gtin: "00012345600012"
+                      quantity: 2
+                  state: "draft"
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -44,6 +100,9 @@ paths:
           $ref: '#/components/responses/Limited'
     get:
       operationId: lookupOrder
+      tags: [Orders]
+      summary: "Look up an order by your reference"
+      description: "Finds an order by external_order_id and ship_from_gln."
       x-role: [distributor, manufacturer]
       x-grant: orders:read
       parameters:
@@ -59,7 +118,20 @@ paths:
             type: string
       responses:
         '200':
-          $ref: '#/components/responses/Data'
+          description: "The order"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Order"}}}
+              example:
+                data:
+                  id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_order_id: "ERP-001"
+                  ship_from_gln: "0614141000012"
+                  destination_gln: "0614141000029"
+                  lines:
+                    - gtin: "00012345600012"
+                      quantity: 2
+                  state: "draft"
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -71,6 +143,9 @@ paths:
   /orders/{order_id}/shipments:
     post:
       operationId: createShipment
+      tags: [Shipments]
+      summary: "Create a shipment manifest for an order"
+      description: "Distributor integrations send parcels of serialized items. GS1 labels are allocated in a job, so the response is 202 with a Location header for the job. Manufacturer integrations send units (shipper or pallet SSCCs) and the manifest is stored immediately (201). Several manifests may fulfil one order up to its GTIN quantities. Reservations do not move physical stock."
       x-role: [distributor, manufacturer]
       x-grant: shipments:write
       parameters:
@@ -87,13 +162,73 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Manifest'
+            examples:
+              distributor:
+                summary: "Distributor manifest with parcels"
+                value:
+                  external_shipment_id: "SHIP-001"
+                  parcels:
+                    - external_parcel_id: "CASE-001"
+                      items:
+                        - gtin: "00012345600012"
+                          serial: "000042"
+              manufacturer:
+                summary: "Manufacturer manifest with units"
+                value:
+                  external_shipment_id: "SHIP-001"
+                  units:
+                    - kind: "pallet"
+                      sscc: "061600000000000050"
       responses:
         '201':
-          $ref: '#/components/responses/Created'
+          description: "Manufacturer manifest stored"
+          headers:
+            Location:
+              description: "Path of the created resource."
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Shipment"}}}
+              example:
+                data:
+                  id: "0b8e3f1a-52d4-4f0e-9c1d-3a6f6d1b2c44"
+                  order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_shipment_id: "SHIP-001"
+                  allocation_state: "confirmed"
+                  physical_state: "awaiting_dispatch"
+                  event_time: null
+                  ssccs:
+                    - "061600000000000050"
+                  epcis_state: "not_started"
         '202':
-          $ref: '#/components/responses/Accepted'
+          description: "Distributor parcel allocation queued"
+          headers:
+            Location:
+              description: "Path of the job to poll, for example /partner/v1/jobs/{id}."
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/ShipmentAccepted"}}}
+              example:
+                data:
+                  id: "0b8e3f1a-52d4-4f0e-9c1d-3a6f6d1b2c44"
+                  job_id: "c2f4a1d0-6b1e-4a53-8f9a-1d2e3c4b5a69"
         '200':
-          $ref: '#/components/responses/Data'
+          description: "Exact manifest already stored"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Shipment"}}}
+              example:
+                data:
+                  id: "0b8e3f1a-52d4-4f0e-9c1d-3a6f6d1b2c44"
+                  order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_shipment_id: "SHIP-001"
+                  allocation_state: "confirmed"
+                  physical_state: "awaiting_dispatch"
+                  event_time: null
+                  ssccs:
+                    - "061600000000000050"
+                  epcis_state: "not_started"
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -113,6 +248,9 @@ paths:
   /orders/{id}:
     get:
       operationId: getOrder
+      tags: [Orders]
+      summary: "Get an order"
+      description: "Reads one order created by this integration."
       x-role: [distributor, manufacturer]
       x-grant: orders:read
       parameters:
@@ -124,7 +262,20 @@ paths:
             format: uuid
       responses:
         '200':
-          $ref: '#/components/responses/Data'
+          description: "The order"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Order"}}}
+              example:
+                data:
+                  id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_order_id: "ERP-001"
+                  ship_from_gln: "0614141000012"
+                  destination_gln: "0614141000029"
+                  lines:
+                    - gtin: "00012345600012"
+                      quantity: 2
+                  state: "draft"
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -136,6 +287,9 @@ paths:
   /shipments:
     get:
       operationId: lookupShipment
+      tags: [Shipments]
+      summary: "Look up a shipment by your reference"
+      description: "Finds a shipment by external_shipment_id and ship_from_gln."
       x-role: [distributor, manufacturer]
       x-grant: shipments:read
       parameters:
@@ -151,7 +305,24 @@ paths:
             type: string
       responses:
         '200':
-          $ref: '#/components/responses/Data'
+          description: "The shipment"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Shipment"}}}
+              example:
+                data:
+                  id: "0b8e3f1a-52d4-4f0e-9c1d-3a6f6d1b2c44"
+                  order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_shipment_id: "SHIP-001"
+                  allocation_state: "confirmed"
+                  physical_state: "awaiting_dispatch"
+                  event_time: null
+                  epcis_state: "not_started"
+                  parcels:
+                    - external_parcel_id: "CASE-001"
+                      sscc: "061600000000000050"
+                      state: "confirmed"
+                      reason: null
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -163,6 +334,9 @@ paths:
   /shipments/{id}:
     get:
       operationId: getShipment
+      tags: [Shipments]
+      summary: "Get a shipment"
+      description: "Returns the shipment with its three separate states: allocation_state, physical_state and epcis_state. Do not read one state as proof of another."
       x-role: [distributor, manufacturer]
       x-grant: shipments:read
       parameters:
@@ -174,7 +348,24 @@ paths:
             format: uuid
       responses:
         '200':
-          $ref: '#/components/responses/Data'
+          description: "The shipment"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Shipment"}}}
+              example:
+                data:
+                  id: "0b8e3f1a-52d4-4f0e-9c1d-3a6f6d1b2c44"
+                  order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_shipment_id: "SHIP-001"
+                  allocation_state: "confirmed"
+                  physical_state: "awaiting_dispatch"
+                  event_time: null
+                  epcis_state: "not_started"
+                  parcels:
+                    - external_parcel_id: "CASE-001"
+                      sscc: "061600000000000050"
+                      state: "confirmed"
+                      reason: null
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -186,6 +377,9 @@ paths:
   /shipments/{id}/dispatch:
     post:
       operationId: dispatchShipment
+      tags: [Shipments]
+      summary: "Dispatch a shipment"
+      description: "Report physical dispatch with the real event time (whole seconds, with an offset) and all confirmed SSCCs. The stock movement and the EPCIS outbox record are written atomically. Labels, previews and manifests never initiate dispatch."
       x-role: [distributor, manufacturer]
       x-grant: shipments:dispatch
       parameters:
@@ -202,9 +396,30 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/Dispatch'
+            example:
+              event_time: "2026-12-02T09:35:00+03:00"
+              ssccs:
+                - "061600000000000050"
       responses:
         '200':
-          $ref: '#/components/responses/Data'
+          description: "The dispatched shipment"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Shipment"}}}
+              example:
+                data:
+                  id: "0b8e3f1a-52d4-4f0e-9c1d-3a6f6d1b2c44"
+                  order_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  external_shipment_id: "SHIP-001"
+                  allocation_state: "confirmed"
+                  physical_state: "dispatched"
+                  event_time: "2026-12-02T09:35:00+03:00"
+                  epcis_state: "queued"
+                  parcels:
+                    - external_parcel_id: "CASE-001"
+                      sscc: "061600000000000050"
+                      state: "confirmed"
+                      reason: null
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -224,6 +439,9 @@ paths:
   /serial-batches:
     post:
       operationId: createSerialBatch
+      tags: [Serial batches]
+      summary: "Issue serials for a lot"
+      description: "Manufacturer only. Issuance runs in the generation queue and is independent of orders, so the response is 202 with a Location header for the job. Poll the batch or the job until it is confirmed."
       x-role: manufacturer
       x-grant: serial_batches:write
       parameters:
@@ -234,9 +452,33 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SerialBatch'
+            example:
+              external_batch_id: "LOT-2026-114"
+              ship_from_gln: "0614141000012"
+              gtin: "00012345600012"
+              lot: "L114"
+              quantity: 5000
+              production_date: "2026-12-01"
+              expiry_date: "2028-11-30"
       responses:
         '202':
-          $ref: '#/components/responses/Accepted'
+          description: "Serial issuance queued"
+          headers:
+            Location:
+              description: "Path of the job to poll, for example /partner/v1/jobs/{id}."
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/SerialBatchJob"}}}
+              example:
+                data:
+                  id: "c2f4a1d0-6b1e-4a53-8f9a-1d2e3c4b5a69"
+                  kind: "serial_batch"
+                  state: "queued"
+                  shipment_id: null
+                  quantity: 5000
+                  lot: "L114"
+                  gtin: "00012345600012"
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -256,6 +498,9 @@ paths:
   /serial-batches/{id}:
     get:
       operationId: getSerialBatch
+      tags: [Serial batches]
+      summary: "Get a serial batch"
+      description: "Returns the batch job and its generation state."
       x-role: manufacturer
       x-grant: serial_batches:read
       parameters:
@@ -267,7 +512,19 @@ paths:
             format: uuid
       responses:
         '200':
-          $ref: '#/components/responses/Data'
+          description: "The serial batch"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/SerialBatchJob"}}}
+              example:
+                data:
+                  id: "c2f4a1d0-6b1e-4a53-8f9a-1d2e3c4b5a69"
+                  kind: "serial_batch"
+                  state: "confirmed"
+                  shipment_id: null
+                  quantity: 5000
+                  lot: "L114"
+                  gtin: "00012345600012"
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -279,6 +536,9 @@ paths:
   /serial-batches/{id}/serials:
     get:
       operationId: listSerials
+      tags: [Serial batches]
+      summary: "List the serials of a batch"
+      description: "Stored serials in pages of up to 100. Pass back next_cursor to read the next page. A generated serial is issued; the packed flag shows an association with a shipper."
       x-role: manufacturer
       x-grant: serial_batches:read
       parameters:
@@ -295,7 +555,16 @@ paths:
             type: string
       responses:
         '200':
-          $ref: '#/components/responses/Page'
+          description: "A page of serials"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data", "next_cursor"], "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Serial"}}, "next_cursor": {"type": ["string", "null"]}}}
+              example:
+                data:
+                  - serial: "000001"
+                    state: "issued"
+                    packed: false
+                next_cursor: null
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -307,6 +576,9 @@ paths:
   /logistic-units:
     post:
       operationId: packLogisticUnit
+      tags: [Logistic units]
+      summary: "Pack a shipper or pallet"
+      description: "Manufacturer only. kind=shipper packs actual distinct serials from a confirmed serial batch. kind=pallet packs confirmed child SSCCs under a GS1 packing order number (label metadata only; packing does not create an order or shipment). Returns 202 with a Location header for the job."
       x-role: manufacturer
       x-grant: logistic_units:write
       parameters:
@@ -317,9 +589,43 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/LogisticUnit'
+            examples:
+              shipper:
+                summary: "Pack serials into a shipper"
+                value:
+                  kind: "shipper"
+                  external_unit_id: "SHIPPER-001"
+                  ship_from_gln: "0614141000012"
+                  destination_gln: "0614141000029"
+                  serial_batch_id: "c2f4a1d0-6b1e-4a53-8f9a-1d2e3c4b5a69"
+                  serials:
+                    - "000001"
+                    - "000002"
+              pallet:
+                summary: "Pack confirmed shippers onto a pallet"
+                value:
+                  kind: "pallet"
+                  external_unit_id: "PALLET-001"
+                  ship_from_gln: "0614141000012"
+                  order_number: "PO-1001"
+                  ssccs:
+                    - "061600000000000050"
       responses:
         '202':
-          $ref: '#/components/responses/Accepted'
+          description: "Packing queued"
+          headers:
+            Location:
+              description: "Path of the job to poll, for example /partner/v1/jobs/{id}."
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/LogisticUnitJob"}}}
+              example:
+                data:
+                  id: "c2f4a1d0-6b1e-4a53-8f9a-1d2e3c4b5a69"
+                  kind: "shipper"
+                  state: "queued"
+                  shipment_id: null
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -339,6 +645,9 @@ paths:
   /logistic-units/{id}:
     get:
       operationId: getLogisticUnit
+      tags: [Logistic units]
+      summary: "Get a logistic unit"
+      description: "Returns the job state and, when confirmed, the parent SSCC and its packed contents."
       x-role: manufacturer
       x-grant: logistic_units:read
       parameters:
@@ -350,7 +659,20 @@ paths:
             format: uuid
       responses:
         '200':
-          $ref: '#/components/responses/Data'
+          description: "The logistic unit job"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/LogisticUnitJob"}}}
+              example:
+                data:
+                  id: "c2f4a1d0-6b1e-4a53-8f9a-1d2e3c4b5a69"
+                  kind: "shipper"
+                  state: "confirmed"
+                  shipment_id: null
+                  sscc: "061600000000000050"
+                  contents:
+                    - "000001"
+                    - "000002"
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -362,8 +684,12 @@ paths:
   /imports:
     post:
       operationId: createImport
+      tags: [Imports]
+      summary: "Validate or submit a bulk import"
+      description: "Distributor only. Send CSV (Content-Type: text/csv, with mode and ship_from_gln in the query string) or JSON with mode, ship_from_gln and either csv or entries. mode=validate runs read-only stock checks and stores a report; mode=submit rechecks stock and rights and holds each invalid shipment as a whole while others progress. The caller needs imports:write, orders:write and shipments:write; an entry with a dispatch object also needs shipments:dispatch. Returns 202 with a Location header for the job."
       x-role: distributor
       x-grant: imports:write
+      x-required-grants: [imports:write, orders:write, shipments:write]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: mode
@@ -378,17 +704,51 @@ paths:
             type: string
       requestBody:
         required: true
+        description: For text/csv, set mode and ship_from_gln in the query string.
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/Import'
+            example:
+              mode: "validate"
+              ship_from_gln: "0614141000012"
+              entries:
+                - order:
+                    external_order_id: "ERP-001"
+                    ship_from_gln: "0614141000012"
+                    destination_gln: "0614141000029"
+                    lines:
+                      - gtin: "00012345600012"
+                        quantity: 2
+                  shipment:
+                    external_shipment_id: "SHIP-001"
+                    parcels:
+                      - external_parcel_id: "CASE-001"
+                        items:
+                          - gtin: "00012345600012"
+                            serial: "000042"
           text/csv:
             schema:
               type: string
-            description: Set mode and ship_from_gln in the query string.
+            example: |
+              external_order_id,external_shipment_id,external_parcel_id,ship_from_gln,destination_gln,sscc,scan,gtin,serial
+              ERP-001,SHIP-001,CASE-001,0614141000012,0614141000029,,,00012345600012,000042
       responses:
         '202':
-          $ref: '#/components/responses/Accepted'
+          description: "Import queued"
+          headers:
+            Location:
+              description: "Path of the job to poll, for example /partner/v1/jobs/{id}."
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Job"}}}
+              example:
+                data:
+                  id: "c2f4a1d0-6b1e-4a53-8f9a-1d2e3c4b5a69"
+                  kind: "import_validate"
+                  state: "queued"
+                  shipment_id: null
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -408,6 +768,9 @@ paths:
   /jobs/{id}:
     get:
       operationId: getJob
+      tags: [Jobs]
+      summary: "Get a job"
+      description: "Reads the current state of an asynchronous job."
       x-role: [distributor, manufacturer]
       x-grant: jobs:read
       parameters:
@@ -419,7 +782,16 @@ paths:
             format: uuid
       responses:
         '200':
-          $ref: '#/components/responses/Data'
+          description: "The job"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Job"}}}
+              example:
+                data:
+                  id: "c2f4a1d0-6b1e-4a53-8f9a-1d2e3c4b5a69"
+                  kind: "import_validate"
+                  state: "confirmed"
+                  shipment_id: null
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -431,6 +803,9 @@ paths:
   /jobs/{id}/results:
     get:
       operationId: listJobResults
+      tags: [Jobs]
+      summary: "List job results"
+      description: "Cursor-paginated JSON results. For an import job, format=csv returns a dated Excel-safe attachment."
       x-role: [distributor, manufacturer]
       x-grant: jobs:read
       parameters:
@@ -452,7 +827,20 @@ paths:
             type: string
       responses:
         '200':
-          $ref: '#/components/responses/Page'
+          description: "A page of results, or a CSV attachment for an import job with format=csv"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data", "next_cursor"], "properties": {"data": {"type": "array", "items": {"type": "object"}}, "next_cursor": {"type": ["string", "null"]}}}
+              example:
+                data:
+                  - row: 1
+                    external_order_id: "ERP-001"
+                    external_shipment_id: "SHIP-001"
+                    state: "ready"
+                    error: null
+                next_cursor: null
+            text/csv:
+              schema: {type: string}
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -473,43 +861,6 @@ components:
       required: true
       schema: {type: string, minLength: 1, maxLength: 128}
   responses:
-    Data:
-      description: Resource or current scoped status
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/DataEnvelope'
-    Created:
-      description: Completed local create
-      headers:
-        Location:
-          schema: {type: string}
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/DataEnvelope'
-    Accepted:
-      description: Durable queued work
-      headers:
-        Location:
-          required: true
-          schema: {type: string}
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/DataEnvelope'
-    Page:
-      description: Cursor-paginated JSON or a CSV import results attachment with format=csv
-      content:
-        application/json:
-          schema:
-            type: object
-            required: [data, next_cursor]
-            properties:
-              data: {type: array, items: {type: object}}
-              next_cursor: {type: [string, 'null']}
-        text/csv:
-          schema: {type: string}
     Error:
       description: Stable error envelope
       content:
@@ -540,19 +891,118 @@ components:
     SSCC:
       type: string
       pattern: '^[0-9]{18}$'
-    DataEnvelope:
+    Order:
       type: object
-      required: [data]
+      required: [id, external_order_id, ship_from_gln, destination_gln, lines, state]
       properties:
-        data:
-          type: object
+        id: {type: string, format: uuid}
+        external_order_id: {$ref: '#/components/schemas/Reference'}
+        ship_from_gln: {$ref: '#/components/schemas/GLN'}
+        destination_gln: {$ref: '#/components/schemas/GLN'}
+        lines:
+          type: array
+          items:
+            type: object
+            required: [gtin, quantity]
+            properties:
+              gtin: {$ref: '#/components/schemas/GTIN'}
+              quantity: {type: integer}
+        state: {enum: [draft]}
+    Job:
+      type: object
+      required: [id, kind, state, shipment_id]
+      properties:
+        id: {type: string, format: uuid}
+        kind:
+          type: string
+          description: serial_batch, shipper, pallet, allocate_parcels or an import kind such as import_validate and import_submit.
+        state:
+          type: string
+          description: Job state, for example queued, issuing, confirmed, rejected or needs_review. Treat unknown values as not final.
+        shipment_id: {type: [string, 'null'], format: uuid}
+    SerialBatchJob:
+      allOf:
+        - $ref: '#/components/schemas/Job'
+        - type: object
           properties:
-            id: {type: string, format: uuid}
-            job_id: {type: string, format: uuid}
-            state: {type: string}
-            allocation_state: {type: string}
-            physical_state: {enum: [awaiting_dispatch, dispatched]}
-            epcis_state: {enum: [not_started, queued, confirmed, rejected, unknown]}
+            quantity: {type: integer}
+            lot: {type: string}
+            gtin: {$ref: '#/components/schemas/GTIN'}
+    LogisticUnitJob:
+      allOf:
+        - $ref: '#/components/schemas/Job'
+        - type: object
+          properties:
+            sscc:
+              $ref: '#/components/schemas/SSCC'
+              description: Parent SSCC, present once the unit is confirmed.
+            contents:
+              type: array
+              description: Packed serials for a shipper, or child SSCCs for a pallet, present once confirmed.
+              items: {type: string}
+            reason:
+              type: string
+              description: Present when the job was rejected.
+    Serial:
+      type: object
+      required: [serial, state, packed]
+      properties:
+        serial: {type: string}
+        state: {enum: [issued]}
+        packed: {type: boolean, description: True when the serial is associated with a shipper.}
+    ParcelResult:
+      type: object
+      required: [external_parcel_id, sscc, state, reason]
+      properties:
+        external_parcel_id: {$ref: '#/components/schemas/Reference'}
+        sscc:
+          anyOf:
+            - {$ref: '#/components/schemas/SSCC'}
+            - {type: 'null'}
+        state: {type: string, description: 'For example issuing, confirmed or needs_review.'}
+        reason: {type: [string, 'null']}
+    ShipmentStates:
+      type: object
+      required: [id, order_id, external_shipment_id, allocation_state, physical_state, event_time, epcis_state]
+      properties:
+        id: {type: string, format: uuid}
+        order_id: {type: string, format: uuid}
+        external_shipment_id: {$ref: '#/components/schemas/Reference'}
+        allocation_state: {type: string, description: 'GS1 label allocation, for example queued, confirmed or rejected.'}
+        physical_state: {enum: [awaiting_dispatch, dispatched, cancelled]}
+        event_time: {type: [string, 'null'], format: date-time}
+        epcis_state:
+          enum: [not_started, queued, confirmed, rejected, unknown]
+          description: Reading of the EPCIS outbox record for the shipping event. Not proof the Hub stored the event unless confirmed.
+    DistributorShipment:
+      allOf:
+        - $ref: '#/components/schemas/ShipmentStates'
+        - type: object
+          required: [parcels]
+          properties:
+            parcels:
+              type: array
+              items: {$ref: '#/components/schemas/ParcelResult'}
+    ManufacturerShipment:
+      allOf:
+        - $ref: '#/components/schemas/ShipmentStates'
+        - type: object
+          required: [ssccs]
+          properties:
+            ssccs:
+              type: array
+              items: {$ref: '#/components/schemas/SSCC'}
+    Shipment:
+      description: Distributor shipments carry parcels. Manufacturer shipments carry ssccs.
+      oneOf:
+        - $ref: '#/components/schemas/DistributorShipment'
+        - $ref: '#/components/schemas/ManufacturerShipment'
+    ShipmentAccepted:
+      type: object
+      required: [id, job_id]
+      properties:
+        id: {type: string, format: uuid}
+        job_id: {type: string, format: uuid}
     ErrorEnvelope:
       type: object
       required: [error]
@@ -561,10 +1011,21 @@ components:
           type: object
           required: [code, message, request_id, details]
           properties:
-            code: {type: string}
+            code:
+              type: string
+              description: Stable machine-readable code. The codes these operations return are listed in x-error-codes. Treat unknown codes by their HTTP status.
             message: {type: string}
-            request_id: {type: string}
-            details: {type: object}
+            request_id: {type: string, description: Quote this when contacting support.}
+            details:
+              type: object
+              description: 'For 422 responses, details.fields maps a field path to a message.'
+          example:
+            code: validation_failed
+            message: The request failed validation.
+            request_id: request-id
+            details:
+              fields:
+                lines.0.gtin: Use a valid GTIN.
     OrderDraft:
       type: object
       additionalProperties: false
@@ -728,3 +1189,17 @@ components:
                 required: [event_time]
                 properties:
                   event_time: {type: string, format: date-time}
+x-error-codes:
+  - {code: malformed_input, status: 400, meaning: "The body is not a valid JSON object, or the Content-Type is unsupported."}
+  - {code: idempotency_key_required, status: 400, meaning: "A POST arrived without exactly one valid Idempotency-Key header."}
+  - {code: unauthorized, status: 401, meaning: "The bearer credential is missing, invalid, inactive or revoked."}
+  - {code: forbidden, status: 403, meaning: "The integration lacks the grant this operation needs."}
+  - {code: not_found, status: 404, meaning: "The resource, or the site, is not available in this credential's scope."}
+  - {code: idempotency_conflict, status: 409, meaning: "The Idempotency-Key was already used for a different request."}
+  - {code: reference_conflict, status: 409, meaning: "The external reference already identifies a different resource."}
+  - {code: state_conflict, status: 409, meaning: "The action conflicts with the current resource state."}
+  - {code: stock_conflict, status: 409, meaning: "Reserved stock is no longer available, or an item is already reserved."}
+  - {code: request_too_large, status: 413, meaning: "The request exceeds the size or row limits."}
+  - {code: validation_failed, status: 422, meaning: "A named field or row failed validation. See details.fields."}
+  - {code: reporting_unbuildable, status: 422, meaning: "The configured identifiers cannot produce the dispatch events."}
+  - {code: rate_limited, status: 429, meaning: "The integration write limit was reached. Wait for the Retry-After interval."}

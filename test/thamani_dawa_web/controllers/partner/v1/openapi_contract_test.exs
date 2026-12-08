@@ -1,0 +1,183 @@
+defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
+  @moduledoc """
+  Holds the published `docs/partner-api/openapi.yaml` to the real router,
+  controllers and hand-written docs, so the spec cannot drift from the API.
+  """
+
+  use ThamaniDawaWeb.ConnCase, async: true
+
+  import ThamaniDawa.OrganizationsFixtures
+  import ThamaniDawa.SitesFixtures
+
+  alias ThamaniDawa.PartnerDocs.Spec
+  alias ThamaniDawa.PartnerDocs.Spec.Operation
+  alias ThamaniDawa.Partners
+  alias ThamaniDawa.Partners.Integration
+  alias ThamaniDawaWeb.PartnerApiDocs
+
+  @uuid "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  @router ThamaniDawaWeb.Router
+
+  setup do
+    org = organization_fixture(%{operating_models: [:distributor, :manufacturer]})
+    site = site_fixture(%{organization_id: org.id, activities: [:distribution, :manufacturing]})
+    {:ok, org: org, site: site}
+  end
+
+  test "every published operation has a router route under /partner/v1" do
+    routes = Phoenix.Router.routes(@router)
+
+    for op <- Spec.operations() do
+      template = Regex.replace(~r/\{(\w+)\}/, op.path, ":\\1")
+      verb = op.method
+
+      assert Enum.any?(routes, &(&1.verb == verb and &1.path == "/partner/v1" <> template)),
+             "#{op.id}: no #{verb} /partner/v1#{template} route"
+    end
+  end
+
+  test "path parameter names match the router so samples and MCP calls stay valid" do
+    for op <- Spec.operations() do
+      template = Regex.replace(~r/\{(\w+)\}/, op.path, ":\\1")
+
+      route =
+        Enum.find(
+          Phoenix.Router.routes(@router),
+          &(&1.verb == op.method and &1.path == "/partner/v1" <> template)
+        )
+
+      assert route, "#{op.id}: route missing"
+
+      declared =
+        for %{"in" => "path", "name" => name} <- op.parameters, do: name
+
+      in_path = Enum.map(Regex.scan(~r/\{(\w+)\}/, op.path), &List.last/1)
+      assert Enum.sort(declared) == Enum.sort(in_path), "#{op.id}: undeclared path params"
+    end
+  end
+
+  test "a credential missing any required grant gets 403, and with them all it gets past the gate",
+       ctx do
+    for op <- Spec.operations(), role <- op.roles do
+      held = Integration.allowed_grants(role)
+
+      assert Enum.all?(op.grants, &(&1 in held)),
+             "#{op.id}: #{role} cannot hold #{inspect(op.grants)}"
+
+      for missing <- op.grants do
+        token =
+          provision(
+            ctx,
+            role,
+            "#{op.id}-no-#{String.replace(missing, ":", "-")}",
+            held -- [missing]
+          )
+
+        assert error_code(call(op, token), 403) == "forbidden",
+               "#{op.id} (#{role}) must need #{missing}"
+      end
+
+      token = provision(ctx, role, "#{op.id}-full", held)
+      response = call(op, token)
+
+      refute response.status in [401, 403],
+             "#{op.id} (#{role}) with every required grant was refused: #{response.status}"
+    end
+  end
+
+  test "holding exactly the declared grants is enough, so none is under-declared", ctx do
+    for op <- Spec.operations(), role <- op.roles do
+      token = provision(ctx, role, "#{op.id}-exact", op.grants)
+      response = call(op, token)
+
+      refute response.status in [401, 403],
+             "#{op.id} (#{role}) is refused with only #{inspect(op.grants)}: the spec under-declares its grants"
+    end
+  end
+
+  test "every published POST rejects a missing Idempotency-Key once the grant is held", ctx do
+    for op <- Spec.operations(), Operation.write?(op) do
+      role = hd(op.roles)
+      token = provision(ctx, role, "#{op.id}-key", Integration.allowed_grants(role))
+
+      response =
+        token
+        |> authorized()
+        |> put_req_header("content-type", "application/json")
+        |> post(request_path(op), "{}")
+
+      assert error_code(response, 400) == "idempotency_key_required", op.id
+    end
+  end
+
+  test "an unauthenticated call to every published operation is a 401 envelope" do
+    for op <- Spec.operations() do
+      response = call_without_auth(op)
+      assert error_code(response, 401) == "unauthorized", op.id
+    end
+  end
+
+  test "the hand-written docs agree with the spec on grants and roles" do
+    documented =
+      [:distributor, :manufacturer]
+      |> PartnerApiDocs.sections()
+      |> Enum.flat_map(& &1.endpoints)
+      |> Map.new(&{{String.downcase(&1.method), normalise(&1.path)}, &1})
+
+    for op <- Spec.operations() do
+      endpoint = Map.fetch!(documented, {Atom.to_string(op.method), normalise(op.path)})
+
+      assert endpoint.grant == op.grant,
+             "#{op.id}: docs say #{endpoint.grant}, spec says #{op.grant}"
+
+      assert Enum.sort(endpoint.roles) == Enum.sort(op.roles),
+             "#{op.id}: docs roles #{inspect(endpoint.roles)} differ from spec #{inspect(op.roles)}"
+    end
+  end
+
+  defp normalise(path), do: Regex.replace(~r/\{[^}]+\}/, path, "{}")
+
+  defp provision(ctx, role, namespace, grants) do
+    {:ok, integration} =
+      Partners.create_integration(ctx.org.id, %{
+        role: role,
+        namespace: String.slice(String.downcase(namespace), 0, 60),
+        site_ids: [ctx.site.id],
+        grants: grants
+      })
+
+    {:ok, token} = Partners.issue_credential(integration.id)
+    token
+  end
+
+  defp request_path(op) do
+    values =
+      for %{"in" => "path", "name" => name} <- op.parameters, into: %{}, do: {name, @uuid}
+
+    "/partner/v1" <> Operation.path_with(op, values)
+  end
+
+  defp call(%Operation{method: :get} = op, token),
+    do: token |> authorized() |> get(request_path(op))
+
+  defp call(%Operation{method: :post} = op, token) do
+    token
+    |> authorized()
+    |> put_req_header("content-type", "application/json")
+    |> put_req_header("idempotency-key", "contract-#{op.id}")
+    |> post(request_path(op), "{}")
+  end
+
+  defp call_without_auth(%Operation{method: :get} = op), do: get(build_conn(), request_path(op))
+
+  defp call_without_auth(%Operation{method: :post} = op) do
+    build_conn()
+    |> put_req_header("content-type", "application/json")
+    |> post(request_path(op), "{}")
+  end
+
+  defp authorized(token), do: put_req_header(build_conn(), "authorization", "Bearer " <> token)
+
+  defp error_code(response, status),
+    do: response |> json_response(status) |> get_in(["error", "code"])
+end

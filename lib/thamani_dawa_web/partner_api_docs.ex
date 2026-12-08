@@ -4,13 +4,13 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
 
   Kept as data so the page can filter by the organization's roles and render
   consistent request/response blocks. `docs/partner-api/openapi.yaml` is the
-  machine contract; keep both in step when an endpoint changes.
+  machine contract (see `ThamaniDawa.PartnerDocs.Spec`); for the published
+  operations the two must agree, and a test checks their grants and roles.
   """
 
+  alias ThamaniDawa.PartnerDocs.Spec
+
   @both [:distributor, :manufacturer]
-  @openapi_path Path.expand("../../docs/partner-api/openapi.yaml", __DIR__)
-  @external_resource @openapi_path
-  @openapi_yaml File.read!(@openapi_path)
 
   def base_path, do: "/partner/v1"
 
@@ -73,9 +73,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
     ]
   end
 
-  def openapi_yaml(server_url) do
-    String.replace(@openapi_yaml, "  - url: /partner/v1", "  - url: #{server_url}", global: false)
-  end
+  def openapi_yaml(server_url), do: Spec.openapi_yaml([%{url: server_url}])
 
   @doc "Sections whose endpoints at least one of `roles` may call."
   def sections(roles) do
