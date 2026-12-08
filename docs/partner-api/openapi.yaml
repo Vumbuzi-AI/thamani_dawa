@@ -108,11 +108,13 @@ paths:
       parameters:
         - name: external_order_id
           in: query
+          example: "ERP-001"
           required: true
           schema:
             type: string
         - name: ship_from_gln
           in: query
+          example: "0614141000012"
           required: true
           schema:
             type: string
@@ -152,6 +154,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: order_id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
@@ -256,6 +259,7 @@ paths:
       parameters:
         - name: id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
@@ -295,11 +299,13 @@ paths:
       parameters:
         - name: external_shipment_id
           in: query
+          example: "SHIP-001"
           required: true
           schema:
             type: string
         - name: ship_from_gln
           in: query
+          example: "0614141000012"
           required: true
           schema:
             type: string
@@ -342,6 +348,7 @@ paths:
       parameters:
         - name: id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
@@ -386,6 +393,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
@@ -506,6 +514,7 @@ paths:
       parameters:
         - name: id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
@@ -544,12 +553,14 @@ paths:
       parameters:
         - name: id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
             format: uuid
         - name: cursor
           in: query
+          example: "100"
           required: false
           schema:
             type: string
@@ -653,6 +664,7 @@ paths:
       parameters:
         - name: id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
@@ -694,11 +706,13 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
         - name: mode
           in: query
+          example: "validate"
           required: false
           schema:
             type: string
         - name: ship_from_gln
           in: query
+          example: "0614141000012"
           required: false
           schema:
             type: string
@@ -776,6 +790,7 @@ paths:
       parameters:
         - name: id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
@@ -811,17 +826,20 @@ paths:
       parameters:
         - name: id
           in: path
+          example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
           required: true
           schema:
             type: string
             format: uuid
         - name: cursor
           in: query
+          example: "100"
           required: false
           schema:
             type: string
         - name: format
           in: query
+          example: "csv"
           required: false
           schema:
             type: string
