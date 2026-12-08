@@ -1,0 +1,26 @@
+# SPEC.md versus the code
+
+Places where [SPEC.md](SPEC.md) and the running `/partner/v1` code disagree.
+Until each one is decided, [openapi.yaml](openapi.yaml) follows the code.
+
+## TODO: Idempotency-Key on every POST
+
+- **SPEC.md** says every POST requires `Idempotency-Key`.
+- **Code** does not require it on `POST /gs1/parse` and `POST /stock/resolve`
+  (read-only lookups sent as POST), or on the webhook management calls
+  (`POST /webhooks`, `PATCH /webhooks/{id}`, `DELETE /webhooks/{id}`,
+  `POST /webhook-deliveries/{id}/redeliver`).
+- **openapi.yaml** marks those six as keyless. The API MCP still sends a key on
+  every write it makes, which the keyless routes ignore.
+- **Decide:** require the key on the webhook writes (the lookups can stay
+  keyless), or change SPEC.md.
+
+## TODO: disposal kinds
+
+- **SPEC.md** describes `POST /disposals` as "Destroy or expire", with supplier
+  returns merged in as `kind: supplier_return`.
+- **Code** accepts `kind: expiry` and `kind: supplier_return` only. There is no
+  destroy kind.
+- **openapi.yaml** documents `expiry` and `supplier_return`.
+- **Decide:** add a destroy kind (for damage and other write-offs), or change
+  SPEC.md.

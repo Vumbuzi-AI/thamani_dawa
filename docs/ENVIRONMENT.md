@@ -95,3 +95,50 @@ Production also enables SSL forcing in `config/prod.exs`, sends mail through Mai
 | `mix precommit` | warnings-as-errors compile, unused dep check, format, Credo, tests |
 
 No aliases are intentionally blocked or overridden. `mix ecto.reset` is intentionally destructive because it drops the local database before rebuilding it.
+
+## Sandbox deployments
+
+A sandbox is a separate deployment of the same app, with its own database,
+its own partner keys and its own hosts. Partners build against it before they
+get production keys.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TD_ENVIRONMENT` | `production` | `production` or `sandbox`. Anything else stops the app at boot. `GET /partner/v1/me` returns it as `environment`. |
+
+When `TD_ENVIRONMENT=sandbox`:
+
+- GS1 member API calls go to `ThamaniDawa.GS1.MemberApiSimulator`, never to
+  GS1 Kenya, so `GS1_MEMBER_API_BASE_URL` is ignored. The simulator mints
+  check-digit-valid SSCCs and serials under the made-up prefix `6160000`.
+- **The simulator keeps its state in memory. It resets when the sandbox
+  restarts.** Serials and SSCC contents created before a restart stay in the
+  sandbox database but can no longer be read back from the simulator. Run one
+  app node per sandbox, since nodes do not share simulator state.
+- The API MCP may expose `dispatchShipment` as a write tool (it stays hidden
+  in production).
+
+Running a sandbox:
+
+1. Give it its own database (`DATABASE_URL`) and secrets (`SECRET_KEY_BASE`).
+   Never point a sandbox at the production database.
+2. Set `TD_ENVIRONMENT=sandbox` and its hosts. Point DNS for the sandbox API
+   host (`TD_SANDBOX_API_HOST`, for example `sandbox-api.example.com`) and a
+   docs or app host at this deployment only. The four `TD_*_HOST` values must
+   still differ, so leave `TD_API_HOST` at a name that does not resolve to the
+   sandbox.
+3. Migrate, then seed a demo organization, admin user and keys:
+
+   ```sh
+   TD_ENVIRONMENT=sandbox TD_SANDBOX_PASSWORD=... mix td.sandbox.seed
+   ```
+
+   The task refuses to run unless `TD_ENVIRONMENT=sandbox`. It creates the
+   organization "Sandbox Pharma" with a plant and a warehouse, the admin
+   `sandbox-admin@example.com` (`TD_SANDBOX_EMAIL` to change it), and a
+   manufacturer and a distributor integration with every grant their role
+   allows. It prints one new key per integration each time it runs; store them
+   straight away. Running it again reuses everything else.
+
+Locally, `TD_ENVIRONMENT=sandbox mix phx.server` runs the app as a sandbox
+against your dev database.
