@@ -47,7 +47,7 @@ or `codex mcp add thamani-dawa --url https://api.example.com/mcp --bearer-token-
 
 OAuth: `codex mcp login thamani-dawa --no-browser`. Codex uses dynamic client registration when the server offers it, as this server does.
 
-Checked on the box with codex-cli 0.174.0: `codex mcp list` showed the static-key server enabled with a bearer token. The OAuth login did not finish against the local dev server, which advertises its URLs without the dev port; it has not been tried against a deployed server.
+Checked on the box with codex-cli 0.174.0: `codex mcp list` showed the static-key server enabled with a bearer token, and the OAuth login finished with "Successfully logged in" after the consent page. The local check used `127.0.0.1` as the API host, because on that box `*.localhost` names resolve to an egress proxy.
 
 ### Cursor
 
@@ -103,7 +103,7 @@ At grok.com/connectors, choose New Connector, then Custom, and enter the public 
 
 1. A request to `/mcp` without credentials gets `401` with `WWW-Authenticate: Bearer … resource_metadata="https://<api-host>/.well-known/oauth-protected-resource/mcp"`.
 2. That protected-resource metadata (RFC 9728) names the authorization server, which is the app host.
-3. The authorization-server metadata (RFC 8414) is at `/.well-known/oauth-authorization-server` on the app host. It lists `/oauth/register`, `/oauth/authorize` and `/oauth/token`, PKCE `S256`, and public clients (`none`).
+3. The authorization-server metadata (RFC 8414) is at `/.well-known/oauth-authorization-server` on the app host. Clients that ask for it on an API host instead get a 302 redirect there. It lists `/oauth/register`, `/oauth/authorize` and `/oauth/token`, PKCE `S256`, and public clients (`none`).
 4. On the consent page you sign in and pick an integration.
 
 Access tokens last 10 minutes and work only for the `/mcp` URL they were issued for. Refresh tokens last 30 days and change on every use; if a used refresh token is sent again, every token from that sign-in is revoked.

@@ -141,7 +141,7 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
         assert [challenge] = get_resp_header(conn, "www-authenticate")
 
         assert challenge =~
-                 ~s(resource_metadata="http://#{unquote(host)}/.well-known/oauth-protected-resource/mcp")
+                 ~s(resource_metadata="#{surface_url(ThamaniDawaWeb.Hosts.surface(unquote(host)), "/.well-known/oauth-protected-resource/mcp")}")
       end
     end
 
