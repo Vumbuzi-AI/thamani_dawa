@@ -14,7 +14,7 @@ defmodule ThamaniDawa.PartnerDocs.Content do
   alias ThamaniDawa.PartnerDocs.Spec.Operation
 
   @guides_dir Path.expand("../../../priv/partner_docs/guides", __DIR__)
-  @guide_order ~w(overview authentication idempotency async-jobs errors orders-and-shipments manufacturer-workflow bulk-import webhooks)
+  @guide_order ~w(overview authentication idempotency async-jobs errors orders-and-shipments manufacturer-workflow bulk-import webhooks connect-agents)
 
   @guide_files Path.wildcard(Path.join(@guides_dir, "*.md"))
   for file <- @guide_files, do: @external_resource(file)
