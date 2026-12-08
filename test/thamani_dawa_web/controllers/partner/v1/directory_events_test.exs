@@ -25,6 +25,7 @@ defmodule ThamaniDawaWeb.Partner.V1.DirectoryEventsTest do
       assert %{
                "data" => %{
                  "integration_id" => id,
+                 "environment" => "production",
                  "role" => "manufacturer",
                  "grants" => grants,
                  "locations" => [%{"gln" => gln}]

@@ -243,15 +243,34 @@ config :thamani_dawa, ThamaniDawa.Epcis.Client,
   # live credentials meant for manual `mix run` verification.
   enabled: config_env() != :test and System.get_env("PPB_TNT_ENABLED", "false") == "true"
 
+# TD_ENVIRONMENT: "production" (default) or "sandbox". A sandbox is a separate
+# deployment with its own database and keys; its GS1 member API calls go to the
+# in-memory simulator instead of GS1 Kenya. See docs/ENVIRONMENT.md.
+td_environment =
+  case ThamaniDawa.Environment.parse(System.get_env("TD_ENVIRONMENT")) do
+    {:ok, environment} ->
+      environment
+
+    :error ->
+      raise "TD_ENVIRONMENT must be production or sandbox (got #{inspect(System.get_env("TD_ENVIRONMENT"))})"
+  end
+
+config :thamani_dawa, :environment, td_environment
+
 member_api = [
   base_url: System.get_env("GS1_MEMBER_API_BASE_URL")
 ]
 
 member_api =
-  if config_env() == :test do
-    Keyword.put(member_api, :client, ThamaniDawa.GS1.MemberApiStub)
-  else
-    member_api
+  cond do
+    config_env() == :test ->
+      Keyword.put(member_api, :client, ThamaniDawa.GS1.MemberApiStub)
+
+    td_environment == :sandbox ->
+      Keyword.put(member_api, :client, ThamaniDawa.GS1.MemberApiSimulator)
+
+    true ->
+      member_api
   end
 
 config :thamani_dawa, ThamaniDawa.GS1.MemberApi, member_api
