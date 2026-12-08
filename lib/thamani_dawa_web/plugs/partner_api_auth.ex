@@ -6,6 +6,15 @@ defmodule ThamaniDawaWeb.Plugs.PartnerApiAuth do
 
   def init(opts), do: opts
 
+  # The API MCP server has already authenticated the caller and hands the
+  # integration over in conn.private, which HTTP clients cannot set.
+  def call(%Plug.Conn{private: %{partner_mcp_integration: integration}} = conn, _opts) do
+    conn
+    |> put_resp_header("cache-control", "no-store")
+    |> assign(:partner_integration, integration)
+    |> parse_body()
+  end
+
   def call(conn, _opts) do
     with [<<"Bearer ", credential::binary>>] <- get_req_header(conn, "authorization"),
          {:ok, integration} <- Partners.authenticate(credential) do

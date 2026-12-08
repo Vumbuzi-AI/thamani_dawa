@@ -135,9 +135,13 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
     end
 
     for host <- ["api.localhost", "sandbox-api.localhost"] do
-      test "#{host}: /mcp is a 404 error envelope" do
+      test "#{host}: /mcp is the API MCP server, which asks for credentials" do
         conn = mcp_post(unquote(host))
-        assert conn |> json_response(404) |> get_in(["error", "code"]) == "not_found"
+        assert json_response(conn, 401)
+        assert [challenge] = get_resp_header(conn, "www-authenticate")
+
+        assert challenge =~
+                 ~s(resource_metadata="http://#{unquote(host)}/.well-known/oauth-protected-resource/mcp")
       end
     end
 

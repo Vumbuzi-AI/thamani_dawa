@@ -1,11 +1,17 @@
 defmodule ThamaniDawaWeb.MCP.Plug do
   @moduledoc """
-  The docs MCP endpoint: stateless MCP over Streamable HTTP, `POST /mcp` on the
-  docs host.
+  Stateless MCP over Streamable HTTP at `POST /mcp`. One plug serves both
+  servers, chosen by the `:server` option (a `ThamaniDawaWeb.MCP.Server`):
+
+    * `ThamaniDawaWeb.MCP.DocsServer` on the docs host, with no sign-in.
+    * `ThamaniDawaWeb.MCP.ApiServer` on the API and sandbox API hosts, with a
+      `tdp_` key or an OAuth access token.
+
+  `:surfaces` lists the hosts (see `ThamaniDawaWeb.Hosts`) the server answers
+  on; anywhere else it is a 404.
 
   Every request is answered on its own with a JSON body. There are no sessions
-  and no server-sent events, so `GET` and `DELETE` return 405. No sign-in is
-  needed because the content is the public docs.
+  and no server-sent events, so `GET` and `DELETE` return 405.
 
   Defences, in the order they run:
 
@@ -15,8 +21,9 @@ defmodule ThamaniDawaWeb.MCP.Plug do
        driving the server through a visitor's browser. Requests without `Origin`
        (CLI and desktop clients) pass.
     3. A per-client-IP rate limit, `429` with `Retry-After`.
-    4. Size caps: `413` above the body limit, and every tool bounds its own input.
-    5. `MCP-Protocol-Version` check and `Content-Type` check.
+    4. Credentials, for servers that need them: `401` with `WWW-Authenticate`.
+    5. Size caps: `413` above the body limit, and every tool bounds its own input.
+    6. `MCP-Protocol-Version` check and `Content-Type` check.
   """
 
   import Plug.Conn
@@ -27,33 +34,48 @@ defmodule ThamaniDawaWeb.MCP.Plug do
   @behaviour Plug
 
   @impl true
-  def init(opts), do: opts
+  def init(opts) do
+    %{
+      server: Keyword.get(opts, :server, ThamaniDawaWeb.MCP.DocsServer),
+      surfaces: Keyword.get(opts, :surfaces, [:docs])
+    }
+  end
 
   @impl true
-  def call(%Plug.Conn{method: "OPTIONS"} = conn, _opts) do
+  def call(conn, %{surfaces: surfaces} = opts) do
+    if Map.get(conn.private, :td_surface) in surfaces,
+      do: route(conn, opts),
+      else: not_found(conn)
+  end
+
+  defp route(%Plug.Conn{method: "OPTIONS"} = conn, _opts) do
     case check_origin(conn) do
       :ok -> conn |> put_cors() |> send_resp(204, "") |> halt()
       {:error, :origin} -> forbidden_origin(conn)
     end
   end
 
-  def call(%Plug.Conn{path_info: [_ | _]} = conn, _opts), do: not_found(conn)
+  defp route(%Plug.Conn{path_info: [_ | _]} = conn, _opts), do: not_found(conn)
 
-  def call(conn, _opts) do
+  defp route(conn, %{server: server}) do
     case check_origin(conn) do
-      :ok -> conn |> put_cors() |> handle()
+      :ok -> conn |> put_cors() |> handle(server)
       {:error, :origin} -> forbidden_origin(conn)
     end
   end
 
-  defp handle(conn) do
+  defp handle(conn, server) do
     with :ok <- check_method(conn),
          :ok <- check_rate(conn),
+         {:ok, context} <- authenticate(conn, server),
          :ok <- check_version(conn),
          :ok <- check_content_type(conn),
          {:ok, message, conn} <- read_message(conn) do
-      respond(conn, JsonRpc.handle(message))
+      respond(conn, JsonRpc.handle(message, server, context))
     else
+      {:error, :unauthorized} ->
+        unauthorized(conn, server)
+
       {:error, :method} ->
         method_not_allowed(conn)
 
@@ -85,6 +107,27 @@ defmodule ThamaniDawaWeb.MCP.Plug do
   defp respond(conn, {:reply, body}), do: json(conn, 200, body)
   defp respond(conn, {:invalid, body}), do: json(conn, 400, body)
   defp respond(conn, :accepted), do: conn |> send_resp(202, "") |> halt()
+
+  # --- credentials ------------------------------------------------------------
+
+  defp authenticate(conn, server) do
+    case server.authenticate(conn) do
+      {:ok, context} -> {:ok, context}
+      {:error, :unauthorized} -> {:error, :unauthorized}
+    end
+  end
+
+  defp unauthorized(conn, server) do
+    conn
+    |> put_resp_header("www-authenticate", server.www_authenticate(conn))
+    |> json(
+      401,
+      JsonRpc.error_body(
+        JsonRpc.invalid_request(),
+        "Send Authorization: Bearer with a Thamani Dawa partner key or an OAuth access token."
+      )
+    )
+  end
 
   # --- origin ---------------------------------------------------------------
 
@@ -118,8 +161,9 @@ defmodule ThamaniDawaWeb.MCP.Plug do
         |> put_resp_header("access-control-allow-methods", "POST, OPTIONS")
         |> put_resp_header(
           "access-control-allow-headers",
-          "content-type, accept, mcp-protocol-version"
+          "authorization, content-type, accept, mcp-protocol-version"
         )
+        |> put_resp_header("access-control-expose-headers", "www-authenticate")
         |> put_resp_header("access-control-max-age", "600")
         |> put_resp_header("vary", "Origin")
 

@@ -61,11 +61,12 @@ defmodule ThamaniDawaWeb.Endpoint do
 
   defp parse_non_partner_body(%{path_info: ["partner", "v1" | _]} = conn, _opts), do: conn
 
-  # The docs MCP plug reads its own body so it can cap the size before parsing.
+  # The MCP plug reads its own body so it can cap the size before parsing.
   defp parse_non_partner_body(
-         %{path_info: ["mcp" | _], private: %{td_surface: :docs}} = conn,
+         %{path_info: ["mcp" | _], private: %{td_surface: surface}} = conn,
          _opts
-       ),
+       )
+       when surface in [:docs, :api, :sandbox_api],
        do: conn
 
   defp parse_non_partner_body(conn, _opts), do: Plug.Parsers.call(conn, @parser_opts)

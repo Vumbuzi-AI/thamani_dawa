@@ -1276,8 +1276,9 @@ paths:
       tags:
       - GS1
       summary: Get your serialisation balance
-      description: Your GS1 Kenya serialisation plan and how many codes you can still issue. Cached briefly.
+      description: Your GS1 Kenya serialisation plan and how many codes you can still issue. Cached briefly. Any integration holding gs1:read may call it.
       x-role:
+      - distributor
       - manufacturer
       x-grant: "gs1:read"
       responses:

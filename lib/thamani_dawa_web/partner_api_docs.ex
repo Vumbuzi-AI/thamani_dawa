@@ -407,7 +407,9 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "GET",
             "/gs1/balance",
             "gs1:read",
-            [:manufacturer],
+            # The route checks only gs1:read, which distributors hold too
+            # (docs/partner-api/SPEC-DRIFT.md).
+            [:distributor, :manufacturer],
             "Your serialisation plan and how many codes you can still issue.",
             response:
               ~s|{"data": {"plan": "Standard", "status": "active", "quantity_limit": 100000,
