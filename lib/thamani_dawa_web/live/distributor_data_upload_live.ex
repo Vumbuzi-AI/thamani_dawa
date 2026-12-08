@@ -45,6 +45,20 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
     end
   end
 
+  def handle_event(
+        "sync-inventory",
+        _params,
+        %{assigns: %{syncing: nil, inventory: %{rows: []}}} = socket
+      ) do
+    {:noreply,
+     assign(socket,
+       errors: [
+         "There is no eligible inventory to synchronize yet. Add stock with complete GTIN, batch, production and expiry details, or upload a CSV below."
+       ],
+       result: nil
+     )}
+  end
+
   def handle_event("sync-inventory", _params, %{assigns: %{syncing: nil}} = socket) do
     organization_id = socket.assigns.current_scope.organization_id
 
@@ -164,7 +178,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
                 }
                 variant="primary"
                 phx-click="sync-inventory"
-                disabled={not is_nil(@syncing) or @inventory.batches == 0}
+                disabled={not is_nil(@syncing)}
               />
             </div>
           </section>
