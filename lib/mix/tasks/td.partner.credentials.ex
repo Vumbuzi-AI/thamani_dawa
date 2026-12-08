@@ -10,6 +10,7 @@ defmodule Mix.Tasks.Td.Partner.Credentials do
       mix td.partner.credentials create ORG_ID ROLE NAMESPACE SITE_IDS GRANTS
       mix td.partner.credentials issue INTEGRATION_ID
       mix td.partner.credentials revoke CREDENTIAL_ID
+      mix td.partner.credentials mcp-writes INTEGRATION_ID on|off
 
   Separate site IDs and grants with commas. To rotate, issue a replacement
   under the same integration, switch the client, then revoke the old credential.
@@ -47,6 +48,13 @@ defmodule Mix.Tasks.Td.Partner.Credentials do
     case Partners.revoke_credential(id) do
       {:ok, _credential} -> Mix.shell().info("Credential revoked.")
       {:error, _reason} -> Mix.raise("Credential not found.")
+    end
+  end
+
+  defp execute(["mcp-writes", id, switch]) when switch in ["on", "off"] do
+    case Partners.set_mcp_writes(id, switch == "on") do
+      {:ok, _integration} -> Mix.shell().info("MCP write tools #{switch}.")
+      {:error, _reason} -> Mix.raise("Integration not found.")
     end
   end
 

@@ -15,6 +15,9 @@ defmodule ThamaniDawa.Partners.Integration do
     field :site_ids, {:array, :integer}
     field :grants, {:array, :string}
     field :active, :boolean, default: true
+    # Whether the API MCP offers this integration write tools. Set only through
+    # Partners.set_mcp_writes/2, never from partner input.
+    field :mcp_writes_enabled, :boolean, default: false
     field :write_window, :integer
     field :write_count, :integer, default: 0
     timestamps(type: :utc_datetime)

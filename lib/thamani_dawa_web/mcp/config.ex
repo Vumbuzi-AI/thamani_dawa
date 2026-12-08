@@ -13,6 +13,8 @@ defmodule ThamaniDawaWeb.MCP.Config do
     max_body_bytes: 32_768,
     # Largest accepted tool result (text and structured content together).
     max_result_bytes: 100_000,
+    # The same for the API server, whose results are API responses (up to 100 items a page).
+    api_max_result_bytes: 1_000_000,
     # Extra browser origins (for example "https://claude.ai") besides the app's own hosts.
     allowed_origins: [],
     # Reverse proxies in front of the app that append to x-forwarded-for. 0 trusts only the socket.

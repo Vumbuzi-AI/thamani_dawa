@@ -28,8 +28,8 @@ defmodule ThamaniDawaWeb.Plugs.HostGateway do
 
   @allowed_pipelines %{
     docs: [:docs_html, :docs_asset, :docs_mcp],
-    api: [:partner_api],
-    sandbox_api: [:partner_api]
+    api: [:partner_api, :api_mcp],
+    sandbox_api: [:partner_api, :api_mcp]
   }
 
   def init(opts), do: opts

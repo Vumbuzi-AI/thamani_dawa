@@ -20,6 +20,20 @@ defmodule ThamaniDawa.Partners do
     end
   end
 
+  @doc """
+  Turns the API MCP's write tools on or off for an integration. Off by default.
+  """
+  def set_mcp_writes(integration_id, enabled?) when is_boolean(enabled?) do
+    with {:ok, id} <- Ecto.UUID.cast(integration_id),
+         %Integration{} = integration <- Repo.get(Integration, id) do
+      integration
+      |> Ecto.Changeset.change(mcp_writes_enabled: enabled?)
+      |> Repo.update()
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
   def issue_credential(integration_id) do
     with {:ok, id} <- Ecto.UUID.cast(integration_id),
          %Integration{active: true} <- Repo.get(Integration, id) do

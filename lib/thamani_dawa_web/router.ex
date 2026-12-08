@@ -81,6 +81,18 @@ defmodule ThamaniDawaWeb.Router do
     forward "/mcp", MCP.Plug
   end
 
+  pipeline :api_mcp do
+  end
+
+  # The API MCP server on the API and sandbox API hosts (whose names are
+  # configurable, so there is no `host:` here). The gateway lets only those
+  # hosts reach this pipeline, and the plug answers 404 on any other surface.
+  scope "/", ThamaniDawaWeb do
+    pipe_through :api_mcp
+
+    forward "/mcp", MCP.Plug, server: ThamaniDawaWeb.MCP.ApiServer, surfaces: [:api, :sandbox_api]
+  end
+
   scope "/partner/v1", ThamaniDawaWeb.Partner.V1 do
     pipe_through :partner_api
 

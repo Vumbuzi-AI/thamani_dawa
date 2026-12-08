@@ -158,15 +158,17 @@ defmodule ThamaniDawaWeb.MCP.DocsToolsTest do
              DocsTools.call("get_operation", %{"operation_id" => "x"})
   end
 
+  # Checks the exact inputs rather than the global atom count, which other
+  # async tests move while modules load.
   test "unknown atoms are never created from input" do
-    before = :erlang.system_info(:atom_count)
-    DocsTools.call("list_operations", %{"role" => String.duplicate("z", 50)})
+    role = "role#{System.unique_integer([:positive])}"
+    language = "klingon#{System.unique_integer([:positive])}"
 
-    DocsTools.call("generate_sample", %{
-      "operation_id" => "getOrder",
-      "language" => "klingon#{System.unique_integer()}"
-    })
+    DocsTools.call("list_operations", %{"role" => role})
+    DocsTools.call("generate_sample", %{"operation_id" => "getOrder", "language" => language})
 
-    assert :erlang.system_info(:atom_count) - before < 20
+    for input <- [role, language] do
+      assert_raise ArgumentError, fn -> String.to_existing_atom(input) end
+    end
   end
 end

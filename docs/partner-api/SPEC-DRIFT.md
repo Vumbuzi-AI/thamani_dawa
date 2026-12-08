@@ -24,3 +24,19 @@ Until each one is decided, [openapi.yaml](openapi.yaml) follows the code.
 - **openapi.yaml** documents `expiry` and `supplier_return`.
 - **Decide:** add a destroy kind (for damage and other write-offs), or change
   SPEC.md.
+
+## TODO: GET /products for both roles
+
+- **SPEC.md** lists `GET /products` and `GET /products/{gtin}` for both roles.
+- **Code** requires `products:read`, which only manufacturer integrations may
+  hold (`Integration.allowed_grants/1`), so distributors always get 403.
+- **openapi.yaml** marks both operations manufacturer-only.
+- **Decide:** allow `products:read` for distributors, or change SPEC.md.
+
+## TODO: GET /gs1/balance role
+
+- **SPEC.md** lists `GET /gs1/balance` as manufacturer-only.
+- **Code** checks only `gs1:read`, which distributors also hold, so a
+  distributor integration passes the gate.
+- **openapi.yaml** and the portal developer page list both roles for it.
+- **Decide:** add a role check (manufacturer only), or change SPEC.md.
