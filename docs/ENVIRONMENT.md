@@ -51,7 +51,21 @@ Configuration source: `config/runtime.exs` when `config_env() == :prod`.
 | `POSTAL_FROM_ADDRESS` | No | `noreply@thamanidawa.example` | From address on outgoing mail |
 | `POSTAL_FROM_NAME` | No | `Thamani Dawa` | From name on outgoing mail |
 
-The production endpoint URL is fixed to `https://thamanidawa.com`.
+The production endpoint URL is `https://` plus `TD_APP_HOST` (`thamanidawa.com` by default).
+
+## Hostnames for the app, docs and partner API
+
+One Phoenix app answers on several hosts and `ThamaniDawaWeb.Plugs.HostGateway` keeps each host on its own surface. Requests on a host that matches none of the docs or API hosts (localhost, an IP, a platform hostname, a health check) are treated as the app.
+
+| Variable | Production default | Dev/test default | Surface |
+| --- | --- | --- | --- |
+| `TD_APP_HOST` | `thamanidawa.com` | `localhost` | Portal and marketing site, plus the existing `/partner/v1` and `/developers` paths |
+| `TD_DOCS_HOST` | `docs.thamanidawa.com` | `docs.localhost` | Public developer docs: `/` and `/openapi.yaml`. Must start with `docs.` |
+| `TD_API_HOST` | `api.thamanidawa.com` | `api.localhost` | Partner API, `/partner/v1` only |
+| `TD_SANDBOX_API_HOST` | `sandbox-api.thamanidawa.com` | `sandbox-api.localhost` | Partner API sandbox host, `/partner/v1` only |
+| `TD_DOCS_REDIRECT_DEVELOPERS` | false | false | When `1` or `true`, `/developers` and `/developers/openapi.yaml` on the app host redirect (301) to the docs host |
+
+Startup fails if `TD_DOCS_HOST` does not start with `docs.`, or if any two of the four hosts are the same. The docs and API hosts are not restricted in how the app host behaves: on the docs host and the API hosts, paths outside their surface return 404. Production also accepts LiveView sockets from the app and docs hosts (`check_origin`). Browsers resolve `*.localhost` to the loopback address, so `http://docs.localhost:5780` works in dev.
 
 Production also enables SSL forcing in `config/prod.exs`, sends mail through MailSafi Postal via `Swoosh.Adapters.Postal` with `Swoosh.ApiClient.Req`, and expects static assets to be digested with `mix assets.deploy`.
 

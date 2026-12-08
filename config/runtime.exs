@@ -43,6 +43,44 @@ if config_env() == :dev do
   end
 end
 
+# Hostnames for the surfaces this one app serves (see ThamaniDawaWeb.Hosts).
+# Production defaults to thamanidawa.com; dev and test use *.localhost, which
+# browsers resolve to the loopback address (try http://docs.localhost:5780).
+# Every host can be overridden with its environment variable.
+host_env = fn name, prod_default, dev_default ->
+  case System.get_env(name) do
+    value when value not in [nil, ""] -> String.downcase(String.trim(value))
+    _ -> if config_env() == :prod, do: prod_default, else: dev_default
+  end
+end
+
+td_hosts = [
+  app: host_env.("TD_APP_HOST", "thamanidawa.com", "localhost"),
+  docs: host_env.("TD_DOCS_HOST", "docs.thamanidawa.com", "docs.localhost"),
+  api: host_env.("TD_API_HOST", "api.thamanidawa.com", "api.localhost"),
+  sandbox_api:
+    host_env.("TD_SANDBOX_API_HOST", "sandbox-api.thamanidawa.com", "sandbox-api.localhost")
+]
+
+# Docs routes are scoped with `host: "docs."` in the router.
+unless String.starts_with?(td_hosts[:docs], "docs.") do
+  raise "TD_DOCS_HOST must start with \"docs.\" (got #{inspect(td_hosts[:docs])})"
+end
+
+if td_hosts |> Keyword.values() |> Enum.uniq() |> length() != length(td_hosts) do
+  raise "TD_APP_HOST, TD_DOCS_HOST, TD_API_HOST and TD_SANDBOX_API_HOST must all differ"
+end
+
+# When true, /developers and /developers/openapi.yaml on the app host redirect
+# to the docs host. Off by default so the existing page keeps working until the
+# docs host is live.
+config :thamani_dawa, ThamaniDawaWeb.Hosts,
+  app: td_hosts[:app],
+  docs: td_hosts[:docs],
+  api: td_hosts[:api],
+  sandbox_api: td_hosts[:sandbox_api],
+  redirect_developers: System.get_env("TD_DOCS_REDIRECT_DEVELOPERS") in ["1", "true"]
+
 email_asset_base_url =
   case System.get_env("EMAIL_ASSET_BASE_URL") do
     url when is_binary(url) and url != "" -> String.trim_trailing(url, "/")
@@ -231,7 +269,9 @@ if config_env() == :prod do
   config :thamani_dawa, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :thamani_dawa, ThamaniDawaWeb.Endpoint,
-    url: [host: "thamanidawa.com", port: 443, scheme: "https"],
+    url: [host: td_hosts[:app], port: 443, scheme: "https"],
+    # LiveView sockets are accepted from the app and docs hosts only.
+    check_origin: ["//" <> td_hosts[:app], "//" <> td_hosts[:docs]],
     http: [
       # Enable IPv6 and bind on all interfaces.
       # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.

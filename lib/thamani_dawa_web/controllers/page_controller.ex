@@ -1,7 +1,7 @@
 defmodule ThamaniDawaWeb.PageController do
   use ThamaniDawaWeb, :controller
 
-  alias ThamaniDawaWeb.PageComponents
+  alias ThamaniDawaWeb.{Hosts, PageComponents}
 
   plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:home]
   plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :contact}] when action in [:contact]
@@ -55,26 +55,62 @@ defmodule ThamaniDawaWeb.PageController do
   end
 
   def partner_api_docs(conn, _params) do
-    render(conn, :partner_api_docs,
-      page_title: "Partner API Documentation",
-      meta_description:
-        "Public API documentation for connecting ERP, WMS and logistics systems to Thamani Dawa.",
-      canonical_url: public_url("/developers"),
-      meta_robots: "index, follow",
-      base_url: public_url(ThamaniDawaWeb.PartnerApiDocs.base_path()),
-      sections: ThamaniDawaWeb.PartnerApiDocs.sections([:distributor, :manufacturer]),
-      use_cases: ThamaniDawaWeb.PartnerApiDocs.use_cases()
-    )
+    if Hosts.redirect_developers?() and docs_surface(conn) != :docs do
+      redirect_to_docs(conn, "/")
+    else
+      render(conn, :partner_api_docs,
+        page_title: "Partner API Documentation",
+        meta_description:
+          "Public API documentation for connecting ERP, WMS and logistics systems to Thamani Dawa.",
+        canonical_url: docs_url(conn, "/", "/developers"),
+        meta_robots: "index, follow",
+        base_url: api_base_url(conn),
+        openapi_path: docs_path(conn, "/openapi.yaml", "/developers/openapi.yaml"),
+        sections: ThamaniDawaWeb.PartnerApiDocs.sections([:distributor, :manufacturer]),
+        use_cases: ThamaniDawaWeb.PartnerApiDocs.use_cases()
+      )
+    end
   end
 
   def partner_api_openapi(conn, _params) do
+    if Hosts.redirect_developers?() and docs_surface(conn) != :docs do
+      redirect_to_docs(conn, "/openapi.yaml")
+    else
+      conn
+      |> put_resp_content_type("application/yaml")
+      |> put_resp_header(
+        "content-disposition",
+        ~s(inline; filename="thamani-dawa-partner-api.yaml")
+      )
+      |> send_resp(200, ThamaniDawaWeb.PartnerApiDocs.openapi_yaml(api_base_url(conn)))
+    end
+  end
+
+  # On the docs host the pages describe the API host; on the app host they keep
+  # describing the app host's own /partner/v1, exactly as before.
+  defp docs_surface(conn), do: conn.private[:td_surface]
+
+  defp api_base_url(conn) do
+    base_path = ThamaniDawaWeb.PartnerApiDocs.base_path()
+
+    if docs_surface(conn) == :docs,
+      do: Hosts.url(:api, base_path),
+      else: public_url(base_path)
+  end
+
+  defp docs_path(conn, docs_host_path, app_host_path),
+    do: if(docs_surface(conn) == :docs, do: docs_host_path, else: app_host_path)
+
+  defp docs_url(conn, docs_host_path, app_host_path) do
+    if docs_surface(conn) == :docs,
+      do: Hosts.url(:docs, docs_host_path),
+      else: public_url(app_host_path)
+  end
+
+  defp redirect_to_docs(conn, path) do
     conn
-    |> put_resp_content_type("application/yaml")
-    |> put_resp_header(
-      "content-disposition",
-      ~s(inline; filename="thamani-dawa-partner-api.yaml")
-    )
-    |> send_resp(200, ThamaniDawaWeb.PartnerApiDocs.openapi_yaml(public_url("/partner/v1")))
+    |> put_status(:moved_permanently)
+    |> redirect(external: Hosts.url(:docs, path))
   end
 
   defp public_url(path), do: ThamaniDawaWeb.Endpoint.url() <> path

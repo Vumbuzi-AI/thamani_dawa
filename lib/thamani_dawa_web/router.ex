@@ -36,6 +36,38 @@ defmodule ThamaniDawaWeb.Router do
     plug ThamaniDawaWeb.Plugs.PartnerApiAuth
   end
 
+  # The public docs host. No sign-in.
+  # ThamaniDawaWeb.Plugs.HostGateway only lets docs-host requests reach routes
+  # behind these two pipelines.
+  pipeline :docs_html do
+    plug :accepts, ["html"]
+    # Only needed so the shared root and app layouts can read the CSRF token
+    # and flash. No sign-in: fetch_session just reads or sets a cookie.
+    plug :fetch_session
+    plug :fetch_live_flash
+    plug :put_root_layout, html: {ThamaniDawaWeb.Layouts, :root}
+    plug :put_secure_browser_headers
+  end
+
+  pipeline :docs_asset do
+    plug :put_secure_browser_headers
+  end
+
+  # Docs host (`TD_DOCS_HOST`, which must start with "docs."). Declared before
+  # the app routes so "/" resolves to the docs home on that host. These two
+  # routes reuse the existing developer page until the docs LiveViews replace it.
+  scope "/", ThamaniDawaWeb, host: "docs." do
+    pipe_through :docs_html
+
+    get "/", PageController, :partner_api_docs
+  end
+
+  scope "/", ThamaniDawaWeb, host: "docs." do
+    pipe_through :docs_asset
+
+    get "/openapi.yaml", PageController, :partner_api_openapi
+  end
+
   scope "/partner/v1", ThamaniDawaWeb.Partner.V1 do
     pipe_through :partner_api
 
