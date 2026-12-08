@@ -18,12 +18,12 @@ defmodule ThamaniDawaWeb.OAuthMetadataController do
       |> put_resp_header("cache-control", "public, max-age=3600")
       |> put_resp_header("access-control-allow-origin", "*")
       |> json(%{
-        resource: OAuthURLs.resource(conn, conn.host),
-        authorization_servers: [OAuthURLs.issuer(conn)],
+        resource: OAuthURLs.resource(conn.private[:td_surface]),
+        authorization_servers: [OAuthURLs.issuer()],
         bearer_methods_supported: ["header"],
         scopes_supported: ["mcp"],
         resource_name: "Thamani Dawa Partner API",
-        resource_documentation: OAuthURLs.base(conn, ThamaniDawaWeb.Hosts.host(:docs)) <> "/"
+        resource_documentation: OAuthURLs.base(:docs) <> "/"
       })
     else
       conn |> put_status(404) |> json(%{error: "not_found"})
@@ -31,7 +31,24 @@ defmodule ThamaniDawaWeb.OAuthMetadataController do
   end
 
   def authorization_server(conn, _params) do
-    issuer = OAuthURLs.issuer(conn)
+    case conn.private[:td_surface] do
+      surface when surface in [:api, :sandbox_api] ->
+        query = if conn.query_string in [nil, ""], do: "", else: "?" <> conn.query_string
+
+        conn
+        |> put_resp_header("cache-control", "no-store")
+        |> redirect(external: OAuthURLs.issuer() <> conn.request_path <> query)
+
+      :docs ->
+        conn |> put_status(404) |> json(%{error: "not_found"})
+
+      _app ->
+        authorization_server_metadata(conn)
+    end
+  end
+
+  defp authorization_server_metadata(conn) do
+    issuer = OAuthURLs.issuer()
 
     conn
     |> put_resp_header("cache-control", "public, max-age=3600")

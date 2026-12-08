@@ -96,12 +96,21 @@ defmodule ThamaniDawaWeb.Router do
     get "/oauth-protected-resource/mcp", OAuthMetadataController, :protected_resource
   end
 
+  # The authorization-server metadata (RFC 8414) is served on the app host.
+  # Clients that skip the protected-resource metadata and probe the API host
+  # itself for the authorization server are sent there with a 302.
+  scope "/.well-known", ThamaniDawaWeb do
+    pipe_through :api_mcp
+
+    get "/oauth-authorization-server", OAuthMetadataController, :authorization_server
+    get "/oauth-authorization-server/mcp", OAuthMetadataController, :authorization_server
+    get "/openid-configuration", OAuthMetadataController, :authorization_server
+  end
+
   # The authorization server lives on the app host, next to the login.
   scope "/", ThamaniDawaWeb do
     pipe_through :oauth
 
-    get "/.well-known/oauth-authorization-server", OAuthMetadataController, :authorization_server
-    get "/.well-known/openid-configuration", OAuthMetadataController, :authorization_server
     post "/oauth/register", OAuthController, :register
     post "/oauth/token", OAuthController, :token
   end

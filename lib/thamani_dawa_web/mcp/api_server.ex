@@ -94,11 +94,11 @@ defmodule ThamaniDawaWeb.MCP.ApiServer do
   end
 
   @doc "This server's resource URL (the OAuth audience): the `/mcp` URL on the request's host."
-  def resource_url(conn), do: OAuthURLs.resource(conn, conn.host)
+  def resource_url(conn), do: OAuthURLs.resource(conn.private[:td_surface])
 
   @doc "The RFC 9728 protected-resource metadata URL for this host."
   def metadata_url(conn),
-    do: OAuthURLs.base(conn, conn.host) <> "/.well-known/oauth-protected-resource/mcp"
+    do: OAuthURLs.base(conn.private[:td_surface]) <> "/.well-known/oauth-protected-resource/mcp"
 
   defp oauth_module, do: Application.get_env(:thamani_dawa, :mcp_oauth, ThamaniDawa.OAuth)
 end

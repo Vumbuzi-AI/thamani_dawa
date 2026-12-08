@@ -10,8 +10,9 @@ defmodule ThamaniDawaWeb.OAuthTest do
   alias ThamaniDawaWeb.MCP.RateLimit
 
   @redirect "http://127.0.0.1:33418/callback"
-  @resource "http://api.localhost/mcp"
-  @sandbox_resource "http://sandbox-api.localhost/mcp"
+  defp resource, do: Hosts.url(:api, "/mcp")
+  defp sandbox_resource, do: Hosts.url(:sandbox_api, "/mcp")
+  defp issuer, do: Hosts.url(:app)
 
   setup do
     hosts = Application.fetch_env!(:thamani_dawa, Hosts)
@@ -72,7 +73,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
         "code_challenge" => challenge,
         "code_challenge_method" => "S256",
         "state" => "xyz",
-        "resource" => @resource
+        "resource" => resource()
       },
       extra
     )
@@ -110,7 +111,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
           "code" => code,
           "redirect_uri" => @redirect,
           "code_verifier" => verifier,
-          "resource" => @resource
+          "resource" => resource()
         },
         extra
       )
@@ -143,8 +144,8 @@ defmodule ThamaniDawaWeb.OAuthTest do
             "/.well-known/oauth-protected-resource/mcp"
           ] do
         body = build_conn() |> host("api.localhost") |> get(path) |> json_response(200)
-        assert body["resource"] == @resource
-        assert body["authorization_servers"] == ["http://localhost"]
+        assert body["resource"] == resource()
+        assert body["authorization_servers"] == [issuer()]
         assert body["bearer_methods_supported"] == ["header"]
       end
 
@@ -152,7 +153,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
              |> host("sandbox-api.localhost")
              |> get("/.well-known/oauth-protected-resource")
              |> json_response(200)
-             |> Map.fetch!("resource") == @sandbox_resource
+             |> Map.fetch!("resource") == sandbox_resource()
 
       assert build_conn()
              |> host("localhost")
@@ -167,22 +168,63 @@ defmodule ThamaniDawaWeb.OAuthTest do
         |> get("/.well-known/oauth-authorization-server")
         |> json_response(200)
 
-      assert body["issuer"] == "http://localhost"
-      assert body["authorization_endpoint"] == "http://localhost/oauth/authorize"
-      assert body["token_endpoint"] == "http://localhost/oauth/token"
-      assert body["registration_endpoint"] == "http://localhost/oauth/register"
+      assert body["issuer"] == issuer()
+      assert body["authorization_endpoint"] == "#{issuer()}/oauth/authorize"
+      assert body["token_endpoint"] == "#{issuer()}/oauth/token"
+      assert body["registration_endpoint"] == "#{issuer()}/oauth/register"
       assert body["code_challenge_methods_supported"] == ["S256"]
       assert body["token_endpoint_auth_methods_supported"] == ["none"]
       assert body["grant_types_supported"] == ["authorization_code", "refresh_token"]
     end
 
-    test "the authorization server is not served on the API or docs hosts" do
+    test "the API hosts redirect authorization-server discovery to the app host; docs is 404" do
+      for path <- [
+            "/.well-known/oauth-authorization-server",
+            "/.well-known/oauth-authorization-server/mcp",
+            "/.well-known/openid-configuration"
+          ],
+          host_name <- ["api.localhost", "sandbox-api.localhost"] do
+        conn = build_conn() |> host(host_name) |> get(path)
+        assert redirected_to(conn, 302) == issuer() <> path
+      end
+
       assert build_conn()
-             |> host("api.localhost")
+             |> host("docs.localhost")
              |> get("/.well-known/oauth-authorization-server")
              |> response(404)
 
       assert build_conn() |> host("docs.localhost") |> post("/oauth/token", %{}) |> response(404)
+    end
+
+    test "advertised URLs carry the dev port, and agree across the metadata documents", ctx do
+      port = get_in(Application.get_env(:thamani_dawa, ThamaniDawaWeb.Endpoint), [:http, :port])
+      assert is_integer(port) and port not in [80, 443]
+
+      prm =
+        build_conn()
+        |> host("api.localhost")
+        |> get("/.well-known/oauth-protected-resource/mcp")
+        |> json_response(200)
+
+      asm =
+        build_conn()
+        |> host("localhost")
+        |> get("/.well-known/oauth-authorization-server")
+        |> json_response(200)
+
+      assert prm["resource"] == "http://api.localhost:#{port}/mcp"
+      assert prm["authorization_servers"] == ["http://localhost:#{port}"]
+      assert asm["issuer"] == "http://localhost:#{port}"
+      assert String.starts_with?(asm["token_endpoint"], asm["issuer"] <> "/")
+
+      # iss in the authorization response, and the token audience, use the same issuer and resource.
+      client_id = client!()
+      {verifier, challenge} = pkce()
+      query = authorize(ctx, client_id, challenge)
+      assert query["iss"] == asm["issuer"]
+
+      body = json_response(exchange(client_id, query["code"], verifier), 200)
+      assert json_response(mcp(body["access_token"], "api.localhost"), 200)
     end
   end
 
@@ -415,7 +457,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
 
       assert %{"error" => "invalid_target"} =
                json_response(
-                 exchange(client_id, code, verifier, %{"resource" => @sandbox_resource}),
+                 exchange(client_id, code, verifier, %{"resource" => sandbox_resource()}),
                  400
                )
     end

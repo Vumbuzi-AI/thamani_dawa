@@ -81,7 +81,7 @@ defmodule ThamaniDawaWeb.MCP.ApiServerTest do
       assert json_response(conn, 401)
 
       assert get_resp_header(conn, "www-authenticate") == [
-               ~s(Bearer realm="thamani-dawa-mcp", resource_metadata="http://api.localhost/.well-known/oauth-protected-resource/mcp")
+               ~s(Bearer realm="thamani-dawa-mcp", resource_metadata="#{Hosts.url(:api, "/.well-known/oauth-protected-resource/mcp")}")
              ]
 
       assert json_response(rpc("tdp_nope", "ping", %{}), 401)

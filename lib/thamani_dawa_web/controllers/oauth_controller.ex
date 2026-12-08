@@ -31,7 +31,7 @@ defmodule ThamaniDawaWeb.OAuthController do
   # --- token ---------------------------------------------------------------------
 
   def token(conn, params) do
-    case OAuth.token(params, OAuthURLs.resources(conn)) do
+    case OAuth.token(params, OAuthURLs.resources()) do
       {:ok, body} ->
         conn |> no_store() |> json(body)
 
@@ -48,7 +48,7 @@ defmodule ThamaniDawaWeb.OAuthController do
   # --- authorize -----------------------------------------------------------------
 
   def authorize(conn, params) do
-    case OAuth.validate_authorization(params, OAuthURLs.resources(conn)) do
+    case OAuth.validate_authorization(params, OAuthURLs.resources()) do
       {:error, :no_redirect, message} ->
         conn |> put_status(400) |> render(:error, message: message)
 
@@ -91,7 +91,7 @@ defmodule ThamaniDawaWeb.OAuthController do
   end
 
   def decide(conn, params) do
-    with {:ok, request} <- OAuth.validate_authorization(params, OAuthURLs.resources(conn)),
+    with {:ok, request} <- OAuth.validate_authorization(params, OAuthURLs.resources()),
          %{user: %{} = user} <- conn.assigns[:current_scope] do
       decide(conn, request, user, params["decision"], params["integration_id"])
     else
@@ -116,7 +116,7 @@ defmodule ThamaniDawaWeb.OAuthController do
         redirect_back(conn, request.redirect_uri, %{
           "code" => code,
           "state" => request.state,
-          "iss" => OAuthURLs.issuer(conn)
+          "iss" => OAuthURLs.issuer()
         })
 
       {:error, :forbidden} ->
