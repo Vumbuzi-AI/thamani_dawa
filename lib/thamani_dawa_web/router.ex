@@ -643,6 +643,14 @@ defmodule ThamaniDawaWeb.Router do
       ] do
       live "/distributor/settings", OrganizationSettingsLive, :index
       live "/distributor/data-upload", DistributorDataUploadLive, :index
+      live "/distributor/data-upload/ssccs/new", DistributorUploadSsccLive.Form, :new
+      live "/distributor/data-upload/pallets/:id", DistributorUploadSsccLive.Pallet, :show
+
+      live "/distributor/data-upload/pallets/:pallet_id/shippers/new",
+           DistributorUploadSsccLive.Form,
+           :new_on_pallet
+
+      live "/distributor/data-upload/shippers/:id", DistributorUploadSsccLive.Shipper, :show
     end
 
     live_session :distributor_epcis,

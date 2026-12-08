@@ -1,7 +1,9 @@
 defmodule ThamaniDawaWeb.DistributorDataUploadLive do
   use ThamaniDawaWeb, :live_view
 
-  alias ThamaniDawa.Distributor.DataUpload
+  import ThamaniDawaWeb.DistributorUploadSsccLive.Components, only: [shipper_row: 1]
+
+  alias ThamaniDawa.Distributor.{DataUpload, UploadContainers}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -12,6 +14,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
      |> assign(
        page_title: "GS1 data upload",
        inventory: DataUpload.inventory(organization_id),
+       containers: UploadContainers.list(organization_id),
        csv_rows: nil,
        csv_name: nil,
        errors: [],
@@ -118,6 +121,75 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
         />
 
         <div class="space-y-6 p-4 sm:p-6 lg:p-8">
+          <section
+            id="upload-containers"
+            class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-5 shadow-sm"
+          >
+            <div>
+              <h2 class="font-bold text-slate-950">
+                {length(@containers.pallets)} pallet{if length(@containers.pallets) != 1, do: "s"}
+              </h2>
+              <p class="text-sm text-slate-500">
+                Pallets and their shipper SSCCs, with the GTINs, batches and serials packed in them.
+              </p>
+            </div>
+            <.td_button
+              id="add-upload-sscc"
+              variant="primary"
+              glyph="plus"
+              label="Add SSCC"
+              navigate={~p"/distributor/data-upload/ssccs/new"}
+            />
+          </section>
+
+          <section
+            :if={@containers.pallets != []}
+            id="upload-pallets"
+            class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+          >
+            <div class="divide-y divide-slate-100">
+              <.link
+                :for={pallet <- @containers.pallets}
+                id={"upload-pallet-#{pallet.id}"}
+                navigate={~p"/distributor/data-upload/pallets/#{pallet.id}"}
+                class="group flex items-center gap-4 px-6 py-4 transition hover:bg-slate-50"
+              >
+                <.icon
+                  name="hero-chevron-right"
+                  class="size-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-slate-700"
+                />
+                <div class="min-w-0 flex-1">
+                  <p class="text-sm text-slate-500">
+                    Pallet SSCC: <span class="font-bold text-slate-950">{pallet.sscc}</span>
+                  </p>
+                  <p class="mt-0.5 text-xs text-slate-500">
+                    {length(pallet.shippers)} shipper SSCC{if length(pallet.shippers) != 1,
+                      do: "s"} · {pallet.from_company_name} → {pallet.to_company_name}
+                  </p>
+                </div>
+              </.link>
+            </div>
+          </section>
+
+          <section
+            :if={@containers.loose_shippers != []}
+            id="upload-loose-shippers"
+            class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+          >
+            <div class="border-b border-slate-200 px-6 py-4">
+              <h2 class="font-bold text-slate-950">
+                {length(@containers.loose_shippers)} shipper SSCC{if length(
+                                                                       @containers.loose_shippers
+                                                                     ) != 1,
+                                                                     do: "s"} not on a pallet
+              </h2>
+              <p class="text-sm text-slate-500">Each ships from and to its own addresses.</p>
+            </div>
+            <div class="divide-y divide-slate-100">
+              <.shipper_row :for={shipper <- @containers.loose_shippers} shipper={shipper} />
+            </div>
+          </section>
+
           <section
             class="grid gap-5 lg:grid-cols-3 lg:gap-6"
             aria-label="Inventory ready to synchronize"

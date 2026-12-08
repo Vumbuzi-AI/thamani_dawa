@@ -305,10 +305,11 @@ defmodule ThamaniDawa.Distributor.DataUpload do
     end)
   end
 
-  defp already_uploaded?(%{"gtins" => [_ | _] = rows}),
+  @doc false
+  def already_uploaded?(%{"gtins" => [_ | _] = rows}),
     do: Enum.all?(rows, &(&1["reason"] == "exists"))
 
-  defp already_uploaded?(%{"errors" => [_ | _] = errors}),
+  def already_uploaded?(%{"errors" => [_ | _] = errors}),
     do:
       Enum.all?(errors, fn error ->
         message = String.downcase(to_string(error))
@@ -317,7 +318,7 @@ defmodule ThamaniDawa.Distributor.DataUpload do
           String.contains?(message, "already been used")
       end)
 
-  defp already_uploaded?(_body), do: false
+  def already_uploaded?(_body), do: false
 
   defp normalize_csv_rows(rows) do
     Enum.map(rows, fn row ->
