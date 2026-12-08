@@ -54,5 +54,28 @@ defmodule ThamaniDawaWeb.PageController do
     )
   end
 
+  def partner_api_docs(conn, _params) do
+    render(conn, :partner_api_docs,
+      page_title: "Partner API Documentation",
+      meta_description:
+        "Public API documentation for connecting ERP, WMS and logistics systems to Thamani Dawa.",
+      canonical_url: public_url("/developers"),
+      meta_robots: "index, follow",
+      base_url: public_url(ThamaniDawaWeb.PartnerApiDocs.base_path()),
+      sections: ThamaniDawaWeb.PartnerApiDocs.sections([:distributor, :manufacturer]),
+      use_cases: ThamaniDawaWeb.PartnerApiDocs.use_cases()
+    )
+  end
+
+  def partner_api_openapi(conn, _params) do
+    conn
+    |> put_resp_content_type("application/yaml")
+    |> put_resp_header(
+      "content-disposition",
+      ~s(inline; filename="thamani-dawa-partner-api.yaml")
+    )
+    |> send_resp(200, ThamaniDawaWeb.PartnerApiDocs.openapi_yaml(public_url("/partner/v1")))
+  end
+
   defp public_url(path), do: ThamaniDawaWeb.Endpoint.url() <> path
 end

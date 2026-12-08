@@ -85,4 +85,27 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ "Contact"
     assert html =~ "<form"
   end
+
+  test "GET /developers is public and documents real partner workflows", %{conn: conn} do
+    html = conn |> get(~p"/developers") |> html_response(200)
+
+    assert html =~ "Partner API v1"
+    assert html =~ "Common production use cases"
+    assert html =~ "Serialize a production lot"
+    assert html =~ "Receive, allocate and dispatch"
+    assert html =~ "/serial-batches"
+    assert html =~ "/receipts"
+    assert html =~ "/developers/openapi.yaml"
+  end
+
+  test "GET /developers/openapi.yaml is public", %{conn: conn} do
+    conn = get(conn, ~p"/developers/openapi.yaml")
+    body = response(conn, 200)
+
+    assert get_resp_header(conn, "content-type") |> hd() =~ "application/yaml"
+    assert body =~ "openapi: 3.1.0"
+    assert body =~ "/serial-batches:"
+    assert body =~ "securitySchemes"
+    assert body =~ "scheme: bearer"
+  end
 end

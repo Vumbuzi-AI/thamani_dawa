@@ -1,0 +1,202 @@
+<div id="public-partner-api-docs" class="min-h-screen bg-slate-50 text-slate-950">
+  <header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+      <a href="/" class="text-lg font-black tracking-tight text-emerald-950">Thamani Dawa</a>
+      <nav class="flex items-center gap-3 text-sm font-semibold">
+        <a href="#use-cases" class="text-slate-600 hover:text-slate-950">Use cases</a>
+        <a href="#reference" class="text-slate-600 hover:text-slate-950">Reference</a>
+        <a
+          href="/login"
+          class="rounded-xl bg-emerald-900 px-4 py-2 text-white hover:bg-emerald-800"
+        >
+          Partner portal
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="border-b border-slate-200 bg-white">
+      <div class="mx-auto max-w-7xl px-5 py-14 sm:px-8 sm:py-20">
+        <p class="text-xs font-black uppercase tracking-[0.18em] text-emerald-700">
+          Partner API v1
+        </p>
+        <h1 class="mt-4 max-w-4xl text-4xl font-black tracking-tight text-slate-950 sm:text-6xl">
+          Connect your ERP or warehouse system to serialized medicine operations.
+        </h1>
+        <p class="mt-6 max-w-3xl text-lg leading-8 text-slate-600">
+          Public documentation for manufacturers and distributors integrating orders, GS1 serialization,
+          packing, receiving, stock, dispatch, PPB reporting and webhooks.
+        </p>
+        <div class="mt-8 flex flex-wrap gap-3">
+          <a
+            href="#quickstart"
+            class="rounded-xl bg-emerald-900 px-5 py-3 text-sm font-bold text-white hover:bg-emerald-800"
+          >
+            Start integrating
+          </a>
+          <a
+            id="download-partner-openapi"
+            href="/developers/openapi.yaml"
+            class="rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50"
+          >
+            OpenAPI YAML
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <div class="mx-auto grid max-w-7xl gap-10 px-5 py-12 sm:px-8 lg:grid-cols-[240px_minmax(0,1fr)]">
+      <aside class="hidden lg:block">
+        <nav class="sticky top-6 space-y-1 rounded-2xl border border-slate-200 bg-white p-3 text-sm shadow-sm">
+          <a
+            href="#quickstart"
+            class="block rounded-lg px-3 py-2 font-bold text-emerald-800 hover:bg-emerald-50"
+          >Quickstart</a>
+          <a
+            href="#use-cases"
+            class="block rounded-lg px-3 py-2 font-bold text-slate-700 hover:bg-slate-50"
+          >Use cases</a>
+          <a
+            :for={section <- @sections}
+            href={"##{section.id}"}
+            class="block rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+          >
+            {section.title}
+          </a>
+          <a
+            href="#errors"
+            class="block rounded-lg px-3 py-2 font-bold text-slate-700 hover:bg-slate-50"
+          >Errors and retries</a>
+        </nav>
+      </aside>
+
+      <div class="min-w-0 space-y-14">
+        <section
+          id="quickstart"
+          class="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+        >
+          <p class="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">
+            Quickstart
+          </p>
+          <h2 class="mt-2 text-2xl font-black">Your first request</h2>
+          <ol class="mt-6 grid gap-4 md:grid-cols-3">
+            <li class="rounded-xl bg-slate-50 p-4">
+              <b class="block text-emerald-800">1. Get a key</b><span class="mt-2 block text-sm leading-6 text-slate-600">An organization administrator creates a site-scoped integration and issues a bearer key.</span>
+            </li>
+            <li class="rounded-xl bg-slate-50 p-4">
+              <b class="block text-emerald-800">2. Identify safely</b><span class="mt-2 block text-sm leading-6 text-slate-600">Keep GTINs, GLNs, serials and SSCCs as strings so leading zeroes survive.</span>
+            </li>
+            <li class="rounded-xl bg-slate-50 p-4">
+              <b class="block text-emerald-800">3. Retry safely</b><span class="mt-2 block text-sm leading-6 text-slate-600">Send one Idempotency-Key per logical POST and reuse it only for an exact retry.</span>
+            </li>
+          </ol>
+          <div class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <p class="text-xs font-bold uppercase tracking-wide text-slate-500">Base URL</p>
+            <code class="mt-2 block break-all font-mono text-sm font-bold text-slate-900">{@base_url}</code>
+          </div>
+          <pre class="mt-4 overflow-x-auto rounded-xl bg-slate-950 p-5 font-mono text-sm leading-6 text-slate-100">curl {@base_url}/me \
+  -H "Authorization: Bearer $TD_API_KEY"</pre>
+        </section>
+
+        <section id="use-cases" class="scroll-mt-6">
+          <p class="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">
+            Implementation guides
+          </p>
+          <h2 class="mt-2 text-3xl font-black">Common production use cases</h2>
+          <div class="mt-6 grid gap-5 xl:grid-cols-2">
+            <article
+              :for={use_case <- @use_cases}
+              id={use_case.id}
+              class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+            >
+              <span class="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">{use_case.role}</span>
+              <h3 class="mt-4 text-xl font-black">{use_case.title}</h3>
+              <p class="mt-2 text-sm leading-6 text-slate-600">{use_case.outcome}</p>
+              <ol class="mt-5 space-y-3">
+                <li
+                  :for={{step, index} <- Enum.with_index(use_case.steps, 1)}
+                  class="flex gap-3 text-sm leading-6 text-slate-700"
+                >
+                  <span class="grid size-6 shrink-0 place-items-center rounded-full bg-slate-100 text-xs font-black">{index}</span>
+                  <span>{step}</span>
+                </li>
+              </ol>
+            </article>
+          </div>
+        </section>
+
+        <section id="reference" class="space-y-12">
+          <section :for={section <- @sections} id={section.id} class="scroll-mt-6">
+            <h2 class="text-2xl font-black">{section.title}</h2>
+            <p class="mt-2 max-w-3xl text-sm leading-6 text-slate-600">{section.intro}</p>
+            <div class="mt-5 space-y-4">
+              <article
+                :for={endpoint <- section.endpoints}
+                id={ThamaniDawaWeb.PartnerApiDocs.anchor(endpoint)}
+                class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+              >
+                <header class="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-slate-50 px-5 py-4">
+                  <span class="rounded-md bg-slate-900 px-2.5 py-1 font-mono text-xs font-black text-white">{endpoint.method}</span>
+                  <code class="break-all font-mono text-sm font-bold">{endpoint.path}</code>
+                  <code
+                    :if={endpoint.grant}
+                    class="ml-auto rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600"
+                  >{endpoint.grant}</code>
+                </header>
+                <div class="space-y-4 p-5 sm:p-6">
+                  <p class="text-sm leading-6 text-slate-700">{endpoint.summary}</p>
+                  <div
+                    :if={endpoint.request || endpoint.response}
+                    class="grid gap-4 xl:grid-cols-2"
+                  >
+                    <div :if={endpoint.request} class="min-w-0">
+                      <p class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Request
+                      </p>
+                      <pre class="overflow-x-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-4 font-mono text-xs leading-5 text-slate-100">{endpoint.request}</pre>
+                    </div>
+                    <div :if={endpoint.response} class="min-w-0">
+                      <p class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Response
+                      </p>
+                      <pre class="overflow-x-auto whitespace-pre-wrap rounded-xl bg-slate-950 p-4 font-mono text-xs leading-5 text-slate-100">{endpoint.response}</pre>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+        </section>
+
+        <section
+          id="errors"
+          class="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+        >
+          <h2 class="text-2xl font-black">Errors, retries and support</h2>
+          <p class="mt-2 text-sm leading-6 text-slate-600">
+            Every error includes a request_id. Store it with the idempotency key and external business reference.
+          </p>
+          <div class="mt-5 overflow-x-auto">
+            <table class="min-w-full text-left text-sm">
+              <thead>
+                <tr class="border-b border-slate-200">
+                  <th class="px-3 py-3">HTTP</th><th class="px-3 py-3">Code</th><th class="px-3 py-3">
+                    Meaning
+                  </th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr :for={{status, code, meaning} <- ThamaniDawaWeb.PartnerApiDocs.errors()}>
+                  <td class="px-3 py-3 font-mono font-bold">{status}</td><td class="px-3 py-3 font-mono text-xs">
+                    {code}
+                  </td><td class="px-3 py-3 text-slate-600">{meaning}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>

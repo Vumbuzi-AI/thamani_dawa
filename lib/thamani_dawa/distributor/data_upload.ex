@@ -14,7 +14,10 @@ defmodule ThamaniDawa.Distributor.DataUpload do
   alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Repo
 
-  @headers ~w(gtin batch production_date expiry_date serial sscc)
+  @required_headers ~w(gtin batch production_date expiry_date)
+  @template_headers ~w(gtin batch production_date expiry_date serial shipper_sscc pallet_sscc
+                       from_gln from_company_name from_address from_po_box
+                       to_gln to_company_name to_address to_po_box)
 
   def inventory(organization_id) do
     batches =
@@ -70,7 +73,7 @@ defmodule ThamaniDawa.Distributor.DataUpload do
   def parse_csv(csv) when is_binary(csv) do
     with [headers | values] <- NimbleCSV.RFC4180.parse_string(csv, skip_headers: false),
          headers = Enum.map(headers, &normalize_header/1),
-         [] <- @headers -- headers do
+         [] <- @required_headers -- headers do
       rows =
         values
         |> Enum.with_index(2)
@@ -82,7 +85,7 @@ defmodule ThamaniDawa.Distributor.DataUpload do
 
           Map.put(row, "row", number)
         end)
-        |> Enum.reject(&Enum.all?(@headers, fn key -> blank?(&1[key]) end))
+        |> Enum.reject(&Enum.all?(@required_headers, fn key -> blank?(&1[key]) end))
 
       validate_rows(rows)
     else
@@ -108,8 +111,24 @@ defmodule ThamaniDawa.Distributor.DataUpload do
 
   def template do
     NimbleCSV.RFC4180.dump_to_iodata([
-      @headers,
-      ["06160000000000", "BATCH-001", "2026-01-01", "2028-01-01", "SERIAL-001", ""]
+      @template_headers,
+      [
+        "06160000000000",
+        "BATCH-001",
+        "2026-01-01",
+        "2028-01-01",
+        "SERIAL-001",
+        "061600000000000012",
+        "061600000000000029",
+        "0614141000784",
+        "Origin Distributor",
+        "Nairobi",
+        "P.O. Box 1",
+        "0614141000456",
+        "Destination Facility",
+        "Mombasa",
+        "P.O. Box 2"
+      ]
     ])
   end
 
@@ -118,8 +137,15 @@ defmodule ThamaniDawa.Distributor.DataUpload do
 
     with {:ok, gtins_result} <- upload_gtins(rows, opts),
          {:ok, batch_results} <- upload_batches(rows, opts),
+         {:ok, sscc_results} <- upload_ssccs(rows, opts),
          {:ok, serial_results} <- upload_serials(rows, opts) do
-      {:ok, %{gtins: gtins_result, batches: batch_results, serials: serial_results}}
+      {:ok,
+       %{
+         gtins: gtins_result,
+         batches: batch_results,
+         ssccs: sscc_results,
+         serials: serial_results
+       }}
     end
   end
 
@@ -183,6 +209,66 @@ defmodule ThamaniDawa.Distributor.DataUpload do
     end)
   end
 
+  defp upload_ssccs(rows, opts) do
+    rows
+    |> Enum.reject(&blank?(value(&1, :shipper_sscc)))
+    |> Enum.group_by(&value(&1, :shipper_sscc))
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.reduce_while({:ok, []}, fn {shipper_sscc, shipper_rows}, {:ok, results} ->
+      first = List.first(shipper_rows)
+
+      payload =
+        %{
+          "sscc" => shipper_sscc,
+          "from" => party(first, :from),
+          "to" => party(first, :to),
+          "gtins" => sscc_gtins(shipper_rows)
+        }
+        |> put_if("pallet_sscc", value(first, :pallet_sscc))
+
+      case MemberApi.upload_sscc(payload, opts) do
+        {:ok, result} ->
+          {:cont, {:ok, results ++ [result]}}
+
+        {:error, {:invalid, body}} ->
+          if already_uploaded?(body),
+            do: {:cont, {:ok, results ++ [Map.put(body, "already_uploaded", true)]}},
+            else: {:halt, {:error, {:invalid, body}}}
+
+        error ->
+          {:halt, error}
+      end
+    end)
+  end
+
+  defp sscc_gtins(rows) do
+    rows
+    |> Enum.group_by(&value(&1, :gtin))
+    |> Enum.map(fn {gtin, gtin_rows} ->
+      batches =
+        gtin_rows
+        |> Enum.map(fn row ->
+          %{
+            "batch" => value(row, :batch),
+            "production_date" => date_string(value(row, :production_date)),
+            "expiry_date" => date_string(value(row, :expiry_date))
+          }
+        end)
+        |> Enum.uniq_by(&String.upcase(&1["batch"] || ""))
+
+      %{"gtin" => gtin, "batches" => batches}
+    end)
+  end
+
+  defp party(row, side) do
+    %{
+      "gln" => value(row, String.to_existing_atom("#{side}_gln")),
+      "company_name" => value(row, String.to_existing_atom("#{side}_company_name")),
+      "address" => value(row, String.to_existing_atom("#{side}_address")),
+      "po_box" => value(row, String.to_existing_atom("#{side}_po_box"))
+    }
+  end
+
   defp call_chunks(chunks, fun) do
     Enum.reduce_while(chunks, {:ok, []}, fn chunk, {:ok, results} ->
       case fun.(chunk) do
@@ -222,7 +308,17 @@ defmodule ThamaniDawa.Distributor.DataUpload do
         batch: row["batch"],
         production_date: row["production_date"],
         expiry_date: row["expiry_date"],
-        sscc: row["sscc"],
+        sscc: row["shipper_sscc"],
+        shipper_sscc: row["shipper_sscc"],
+        pallet_sscc: row["pallet_sscc"],
+        from_gln: row["from_gln"],
+        from_company_name: row["from_company_name"],
+        from_address: row["from_address"],
+        from_po_box: row["from_po_box"],
+        to_gln: row["to_gln"],
+        to_company_name: row["to_company_name"],
+        to_address: row["to_address"],
+        to_po_box: row["to_po_box"],
         serials: if(blank?(row["serial"]), do: [], else: [row["serial"]])
       }
     end)
@@ -243,6 +339,7 @@ defmodule ThamaniDawa.Distributor.DataUpload do
         |> validate_date(row, "production_date", prefix)
         |> validate_date(row, "expiry_date", prefix)
         |> validate_serial(row, prefix)
+        |> validate_sscc(row, prefix)
       end)
 
     if errors == [], do: {:ok, rows}, else: {:error, Enum.take(errors, 25)}
@@ -264,6 +361,39 @@ defmodule ThamaniDawa.Distributor.DataUpload do
     if blank?(serial) or Regex.match?(~r/\A[A-Za-z0-9\-\/.]{1,20}\z/, serial),
       do: errors,
       else: errors ++ [prefix <> "serial must be 1–20 letters, numbers, dashes, slashes or dots."]
+  end
+
+  defp validate_sscc(errors, row, prefix) do
+    shipper = row["shipper_sscc"]
+
+    cond do
+      blank?(shipper) ->
+        errors
+
+      not valid_sscc?(shipper) ->
+        errors ++ [prefix <> "shipper_sscc must be a valid 18-digit SSCC."]
+
+      Enum.any?(
+        ~w(from_gln from_company_name from_address to_gln to_company_name to_address),
+        &blank?(row[&1])
+      ) ->
+        errors ++ [prefix <> "shipper rows require complete from and to party details."]
+
+      not blank?(row["pallet_sscc"]) and not valid_sscc?(row["pallet_sscc"]) ->
+        errors ++ [prefix <> "pallet_sscc must be a valid 18-digit SSCC."]
+
+      true ->
+        errors
+    end
+  end
+
+  defp valid_sscc?(value) do
+    Regex.match?(~r/\A\d{18}\z/, value) and
+      String.last(value) ==
+        value
+        |> String.slice(0, 17)
+        |> ThamaniDawa.GS1.Sscc.mod10_check_digit()
+        |> Integer.to_string()
   end
 
   defp normalize_header(value),

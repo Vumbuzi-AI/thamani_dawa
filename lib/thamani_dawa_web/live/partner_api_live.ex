@@ -778,6 +778,10 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               </div>
             </div>
             <div class="flex flex-col gap-5 p-5 sm:p-7">
+              <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-td-hairline bg-td-wash px-4 py-3 text-sm">
+                <span class="text-td-ink-2">Shareable documentation for developers who do not have portal access.</span>
+                <a href={~p"/developers"} class="font-semibold text-td-accent underline">Open public documentation</a>
+              </div>
               <ol class="grid gap-3 text-sm text-td-ink md:grid-cols-3">
                 <li>
                   <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">1</span>

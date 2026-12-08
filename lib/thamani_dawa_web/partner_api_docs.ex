@@ -8,8 +8,74 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
   """
 
   @both [:distributor, :manufacturer]
+  @openapi_path Path.expand("../../docs/partner-api/openapi.yaml", __DIR__)
+  @external_resource @openapi_path
+  @openapi_yaml File.read!(@openapi_path)
 
   def base_path, do: "/partner/v1"
+
+  def use_cases do
+    [
+      %{
+        id: "manufacturer-production",
+        role: "Manufacturer",
+        title: "Serialize a production lot and build logistics units",
+        outcome:
+          "Issue GS1 serials, pack cases, aggregate a pallet and receive completion webhooks.",
+        steps: [
+          "Create a serial batch and persist the returned job and resource locations.",
+          "Poll the job or consume job.completed, then page through the issued serials.",
+          "Create shipper logistic units from actual serials, then a pallet from confirmed shipper SSCCs.",
+          "Create the order and shipment only when the goods are ready to leave the plant.",
+          "Dispatch with the physical event time and monitor the PPB EPCIS state."
+        ]
+      },
+      %{
+        id: "distributor-fulfilment",
+        role: "Distributor",
+        title: "Receive, allocate and dispatch serialized stock",
+        outcome:
+          "Book inbound SSCCs, prepare an ERP order and dispatch verified serialized items.",
+        steps: [
+          "Read incoming consignments or receive supplier SSCCs into the destination GLN.",
+          "Read stock or resolve a scan before promising inventory to an order.",
+          "Create an order using expected GTIN quantities.",
+          "Attach parcels containing actual GTIN and serial pairs, or submit a validated bulk import.",
+          "Wait for allocation confirmation, dispatch the confirmed SSCCs, and follow PPB reporting."
+        ]
+      },
+      %{
+        id: "bulk-migration",
+        role: "Distributor",
+        title: "Validate and submit a warehouse manifest",
+        outcome: "Import many orders without allowing one bad shipment to corrupt valid work.",
+        steps: [
+          "Download the distributor manifest template and keep one serialized item per row.",
+          "POST the CSV with mode=validate and correct every held row.",
+          "POST the same logical file with mode=submit and a new idempotency key.",
+          "Poll the job results or consume the job webhook; download CSV results for reconciliation.",
+          "Retry only the held business references after correcting their data."
+        ]
+      },
+      %{
+        id: "reliable-integration",
+        role: "Both roles",
+        title: "Operate safely through timeouts and retries",
+        outcome: "Avoid duplicate orders, serial batches, labels and dispatch events.",
+        steps: [
+          "Generate one idempotency key per logical POST and store it with the ERP transaction.",
+          "Reuse the same key and byte-equivalent payload after a timeout.",
+          "Follow Location for every 202 response instead of submitting the operation again.",
+          "Deduplicate webhook deliveries by event id and re-read the referenced resource.",
+          "Store request IDs and external references for support and reconciliation."
+        ]
+      }
+    ]
+  end
+
+  def openapi_yaml(server_url) do
+    String.replace(@openapi_yaml, "  - url: /partner/v1", "  - url: #{server_url}", global: false)
+  end
 
   @doc "Sections whose endpoints at least one of `roles` may call."
   def sections(roles) do

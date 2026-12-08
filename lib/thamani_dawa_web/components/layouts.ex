@@ -1597,7 +1597,7 @@ defmodule ThamaniDawaWeb.Layouts do
           <p>Product</p><a href="/#features">Features</a><a href="/login">Log in</a><a href="/signup">Create account</a>
         </div>
         <div>
-          <p>Company</p><a href="/#results">Why Thamani</a><a href="/contact">Contact</a>
+          <p>Company</p><a href="/#results">Why Thamani</a><a href="/developers">Developers</a><a href="/contact">Contact</a>
         </div>
         <div>
           <p>Legal</p><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a>

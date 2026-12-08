@@ -49,7 +49,7 @@ defmodule ThamaniDawaWeb.PageComponents do
         <div>
           <p class="footer-label">Product</p><a href="/#platform">Platform</a><a href="/#features">Features</a><a href="/login">Log in</a><a href="/signup">Create account</a>
         </div><div>
-          <p class="footer-label">Company</p><a href="/#results">Why Thamani</a><a href="/contact">Contact</a>
+          <p class="footer-label">Company</p><a href="/#results">Why Thamani</a><a href="/developers">Developers</a><a href="/contact">Contact</a>
         </div><div>
           <p class="footer-label">Legal</p><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a>
         </div>
