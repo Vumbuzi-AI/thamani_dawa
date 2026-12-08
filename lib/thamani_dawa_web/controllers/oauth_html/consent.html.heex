@@ -1,0 +1,40 @@
+<main id="oauth-consent" class="mx-auto max-w-xl p-6">
+  <h1>Connect an AI agent</h1>
+  <p>
+    <strong>{@request.client.client_name || @request.client.client_id}</strong>
+    wants to use the Thamani Dawa Partner API as one of your partner integrations.
+    Signed in as {@user.email}.
+  </p>
+  <p>
+    It will be sent to <code>{@request.redirect_uri}</code>
+    and can reach <code>{@request.resource}</code>.
+  </p>
+
+  <%= if @integrations == [] do %>
+    <p id="oauth-no-integrations">
+      There is no active partner integration you can authorize. Only organization admins can connect agents.
+    </p>
+    <form method="post" action={~p"/oauth/authorize"}>
+      <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
+      <input :for={{k, v} <- @params} type="hidden" name={k} value={v} />
+      <button type="submit" name="decision" value="deny">Cancel</button>
+    </form>
+  <% else %>
+    <form method="post" action={~p"/oauth/authorize"}>
+      <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
+      <input :for={{k, v} <- @params} type="hidden" name={k} value={v} />
+      <fieldset>
+        <legend>Integration</legend>
+        <label :for={{integration, i} <- Enum.with_index(@integrations)} style="display:block">
+          <input type="radio" name="integration_id" value={integration.id} checked={i == 0} />
+          {integration.role} / {integration.namespace} ({Enum.join(
+            Enum.sort(integration.grants),
+            ", "
+          )}) {if integration.mcp_writes_enabled, do: "· can write", else: "· read only"}
+        </label>
+      </fieldset>
+      <button type="submit" name="decision" value="allow">Allow</button>
+      <button type="submit" name="decision" value="deny">Deny</button>
+    </form>
+  <% end %>
+</main>

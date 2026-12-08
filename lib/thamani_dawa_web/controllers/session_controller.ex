@@ -59,9 +59,13 @@ defmodule ThamaniDawaWeb.SessionController do
               :admin not in user.roles and :superadmin not in user.roles and
                 is_nil(user.last_logged_in_at)
 
+            {conn, oauth_return} = take_oauth_return(conn)
+
             conn
             |> log_in_user(user, remember: remember?)
-            |> redirect(to: login_redirect_path(user, start_tour?, first_staff_login?))
+            |> redirect(
+              to: oauth_return || login_redirect_path(user, start_tour?, first_staff_login?)
+            )
 
           nil ->
             invalid_login(conn, email, remember?)
@@ -109,6 +113,18 @@ defmodule ThamaniDawaWeb.SessionController do
   # tour. Returning admins also resume the checklist while database-backed
   # setup tasks remain; invited staff continue to their own portal tour.
   # Demo logins skip that screen and land on their portal.
+  # Set by the OAuth consent page before sending a signed-out user here. Only
+  # the consent path is honoured, so this is never an open redirect.
+  defp take_oauth_return(conn) do
+    cookie = ThamaniDawaWeb.OAuthController.return_cookie()
+    conn = fetch_cookies(conn, signed: [cookie])
+
+    case conn.cookies[cookie] do
+      "/oauth/authorize?" <> _ = path -> {delete_resp_cookie(conn, cookie), path}
+      _ -> {conn, nil}
+    end
+  end
+
   defp login_redirect_path(user, start_tour?, first_staff_login?) do
     if Accounts.demo_login_account?(user) do
       redirect_path_for(user)

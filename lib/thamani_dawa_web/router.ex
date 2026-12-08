@@ -84,6 +84,28 @@ defmodule ThamaniDawaWeb.Router do
   pipeline :api_mcp do
   end
 
+  # OAuth endpoints called by MCP clients, not browsers: no session, no CSRF.
+  pipeline :oauth do
+  end
+
+  # RFC 9728 protected-resource metadata, on the API hosts (gateway-checked).
+  scope "/.well-known", ThamaniDawaWeb do
+    pipe_through :api_mcp
+
+    get "/oauth-protected-resource", OAuthMetadataController, :protected_resource
+    get "/oauth-protected-resource/mcp", OAuthMetadataController, :protected_resource
+  end
+
+  # The authorization server lives on the app host, next to the login.
+  scope "/", ThamaniDawaWeb do
+    pipe_through :oauth
+
+    get "/.well-known/oauth-authorization-server", OAuthMetadataController, :authorization_server
+    get "/.well-known/openid-configuration", OAuthMetadataController, :authorization_server
+    post "/oauth/register", OAuthController, :register
+    post "/oauth/token", OAuthController, :token
+  end
+
   # The API MCP server on the API and sandbox API hosts (whose names are
   # configurable, so there is no `host:` here). The gateway lets only those
   # hosts reach this pipeline, and the plug answers 404 on any other surface.
@@ -151,6 +173,9 @@ defmodule ThamaniDawaWeb.Router do
     get "/contact", PageController, :contact
     get "/developers", PageController, :partner_api_docs
     get "/developers/openapi.yaml", PageController, :partner_api_openapi
+
+    get "/oauth/authorize", OAuthController, :authorize
+    post "/oauth/authorize", OAuthController, :decide
 
     get "/login", SessionController, :new
     post "/login", SessionController, :create

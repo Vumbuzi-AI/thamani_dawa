@@ -14,6 +14,7 @@ defmodule ThamaniDawaWeb.MCP.ApiServer do
 
   alias ThamaniDawa.{Environment, Partners}
   alias ThamaniDawaWeb.MCP.{ApiTools, Config}
+  alias ThamaniDawaWeb.OAuthURLs
 
   @info %{
     "name" => "thamani-dawa-api",
@@ -93,28 +94,11 @@ defmodule ThamaniDawaWeb.MCP.ApiServer do
   end
 
   @doc "This server's resource URL (the OAuth audience): the `/mcp` URL on the request's host."
-  def resource_url(conn), do: base_url(conn) <> "/mcp"
+  def resource_url(conn), do: OAuthURLs.resource(conn, conn.host)
 
   @doc "The RFC 9728 protected-resource metadata URL for this host."
-  def metadata_url(conn), do: base_url(conn) <> "/.well-known/oauth-protected-resource/mcp"
-
-  @doc false
-  # Behind a TLS-terminating proxy the socket is plain HTTP on an internal port,
-  # so a configured endpoint URL scheme (production) wins over the socket.
-  def base_url(conn) do
-    url = ThamaniDawaWeb.Endpoint.config(:url) || []
-
-    {scheme, port} =
-      case url[:scheme] do
-        scheme when scheme in ["http", "https"] -> {scheme, url[:port]}
-        _ -> {Atom.to_string(conn.scheme), conn.port}
-      end
-
-    default_port? =
-      (port in [nil, 443] and scheme == "https") or (port in [nil, 80] and scheme == "http")
-
-    "#{scheme}://#{conn.host}#{if default_port?, do: "", else: ":#{port}"}"
-  end
+  def metadata_url(conn),
+    do: OAuthURLs.base(conn, conn.host) <> "/.well-known/oauth-protected-resource/mcp"
 
   defp oauth_module, do: Application.get_env(:thamani_dawa, :mcp_oauth, ThamaniDawa.OAuth)
 end
