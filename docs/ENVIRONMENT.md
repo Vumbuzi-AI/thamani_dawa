@@ -142,3 +142,20 @@ Running a sandbox:
 
 Locally, `TD_ENVIRONMENT=sandbox mix phx.server` runs the app as a sandbox
 against your dev database.
+
+## MCP OAuth
+
+The API MCP server (`/mcp` on `TD_API_HOST` and `TD_SANDBOX_API_HOST`) takes a
+`tdp_` partner key or an OAuth 2.1 access token. The authorization server is
+the app host (`TD_APP_HOST`): `/.well-known/oauth-authorization-server`,
+`/oauth/register`, `/oauth/authorize` (behind the normal login; an organization
+admin picks one integration) and `/oauth/token`. Each API host serves
+`/.well-known/oauth-protected-resource`. URLs come from the `TD_*_HOST`
+values, so nothing needs setting beyond the hosts.
+
+Access tokens last 10 minutes and are bound to one `/mcp` URL; refresh tokens
+last 30 days and rotate on every use. Reusing a spent refresh token or code
+revokes everything that authorization issued. Override the lifetimes (seconds)
+with `config :thamani_dawa, ThamaniDawa.OAuth, access_ttl: ..., refresh_ttl: ...,
+code_ttl: ...`. MCP write tools still need the integration's
+`mcp_writes_enabled` flag (`mix td.partner.credentials mcp-writes ID on`).
