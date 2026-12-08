@@ -50,6 +50,10 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @callback post_mobile_users(String.t(), map()) :: {:ok, map()} | {:error, term()}
 
   @callback post_serialisation_balance(map()) :: {:ok, map()} | {:error, term()}
+  @callback post_upload_gtins(map()) :: {:ok, map()} | {:error, term()}
+  @callback post_upload_batches(map()) :: {:ok, map()} | {:error, term()}
+  @callback post_upload_serials(map()) :: {:ok, map()} | {:error, term()}
+  @callback post_upload_sscc(map()) :: {:ok, map()} | {:error, term()}
 
   @mobile_user_actions ~w(list create update resend_pin set_active)
 
@@ -191,6 +195,27 @@ defmodule ThamaniDawa.GS1.MemberApi do
   def serialisation_balance(opts \\ []) when is_list(opts) do
     dispatch(:post_serialisation_balance, [%{}], opts)
   end
+
+  @doc "Records existing GTINs in GS1 Data Upload; it does not allocate identifiers."
+  def upload_gtins(gtins, opts \\ []) when is_list(gtins) and is_list(opts),
+    do: dispatch(:post_upload_gtins, [%{"gtins" => gtins}], opts)
+
+  @doc "Records existing batches for a GTIN in GS1 Data Upload."
+  def upload_batches(gtin, batches, opts \\ [])
+      when is_binary(gtin) and is_list(batches) and is_list(opts),
+      do: dispatch(:post_upload_batches, [%{"gtin" => gtin, "batches" => batches}], opts)
+
+  @doc "Records existing serials for a GTIN and batch, optionally in an uploaded SSCC."
+  def upload_serials(gtin, batch, serials, sscc \\ nil, opts \\ [])
+      when is_binary(gtin) and is_binary(batch) and is_list(serials) and is_list(opts) do
+    params = %{"gtin" => gtin, "batch" => batch, "serials" => serials}
+    params = if is_binary(sscc) and sscc != "", do: Map.put(params, "sscc", sscc), else: params
+    dispatch(:post_upload_serials, [params], opts)
+  end
+
+  @doc "Records an existing shipper SSCC and its contents in GS1 Data Upload."
+  def upload_sscc(params, opts \\ []) when is_map(params) and is_list(opts),
+    do: dispatch(:post_upload_sscc, [params], opts)
 
   @doc """
   Lists the GLNs registered to the member account behind
@@ -444,6 +469,18 @@ defmodule ThamaniDawa.GS1.MemberApi do
     |> decode_balance_response()
   end
 
+  def post_upload_gtins(params, opts \\ []),
+    do: params |> post("/upload_gtins", opts) |> decode_data_upload_response()
+
+  def post_upload_batches(params, opts \\ []),
+    do: params |> post("/upload_batches", opts) |> decode_data_upload_response()
+
+  def post_upload_serials(params, opts \\ []),
+    do: params |> post("/upload_serials", opts) |> decode_data_upload_response()
+
+  def post_upload_sscc(params, opts \\ []),
+    do: params |> post("/upload_sscc", opts) |> decode_data_upload_response()
+
   def post_list_glns(params, opts \\ []) when is_map(params) and is_list(opts) do
     params
     |> post("/list_glns", opts)
@@ -684,6 +721,19 @@ defmodule ThamaniDawa.GS1.MemberApi do
 
   def decode_balance_response({:error, :unconfigured}), do: {:error, :unconfigured}
   def decode_balance_response(_response), do: {:error, :unavailable}
+
+  @doc false
+  def decode_data_upload_response({:ok, status, body}) when status in 200..299 and is_map(body),
+    do: {:ok, body}
+
+  def decode_data_upload_response({:ok, status, body}) when status in [401, 403],
+    do: {:error, auth_error(status, body)}
+
+  def decode_data_upload_response({:ok, status, body}) when status in [400, 404, 422],
+    do: {:error, {:invalid, body}}
+
+  def decode_data_upload_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_data_upload_response(_response), do: {:error, :unavailable}
 
   defp parse_balance_date(value) when is_binary(value) do
     case Date.from_iso8601(value) do

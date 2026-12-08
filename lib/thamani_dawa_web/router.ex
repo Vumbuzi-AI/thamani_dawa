@@ -640,6 +640,7 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
       ] do
       live "/distributor/settings", OrganizationSettingsLive, :index
+      live "/distributor/data-upload", DistributorDataUploadLive, :index
     end
 
     live_session :distributor_epcis,

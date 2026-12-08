@@ -123,6 +123,29 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     :ok
   end
 
+  @impl true
+  def post_upload_gtins(%{"gtins" => gtins}),
+    do: {:ok, %{"result" => "success", "created" => length(gtins), "gtins" => gtins}}
+
+  @impl true
+  def post_upload_batches(%{"gtin" => gtin, "batches" => batches}),
+    do: {:ok, %{"result" => "success", "gtin" => gtin, "batches_added" => length(batches)}}
+
+  @impl true
+  def post_upload_serials(%{"gtin" => gtin, "batch" => batch, "serials" => serials}),
+    do:
+      {:ok,
+       %{
+         "result" => "success",
+         "gtin" => gtin,
+         "batch" => batch,
+         "serials_added" => length(serials)
+       }}
+
+  @impl true
+  def post_upload_sscc(%{"sscc" => sscc}),
+    do: {:ok, %{"result" => "success", "sscc" => sscc}}
+
   # Stub data is scoped to the test process that created it. LiveView and
   # controller processes resolve the same owner through `$callers`, so one
   # async test's `reset/1` cannot wipe another test's data.

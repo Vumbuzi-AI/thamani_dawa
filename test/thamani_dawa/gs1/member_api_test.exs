@@ -102,6 +102,46 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
     end
   end
 
+  describe "Data Upload" do
+    test "posts existing identifiers without using generation endpoints" do
+      stub_post("/activate/upload_gtins", %{"gtins" => ["06160000000000"]}, 201, %{
+        "result" => "success",
+        "created" => 1
+      })
+
+      assert {:ok, %{"created" => 1}} =
+               MemberApi.upload_gtins(["06160000000000"], api_token: @token)
+
+      params = %{
+        "gtin" => "06160000000000",
+        "batch" => "B-1",
+        "serials" => ["S-1"],
+        "sscc" => "061600000000000019"
+      }
+
+      stub_post("/activate/upload_serials", params, 201, %{
+        "result" => "success",
+        "serials_added" => 1
+      })
+
+      assert {:ok, %{"serials_added" => 1}} =
+               MemberApi.upload_serials(
+                 "06160000000000",
+                 "B-1",
+                 ["S-1"],
+                 "061600000000000019",
+                 api_token: @token
+               )
+    end
+
+    test "preserves Data Upload validation details" do
+      body = %{"result" => "No batches were added.", "errors" => ["Item 1 already exists"]}
+
+      assert MemberApi.decode_data_upload_response({:ok, 422, body}) ==
+               {:error, {:invalid, body}}
+    end
+  end
+
   describe "create_sscc/2" do
     test "posts the member body and reads a nested sscc" do
       params = %{

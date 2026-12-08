@@ -1010,6 +1010,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Team", [{"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}]},
       {"Account",
        [
+         {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
          {"Org settings", "gear", ~p"/distributor/settings"}
        ]}
@@ -1103,6 +1104,7 @@ defmodule ThamaniDawaWeb.Layouts do
   defp nav_capability("/org/partner-api"), do: :integrations_manage
   defp nav_capability("/distributor/mobile-users"), do: :org_team_manage
   defp nav_capability("/distributor/epcis"), do: :integrations_view
+  defp nav_capability("/distributor/data-upload"), do: :integrations_manage
   defp nav_capability("/distributor/settings"), do: :integrations_manage
   defp nav_capability("/manufacturer/mobile-users"), do: :org_team_manage
   defp nav_capability("/manufacturer/settings"), do: :integrations_manage
