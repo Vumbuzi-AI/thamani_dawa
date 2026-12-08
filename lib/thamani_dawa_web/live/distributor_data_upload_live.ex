@@ -191,7 +191,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
                 </p>
                 <h2 class="mt-1 text-xl font-bold text-slate-950">Upload distributor data</h2>
                 <p class="mt-2 text-sm leading-6 text-slate-600">
-                  Use one row per serial. Shipper and pallet SSCC rows also include their from/to parties. Leave serial and SSCC fields blank for batch-only data. Dates use YYYY-MM-DD.
+                  Declare each shipper SSCC first, optionally with its pallet SSCC and from/to parties. Then add GTIN, batch and serial rows using that shipper SSCC so GS1 records the contents inside it. Dates use YYYY-MM-DD.
                 </p>
               </div>
               <a
@@ -203,6 +203,21 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
                 <.icon name="hero-arrow-down-tray" class="size-4" /> Download template
               </a>
             </div>
+
+            <ol class="mt-6 grid gap-3 text-sm sm:grid-cols-3" aria-label="GS1 upload order">
+              <li class="rounded-xl bg-slate-50 p-4">
+                <span class="font-bold text-emerald-800">1. Containers</span>
+                <p class="mt-1 text-slate-600">Declare the shipper and optional pallet SSCC.</p>
+              </li>
+              <li class="rounded-xl bg-slate-50 p-4">
+                <span class="font-bold text-emerald-800">2. Products</span>
+                <p class="mt-1 text-slate-600">Add the GTINs and batches packed in the shipper.</p>
+              </li>
+              <li class="rounded-xl bg-slate-50 p-4">
+                <span class="font-bold text-emerald-800">3. Serials</span>
+                <p class="mt-1 text-slate-600">Attach each serial to its shipper SSCC.</p>
+              </li>
+            </ol>
 
             <form
               id="distributor-data-upload-form"
