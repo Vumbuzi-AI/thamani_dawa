@@ -10,6 +10,7 @@ defmodule ThamaniDawa.PartnerDocs.Spec.Operation do
     :description,
     :tag,
     :grant,
+    status: :live,
     roles: [],
     grants: [],
     parameters: [],
@@ -20,7 +21,8 @@ defmodule ThamaniDawa.PartnerDocs.Spec.Operation do
 
   @type t :: %__MODULE__{
           id: String.t(),
-          method: :get | :post,
+          method: :get | :post | :patch | :delete,
+          status: :live | :planned,
           path: String.t(),
           summary: String.t() | nil,
           description: String.t() | nil,
@@ -34,7 +36,10 @@ defmodule ThamaniDawa.PartnerDocs.Spec.Operation do
           idempotent?: boolean()
         }
 
-  @doc "True for operations that change state (every published POST)."
+  @doc "True when the operation is in the router today."
+  def live?(%__MODULE__{status: status}), do: status == :live
+
+  @doc "True for operations that change state (every non-GET)."
   def write?(%__MODULE__{method: method}), do: method != :get
 
   @doc "The path as it appears on the wire, relative to the API base, with params filled in."

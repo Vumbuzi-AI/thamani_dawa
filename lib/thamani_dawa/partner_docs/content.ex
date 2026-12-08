@@ -5,8 +5,8 @@ defmodule ThamaniDawa.PartnerDocs.Content do
   the published OpenAPI document.
 
   Pages are built at compile time. The docs MCP server serves them, and the docs
-  site can render the same Markdown. Only the 15 published operations and their
-  guides are covered.
+  site can render the same Markdown. Planned operations are labelled as such and
+  have no code sample.
   """
 
   alias ThamaniDawa.PartnerDocs.Content.{Page, Reference}
@@ -14,7 +14,7 @@ defmodule ThamaniDawa.PartnerDocs.Content do
   alias ThamaniDawa.PartnerDocs.Spec.Operation
 
   @guides_dir Path.expand("../../../priv/partner_docs/guides", __DIR__)
-  @guide_order ~w(overview authentication idempotency async-jobs errors orders-and-shipments manufacturer-workflow bulk-import)
+  @guide_order ~w(overview authentication idempotency async-jobs errors orders-and-shipments manufacturer-workflow bulk-import webhooks)
 
   @guide_files Path.wildcard(Path.join(@guides_dir, "*.md"))
   for file <- @guide_files, do: @external_resource(file)
@@ -49,6 +49,13 @@ defmodule ThamaniDawa.PartnerDocs.Content do
       "Read details.fields in the response. It maps each field path to a message. Fix those fields and send again.",
     "reporting_unbuildable" =>
       "The configured identifiers cannot produce the dispatch events. Contact support with the request_id.",
+    "gs1_unconfigured" =>
+      "Your organization has no GS1 member API key yet. An administrator adds it in the portal settings.",
+    "allocation_in_progress" =>
+      "GS1 labels are still being allocated. Poll the shipment and retry once allocation_state settles.",
+    "receipt_rejected" =>
+      "The goods receipt could not be posted. Read details.reason, fix the delivery or the SSCCs, then try again with a new Idempotency-Key.",
+    "upstream_unavailable" => "GS1 could not be reached. Retry later with the same request.",
     "rate_limited" =>
       "Wait for the Retry-After interval, then retry with the same Idempotency-Key."
   }
@@ -70,7 +77,7 @@ defmodule ThamaniDawa.PartnerDocs.Content do
   @reference_pages (for %Operation{} = op <- Spec.operations() do
                       %Page{
                         slug: "reference/" <> op.id,
-                        title: op.id,
+                        title: Reference.title(op),
                         kind: :reference,
                         summary: Reference.summary(op),
                         body: Reference.markdown(op),

@@ -16,7 +16,8 @@ defmodule ThamaniDawaWeb.MCP.JsonRpc do
     "version" => "1.0.0"
   }
   @instructions """
-  Read-only documentation for the Thamani Dawa Partner API v1 (15 operations). \
+  Read-only documentation for the Thamani Dawa Partner API v1. \
+  Operations marked planned are designed but not available yet. \
   Start with list_operations or search_docs. Use get_operation for one operation, \
   generate_sample for cURL, Python, Node.js or Java code, and explain_error for an error code. \
   This server needs no credentials and cannot call the API.\

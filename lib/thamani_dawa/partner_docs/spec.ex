@@ -7,8 +7,10 @@ defmodule ThamaniDawa.PartnerDocs.Spec do
   servers present. It is read and parsed at compile time, so a malformed file
   fails the build and nothing is parsed per request.
 
-  Only the operations listed in the yaml are published. Other `/partner/v1`
-  routes exist in the router but are intentionally out of this contract.
+  The yaml documents the whole partner surface. Each operation has
+  `x-status`: `live` operations match a `/partner/v1` route today, and
+  `planned` ones are designed in `docs/partner-api/SPEC.md` but have no route
+  yet. The contract test holds both to the router.
 
   Grants: `x-grant` is the grant the controller checks first. `x-required-grants`
   lists every grant the operation needs when that is more than one (for example
@@ -42,11 +44,19 @@ defmodule ThamaniDawa.PartnerDocs.Spec do
   @doc "The parsed OpenAPI document."
   def document, do: @document
 
-  @doc "Every published operation, in file order."
+  @doc "Every documented operation, live and planned, in file order."
   @spec operations() :: [Operation.t()]
   def operations, do: @operations
 
-  @doc "The published operation ids."
+  @doc "Operations that are in the router today."
+  @spec live_operations() :: [Operation.t()]
+  def live_operations, do: Enum.filter(@operations, &(&1.status == :live))
+
+  @doc "Operations designed but not built yet."
+  @spec planned_operations() :: [Operation.t()]
+  def planned_operations, do: Enum.filter(@operations, &(&1.status == :planned))
+
+  @doc "Every documented operation id, live and planned."
   def operation_ids, do: Enum.map(@operations, & &1.id)
 
   @doc "Fetches an operation by its `operationId`."
@@ -59,15 +69,16 @@ defmodule ThamaniDawa.PartnerDocs.Spec do
   end
 
   @doc """
-  The operations an integration with this `role` and these `grants` may call:
-  the role must be one the operation allows and every grant it needs must be held.
+  The live operations an integration with this `role` and these `grants` may
+  call: the role must be one the operation allows and every grant it needs must
+  be held. Planned operations are never included.
   """
   @spec for_grants(:distributor | :manufacturer, [String.t()]) :: [Operation.t()]
   def for_grants(role, grants) when role in [:distributor, :manufacturer] do
     held = MapSet.new(grants)
 
     Enum.filter(@operations, fn op ->
-      role in op.roles and Enum.all?(op.grants, &MapSet.member?(held, &1))
+      op.status == :live and role in op.roles and Enum.all?(op.grants, &MapSet.member?(held, &1))
     end)
   end
 

@@ -28,9 +28,16 @@ defmodule ThamaniDawaWeb.MCP.DocsToolsTest do
     assert required["generate_sample"] == ["operation_id", "language"]
   end
 
-  test "list_operations returns the 15 published operations" do
+  test "list_operations returns every documented operation, with its status" do
     {text, %{"operations" => operations}} = ok!("list_operations", %{})
-    assert length(operations) == 15
+    assert length(operations) == length(Spec.operations())
+
+    {_, %{"operations" => planned}} = ok!("list_operations", %{"status" => "planned"})
+    assert length(planned) == length(Spec.planned_operations())
+    assert Enum.all?(planned, &(&1["status"] == "planned"))
+
+    {planned_text, _} = ok!("list_operations", %{"status" => "planned"})
+    assert planned_text =~ "pushEvent (planned): POST /partner/v1/events"
 
     assert operations |> Enum.map(& &1["operation_id"]) |> Enum.sort() ==
              Enum.sort(Spec.operation_ids())
@@ -116,10 +123,20 @@ defmodule ThamaniDawaWeb.MCP.DocsToolsTest do
     {_, %{"errors" => by_status}} = ok!("explain_error", %{"status" => 409})
 
     assert by_status |> Enum.map(& &1["code"]) |> Enum.sort() ==
-             ~w(idempotency_conflict reference_conflict state_conflict stock_conflict)
+             ~w(allocation_in_progress gs1_unconfigured idempotency_conflict reference_conflict state_conflict stock_conflict)
 
     {_, %{"errors" => all}} = ok!("explain_error", %{})
     assert length(all) == length(Spec.error_codes())
+  end
+
+  test "generate_sample refuses planned operations" do
+    assert {:error, message} =
+             DocsTools.call("generate_sample", %{
+               "operation_id" => "pushEvent",
+               "language" => "curl"
+             })
+
+    assert message =~ "planned"
   end
 
   test "invalid input comes back as an error message, never a crash" do

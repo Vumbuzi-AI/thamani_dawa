@@ -12,19 +12,24 @@ Your credential fixes the organization, the role (Distributor or Manufacturer), 
 
 | Work | Distributor | Manufacturer |
 | --- | --- | --- |
-| Draft orders, shipment manifests, reads and dispatch | Yes | Yes |
-| Serial issuance, shipper and pallet packing | | Yes |
-| CSV and bulk JSON import | Yes | |
+| `GET /me`, locations, GS1 lookups and scan parsing | Yes | Yes |
+| Draft orders, shipment manifests, reads, dispatch and cancel | Yes | Yes |
+| EPCIS events and webhooks | Yes | Yes |
+| Products, serial issuance, shipper and pallet packing, GS1 balance | | Yes |
+| CSV and bulk JSON import, receiving, stock and disposals | Yes | |
 | Job and result polling | Yes | Yes |
+
+Some operations are marked **planned**. They are designed but not available yet, and calls to them return 404 until they ship. Their reference pages say so at the top.
 
 ## Where to read next
 
 - `authentication` explains the bearer credential and grants.
 - `idempotency` explains the `Idempotency-Key` that every POST needs.
 - `async-jobs` explains the 202 responses and how to poll them.
-- `errors` lists every error code the 15 operations return.
+- `errors` lists the error codes and what to do about each.
 - `orders-and-shipments` walks through order, manifest and dispatch.
 - `manufacturer-workflow` covers serial batches and logistic units.
 - `bulk-import` covers the Distributor CSV and JSON import.
+- `webhooks` explains signed notifications and how to verify them.
 
 Each operation also has a reference page named `reference/<operationId>`, for example `reference/createOrder`.

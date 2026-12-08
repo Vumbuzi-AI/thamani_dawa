@@ -13,9 +13,33 @@ defmodule ThamaniDawa.PartnerDocs.SpecTest do
                 __DIR__
               )
 
-  test "publishes exactly the 15 documented operations" do
-    assert Enum.sort(Spec.operation_ids()) == Enum.sort(@published)
+  test "the 15 originally published operations are still there, and live" do
+    live = Enum.map(Spec.live_operations(), & &1.id)
+    assert Enum.all?(@published, &(&1 in live))
     assert length(Spec.operation_ids()) == length(Enum.uniq(Spec.operation_ids()))
+  end
+
+  test "every operation is either live or planned, and planned ones say so in the description" do
+    assert Enum.sort(Enum.map(Spec.live_operations() ++ Spec.planned_operations(), & &1.id)) ==
+             Enum.sort(Spec.operation_ids())
+
+    assert Spec.planned_operations() != []
+
+    for op <- Spec.planned_operations() do
+      assert op.description =~ "Planned.", op.id
+    end
+
+    for op <- Spec.live_operations() do
+      refute op.description =~ "Planned.", op.id
+    end
+  end
+
+  test "for_grants never offers a planned operation" do
+    all = Spec.operations() |> Enum.flat_map(& &1.grants) |> Enum.uniq()
+
+    for role <- [:distributor, :manufacturer], op <- Spec.for_grants(role, all) do
+      assert op.status == :live
+    end
   end
 
   test "every operation carries the metadata the docs and MCP rely on" do
@@ -23,16 +47,21 @@ defmodule ThamaniDawa.PartnerDocs.SpecTest do
       assert is_binary(op.summary) and op.summary != "", "#{op.id} needs a summary"
       assert is_binary(op.description) and op.description != "", "#{op.id} needs a description"
       assert is_binary(op.tag), "#{op.id} needs a tag"
-      assert is_binary(op.grant), "#{op.id} needs an x-grant"
+      assert is_binary(op.grant) or op.id == "getMe", "#{op.id} needs an x-grant"
       assert op.roles != [] and Enum.all?(op.roles, &(&1 in [:distributor, :manufacturer]))
-      assert op.grant in op.grants
+      assert is_nil(op.grant) or op.grant in op.grants
       assert String.starts_with?(op.path, "/")
     end
   end
 
-  test "every POST requires an Idempotency-Key and every GET does not" do
+  # Writes that do not take an Idempotency-Key: read-only POSTs and webhook
+  # management, where the controllers deliberately skip the key.
+  @keyless_writes ~w(parseScan resolveStock createWebhook updateWebhook deleteWebhook redeliverWebhook)
+
+  test "every write needs an Idempotency-Key except the documented keyless ones, and no GET does" do
     for op <- Spec.operations() do
-      assert op.idempotent? == Operation.write?(op), "#{op.id}: idempotency flag mismatch"
+      expected = Operation.write?(op) and op.id not in @keyless_writes
+      assert op.idempotent? == expected, "#{op.id}: idempotency flag mismatch"
     end
   end
 
@@ -43,7 +72,9 @@ defmodule ThamaniDawa.PartnerDocs.SpecTest do
 
       assert successes != [], "#{op.id} has no 2xx response"
 
-      for {status, response} <- successes do
+      # 204 has no body, and the planned label endpoint returns ZPL or PDF.
+      for {status, response} <- successes,
+          status != "204" and op.id != "getLogisticUnitLabel" do
         refute Map.has_key?(response, "$ref"), "#{op.id} #{status} should be defined inline"
         content = response["content"]
         json = content["application/json"] || content["text/csv"]
@@ -109,10 +140,13 @@ defmodule ThamaniDawa.PartnerDocs.SpecTest do
     end
 
     test "filters by grant" do
-      assert ["getSerialBatch", "listSerials"] ==
-               Enum.map(Spec.for_grants(:manufacturer, ["serial_batches:read"]), & &1.id)
+      # getMe needs no grant, so every integration may call it.
+      assert ["getMe", "getSerialBatch", "listSerials"] ==
+               Enum.sort(
+                 Enum.map(Spec.for_grants(:manufacturer, ["serial_batches:read"]), & &1.id)
+               )
 
-      assert [] == Spec.for_grants(:distributor, [])
+      assert ["getMe"] == Enum.map(Spec.for_grants(:distributor, []), & &1.id)
     end
 
     test "bulk import needs every grant it requires, not only imports:write" do
