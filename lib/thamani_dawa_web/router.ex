@@ -38,7 +38,7 @@ defmodule ThamaniDawaWeb.Router do
 
   # The public docs host. No sign-in.
   # ThamaniDawaWeb.Plugs.HostGateway only lets docs-host requests reach routes
-  # behind these two pipelines.
+  # behind these three pipelines.
   pipeline :docs_html do
     plug :accepts, ["html"]
     # Only needed so the shared root and app layouts can read the CSRF token
@@ -51,6 +51,11 @@ defmodule ThamaniDawaWeb.Router do
 
   pipeline :docs_asset do
     plug :put_secure_browser_headers
+  end
+
+  # The docs MCP endpoint reads its own body and sets its own headers, so the
+  # pipeline carries no plugs. It exists so the gateway can recognise the route.
+  pipeline :docs_mcp do
   end
 
   # Docs host (`TD_DOCS_HOST`, which must start with "docs."). Declared before
@@ -66,6 +71,14 @@ defmodule ThamaniDawaWeb.Router do
     pipe_through :docs_asset
 
     get "/openapi.yaml", PageController, :partner_api_openapi
+  end
+
+  # Stateless MCP over HTTP for the public docs. `forward` so that OPTIONS and the
+  # 405 for other verbs are answered by the plug.
+  scope "/", ThamaniDawaWeb, host: "docs." do
+    pipe_through :docs_mcp
+
+    forward "/mcp", MCP.Plug
   end
 
   scope "/partner/v1", ThamaniDawaWeb.Partner.V1 do

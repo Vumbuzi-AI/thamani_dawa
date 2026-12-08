@@ -12,6 +12,7 @@ defmodule ThamaniDawa.Application do
       ThamaniDawa.Repo,
       ThamaniDawa.Vault,
       ThamaniDawa.LoginRateLimiter,
+      ThamaniDawaWeb.MCP.RateLimit,
       ThamaniDawa.RegistryCache,
       {DNSCluster, query: Application.get_env(:thamani_dawa, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: ThamaniDawa.PubSub},

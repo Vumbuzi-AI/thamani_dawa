@@ -60,12 +60,24 @@ One Phoenix app answers on several hosts and `ThamaniDawaWeb.Plugs.HostGateway` 
 | Variable | Production default | Dev/test default | Surface |
 | --- | --- | --- | --- |
 | `TD_APP_HOST` | `thamanidawa.com` | `localhost` | Portal and marketing site, plus the existing `/partner/v1` and `/developers` paths |
-| `TD_DOCS_HOST` | `docs.thamanidawa.com` | `docs.localhost` | Public developer docs: `/` and `/openapi.yaml`. Must start with `docs.` |
+| `TD_DOCS_HOST` | `docs.thamanidawa.com` | `docs.localhost` | Public developer docs: `/`, `/openapi.yaml` and the `/mcp` docs MCP server. Must start with `docs.` |
 | `TD_API_HOST` | `api.thamanidawa.com` | `api.localhost` | Partner API, `/partner/v1` only |
 | `TD_SANDBOX_API_HOST` | `sandbox-api.thamanidawa.com` | `sandbox-api.localhost` | Partner API sandbox host, `/partner/v1` only |
 | `TD_DOCS_REDIRECT_DEVELOPERS` | false | false | When `1` or `true`, `/developers` and `/developers/openapi.yaml` on the app host redirect (301) to the docs host |
 
 Startup fails if `TD_DOCS_HOST` does not start with `docs.`, or if any two of the four hosts are the same. The docs and API hosts are not restricted in how the app host behaves: on the docs host and the API hosts, paths outside their surface return 404. Production also accepts LiveView sockets from the app and docs hosts (`check_origin`). Browsers resolve `*.localhost` to the loopback address, so `http://docs.localhost:5780` works in dev.
+
+### Docs MCP server
+
+`POST /mcp` on the docs host is a read-only, stateless MCP server over the public docs. It needs no sign-in, has no sessions or streams, and serves only the 15 published operations and their guides. `GET` and `DELETE` return 405.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TD_MCP_RATE_LIMIT` | `60` | Requests per client IP per minute (1 to 100,000). Over the limit returns 429 with `Retry-After`. The count is kept in memory on each node |
+| `TD_MCP_ALLOWED_ORIGINS` | none | Comma-separated browser origins allowed besides the app's own four hosts, for example `https://claude.ai`. A request with any other `Origin` header gets 403. Requests with no `Origin` header (CLI and desktop clients) always pass |
+| `TD_TRUSTED_PROXY_HOPS` | `0` | Reverse proxies that append to `x-forwarded-for`. At `0` the rate limit keys on the socket address, which behind a proxy is the proxy. Set it to the number of proxies so the limit keys on the real client. Never set it higher than the real number: the client controls the entries on the left |
+
+Fixed caps: request body 32 KiB (413 above), search query 200 characters, 20 search results, tool results 100 KB.
 
 Production also enables SSL forcing in `config/prod.exs`, sends mail through MailSafi Postal via `Swoosh.Adapters.Postal` with `Swoosh.ApiClient.Req`, and expects static assets to be digested with `mix assets.deploy`.
 
