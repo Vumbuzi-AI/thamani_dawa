@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Destination
+  alias ThamaniDawa.Manufacturing.Mobile
   alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
@@ -73,6 +74,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       if connected?(socket) and not socket.assigns.completed? do
         socket
         |> auto_prepare_batch()
+        |> ensure_scan_box()
         |> schedule_refresh()
       else
         socket
@@ -105,9 +107,50 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     {:noreply, assign(socket, :preview_serial, nil)}
   end
 
+  def handle_event("show_section", %{"section" => "scan"}, socket) do
+    if scan_available?(socket.assigns),
+      do: {:noreply, socket |> assign(:section, "scan") |> ensure_scan_box()},
+      else: {:noreply, socket}
+  end
+
   def handle_event("show_section", %{"section" => section}, socket)
       when section in ["serials", "shippers"],
       do: {:noreply, assign(socket, :section, section)}
+
+  def handle_event("scan_pack", %{"raw_gs1" => raw}, socket) when is_binary(raw) do
+    {:noreply, scan_pack(socket, raw)}
+  end
+
+  def handle_event("manual_add", %{"serial" => serial}, socket) when is_binary(serial) do
+    {:noreply, add_manual_serial(socket, serial)}
+  end
+
+  def handle_event("release_scan", %{"serial" => serial}, socket) when is_binary(serial) do
+    {:noreply, release_scanned_serial(socket, serial)}
+  end
+
+  def handle_event("toggle_manual", _params, socket) do
+    socket = update(socket, :scan_manual_open?, &(!&1))
+    {:noreply, load_manual_rows(socket)}
+  end
+
+  def handle_event("take_over_box", _params, %{assigns: %{scan_box: %{id: id}}} = socket) do
+    announce_box_owner(id, socket.assigns.scan_tab_token)
+
+    {:noreply,
+     socket
+     |> assign(:scan_readonly?, false)
+     |> reload_scan_box()
+     |> scan_feedback(:ok, "This tab is now filling the shipper", nil)}
+  end
+
+  def handle_event("close_scan_shipper", _params, socket) do
+    {:noreply, close_scan_shipper(socket)}
+  end
+
+  def handle_event(event, _params, socket)
+      when event in ~w(scan_pack manual_add release_scan take_over_box),
+      do: {:noreply, socket}
 
   def handle_event("serial_page", %{"to" => to}, socket) do
     case Integer.parse(to) do
@@ -280,6 +323,19 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
+  def handle_info({:pack_box_owner, box_id, token}, socket) do
+    case socket.assigns.scan_box do
+      %{id: ^box_id} when token != socket.assigns.scan_tab_token ->
+        {:noreply,
+         socket
+         |> assign(:scan_readonly?, true)
+         |> scan_feedback(:error, "Opened in another tab", "Take over to keep scanning here.")}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_info(:refresh_shippers, %{assigns: %{completed?: true}} = socket) do
     {:noreply, socket}
   end
@@ -350,8 +406,336 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:to_address, party.to_address)
     |> assign(:to_party, destination_party(party))
     |> assign(:destination_field_id, @destination_field_id)
+    |> assign(:scan_box, nil)
+    |> assign(:scan_box_error, nil)
+    |> assign(:scan_feedback, nil)
+    |> assign(:scan_saving?, false)
+    |> assign(:scan_readonly?, false)
+    |> assign(:scan_manual_open?, false)
+    |> assign(:scan_manual_rows, [])
+    |> assign(:scan_last_shipper, nil)
+    |> assign(:scan_tab_token, System.unique_integer([:positive]))
     |> load_page_data(organization_id)
   end
+
+  defp scan_available?(assigns) do
+    assigns.local_batch? and not assigns.completed? and shipper_creation_possible?(assigns)
+  end
+
+  defp ensure_scan_box(%{assigns: %{scan_box: %{}}} = socket), do: socket
+
+  defp ensure_scan_box(socket) do
+    if connected?(socket) and socket.assigns.section == "scan" and scan_available?(socket.assigns) do
+      open_scan_box(socket)
+    else
+      socket
+    end
+  end
+
+  defp open_scan_box(socket) do
+    %{current_scope: scope, batch: batch} = socket.assigns
+    from_party = {socket.assigns.from_gln, socket.assigns.from_company_name}
+
+    case Mobile.open_web_box(scope, batch.id, from_party) do
+      {:ok, _state, box} ->
+        Phoenix.PubSub.subscribe(ThamaniDawa.PubSub, box_topic(box.id))
+        announce_box_owner(box.id, socket.assigns.scan_tab_token)
+
+        socket
+        |> assign(:scan_box, box)
+        |> assign(:scan_box_error, nil)
+        |> assign(:scan_readonly?, false)
+
+      {:error, reason} ->
+        socket
+        |> assign(:scan_box, nil)
+        |> assign(:scan_box_error, open_box_error(reason))
+    end
+  end
+
+  defp box_topic(box_id), do: "manufacturer_pack_box:#{box_id}"
+
+  defp announce_box_owner(box_id, token) do
+    Phoenix.PubSub.broadcast(
+      ThamaniDawa.PubSub,
+      box_topic(box_id),
+      {:pack_box_owner, box_id, token}
+    )
+  end
+
+  defp reload_scan_box(%{assigns: %{scan_box: %{id: id}}} = socket) do
+    case Mobile.get_web_box(socket.assigns.current_scope, id) do
+      {:ok, %{status: "draft"} = box} -> assign(socket, :scan_box, box)
+      _ -> socket |> assign(:scan_box, nil) |> ensure_scan_box()
+    end
+  end
+
+  defp reload_scan_box(socket), do: ensure_scan_box(socket)
+
+  defp scan_count(%{scan_box: %{serials: serials}}), do: length(serials)
+  defp scan_count(_assigns), do: 0
+
+  defp scan_target(assigns) do
+    case assigns.packs_per_shipper do
+      packs when is_integer(packs) and packs > 0 ->
+        min(packs, assigns.unpacked_count + scan_count(assigns))
+
+      _ ->
+        0
+    end
+  end
+
+  defp scan_full?(assigns) do
+    target = scan_target(assigns)
+    target > 0 and scan_count(assigns) >= target
+  end
+
+  defp scan_pack(socket, raw) do
+    case ThamaniDawa.GS1Decoder.split(raw) do
+      [] -> socket
+      [code] -> scan_one_pack(socket, code)
+      codes -> scan_many_packs(socket, codes)
+    end
+  end
+
+  defp scan_one_pack(socket, raw) do
+    case scan_blocker(socket.assigns, raw) do
+      nil -> claim_scanned(socket, raw)
+      {title, detail} -> reject_scan(socket, title, detail)
+    end
+  end
+
+  defp scan_many_packs(socket, codes) do
+    codes = Enum.uniq_by(codes, &code_serial/1)
+
+    {socket, failures} =
+      Enum.reduce(codes, {socket, []}, fn code, {socket, failures} ->
+        socket = scan_one_pack(socket, code)
+
+        case socket.assigns.scan_feedback do
+          %{tone: :error} = feedback -> {socket, [{code, feedback} | failures]}
+          _ -> {socket, failures}
+        end
+      end)
+
+    added = length(codes) - length(failures)
+
+    cond do
+      failures == [] ->
+        scan_feedback(socket, :ok, "Added #{added} packs", socket.assigns.scan_feedback.detail)
+
+      true ->
+        detail =
+          failures
+          |> Enum.reverse()
+          |> Enum.group_by(fn {_code, feedback} -> failure_reason(feedback) end, fn {code, _} ->
+            code_serial(code)
+          end)
+          |> Enum.map_join(" · ", fn {reason, serials} ->
+            "#{reason}: #{Enum.join(serials, ", ")}"
+          end)
+
+        title =
+          if added == 0,
+            do: "No packs added",
+            else: "Added #{added} of #{length(codes)} packs"
+
+        scan_feedback(socket, :error, title, detail)
+    end
+  end
+
+  defp failure_reason(%{title: "Not added", detail: detail}) when is_binary(detail),
+    do: short_reason(detail)
+
+  defp failure_reason(%{title: title}) do
+    if title =~ ~r/ is already in this shipper$/,
+      do: "Already in this shipper",
+      else: short_reason(title)
+  end
+
+  defp short_reason(text) do
+    text
+    |> String.replace(~r/^That (pack|serial) (is |isn't )?/, fn m ->
+      if m =~ "isn't", do: "Not ", else: ""
+    end)
+    |> String.trim_trailing(".")
+    |> upcase_first()
+  end
+
+  defp upcase_first(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
+  defp upcase_first(text), do: text
+
+  defp code_serial(code) do
+    case ThamaniDawa.GS1Decoder.parse(code) do
+      {:ok, %{serial: serial}} when is_binary(serial) -> serial
+      _ -> code
+    end
+  end
+
+  defp scan_blocker(assigns, raw) do
+    cond do
+      is_nil(assigns.scan_box) ->
+        {"No open shipper", assigns.scan_box_error || "Open the Scan tab again."}
+
+      assigns.scan_readonly? ->
+        {"Opened in another tab", "Take over to keep scanning here."}
+
+      assigns.scan_saving? ->
+        {"Closing shipper", "Wait for the label, then keep scanning."}
+
+      scan_full?(assigns) ->
+        {"Shipper is full", "Close this shipper before scanning more packs."}
+
+      sscc_only?(raw) ->
+        {"That's a shipper label", "Scan the DataMatrix on each pack."}
+
+      true ->
+        nil
+    end
+  end
+
+  defp sscc_only?(raw) do
+    case ThamaniDawa.GS1Decoder.parse(raw) do
+      {:ok, %{sscc: sscc, serial: nil}} when is_binary(sscc) -> true
+      _ -> false
+    end
+  end
+
+  defp claim_scanned(socket, raw) do
+    result = Mobile.claim_web_scan(socket.assigns.current_scope, socket.assigns.scan_box.id, raw)
+    apply_claim(socket, result)
+  end
+
+  defp add_manual_serial(socket, serial) do
+    case scan_blocker(socket.assigns, serial) do
+      nil ->
+        result =
+          Mobile.add_web_serial(socket.assigns.current_scope, socket.assigns.scan_box.id, serial)
+
+        socket |> apply_claim(result) |> load_manual_rows()
+
+      {title, detail} ->
+        reject_scan(socket, title, detail)
+    end
+  end
+
+  defp apply_claim(socket, {:ok, :created, %{serial: serial}}) do
+    socket =
+      socket
+      |> reload_scan_box()
+      |> load_page_data()
+
+    {title, detail} =
+      if scan_full?(socket.assigns),
+        do: {"Shipper full · #{serial}", "Closing the shipper and printing its label…"},
+        else: {"Added #{serial}", nil}
+
+    socket =
+      socket
+      |> scan_feedback(:ok, title, detail)
+      |> push_event("scan_feedback", %{ok: true})
+
+    if scan_full?(socket.assigns), do: close_scan_shipper(socket), else: socket
+  end
+
+  defp apply_claim(socket, {:ok, :repeat, %{serial: serial}}) do
+    reject_scan(socket, "#{serial} is already in this shipper", nil)
+  end
+
+  defp apply_claim(socket, {:error, reason}) do
+    reject_scan(socket, "Not added", scan_error(reason))
+  end
+
+  defp scan_label_selector(shipper), do: "#scan-print-label-content-#{shipper.id}"
+
+  defp reject_scan(socket, title, detail) do
+    socket
+    |> scan_feedback(:error, title, detail)
+    |> push_event("scan_feedback", %{ok: false})
+  end
+
+  defp release_scanned_serial(%{assigns: %{scan_box: %{id: id}}} = socket, serial) do
+    if socket.assigns.scan_readonly? or socket.assigns.scan_saving? do
+      socket
+    else
+      case Mobile.release_web_scan(socket.assigns.current_scope, id, serial) do
+        :ok ->
+          socket
+          |> reload_scan_box()
+          |> load_page_data()
+          |> load_manual_rows()
+          |> scan_feedback(:ok, "Removed #{serial}", nil)
+
+        {:error, reason} ->
+          scan_feedback(socket, :error, "Not removed", scan_error(reason))
+      end
+    end
+  end
+
+  defp release_scanned_serial(socket, _serial), do: socket
+
+  defp close_scan_shipper(%{assigns: %{scan_box: %{id: id, serials: [_ | _]}}} = socket) do
+    if socket.assigns.scan_readonly? or socket.assigns.scan_saving? do
+      socket
+    else
+      scope = socket.assigns.current_scope
+      attrs = shipper_attrs(socket.assigns)
+      site_gln = socket.assigns.from_gln
+
+      socket
+      |> assign(:scan_saving?, true)
+      |> start_async(:close_scan_shipper, fn ->
+        Mobile.save_web_box(scope, id, "web-#{id}", attrs, site_gln: site_gln)
+      end)
+    end
+  end
+
+  defp close_scan_shipper(socket), do: socket
+
+  defp load_manual_rows(%{assigns: %{scan_manual_open?: true}} = socket) do
+    rows =
+      Manufacturing.next_unpacked_serials(
+        socket.assigns.current_scope.organization_id,
+        socket.assigns.batch.id,
+        20,
+        unlinked_reserved(socket)
+      )
+
+    assign(socket, :scan_manual_rows, rows)
+  end
+
+  defp load_manual_rows(socket), do: assign(socket, :scan_manual_rows, [])
+
+  defp scan_feedback(socket, tone, title, detail) do
+    assign(socket, :scan_feedback, %{
+      tone: tone,
+      title: title,
+      detail: detail,
+      at: System.unique_integer([:positive])
+    })
+  end
+
+  defp scan_error(:unreadable), do: "Couldn't read that code. Scan the pack's DataMatrix."
+  defp scan_error(:wrong_batch), do: "That pack is from a different product or batch."
+  defp scan_error(:not_unpacked), do: "That pack is already in a shipper."
+  defp scan_error(:serial_not_available), do: "That pack is marked damaged or unused."
+  defp scan_error(:already_claimed), do: "That pack is already in another open shipper."
+  defp scan_error(:unknown_serial), do: "That serial isn't part of this batch."
+  defp scan_error(:shipper_full), do: "This shipper is full. Close it first."
+  defp scan_error(:batch_completed), do: "This batch is complete."
+  defp scan_error(:not_editable), do: "This shipper is already closed."
+  defp scan_error(:not_found), do: "This shipper is no longer open. Refresh the page."
+  defp scan_error(:forbidden), do: "You don't have permission to pack shippers."
+  defp scan_error(:unavailable), do: "Couldn't check GS1 right now. Try again."
+  defp scan_error(_reason), do: "Something went wrong. Try again."
+
+  defp open_box_error(:no_unpacked), do: "Every serial in this batch is packed or claimed."
+  defp open_box_error(reason), do: scan_error(reason)
+
+  defp close_error(:empty_box), do: "Scan at least one pack first."
+  defp close_error(:shipper_full), do: "This shipper holds more packs than allowed."
+  defp close_error({:gs1_rejected, message}) when is_binary(message), do: message
+  defp close_error(reason), do: shipper_error(reason)
 
   defp current_site(socket) do
     scope = socket.assigns.current_scope
@@ -460,7 +844,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
     section =
       socket.assigns[:section] ||
-        if(counts.unpacked > 0 and not socket.assigns.completed?, do: "serials", else: "shippers")
+        cond do
+          counts.unpacked == 0 or socket.assigns.completed? -> "shippers"
+          scan_available?(socket.assigns) -> "scan"
+          true -> "serials"
+        end
 
     selected =
       socket.assigns
@@ -580,10 +968,23 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   end
 
   defp unlinked_reserved(socket) do
-    socket.assigns
-    |> Map.get(:reserved_serials, MapSet.new())
-    |> MapSet.to_list()
+    reserved =
+      socket.assigns
+      |> Map.get(:reserved_serials, MapSet.new())
+      |> MapSet.to_list()
+
+    reserved ++ draft_claimed_serials(socket)
   end
+
+  defp draft_claimed_serials(%{assigns: %{local_batch?: true} = assigns}) do
+    Mobile.claimed_serials(
+      assigns.current_scope.organization_id,
+      assigns.product.gtin,
+      assigns.batch.batch_no
+    )
+  end
+
+  defp draft_claimed_serials(_socket), do: []
 
   defp load_serial_rows(organization_id, false, batch, product) do
     case Manufacturing.fetch_batch_serials(organization_id, product.gtin, batch.batch_no) do
@@ -871,6 +1272,59 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      end)}
   end
 
+  def handle_async(:close_scan_shipper, {:ok, {:ok, %{sscc: sscc}}}, socket) do
+    socket =
+      socket
+      |> assign(:scan_saving?, false)
+      |> assign(:scan_box, nil)
+      |> load_page_data()
+      |> ensure_scan_box()
+      |> load_manual_rows()
+
+    shipper = Enum.find(socket.assigns.shippers, &(&1.code == sscc))
+
+    socket =
+      socket
+      |> assign(:scan_last_shipper, shipper)
+      |> scan_feedback(
+        :ok,
+        "Shipper #{sscc} closed",
+        if(socket.assigns.scan_box,
+          do: "Label sent to print. Scan the first pack for the next shipper.",
+          else: "Label sent to print. Every pack in this batch is now packed."
+        )
+      )
+      |> push_event("scan_feedback", %{ok: true})
+
+    socket =
+      if shipper,
+        do: push_event(socket, "print_scan_label", %{selector: scan_label_selector(shipper)}),
+        else: socket
+
+    {:noreply, socket}
+  end
+
+  def handle_async(:close_scan_shipper, {:ok, {:error, reason}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:scan_saving?, false)
+     |> reload_scan_box()
+     |> scan_feedback(:error, "Shipper not closed", close_error(reason))
+     |> push_event("scan_feedback", %{ok: false})}
+  end
+
+  def handle_async(:close_scan_shipper, {:exit, _reason}, socket) do
+    {:noreply,
+     socket
+     |> assign(:scan_saving?, false)
+     |> reload_scan_box()
+     |> scan_feedback(
+       :error,
+       "Shipper not closed",
+       "Check the Shippers tab before trying again."
+     )}
+  end
+
   def handle_async(:create_shipper, {:ok, {:ok, shipper}}, socket) do
     count = socket.assigns.creating_shipper
 
@@ -962,6 +1416,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp shipper_error(:serial_not_available),
     do: "One or more selected serials are no longer available. Refresh and try again."
+
+  defp shipper_error(:serial_claimed),
+    do: "One or more selected serials were just scanned into a shipper. Refresh and try again."
 
   defp shipper_error({:invalid, message}) when is_binary(message), do: message
 
@@ -1162,6 +1619,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
         <nav id="prepare-sections" class="td-tabs" aria-label="Create shippers">
           <.td_tab
+            :if={scan_available?(assigns)}
+            id="prepare-tab-scan"
+            label="Scan"
+            active={@section == "scan"}
+            phx-click="show_section"
+            phx-value-section="scan"
+          />
+          <.td_tab
             :if={not @completed?}
             id="prepare-tab-serials"
             label="Unpacked serials"
@@ -1198,6 +1663,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             </p>
           </div>
         </div>
+
+        <.scan_station :if={@section == "scan" and scan_available?(assigns)} {assigns} />
 
         <div
           :if={@section == "serials" and not @completed? and @unpacked_count == 0}
@@ -1323,10 +1790,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                           aria-label={"GS1 DataMatrix for serial #{serial.serial}"}
                         ></canvas>
                       </div>
-                      <.gs1_hri
-                        text={serial_gs1_text(@product, serial, @batch)}
-                        class="is-compact"
-                      />
                     </div>
                   </td>
                   <td class="td-mono">
@@ -1393,7 +1856,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <thead>
                 <tr>
                   <th>SSCC</th>
-                  <th class="w-24">DataMatrix</th>
                   <th class="td-num">Units</th>
                   <th>Status</th>
                   <th class="td-num"><span class="sr-only">Actions</span></th>
@@ -1409,21 +1871,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                     <span :if={shipper.id == @new_shipper_id} id={"new-shipper-badge-#{shipper.id}"}>
                       <.td_badge tone="success" label="Just created" />
                     </span>
-                  </td>
-                  <td>
-                    <div class="flex size-16 items-center justify-center rounded-lg border border-td-hairline bg-white p-1.5 shadow-sm">
-                      <canvas
-                        id={"shipper-datamatrix-#{shipper.id}"}
-                        phx-hook="DataMatrix"
-                        phx-update="ignore"
-                        data-barcode={
-                          ThamaniDawaWeb.ManufacturerSsccLive.Label.barcode_payload(shipper)
-                        }
-                        class="block size-full"
-                        role="img"
-                        aria-label={"GS1 DataMatrix for shipper SSCC #{shipper.code}"}
-                      ></canvas>
-                    </div>
                   </td>
                   <td class="td-num">{shipper.count_of_trade_items || 0}</td>
                   <td>
@@ -1683,6 +2130,230 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   attr :product, :map, required: true
   attr :serial, :map, required: true
   attr :class, :string, default: nil
+
+  defp scan_station(assigns) do
+    assigns =
+      assigns
+      |> assign(:count, scan_count(assigns))
+      |> assign(:target, scan_target(assigns))
+      |> assign(:full?, scan_full?(assigns))
+      |> assign(
+        :rows,
+        case assigns.scan_box do
+          %{serials: serials} -> Enum.reverse(serials)
+          _ -> []
+        end
+      )
+
+    ~H"""
+    <section id="scan-station" class="td-card">
+      <div id="scan-print-listener" class="hidden" phx-hook="ScanLabelPrint"></div>
+      <.td_card_header
+        title="Scan packs into a shipper"
+        subtitle={
+          if @scan_box,
+            do: "Scan each pack's DataMatrix. The shipper closes into a labelled SSCC.",
+            else: @scan_box_error || "Opening a shipper…"
+        }
+      >
+        <:actions>
+          <span aria-live="polite">
+            <.td_badge
+              tone={if(@full?, do: "success", else: "neutral")}
+              label={"#{@count} of #{@target} packed"}
+            />
+          </span>
+          <.td_button
+            id="scan-toggle-manual"
+            variant="secondary"
+            label={if(@scan_manual_open?, do: "Hide manual add", else: "Add without scanning")}
+            phx-click="toggle_manual"
+            disabled={is_nil(@scan_box)}
+          />
+          <.td_button
+            id="scan-close-shipper"
+            variant="primary"
+            label={
+              cond do
+                @scan_saving? -> "Closing…"
+                @full? -> "Close shipper"
+                true -> "Close now"
+              end
+            }
+            phx-click="close_scan_shipper"
+            disabled={@count == 0 or @scan_saving? or @scan_readonly?}
+          />
+        </:actions>
+      </.td_card_header>
+
+      <div class="flex flex-col gap-td-4 p-td-4">
+        <div :if={@scan_readonly?} id="scan-readonly" class="td-bnr is-warning">
+          <.td_icon name="warning-circle" class="size-4" />
+          <p class="flex-1">This shipper is open in another tab. Scans here are paused.</p>
+          <.td_button
+            id="scan-take-over"
+            variant="secondary"
+            label="Take over"
+            phx-click="take_over_box"
+          />
+        </div>
+
+        <label class="td-field" for="scan-pack-input">
+          <span class="td-field-label">Scanner</span>
+          <input
+            id="scan-pack-input"
+            type="text"
+            class="td-field-control font-mono"
+            placeholder={if(@scan_box, do: "Ready to scan…", else: "Scanning unavailable")}
+            autocomplete="off"
+            autofocus
+            phx-hook="ScanCapture"
+            data-scan-event="scan_pack"
+            data-scan-global
+            disabled={is_nil(@scan_box)}
+          />
+        </label>
+
+        <div
+          :if={@scan_feedback}
+          id="scan-feedback"
+          role="status"
+          aria-live="polite"
+          class={[
+            "td-bnr",
+            if(@scan_feedback.tone == :ok, do: "is-success", else: "is-danger")
+          ]}
+        >
+          <.td_icon
+            name={if(@scan_feedback.tone == :ok, do: "check-circle", else: "warning-circle")}
+            class="size-4"
+          />
+          <p>
+            <span class="font-medium">{@scan_feedback.title}</span>
+            <span :if={@scan_feedback.detail}> · {@scan_feedback.detail}</span>
+          </p>
+        </div>
+
+        <div
+          :if={@target > 0}
+          id="scan-progress"
+          class="h-2 w-full overflow-hidden rounded-full bg-td-hover"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax={@target}
+          aria-valuenow={@count}
+        >
+          <div
+            class={[
+              "h-full rounded-full transition-all duration-300",
+              if(@full?, do: "bg-td-success", else: "bg-td-accent")
+            ]}
+            style={"width: #{round(@count / @target * 100)}%"}
+          />
+        </div>
+
+        <div :if={@full? and not @scan_saving?} id="scan-full-prompt" class="td-bnr is-success">
+          <.td_icon name="package" class="size-4" />
+          <p class="flex-1">Shipper is full. Close it to create and print its label.</p>
+        </div>
+
+        <div :if={@scan_saving?} id="scan-closing" class="td-bnr is-info" aria-busy="true">
+          <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
+          <p>Requesting the SSCC from GS1 and packing {@count} serial(s)…</p>
+        </div>
+
+        <div
+          :if={@scan_last_shipper}
+          id="scan-last-shipper"
+          class="flex items-center justify-between gap-td-3 rounded-td-card border border-td-border px-td-4 py-td-3"
+        >
+          <div class="flex flex-col gap-td-1">
+            <span class="text-td-12 text-td-ink-3">Last closed shipper</span>
+            <span class="font-mono text-td-14">
+              {@scan_last_shipper.code} · {@scan_last_shipper.count_of_trade_items} packs
+            </span>
+          </div>
+          <.td_button
+            id="scan-reprint-label"
+            type="button"
+            glyph="printer"
+            label="Reprint label"
+            phx-hook="LabelPrint"
+            data-print-target={scan_label_selector(@scan_last_shipper)}
+            data-label-size="100mm auto"
+          />
+        </div>
+
+        <div
+          :if={@scan_last_shipper}
+          id="scan-print-sheet"
+          class="td-print-sheet"
+          aria-hidden="true"
+        >
+          <ThamaniDawaWeb.ManufacturerSsccLive.Label.sheet
+            sscc={@scan_last_shipper}
+            product_name={@product.name}
+            id_prefix="scan-print-label"
+          />
+        </div>
+
+        <div :if={@scan_manual_open?} id="scan-manual-panel" class="td-card">
+          <.td_card_header
+            title="Add without scanning"
+            subtitle="For packs whose label won't scan. Manual adds are marked on the shipper."
+          />
+          <p :if={@scan_manual_rows == []} class="td-note p-td-4">No unpacked serials left.</p>
+          <ul id="scan-manual-rows" class="flex flex-col">
+            <li
+              :for={serial <- @scan_manual_rows}
+              id={"scan-manual-#{dom_key(serial)}"}
+              class="flex items-center justify-between gap-td-3 border-t border-td-hairline px-td-4 py-td-2"
+            >
+              <span class="font-mono text-td-14">{serial}</span>
+              <.td_button
+                id={"scan-manual-add-#{dom_key(serial)}"}
+                variant="secondary"
+                label="Add"
+                phx-click="manual_add"
+                phx-value-serial={serial}
+                disabled={@full? or @scan_readonly? or @scan_saving?}
+              />
+            </li>
+          </ul>
+        </div>
+
+        <p :if={@scan_box && @rows == []} id="scan-empty" class="td-note">
+          No packs in this shipper yet.
+        </p>
+
+        <ul :if={@rows != []} id="scan-box-serials" class="td-card flex flex-col">
+          <li
+            :for={row <- @rows}
+            id={"scan-row-#{dom_key(row.serial)}"}
+            class="flex items-center gap-td-3 border-t border-td-hairline px-td-4 py-td-2 first:border-t-0"
+          >
+            <span class="flex-1 font-mono text-td-14">{row.serial}</span>
+            <.td_badge
+              tone={if(row.source == "manual", do: "warning", else: "neutral")}
+              label={if(row.source == "manual", do: "Manual", else: "Scanned")}
+            />
+            <button
+              id={"scan-remove-#{dom_key(row.serial)}"}
+              type="button"
+              class="td-icon-btn"
+              aria-label={"Remove #{row.serial}"}
+              phx-click="release_scan"
+              phx-value-serial={row.serial}
+              disabled={@scan_readonly? or @scan_saving?}
+            >
+              <.td_icon name="x" />
+            </button>
+          </li>
+        </ul>
+      </div>
+    </section>
+    """
+  end
 
   defp shipper_serial_label(assigns) do
     ~H"""

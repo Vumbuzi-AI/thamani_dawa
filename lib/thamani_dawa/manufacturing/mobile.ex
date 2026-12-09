@@ -8,6 +8,9 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
   require Logger
 
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Accounts.User
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.GS1Decoder
@@ -259,13 +262,18 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
            :ok <- ensure_batch_open!(organization_id, batch),
            :ok <- parties_present(batch, mobile_user),
            batch <- repair_issued(organization_id, batch),
-           :ok <- ensure_loose_serials(batch, mobile_user) do
-        case existing_draft(organization_id, mobile_user.id, batch.id) do
+           :ok <- ensure_loose_serials(batch, mobile_owner(mobile_user)) do
+        case existing_draft(organization_id, mobile_owner(mobile_user), batch.id) do
           %PackBox{} = box ->
             {:ok, :existing, box_payload(preload_box(box))}
 
           nil ->
-            insert_draft(organization_id, mobile_user, batch)
+            insert_draft(
+              organization_id,
+              mobile_owner(mobile_user),
+              batch,
+              from_party(batch, mobile_user)
+            )
         end
       end
 
@@ -277,14 +285,18 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   end
 
   def get_box(organization_id, box_id, %MobileUser{} = mobile_user) do
-    with {:ok, box} <- fetch_owned_box(organization_id, mobile_user.id, box_id) do
+    with {:ok, box} <- fetch_owned_box(organization_id, mobile_owner(mobile_user), box_id) do
       {:ok, box_payload(box)}
     end
   end
 
   def claim_scan(organization_id, box_id, raw, %MobileUser{} = mobile_user) do
+    do_claim_scan(organization_id, mobile_owner(mobile_user), box_id, raw, "scan")
+  end
+
+  defp do_claim_scan(organization_id, owner, box_id, raw, source) do
     result =
-      with {:ok, box} <- fetch_owned_draft(organization_id, mobile_user.id, box_id),
+      with {:ok, box} <- fetch_owned_draft(organization_id, owner, box_id),
            :ok <- ensure_batch_open!(organization_id, box.batch),
            {:ok, serial, parsed} <- resolve_serial(box, raw),
            :ok <- match_batch(box, parsed) do
@@ -297,7 +309,7 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
             {:ok, :repeat, scan_payload(box, serial)}
 
           nil ->
-            insert_new_claim(organization_id, box, serial)
+            insert_new_claim(organization_id, box, serial, source)
         end
       end
 
@@ -311,7 +323,11 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   def release_scan(organization_id, box_id, serial, %MobileUser{} = mobile_user) do
     serial = trim(serial)
 
-    with {:ok, box} <- fetch_owned_box(organization_id, mobile_user.id, box_id),
+    do_release_scan(organization_id, mobile_owner(mobile_user), box_id, serial)
+  end
+
+  defp do_release_scan(organization_id, owner, box_id, serial) do
+    with {:ok, box} <- fetch_owned_box(organization_id, owner, box_id),
          :ok <- ensure_batch_open!(organization_id, box.batch) do
       delete_scan_if_editable(box, serial)
     end
@@ -344,19 +360,19 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       Repo.transaction(fn ->
         save_box_in_transaction(
           organization_id,
-          mobile_user.id,
+          mobile_owner(mobile_user),
           box_id,
           idempotency_key,
-          mobile_user
+          &mint_shipper(organization_id, &1, &2, &3)
         )
       end)
     end
   end
 
-  defp save_box_in_transaction(organization_id, mobile_user_id, box_id, key, mobile_user) do
-    case lock_owned_box(organization_id, mobile_user_id, box_id) do
+  defp save_box_in_transaction(organization_id, owner, box_id, key, mint) do
+    case lock_owned_box(organization_id, owner, box_id) do
       {:ok, box} ->
-        case do_save_box(organization_id, box, key, mobile_user) do
+        case do_save_box(organization_id, box, key, mint) do
           {:ok, payload} -> payload
           {:error, reason} -> Repo.rollback(reason)
         end
@@ -364,6 +380,98 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       {:error, reason} ->
         Repo.rollback(reason)
     end
+  end
+
+  def open_web_box(%Scope{} = scope, batch_id, {_from_gln, _from_name} = from_party) do
+    organization_id = scope.organization_id
+
+    with {:ok, owner} <- web_owner(scope),
+         {:ok, batch} <- fetch_batch(organization_id, batch_id),
+         :ok <- ensure_batch_open!(organization_id, batch),
+         :ok <- ensure_loose_serials(batch, owner) do
+      case existing_draft(organization_id, owner, batch.id) do
+        %PackBox{} = box -> {:ok, :existing, box_payload(preload_box(box))}
+        nil -> insert_draft(organization_id, owner, batch, from_party)
+      end
+    end
+  end
+
+  def get_web_box(%Scope{} = scope, box_id) do
+    with {:ok, owner} <- web_owner(scope),
+         {:ok, box} <- fetch_owned_box(scope.organization_id, owner, box_id) do
+      {:ok, box_payload(box)}
+    end
+  end
+
+  def claim_web_scan(%Scope{} = scope, box_id, raw) when is_binary(raw) do
+    with {:ok, owner} <- web_owner(scope) do
+      do_claim_scan(scope.organization_id, owner, box_id, raw, "scan")
+    end
+  end
+
+  def claim_web_scan(_scope, _box_id, _raw), do: {:error, :bad_request}
+
+  def add_web_serial(%Scope{} = scope, box_id, serial) when is_binary(serial) do
+    with {:ok, owner} <- web_owner(scope) do
+      do_claim_scan(scope.organization_id, owner, box_id, serial, "manual")
+    end
+  end
+
+  def add_web_serial(_scope, _box_id, _serial), do: {:error, :bad_request}
+
+  def release_web_scan(%Scope{} = scope, box_id, serial) when is_binary(serial) do
+    with {:ok, owner} <- web_owner(scope) do
+      do_release_scan(scope.organization_id, owner, box_id, trim(serial))
+    end
+  end
+
+  def release_web_scan(_scope, _box_id, _serial), do: {:error, :bad_request}
+
+  def save_web_box(%Scope{} = scope, box_id, idempotency_key, %{} = attrs, opts \\ []) do
+    idempotency_key = trim(idempotency_key)
+
+    with {:ok, owner} <- web_owner(scope) do
+      if idempotency_key == "" do
+        {:error, :bad_request}
+      else
+        Repo.transaction(fn ->
+          save_box_in_transaction(
+            scope.organization_id,
+            owner,
+            box_id,
+            idempotency_key,
+            &mint_web_shipper(scope, &1, &2, &3, attrs, opts)
+          )
+        end)
+      end
+    end
+  end
+
+  defp web_owner(%Scope{user: %User{id: id}} = scope) do
+    case Authorization.authorize(scope, :mfg_aggregate_shipper) do
+      :ok -> {:ok, {:user, id}}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp web_owner(_scope), do: {:error, :forbidden}
+
+  defp mint_web_shipper(scope, box, serials, key, attrs, opts) do
+    box = ensure_idempotency_key(box, key)
+    batch = box.batch
+
+    result =
+      Manufacturing.pack_serials_into_shipper(
+        scope,
+        scope.organization_id,
+        batch.product,
+        batch,
+        serials,
+        attrs,
+        Keyword.put(opts, :pack_box_id, box.id)
+      )
+
+    handle_shipper_result(box, result)
   end
 
   def claimed_serials(organization_id, gtin, batch_no)
@@ -382,11 +490,11 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     )
   end
 
-  defp do_save_box(_organization_id, %PackBox{status: "saved"} = box, _key, _mobile_user) do
+  defp do_save_box(_organization_id, %PackBox{status: "saved"} = box, _key, _mint) do
     {:ok, box_payload(preload_box(box))}
   end
 
-  defp do_save_box(organization_id, %PackBox{status: "draft"} = box, key, mobile_user) do
+  defp do_save_box(organization_id, %PackBox{status: "draft"} = box, key, mint) do
     serials = Enum.map(box.scans, & &1.serial)
 
     cond do
@@ -406,11 +514,11 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         {:error, :idempotency_conflict}
 
       true ->
-        mint_shipper(organization_id, box, serials, key, mobile_user)
+        mint.(box, serials, key)
     end
   end
 
-  defp mint_shipper(organization_id, box, serials, key, _mobile_user) do
+  defp mint_shipper(organization_id, box, serials, key) do
     box = ensure_idempotency_key(box, key)
     batch = box.batch
 
@@ -424,7 +532,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         serials,
         attrs,
         site_gln: attrs["from_gln"],
-        dispatch: false
+        dispatch: false,
+        pack_box_id: box.id
       )
 
     handle_shipper_result(box, result)
@@ -702,8 +811,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     end
   end
 
-  defp ensure_loose_serials(batch, mobile_user) do
-    if existing_draft(batch.organization_id, mobile_user.id, batch.id) do
+  defp ensure_loose_serials(batch, owner) do
+    if existing_draft(batch.organization_id, owner, batch.id) do
       :ok
     else
       written_off = written_off_counts(batch.organization_id, [batch.id])
@@ -746,19 +855,40 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
   defp parties_present_without_address(_batch, _mobile_user), do: {:error, :parties_required}
 
-  defp existing_draft(organization_id, mobile_user_id, batch_id) do
+  defp existing_draft(organization_id, owner, batch_id) do
     Repo.one(
-      from b in PackBox,
-        where:
-          b.organization_id == ^organization_id and b.mobile_user_id == ^mobile_user_id and
-            b.manufacturer_batch_id == ^batch_id and b.status == "draft",
+      from b in owned_boxes(organization_id, owner),
+        where: b.manufacturer_batch_id == ^batch_id and b.status == "draft",
         preload: [scans: [], batch: :product, shipper_sscc: []]
     )
   end
 
-  defp insert_draft(organization_id, mobile_user, batch) do
-    {from_gln, from_name} = from_party(batch, mobile_user)
+  defp mobile_owner(%MobileUser{id: id}), do: {:mobile_user, id}
 
+  defp owned_boxes(organization_id, {:mobile_user, id}) do
+    from b in PackBox, where: b.organization_id == ^organization_id and b.mobile_user_id == ^id
+  end
+
+  defp owned_boxes(organization_id, {:user, id}) do
+    from b in PackBox, where: b.organization_id == ^organization_id and b.user_id == ^id
+  end
+
+  defp new_box(organization_id, {:mobile_user, id}, batch) do
+    %PackBox{
+      organization_id: organization_id,
+      mobile_user_id: id,
+      manufacturer_batch_id: batch.id
+    }
+  end
+
+  defp new_box(organization_id, {:user, id}, batch) do
+    %PackBox{organization_id: organization_id, user_id: id, manufacturer_batch_id: batch.id}
+  end
+
+  defp owner_constraint_key({:mobile_user, _id}), do: :mobile_user_id
+  defp owner_constraint_key({:user, _id}), do: :user_id
+
+  defp insert_draft(organization_id, owner, batch, {from_gln, from_name}) do
     attrs = %{
       from_gln: from_gln,
       from_name: from_name,
@@ -767,11 +897,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     }
 
     result =
-      %PackBox{
-        organization_id: organization_id,
-        mobile_user_id: mobile_user.id,
-        manufacturer_batch_id: batch.id
-      }
+      organization_id
+      |> new_box(owner, batch)
       |> PackBox.changeset(attrs)
       |> Repo.insert()
 
@@ -780,8 +907,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
         {:ok, :created, box_payload(preload_box(box))}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        if Keyword.has_key?(changeset.errors, :mobile_user_id) do
-          box = existing_draft(organization_id, mobile_user.id, batch.id)
+        if Keyword.has_key?(changeset.errors, owner_constraint_key(owner)) do
+          box = existing_draft(organization_id, owner, batch.id)
           {:ok, :existing, box_payload(preload_box(box))}
         else
           {:error, changeset}
@@ -803,14 +930,12 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     end
   end
 
-  defp fetch_owned_box(organization_id, mobile_user_id, box_id) do
+  defp fetch_owned_box(organization_id, owner, box_id) do
     case parse_uuid(box_id) do
       {:ok, id} ->
         query =
-          from b in PackBox,
-            where:
-              b.id == ^id and b.organization_id == ^organization_id and
-                b.mobile_user_id == ^mobile_user_id,
+          from b in owned_boxes(organization_id, owner),
+            where: b.id == ^id,
             preload: [scans: [], batch: :product, shipper_sscc: []]
 
         case Repo.one(query) do
@@ -823,20 +948,18 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     end
   end
 
-  defp fetch_owned_draft(organization_id, mobile_user_id, box_id) do
-    with {:ok, box} <- fetch_owned_box(organization_id, mobile_user_id, box_id) do
+  defp fetch_owned_draft(organization_id, owner, box_id) do
+    with {:ok, box} <- fetch_owned_box(organization_id, owner, box_id) do
       if box.status == "draft", do: {:ok, box}, else: {:error, :not_editable}
     end
   end
 
-  defp lock_owned_box(organization_id, mobile_user_id, box_id) do
+  defp lock_owned_box(organization_id, owner, box_id) do
     case parse_uuid(box_id) do
       {:ok, id} ->
         query =
-          from b in PackBox,
-            where:
-              b.id == ^id and b.organization_id == ^organization_id and
-                b.mobile_user_id == ^mobile_user_id,
+          from b in owned_boxes(organization_id, owner),
+            where: b.id == ^id,
             lock: "FOR UPDATE",
             preload: [scans: [], batch: :product, shipper_sscc: []]
 
@@ -982,18 +1105,18 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
     end
   end
 
-  defp insert_new_claim(organization_id, box, serial) do
+  defp insert_new_claim(organization_id, box, serial, source) do
     with :ok <- ensure_unpacked(organization_id, box, serial),
          :ok <- ensure_shipper_room(box) do
-      insert_claim(box, serial)
+      insert_claim(box, serial, source)
     end
   end
 
-  defp insert_claim(box, serial) do
+  defp insert_claim(box, serial, source) do
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
     result =
-      %PackBoxScan{}
+      %PackBoxScan{source: source}
       |> PackBoxScan.changeset(%{
         box_id: box.id,
         organization_id: box.organization_id,
@@ -1053,7 +1176,13 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       serials:
         box.scans
         |> Enum.sort_by(& &1.claimed_at, {:asc, DateTime})
-        |> Enum.map(&%{serial: &1.serial, claimed_at: DateTime.to_iso8601(&1.claimed_at)})
+        |> Enum.map(
+          &%{
+            serial: &1.serial,
+            source: &1.source,
+            claimed_at: DateTime.to_iso8601(&1.claimed_at)
+          }
+        )
     }
   end
 

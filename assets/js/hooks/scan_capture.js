@@ -1,7 +1,19 @@
-// A keyboard-wedge scanner may emit the GS1 FNC1 separator as ASCII 29, Tab,
-// or Enter. Tab is preserved as ASCII 29; an Enter is briefly delayed so a
-// following field can prove it was an internal separator rather than the end
-// of the symbol.
+const SEPARATOR_KEYS = new Set(["F8", "GroupSeparator", "\x1D"])
+
+function isSeparator(event) {
+  return (
+    SEPARATOR_KEYS.has(event.key) ||
+    event.keyCode === 29 ||
+    (event.ctrlKey && (event.key === "]" || event.code === "BracketRight"))
+  )
+}
+
+function isEditable(el) {
+  if (!el) return false
+  if (el.isContentEditable) return true
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)
+}
+
 export const ScanCapture = {
   endDelayMs: 250,
 
@@ -10,23 +22,44 @@ export const ScanCapture = {
       if (event.key === "Enter") {
         event.preventDefault()
         this.scheduleFlush()
+      } else if (isSeparator(event) && this.el.value) {
+        event.preventDefault()
+        this.cancelScheduledFlush()
+        this.insertBoundary()
       } else if (event.key === "Tab" && this.el.value && !event.shiftKey) {
         event.preventDefault()
         this.cancelScheduledFlush()
         this.insertBoundary()
-      } else if (this.flushTimer) {
+      } else if (this.flushTimer && event.key.length === 1) {
         this.cancelScheduledFlush()
         this.insertBoundary()
       }
     }
 
+    this.onDocumentKeydown = (event) => {
+      if (event.target === this.el || isEditable(document.activeElement)) return
+      if (event.metaKey || event.altKey || (event.ctrlKey && !isSeparator(event))) return
+      if (event.key.length !== 1) return
+
+      event.preventDefault()
+      this.el.focus()
+      const at = this.el.value.length
+      this.el.setRangeText(event.key, at, at, "end")
+    }
+
     this.el.addEventListener("keydown", this.onKeydown)
+
+    if (this.el.dataset.scanGlobal !== undefined) {
+      document.addEventListener("keydown", this.onDocumentKeydown)
+    }
 
     this.handleEvent("scan_capture_reset", () => {
       this.cancelScheduledFlush()
       this.el.value = ""
       this.el.focus()
     })
+
+    this.handleEvent("scan_feedback", ({ok}) => this.beep(ok))
   },
 
   scheduleFlush() {
@@ -61,8 +94,23 @@ export const ScanCapture = {
     }
   },
 
+  beep(ok) {
+    try {
+      this.audio ||= new (window.AudioContext || window.webkitAudioContext)()
+      const osc = this.audio.createOscillator()
+      const gain = this.audio.createGain()
+      osc.type = "square"
+      osc.frequency.value = ok ? 1760 : 220
+      gain.gain.value = 0.05
+      osc.connect(gain).connect(this.audio.destination)
+      osc.start()
+      osc.stop(this.audio.currentTime + (ok ? 0.08 : 0.35))
+    } catch (_error) {}
+  },
+
   destroyed() {
     this.cancelScheduledFlush()
     this.el.removeEventListener("keydown", this.onKeydown)
+    document.removeEventListener("keydown", this.onDocumentKeydown)
   },
 }

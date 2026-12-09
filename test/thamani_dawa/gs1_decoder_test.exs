@@ -250,4 +250,36 @@ defmodule ThamaniDawa.GS1DecoderTest do
       assert result.batch_no == "SECOND"
     end
   end
+
+  describe "split/1" do
+    test "splits raw codes joined by a group separator when an AI repeats" do
+      data =
+        "0106164005056647" <>
+          "10LOT" <>
+          <<29>> <> "21AAA" <> <<29>> <> "0106164005056647" <> "10LOT" <> <<29>> <> "21BBB"
+
+      assert [first, second] = GS1Decoder.split(data)
+      assert {:ok, %{serial: "AAA"}} = GS1Decoder.parse(first)
+      assert {:ok, %{serial: "BBB"}} = GS1Decoder.parse(second)
+    end
+
+    test "splits parenthesized codes and symbology-prefixed codes" do
+      assert [a, b] = GS1Decoder.split("(01)06164005056647(21)AAA(01)06164005056647(21)BBB")
+      assert {:ok, %{serial: "AAA"}} = GS1Decoder.parse(a)
+      assert {:ok, %{serial: "BBB"}} = GS1Decoder.parse(b)
+
+      assert [_, _] = GS1Decoder.split("]d2010616400505664721AAA]d2010616400505664721BBB")
+    end
+
+    test "keeps a single code whole and splits typed serials" do
+      data = "0106164005056647" <> "10LOT" <> <<29>> <> "21AAA"
+      assert GS1Decoder.split(data) == [data]
+
+      assert GS1Decoder.split("(00)261640050560030273(01)06164005056647(37)10") == [
+               "(00)261640050560030273(01)06164005056647(37)10"
+             ]
+
+      assert GS1Decoder.split("AAA\nBBB") == ["AAA", "BBB"]
+    end
+  end
 end

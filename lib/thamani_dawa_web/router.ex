@@ -791,6 +791,12 @@ defmodule ThamaniDawaWeb.Router do
     # as long as you are also using SSL (which you should anyway).
     import Phoenix.LiveDashboard.Router
 
+    scope "/", ThamaniDawaWeb do
+      pipe_through :browser
+
+      live "/scan-test", ScanTestLive, :index
+    end
+
     scope "/dev" do
       pipe_through :browser
 

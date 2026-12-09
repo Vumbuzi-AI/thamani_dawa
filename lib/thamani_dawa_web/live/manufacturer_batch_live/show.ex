@@ -47,6 +47,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:complete_review, nil)
      |> assign(:completion_blockers, [])
      |> assign(:selected_serials, MapSet.new())
+     |> assign(:write_off_scan, nil)
      |> assign(:declare_kind, nil)
      |> assign(:declare_errors, [])
      |> assign(:declare_form, to_form(%{"note" => ""}, as: :declaration))
@@ -154,8 +155,18 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   end
 
   def handle_event("clear_selection", _params, socket) do
-    {:noreply, socket |> assign(:selected_serials, MapSet.new()) |> stream_serials()}
+    {:noreply,
+     socket
+     |> assign(:selected_serials, MapSet.new())
+     |> assign(:write_off_scan, nil)
+     |> stream_serials()}
   end
+
+  def handle_event("scan_write_off", %{"raw_gs1" => raw}, socket) when is_binary(raw) do
+    {:noreply, scan_write_off(socket, raw)}
+  end
+
+  def handle_event("scan_write_off", _params, socket), do: {:noreply, socket}
 
   def handle_event("open_declare", %{"mode" => kind}, socket) when kind in @declare_kinds do
     if MapSet.size(socket.assigns.selected_serials) > 0 and
@@ -202,6 +213,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
          |> assign(:declare_kind, nil)
          |> assign(:declare_errors, [])
          |> assign(:selected_serials, MapSet.new())
+         |> assign(:write_off_scan, nil)
          |> reload()
          |> put_flash(:info, "#{plural(length(serials), "serial")} declared #{kind}.")}
 
@@ -501,6 +513,149 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   defp declarable_row?(socket, row),
     do: row.state == "not_packed" and socket.assigns.status.lifecycle != :completed
+
+  defp scan_write_off(%{assigns: %{status: %{lifecycle: :completed}}} = socket, _raw),
+    do: write_off_feedback(socket, :error, "This batch is complete", nil)
+
+  defp scan_write_off(socket, raw) do
+    outcomes =
+      raw
+      |> ThamaniDawa.GS1Decoder.split()
+      |> Enum.flat_map(&write_off_outcomes(socket, &1))
+      |> Enum.uniq_by(&outcome_serial/1)
+
+    selected = socket.assigns.selected_serials
+
+    added =
+      for {:ok, serial} <- outcomes, not MapSet.member?(selected, serial), uniq: true, do: serial
+
+    socket = assign(socket, :selected_serials, MapSet.union(selected, MapSet.new(added)))
+    problems = for {:problem, label, text} <- outcomes, do: {label, text}
+    problems = Enum.reject(problems, fn {serial, _} -> serial in added end)
+
+    repeats =
+      for {:ok, serial} <- outcomes, serial not in added, uniq: true, do: serial
+
+    socket
+    |> write_off_summary(outcomes, added, repeats, problems)
+    |> stream_serials()
+  end
+
+  defp write_off_summary(socket, [], _added, _repeats, _problems), do: socket
+
+  defp write_off_summary(socket, [_single], [], [], [{label, text}]) do
+    {title, detail} =
+      case text do
+        {:issue, reason} -> {"#{label} not added", write_off_issue(reason)}
+        {title, detail} -> {title, detail}
+      end
+
+    write_off_feedback(socket, :error, title, detail)
+  end
+
+  defp write_off_summary(socket, _outcomes, [], [serial | _], []),
+    do: write_off_feedback(socket, :error, "#{serial} is already in the list", nil)
+
+  defp write_off_summary(socket, _outcomes, added, _repeats, []) do
+    write_off_feedback(
+      socket,
+      :ok,
+      "#{Enum.join(added, ", ")} added",
+      "#{MapSet.size(socket.assigns.selected_serials)} selected"
+    )
+  end
+
+  defp write_off_summary(socket, outcomes, added, _repeats, problems) do
+    problems = Enum.uniq_by(problems, &elem(&1, 0))
+    total = outcomes |> Enum.map(&outcome_serial/1) |> Enum.uniq() |> length()
+
+    detail =
+      problems
+      |> Enum.group_by(&problem_group/1, &problem_item/1)
+      |> Enum.map_join(" · ", fn {group, items} -> "#{group}: #{Enum.join(items, ", ")}" end)
+
+    title =
+      if added == [],
+        do: "No packs added",
+        else: "Added #{length(added)} of #{total} packs"
+
+    write_off_feedback(socket, :error, title, detail)
+  end
+
+  defp outcome_serial({:ok, serial}), do: serial
+  defp outcome_serial({:problem, serial, _text}), do: serial
+
+  defp problem_group({_serial, {:issue, {:in_shipper, _code}}}),
+    do: "Packed — remove from the shipper first"
+
+  defp problem_group({_serial, {:issue, reason}}), do: write_off_group(reason)
+  defp problem_group({_serial, {title, _detail}}), do: title
+
+  defp problem_item({serial, {:issue, {:in_shipper, code}}}) when is_binary(code),
+    do: "#{serial} (#{code})"
+
+  defp problem_item({serial, _text}), do: serial
+
+  defp write_off_group(:unknown), do: "Not issued for this product"
+  defp write_off_group(:other_batch), do: "From another batch"
+  defp write_off_group({:already_declared, status}), do: "Already marked #{status}"
+  defp write_off_group(:being_packed), do: "Being packed right now"
+  defp write_off_group(_reason), do: "Packed — remove from the shipper first"
+
+  defp write_off_outcomes(socket, code) do
+    %{organization_id: org_id, batch: batch, product: product} = socket.assigns
+
+    case Manufacturing.check_declaration_scan(org_id, batch, product, code) do
+      {:ok, ok, issues} ->
+        Enum.map(ok, &{:ok, &1}) ++
+          Enum.map(issues, &{:problem, &1.serial, {:issue, &1.reason}})
+
+      {:error, {:mismatch, :gtin}} ->
+        [
+          {:problem, scanned_serial(code),
+           {"Wrong product", "This pack isn't #{product.name}. Put it aside."}}
+        ]
+
+      {:error, {:mismatch, :batch}} ->
+        [
+          {:problem, scanned_serial(code),
+           {"Wrong batch", "This pack isn't from batch #{batch.batch_no}. Put it aside."}}
+        ]
+
+      {:error, _reason} ->
+        [
+          {:problem, scanned_serial(code),
+           {"Couldn't read that code", "Scan the DataMatrix on the pack."}}
+        ]
+    end
+  end
+
+  defp scanned_serial(code) do
+    case ThamaniDawa.GS1Decoder.parse(code) do
+      {:ok, %{serial: serial}} when is_binary(serial) -> serial
+      _ -> code
+    end
+  end
+
+  defp write_off_feedback(socket, tone, title, detail) do
+    socket
+    |> assign(:write_off_scan, %{tone: tone, title: title, detail: detail})
+    |> push_event("scan_feedback", %{ok: tone == :ok})
+  end
+
+  defp write_off_issue(:unknown), do: "This serial wasn't issued for this product."
+  defp write_off_issue(:other_batch), do: "It belongs to another batch of this product."
+
+  defp write_off_issue({:already_declared, status}),
+    do: "It's already written off as #{status}."
+
+  defp write_off_issue({:in_shipper, code}) when is_binary(code),
+    do: "It's packed in shipper #{code}. Remove it from that shipper's page first."
+
+  defp write_off_issue({:in_shipper, _code}), do: "It's already packed in a shipper."
+
+  defp write_off_issue(:being_packed),
+    do: "Someone is packing it into a shipper right now. Ask them to remove it first."
 
   defp declare_error(:unknown), do: "not found in this batch."
   defp declare_error(:other_batch), do: "belongs to another batch."
@@ -1485,6 +1640,36 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
     ~H"""
     <section id="batch-serials" class="td-batch-section">
+      <div :if={@declarable?} id="batch-write-off-scan" class="flex flex-col gap-2">
+        <label class="td-field" for="batch-write-off-scan-input">
+          <span class="td-field-label">Scan damaged or unused packs</span>
+          <input
+            id="batch-write-off-scan-input"
+            type="text"
+            class="td-field-control font-mono"
+            placeholder="Scan a pack's DataMatrix to add it to the write-off list…"
+            autocomplete="off"
+            phx-hook="ScanCapture"
+            data-scan-event="scan_write_off"
+          />
+        </label>
+        <div
+          :if={@write_off_scan}
+          id="batch-write-off-feedback"
+          role="status"
+          aria-live="polite"
+          class={["td-bnr", if(@write_off_scan.tone == :ok, do: "is-success", else: "is-danger")]}
+        >
+          <.td_icon
+            name={if(@write_off_scan.tone == :ok, do: "check-circle", else: "warning-circle")}
+            class="size-4"
+          />
+          <p>
+            <b>{@write_off_scan.title}</b>
+            <span :if={@write_off_scan.detail}>{" "}{@write_off_scan.detail}</span>
+          </p>
+        </div>
+      </div>
       <div
         :if={MapSet.size(@selected_serials) > 0}
         id="batch-selection-bar"
@@ -1648,7 +1833,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         event="serial_page"
       />
       <p :if={@declarable?} class="td-note">
-        Tick serials that weren't packed to pack them into a shipper, or mark them damaged or unused.
+        Scan packs or tick serials that weren't packed to pack them into a shipper, or mark them damaged or unused.
       </p>
     </section>
     """

@@ -67,6 +67,80 @@ defmodule ThamaniDawa.GS1Decoder do
   end
 
   @doc """
+  Splits scanner input that may hold several codes run together into one
+  string per code. A new code starts when an AI repeats, at a line break, or
+  at a symbology identifier. Input that isn't a GS1 element string is split
+  at separators, so typed serials come back one per entry.
+  """
+  def split(data) when is_binary(data) do
+    data
+    |> String.replace(["]d2", "]C1", "]Q3"], "\n")
+    |> String.split(["\r\n", "\n", "\r"], trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.flat_map(&split_chunk/1)
+  end
+
+  defp split_chunk("(" <> _ = chunk) do
+    case Regex.scan(~r/\((\d{2,3})\)([^()]*)/, chunk) do
+      [] ->
+        [chunk]
+
+      matches ->
+        matches
+        |> Enum.map(fn [_, ai, v] -> {ai, v} end)
+        |> group_codes(&"(#{&1})#{&2}", "")
+        |> keep_single(chunk)
+    end
+  end
+
+  defp split_chunk(chunk) do
+    gs_chunk = chunk |> String.replace(["\t", "~"], @gs) |> String.trim_leading(@gs)
+
+    case walk_elements(strip_gs(gs_chunk), []) do
+      {:ok, [_ | _] = elements} ->
+        elements |> group_codes(&(&1 <> &2), @gs) |> keep_single(chunk)
+
+      _ ->
+        gs_chunk
+        |> String.split(@gs, trim: true)
+        |> Enum.map(&String.trim/1)
+        |> Enum.reject(&(&1 == ""))
+    end
+  end
+
+  defp keep_single([_one], chunk), do: [chunk]
+  defp keep_single(codes, _chunk), do: codes
+
+  defp walk_elements(<<>>, acc), do: {:ok, Enum.reverse(acc)}
+
+  defp walk_elements(rest, acc) do
+    with {:ok, ai, rest} <- take_ai(rest),
+         {:ok, value, rest} <- take_value(ai, rest) do
+      walk_elements(strip_gs(rest), [{ai, value} | acc])
+    end
+  end
+
+  defp group_codes(elements, render, joiner) do
+    elements
+    |> Enum.reduce([], fn {ai, _} = element, groups ->
+      case groups do
+        [current | done] ->
+          if List.keymember?(current, ai, 0),
+            do: [[element], current | done],
+            else: [[element | current] | done]
+
+        [] ->
+          [[element]]
+      end
+    end)
+    |> Enum.reverse()
+    |> Enum.map(fn group ->
+      group |> Enum.reverse() |> Enum.map_join(joiner, fn {ai, v} -> render.(ai, v) end)
+    end)
+  end
+
+  @doc """
   Returns the 18-digit SSCC from a logistics label when AI `00` is present.
 
   Unlike `parse/1`, unknown AIs such as `402` do not cause an error — shipper
@@ -107,7 +181,7 @@ defmodule ThamaniDawa.GS1Decoder do
     data
     |> String.trim()
     |> strip_symbology_identifier()
-    |> String.replace("\t", @gs)
+    |> String.replace(["\t", "~"], @gs)
     |> String.trim_leading(@gs)
   end
 

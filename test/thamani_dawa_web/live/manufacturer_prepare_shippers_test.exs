@@ -50,6 +50,11 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
   } do
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
 
+    assert has_element?(view, "#prepare-tab-scan.is-active")
+    assert has_element?(view, "#scan-station")
+
+    view |> element("#prepare-tab-serials") |> render_click()
+
     assert has_element?(view, "#prepare-tab-serials.is-active")
     assert has_element?(view, "#serial-row-PREP001")
 
@@ -99,7 +104,7 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     refute has_element?(view, "#serial-preview-modal")
   end
 
-  test "created shippers include a compact SSCC DataMatrix preview", %{
+  test "created shippers are listed by SSCC without an on-screen DataMatrix", %{
     conn: conn,
     batch: batch,
     product: product
@@ -121,9 +126,7 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
 
     view |> element("#prepare-tab-shippers") |> render_click()
 
-    assert has_element?(
-             view,
-             "#prepared-shippers-table canvas[phx-hook='DataMatrix'][data-barcode]"
-           )
+    assert has_element?(view, "#prepared-shippers-table td", "106141410007817643")
+    refute has_element?(view, "#prepared-shippers-table canvas")
   end
 end

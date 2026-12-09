@@ -2454,6 +2454,21 @@ defmodule ThamaniDawa.Manufacturing do
     end
   end
 
+  defp claimed_by_other_box?(organization_id, product_id, serials, pack_box_id) do
+    query =
+      from s in PackBoxScan,
+        join: b in PackBox,
+        on: b.id == s.box_id,
+        where:
+          s.organization_id == ^organization_id and s.manufacturer_product_id == ^product_id and
+            s.serial in ^serials and b.status == "draft"
+
+    query =
+      if pack_box_id, do: where(query, [s], s.box_id != ^pack_box_id), else: query
+
+    Repo.exists?(query)
+  end
+
   defp claimed_pack_serials(organization_id, gtin, batch_no) do
     Repo.all(
       from s in PackBoxScan,
@@ -2558,6 +2573,9 @@ defmodule ThamaniDawa.Manufacturing do
 
       unavailable_serials?(organization_id, serials) ->
         {:error, :serial_not_available}
+
+      claimed_by_other_box?(organization_id, product.id, serials, Keyword.get(opts, :pack_box_id)) ->
+        {:error, :serial_claimed}
 
       not Regex.match?(~r/^\d{13}$/, from_gln) ->
         {:error, {:invalid, "Choose the facility the shipper leaves from."}}
@@ -3004,6 +3022,62 @@ defmodule ThamaniDawa.Manufacturing do
     |> order_by([s], asc: s.serial)
     |> select([s], s.serial)
     |> Repo.all()
+  end
+
+  @doc """
+  Reads a scanned pack code for write-off on `batch`. Returns the serials that
+  can be declared and, for the rest, why not.
+  """
+  def check_declaration_scan(organization_id, %Batch{} = batch, %Product{} = product, raw) do
+    with {:ok, values} <- parse_declaration_scan(raw, product: product, batch: batch) do
+      rows =
+        Repo.all(
+          from s in Serial,
+            left_join: shipper in ShipperSscc,
+            on: shipper.id == s.manufacturer_shipper_sscc_id,
+            where:
+              s.organization_id == ^organization_id and
+                s.manufacturer_product_id == ^product.id and s.serial in ^values,
+            select: {s.serial, s, shipper.code}
+        )
+        |> Map.new(fn {serial, row, code} -> {serial, {row, code}} end)
+
+      claimed = draft_claimed_serials(organization_id, product.id, values)
+
+      {ok, issues} =
+        Enum.reduce(values, {[], []}, fn value, {ok, issues} ->
+          case scan_declaration_issue(Map.get(rows, value), batch, value in claimed) do
+            nil -> {[value | ok], issues}
+            reason -> {ok, [%{serial: value, reason: reason} | issues]}
+          end
+        end)
+
+      {:ok, Enum.reverse(ok), Enum.reverse(issues)}
+    end
+  end
+
+  defp scan_declaration_issue(nil, _batch, _claimed?), do: :unknown
+
+  defp scan_declaration_issue({serial, shipper_code}, batch, claimed?) do
+    cond do
+      serial.manufacturer_batch_id != batch.id -> :other_batch
+      serial.status != "available" -> {:already_declared, serial.status}
+      not is_nil(serial.manufacturer_shipper_sscc_id) -> {:in_shipper, shipper_code}
+      claimed? -> :being_packed
+      true -> nil
+    end
+  end
+
+  defp draft_claimed_serials(organization_id, product_id, values) do
+    Repo.all(
+      from s in PackBoxScan,
+        join: b in PackBox,
+        on: b.id == s.box_id,
+        where:
+          s.organization_id == ^organization_id and s.manufacturer_product_id == ^product_id and
+            s.serial in ^values and b.status == "draft",
+        select: s.serial
+    )
   end
 
   @doc "The given serial codes that are still unpacked and undeclared."

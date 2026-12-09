@@ -2426,7 +2426,9 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       as: :batch,
       where:
         b.organization_id == ^organization_id and
-          b.shipper_preparation_method == "during_packing" and
+          (b.shipper_preparation_method == "during_packing" or
+             (is_nil(b.shipper_preparation_method) and
+                not coalesce(b.shipper_labels_requested, false))) and
           exists(serialized)
   end
 
