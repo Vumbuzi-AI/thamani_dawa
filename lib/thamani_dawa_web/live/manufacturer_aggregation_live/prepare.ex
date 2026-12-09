@@ -1311,21 +1311,23 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   </td>
                   <td class="td-mono text-xs">{index}</td>
                   <td>
-                    <div class="flex size-16 items-center justify-center rounded-lg border border-td-hairline bg-white p-1.5 shadow-sm">
-                      <canvas
-                        id={"serial-datamatrix-#{dom_key(serial.serial)}"}
-                        phx-hook="DataMatrix"
-                        phx-update="ignore"
-                        data-gs1-text={serial_gs1_text(@product, serial, @batch)}
-                        class="block size-full"
-                        role="img"
-                        aria-label={"GS1 DataMatrix for serial #{serial.serial}"}
-                      ></canvas>
+                    <div class="flex items-center gap-4">
+                      <div class="flex size-16 shrink-0 items-center justify-center rounded-lg border border-td-hairline bg-white p-1.5 shadow-sm">
+                        <canvas
+                          id={"serial-datamatrix-#{dom_key(serial.serial)}"}
+                          phx-hook="DataMatrix"
+                          phx-update="ignore"
+                          data-gs1-text={serial_gs1_text(@product, serial, @batch)}
+                          class="block size-full"
+                          role="img"
+                          aria-label={"GS1 DataMatrix for serial #{serial.serial}"}
+                        ></canvas>
+                      </div>
+                      <.gs1_hri
+                        text={serial_gs1_text(@product, serial, @batch)}
+                        class="is-compact"
+                      />
                     </div>
-                    <.gs1_hri
-                      text={serial_gs1_text(@product, serial, @batch)}
-                      class="is-compact mt-1"
-                    />
                   </td>
                   <td class="td-mono">
                     <button
