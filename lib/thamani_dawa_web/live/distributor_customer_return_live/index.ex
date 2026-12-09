@@ -12,6 +12,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   alias ThamaniDawa.CustomerReturns.CustomerReturnItem
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Distributor
+  alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.Products
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
@@ -36,6 +37,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
      |> assign(:detail_id, nil)
      |> assign(:customer_return, nil)
      |> assign(:return_source, "shipment")
+     |> assign(:return_mode, "whole")
      |> assign(:shipment_query, "")
      |> assign(:shipment_matches, [])
      |> assign(:selected_shipment, nil)
@@ -108,6 +110,37 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     |> assign(:form, nil)
     |> assign(:detail_id, nil)
     |> assign(:customer_return, nil)
+  end
+
+  def handle_event("set_return_mode", %{"mode" => mode}, socket)
+      when mode in ["whole", "serials"] do
+    {:noreply, assign(socket, :return_mode, mode)}
+  end
+
+  def handle_event(
+        "return_serials",
+        %{"customer_return_id" => return_id_str, "serials" => input},
+        socket
+      ) do
+    scope = socket.assigns.current_scope
+
+    with :ok <- LiveAuthorization.authorize(socket, :dist_returns),
+         {return_id, ""} <- Integer.parse(return_id_str) do
+      customer_return = CustomerReturns.get_return!(scope.organization_id, return_id)
+
+      results =
+        input
+        |> GS1Decoder.split()
+        |> Enum.map(&return_serial(customer_return, &1))
+
+      {:noreply,
+       socket
+       |> put_flash(serials_flash_kind(results), serials_message(results))
+       |> load_returns()}
+    else
+      {:error, :forbidden} -> LiveAuthorization.deny(socket)
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event("search_returns", %{"search" => search}, socket) do
@@ -797,6 +830,62 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     end
   end
 
+  # A scanned DataMatrix gives GTIN + serial; a typed value is the serial itself.
+  defp return_serial(customer_return, code) do
+    {gtin, serial} = scanned_serial(code)
+    lines = (customer_return.shipment && customer_return.shipment.items) || []
+    taken = MapSet.new(customer_return.items, & &1.shipment_item_id)
+
+    case Enum.find(lines, &serial_line?(&1, gtin, serial)) do
+      nil ->
+        {:not_found, serial}
+
+      line ->
+        if MapSet.member?(taken, line.id),
+          do: {:already, serial},
+          else: add_serial_line(customer_return, line, serial)
+    end
+  end
+
+  defp scanned_serial(code) do
+    case GS1Decoder.parse(code) do
+      {:ok, %{serial: serial, gtin: gtin}} when is_binary(serial) -> {gtin, serial}
+      _ -> {nil, String.trim(code)}
+    end
+  end
+
+  defp serial_line?(line, gtin, serial) do
+    line.serial == serial and (is_nil(gtin) or is_nil(line.gtin) or line.gtin == gtin)
+  end
+
+  defp add_serial_line(customer_return, line, serial) do
+    case add_pending_shipment_line(customer_return, line, 0, 0) do
+      {1, 0} -> {:added, serial}
+      _ -> {:incomplete, serial}
+    end
+  end
+
+  defp serials_flash_kind(results) do
+    if Enum.any?(results, &match?({:added, _}, &1)), do: :info, else: :error
+  end
+
+  defp serials_message([]), do: "Scan or type a serial first."
+
+  defp serials_message(results) do
+    grouped = Enum.group_by(results, &elem(&1, 0), &elem(&1, 1))
+
+    [
+      grouped[:added] && "Marked #{length(grouped[:added])} serial(s) returned.",
+      grouped[:already] && "Already on the return: #{Enum.join(grouped[:already], ", ")}.",
+      grouped[:not_found] &&
+        "Not on this shipment: #{Enum.join(grouped[:not_found], ", ")}.",
+      grouped[:incomplete] &&
+        "Missing product or lot details: #{Enum.join(grouped[:incomplete], ", ")}."
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(" ")
+  end
+
   defp bulk_add_message(added, 0), do: "Added #{added} pack(s) to the return."
 
   defp bulk_add_message(added, skipped) do
@@ -901,6 +990,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   attr :customer_return, :map, required: true
   attr :products, :list, required: true
   attr :heading, :boolean, default: false
+  attr :return_mode, :string, default: "whole"
 
   defp return_panel(assigns) do
     ~H"""
@@ -954,21 +1044,74 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         id="shipment-return-lines"
         class="space-y-2"
       >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
-            Packs on this shipment
-          </h3>
-          <button
-            :if={length(pending_shipment_lines(@customer_return)) > 1}
+        <.td_segmented>
+          <.td_segment
+            id="return-mode-whole"
+            label="Whole shipment"
+            active={@return_mode == "whole"}
+            phx-click="set_return_mode"
+            phx-value-mode="whole"
+          />
+          <.td_segment
+            id="return-mode-serials"
+            label="Specific serials"
+            active={@return_mode == "serials"}
+            phx-click="set_return_mode"
+            phx-value-mode="serials"
+          />
+        </.td_segmented>
+
+        <div
+          :if={@return_mode == "whole" and pending_shipment_lines(@customer_return) != []}
+          id="return-whole-shipment"
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-thamani-canvas px-3 py-3"
+        >
+          <p class="text-sm text-thamani-pewter">
+            Everything on {@customer_return.shipment.reference} came back:
+            <span class="font-medium text-thamani-forest tabular-nums">
+              {length(pending_shipment_lines(@customer_return))} pack(s)
+            </span>
+            still to add.
+          </p>
+          <.button
             type="button"
+            variant="primary"
             id="add-all-shipment-items"
             phx-click="add_all_shipment_items"
             phx-value-customer_return_id={@customer_return.id}
-            class="text-xs font-semibold text-thamani-forest underline decoration-thamani-forest/40 underline-offset-2 hover:decoration-thamani-forest"
+            phx-disable-with="Adding…"
           >
-            All packs came back
-          </button>
+            Return all packs
+          </.button>
         </div>
+
+        <form
+          :if={@return_mode == "serials"}
+          id="return-serials-form"
+          phx-submit="return_serials"
+          class="flex flex-wrap items-end gap-3"
+        >
+          <input type="hidden" name="customer_return_id" value={@customer_return.id} />
+          <div class="min-w-0 flex-1 [&>div]:mb-0">
+            <.input
+              type="textarea"
+              id="return-serials-input"
+              name="serials"
+              value=""
+              label="Scan or type serials"
+              rows="2"
+              placeholder="One serial or DataMatrix per line"
+              autofocus
+            />
+          </div>
+          <.button variant="primary" id="mark-serials-returned" phx-disable-with="Checking…">
+            Mark returned
+          </.button>
+        </form>
+
+        <h3 class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
+          Packs on this shipment not yet returned
+        </h3>
         <p
           :if={pending_shipment_lines(@customer_return) == []}
           class="text-sm text-thamani-pewter"
@@ -987,6 +1130,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
             </p>
           </div>
           <button
+            :if={@return_mode == "serials"}
             type="button"
             id={"return-pack-#{line.id}"}
             phx-click="add_shipment_item"
@@ -1269,7 +1413,11 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
           </section>
         </div>
         <section id="customer-return-detail" class="mt-5 rounded-2xl ff-surface-card p-5 sm:p-6">
-          <.return_panel customer_return={@customer_return} products={@products} />
+          <.return_panel
+            customer_return={@customer_return}
+            products={@products}
+            return_mode={@return_mode}
+          />
         </section>
       <% else %>
         <div class="td-recipe td-list-page">
@@ -1648,7 +1796,12 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
           show
           on_cancel={JS.push("close_detail")}
         >
-          <.return_panel customer_return={customer_return} products={@products} heading={true} />
+          <.return_panel
+            customer_return={customer_return}
+            products={@products}
+            return_mode={@return_mode}
+            heading={true}
+          />
         </.modal>
       <% end %>
     </Layouts.distributor_shell>

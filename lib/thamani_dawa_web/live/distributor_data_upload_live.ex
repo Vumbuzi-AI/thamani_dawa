@@ -112,9 +112,14 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
   def handle_async(:data_upload, {:ok, {:ok, result}}, socket) do
     {kind, message} =
       cond do
-        result.gtins == 0 -> {:warning, "Nothing was uploaded. See the skipped GTINs on the page."}
-        result.skipped != [] -> {:info, "Uploaded to GS1, with some GTINs skipped."}
-        true -> {:info, "Data uploaded to GS1 successfully."}
+        result.gtins == 0 ->
+          {:warning, "Nothing was uploaded. See the skipped GTINs on the page."}
+
+        result.skipped != [] ->
+          {:info, "Uploaded to GS1, with some GTINs skipped."}
+
+        true ->
+          {:info, "Data uploaded to GS1 successfully."}
       end
 
     {:noreply,
@@ -350,8 +355,8 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
                   id="data-upload-loaded-file"
                   class="mt-2 flex items-center gap-1.5 text-sm text-td-ink-2"
                 >
-                  <.icon name="hero-document-check" class="size-4 text-td-success" />
-                  Loaded <span class="font-semibold text-td-ink">{@csv_name}</span>
+                  <.icon name="hero-document-check" class="size-4 text-td-success" /> Loaded
+                  <span class="font-semibold text-td-ink">{@csv_name}</span>
                   · {length(@csv_rows)} row{if length(@csv_rows) != 1, do: "s"}
                 </p>
               </div>
@@ -470,7 +475,10 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
 
   defp summary_card(assigns) do
     ~H"""
-    <article id={@id} class="min-w-0 rounded-2xl border border-td-hairline bg-td-surface px-4 py-3 shadow-sm sm:px-5 sm:py-4">
+    <article
+      id={@id}
+      class="min-w-0 rounded-2xl border border-td-hairline bg-td-surface px-4 py-3 shadow-sm sm:px-5 sm:py-4"
+    >
       <div class="flex items-center justify-between">
         <p class="text-sm font-semibold text-td-ink-2">{@label}</p>
         <span class="hidden size-8 place-items-center rounded-lg bg-td-success-tint text-td-success sm:grid"><.td_icon name={

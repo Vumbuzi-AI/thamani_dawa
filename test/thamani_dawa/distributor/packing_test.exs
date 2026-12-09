@@ -83,8 +83,12 @@ defmodule ThamaniDawa.Distributor.PackingTest do
   defp serial_status(ctx, serial),
     do: Repo.get_by!(StockSerial, organization_id: ctx.organization.id, serial: serial).status
 
-  defp approve(ctx, shipment),
-    do: Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
+  defp approve(ctx, shipment) do
+    case Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id) do
+      {:ok, approved} -> Distributor.ship_shipment(ctx.organization.id, ctx.user, approved.id)
+      other -> other
+    end
+  end
 
   test "a pallet shipped as received gets a new SSCC and retires the original", ctx do
     pallet = receive_pallet(ctx, [["P1", "P2"], ["P3"]])

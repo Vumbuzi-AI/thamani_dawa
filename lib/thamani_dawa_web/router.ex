@@ -293,6 +293,7 @@ defmodule ThamaniDawaWeb.Router do
     get "/shipments/search", DistributorShipmentController, :search
     get "/shipments/:id", DistributorShipmentController, :show
     get "/shipments/:id/labels", DistributorShipmentController, :labels
+    get "/shipments/:id/pick_list", DistributorShipmentController, :pick_list
     post "/shipments/:id/select", DistributorShipmentController, :select
     post "/shipments/:id/release", DistributorShipmentController, :release
     post "/shipments/:id/submit", DistributorShipmentController, :submit
@@ -587,6 +588,7 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/distributor/shipments", DistributorShipmentLive.Index, :index
       live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
+      live "/distributor/shipments/import", DistributorShipmentLive.Import, :import
       live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
       live "/distributor/shipments/:id/pack", DistributorShipmentLive.Pack, :pack
       live "/distributor/shipments/:id/break-bulk", DistributorShipmentLive.BreakBulk, :break_bulk
@@ -758,6 +760,10 @@ defmodule ThamaniDawaWeb.Router do
 
   scope "/", ThamaniDawaWeb do
     pipe_through [:browser, :require_distributor_user]
+
+    get "/distributor/shipments/import/template",
+        DistributorShipmentImportTemplateController,
+        :show
 
     get "/distributor/shipments/:id/export", DistributorShipmentExportController, :show
   end

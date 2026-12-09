@@ -98,6 +98,11 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
 
     assert has_element?(view, "#customer-return-summary", "PO-RETURN-1")
     refute has_element?(view, "#customer-returns")
+    assert has_element?(view, "#return-whole-shipment")
+    refute has_element?(view, "#return-pack-#{item.id}")
+
+    view |> element("#return-mode-serials") |> render_click()
+    assert has_element?(view, "#return-serials-form")
     assert has_element?(view, "#return-pack-#{item.id}")
     refute has_element?(view, "#add-return-item-form")
 
@@ -113,7 +118,15 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
 
     assert CustomerReturns.get_return!(org.id, customer_return.id).items == []
 
-    view |> element("#return-pack-#{item.id}") |> render_click()
+    view
+    |> form("#return-serials-form", %{serials: "SN-NOT-SHIPPED"})
+    |> render_submit()
+
+    assert CustomerReturns.get_return!(org.id, customer_return.id).items == []
+
+    view
+    |> form("#return-serials-form", %{serials: "SN-RET-1"})
+    |> render_submit()
 
     html = render(view)
     assert html =~ "SN-RET-1"
@@ -195,8 +208,11 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
     {:ok, view, _html} = live(conn, to)
 
     assert has_element?(view, "#add-all-shipment-items")
+    view |> element("#return-mode-serials") |> render_click()
     assert has_element?(view, "#return-pack-#{item1.id}")
     assert has_element?(view, "#return-pack-#{item2.id}")
+
+    view |> element("#return-mode-whole") |> render_click()
 
     html =
       view

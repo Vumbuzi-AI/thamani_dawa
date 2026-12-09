@@ -133,6 +133,14 @@ defmodule ThamaniDawa.Distributor do
   end
 
   @doc false
+  def ship_shipment(%Scope{} = scope, organization_id, user, id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_dispatch) do
+      ship_shipment(organization_id, user, id)
+    end
+  end
+
+  @doc false
   def update_shipment(%Scope{} = scope, organization_id, user, %Shipment{} = shipment, attrs)
       when scope.organization_id == organization_id and
              shipment.organization_id == organization_id do
@@ -573,6 +581,7 @@ defmodule ThamaniDawa.Distributor do
         :created_by,
         :approved_by,
         :rejected_by,
+        :shipped_by,
         shippers: [items: :scanned_by],
         events: [:user, :mobile_user]
       ],
@@ -622,6 +631,7 @@ defmodule ThamaniDawa.Distributor do
       }
       |> Shipment.changeset(attrs)
       |> resolve_glns(organization_id)
+      |> allocate_pick_list(organization_id)
       |> Ecto.Changeset.put_change(:reference, generate_reference())
 
     result =
@@ -764,6 +774,7 @@ defmodule ThamaniDawa.Distributor do
           shipment
           |> Shipment.changeset(attrs)
           |> resolve_glns(organization_id)
+          |> allocate_pick_list(organization_id)
 
         case Repo.audited_update(changeset) do
           {:ok, shipment} ->
@@ -777,6 +788,159 @@ defmodule ThamaniDawa.Distributor do
 
     tap_broadcast(result, "updated")
   end
+
+  @doc """
+  Stock the pick list of a shipment from `origin_gln` can draw on: see
+  `Packing.pick_stock/3`. Empty when the origin isn't one of the
+  organization's active sites.
+  """
+  def pick_stock(organization_id, origin_gln, shipment_id \\ nil) do
+    case GlnLookup.resolve_origin(organization_id, origin_gln) do
+      {:ok, %{site_id: site_id}} -> Packing.pick_stock(organization_id, site_id, shipment_id)
+      _ -> []
+    end
+  end
+
+  @doc """
+  Splits `quantity` of `gtin` across `stock` rows (as from `pick_stock/3`)
+  first-expiry-first-out, skipping expired batches. Returns
+  `{:ok, [{batch_no, quantity}]}` or `{:error, available}` when there isn't
+  enough. `taken` maps `{gtin, batch_no}` to packs already allocated.
+  """
+  def fefo_allocate(stock, gtin, quantity, taken \\ %{}) do
+    today = Date.utc_today()
+
+    batches =
+      stock
+      |> Enum.filter(&(&1.gtin == gtin and not expired?(&1, today)))
+      |> Enum.sort_by(&{Date.to_iso8601(&1.expiry_date || ~D[9999-12-31]), &1.batch_no})
+      |> Enum.map(&{&1.batch_no, &1.packs - Map.get(taken, {gtin, &1.batch_no}, 0)})
+      |> Enum.filter(fn {_batch, free} -> free > 0 end)
+
+    available = batches |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+
+    if available < quantity do
+      {:error, available}
+    else
+      {allocation, 0} =
+        Enum.reduce_while(batches, {[], quantity}, fn
+          _batch, {acc, 0} ->
+            {:halt, {acc, 0}}
+
+          {batch, free}, {acc, left} ->
+            take = min(free, left)
+            {:cont, {[{batch, take} | acc], left - take}}
+        end)
+
+      {:ok, Enum.reverse(allocation)}
+    end
+  end
+
+  defp expired?(%{expiry_date: %Date{} = expiry}, today), do: Date.compare(expiry, today) == :lt
+  defp expired?(_row, _today), do: false
+
+  # Checks each pick line against stock at the origin site and expands
+  # lines without a batch into FEFO batch lines. Only runs when the pick
+  # list changed and the origin resolved to a site.
+  defp allocate_pick_list(changeset, organization_id) do
+    lines = Ecto.Changeset.get_change(changeset, :pick_list)
+    site_id = Ecto.Changeset.get_field(changeset, :origin_site_id)
+
+    cond do
+      not is_list(lines) ->
+        changeset
+
+      not changeset.valid? or is_nil(site_id) ->
+        changeset
+
+      true ->
+        stock = Packing.pick_stock(organization_id, site_id, changeset.data.id)
+        kept = Enum.reject(lines, &(&1.action == :replace))
+
+        {allocated, _taken} =
+          Enum.flat_map_reduce(kept, %{}, &allocate_pick_line(&1, &2, stock))
+
+        changeset = Ecto.Changeset.put_embed(changeset, :pick_list, allocated)
+
+        if Enum.all?(allocated, & &1.valid?),
+          do: changeset,
+          else: %{changeset | valid?: false}
+    end
+  end
+
+  defp allocate_pick_line(%Ecto.Changeset{valid?: false} = line, taken, _stock),
+    do: {[line], taken}
+
+  defp allocate_pick_line(line, taken, stock) do
+    gtin = Ecto.Changeset.get_field(line, :gtin)
+    batch = Ecto.Changeset.get_field(line, :batch)
+    quantity = Ecto.Changeset.get_field(line, :quantity)
+    rows = Enum.filter(stock, &(&1.gtin == gtin))
+    line = put_pick_name(line, rows)
+
+    cond do
+      rows == [] ->
+        {[Ecto.Changeset.add_error(line, :gtin, "has no stock at the origin site")], taken}
+
+      is_nil(batch) ->
+        case fefo_allocate(stock, gtin, quantity, taken) do
+          {:ok, allocation} ->
+            lines =
+              Enum.map(allocation, fn {batch_no, qty} ->
+                Ecto.Changeset.change(line, batch: batch_no, quantity: qty)
+              end)
+
+            taken =
+              Enum.reduce(allocation, taken, fn {batch_no, qty}, acc ->
+                Map.update(acc, {gtin, batch_no}, qty, &(&1 + qty))
+              end)
+
+            {lines, taken}
+
+          {:error, available} ->
+            {[Ecto.Changeset.add_error(line, :quantity, "only #{available} in date in stock")],
+             taken}
+        end
+
+      true ->
+        allocate_batch_line(line, taken, rows, gtin, batch, quantity)
+    end
+  end
+
+  defp allocate_batch_line(line, taken, rows, gtin, batch, quantity) do
+    used = Map.get(taken, {gtin, batch}, 0)
+
+    case Enum.find(rows, &(&1.batch_no == batch)) do
+      nil ->
+        {[Ecto.Changeset.add_error(line, :batch, "has no stock at the origin site")], taken}
+
+      row ->
+        cond do
+          expired?(row, Date.utc_today()) ->
+            {[Ecto.Changeset.add_error(line, :batch, "has expired")], taken}
+
+          row.packs - used < quantity ->
+            {[
+               Ecto.Changeset.add_error(
+                 line,
+                 :quantity,
+                 "only #{row.packs - used} in batch #{batch}"
+               )
+             ], taken}
+
+          true ->
+            {[line], Map.put(taken, {gtin, batch}, used + quantity)}
+        end
+    end
+  end
+
+  defp put_pick_name(line, [row | _]) do
+    if Ecto.Changeset.get_field(line, :product_name),
+      do: line,
+      else: Ecto.Changeset.put_change(line, :product_name, row.product_name)
+  end
+
+  defp put_pick_name(line, []), do: line
 
   defp resolve_glns(changeset, organization_id) do
     changeset
@@ -2349,7 +2513,119 @@ defmodule ThamaniDawa.Distributor do
     |> Enum.concat(return_source_problems(shipment))
     |> Enum.concat(unknown_unit_problems(shipment))
     |> Enum.concat(conflict_problems(shipment))
+    |> Enum.concat(pick_list_problems(shipment))
     |> Enum.filter(& &1)
+  end
+
+  @doc """
+  Compares a shipment's packed units (preloaded shippers and items) with its
+  pick list. Each line counts the units with its GTIN, its batch when one is
+  set, inside shipper number `shipper_number` (the shipper's sequence) when
+  one is set. Returns:
+
+      %{
+        has_pick_list: boolean,
+        complete: boolean,
+        lines: [%{gtin, batch, product_name, shipper_number, quantity, packed,
+                  status: "complete" | "short" | "over"}],
+        unexpected: [%{gtin, batch, product_name, count}]
+      }
+
+  `unexpected` groups packed units that no line covers. With no pick list,
+  `complete` is true and both lists are empty.
+  """
+  def pick_list_check(%Shipment{} = shipment) do
+    lines = shipment.pick_list || []
+
+    packed =
+      for %Shipper{} = shipper <- loaded_list(shipment.shippers),
+          item <- loaded_list(shipper.items),
+          do: {shipper.sequence, item}
+
+    if lines == [] do
+      %{has_pick_list: false, complete: true, lines: [], unexpected: []}
+    else
+      line_results =
+        Enum.map(lines, fn line ->
+          count = Enum.count(packed, &pick_match?(line, &1))
+
+          %{
+            gtin: line.gtin,
+            batch: line.batch,
+            product_name: line.product_name,
+            shipper_number: line.shipper_number,
+            quantity: line.quantity,
+            packed: count,
+            status: pick_status(count, line.quantity)
+          }
+        end)
+
+      unexpected =
+        packed
+        |> Enum.reject(fn unit -> Enum.any?(lines, &pick_match?(&1, unit)) end)
+        |> Enum.group_by(fn {_seq, item} -> {item.gtin, item.batch} end)
+        |> Enum.map(fn {{gtin, batch}, units} ->
+          {_seq, item} = hd(units)
+          %{gtin: gtin, batch: batch, product_name: item.product_name, count: length(units)}
+        end)
+        |> Enum.sort_by(&{&1.gtin, &1.batch || ""})
+
+      %{
+        has_pick_list: true,
+        complete: unexpected == [] and Enum.all?(line_results, &(&1.status == "complete")),
+        lines: line_results,
+        unexpected: unexpected
+      }
+    end
+  end
+
+  defp pick_match?(line, {sequence, item}) do
+    item.gtin == line.gtin and
+      (is_nil(line.batch) or item.batch == line.batch) and
+      (is_nil(line.shipper_number) or sequence == line.shipper_number)
+  end
+
+  defp pick_status(count, quantity) when count == quantity, do: "complete"
+  defp pick_status(count, quantity) when count < quantity, do: "short"
+  defp pick_status(_count, _quantity), do: "over"
+
+  defp loaded_list(list) when is_list(list), do: list
+  defp loaded_list(_not_loaded), do: []
+
+  defp pick_list_problems(shipment) do
+    check = pick_list_check(shipment)
+
+    line_problems =
+      check.lines
+      |> Enum.reject(&(&1.status == "complete"))
+      |> Enum.map(fn line ->
+        problem(
+          :pick_list_mismatch,
+          "Pick list: #{pick_line_label(line)} — packed #{line.packed} of #{line.quantity}."
+        )
+      end)
+
+    unexpected_problems =
+      Enum.map(check.unexpected, fn extra ->
+        problem(
+          :not_on_pick_list,
+          "#{extra.count} #{if extra.count == 1, do: "unit", else: "units"} of " <>
+            "#{extra.product_name || extra.gtin}#{if extra.batch, do: " (batch #{extra.batch})"} " <>
+            "#{if extra.count == 1, do: "is", else: "are"} not on the pick list."
+        )
+      end)
+
+    line_problems ++ unexpected_problems
+  end
+
+  defp pick_line_label(line) do
+    [
+      line.product_name || "GTIN #{line.gtin}",
+      line.batch && "batch #{line.batch}",
+      line.shipper_number && "in Shipper #{line.shipper_number}"
+    ]
+    |> Enum.reject(&(&1 in [nil, false]))
+    |> Enum.join(", ")
   end
 
   defp gln_problem(:origin_not_found, {:error, :not_found}),
@@ -2445,7 +2721,8 @@ defmodule ThamaniDawa.Distributor do
        what is still missing. Received units keep their original SSCC.
     3. Finish: snapshot contents, make the reservations permanent, deplete
        the batches, move the serials out of stock, mark received units
-       shipped or opened, record the EPCIS events and set `"approved"`.
+       shipped or opened, keep what was opened for the unpacking events and
+       set `"approved"`. Nothing is reported to PPB until `ship_shipment/3`.
 
   A failure releases the claim. Approving an approved shipment returns
   `{:already_approved, shipment}`. Errors: `{:invalid_state, status}`,
@@ -2796,14 +3073,70 @@ defmodule ThamaniDawa.Distributor do
           status: "approved",
           approved_at: now(),
           approved_by_id: user.id,
-          approval_started_at: nil
+          approval_started_at: nil,
+          pending_unpack: Enum.map(opened, &pending_unpack_entry/1)
         )
         |> Repo.audited_update!()
 
       log_event!(shipment, "approved", user: user)
-
-      finish_shipment_approval(shipment, opened)
+      shipment
     end)
+  end
+
+  defp pending_unpack_entry(%{unit: unit, children: children, sscc_children: sscc_children}) do
+    %{
+      "unit_id" => unit.id,
+      "sscc" => unit.sscc,
+      "children" => Enum.map(children, &%{"gtin" => &1.gtin, "serial" => &1.serial}),
+      "sscc_children" => sscc_children
+    }
+  end
+
+  defp opened_from_pending(entries) do
+    Enum.map(entries || [], fn entry ->
+      %{
+        unit: %{id: entry["unit_id"], sscc: entry["sscc"]},
+        children: Enum.map(entry["children"] || [], &%{gtin: &1["gtin"], serial: &1["serial"]}),
+        sscc_children: entry["sscc_children"] || []
+      }
+    end)
+  end
+
+  @doc """
+  Marks an approved shipment as shipped out. This is when its unpacking,
+  packing and shipping events are recorded for PPB, with the shipping event
+  dated now. Errors: `:not_approved`, `:already_shipped`, or a reporting
+  error from `ThamaniDawa.Epcis`.
+  """
+  def ship_shipment(organization_id, user, id) do
+    Repo.transaction(fn ->
+      shipment = lock_shipment!(organization_id, id)
+
+      cond do
+        shipment.status != "approved" -> Repo.rollback(:not_approved)
+        shipment.shipped_at -> Repo.rollback(:already_shipped)
+        true -> :ok
+      end
+
+      opened = opened_from_pending(shipment.pending_unpack)
+
+      shipment =
+        shipment
+        |> Ecto.Changeset.change(shipped_at: now(), shipped_by_id: user.id, pending_unpack: [])
+        |> Repo.audited_update!()
+
+      shipment = finish_shipment_approval(shipment, opened)
+      log_event!(shipment, "shipped", user: user)
+      preload_shipment(shipment)
+    end)
+    |> case do
+      {:ok, shipment} ->
+        broadcast(shipment, "shipped")
+        {:ok, shipment}
+
+      error ->
+        error
+    end
   end
 
   defp snapshot_contents!(shipment) do
@@ -3020,7 +3353,8 @@ defmodule ThamaniDawa.Distributor do
       shipment
       |> Ecto.Changeset.change(
         status: "approved",
-        approved_at: DateTime.truncate(event_time, :second)
+        approved_at: DateTime.truncate(event_time, :second),
+        shipped_at: DateTime.truncate(event_time, :second)
       )
       |> Repo.audited_update!()
 

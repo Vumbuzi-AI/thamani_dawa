@@ -45,9 +45,14 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Form do
         gln = String.trim(params["#{side}_gln"] || "")
 
         cond do
-          gln == String.trim(previous["#{side}_gln"] || "") -> acc
-          Regex.match?(~r/\A\d{13}\z/, gln) -> acc |> clear_autofill(side) |> lookup_gln(side, gln)
-          true -> acc |> clear_autofill(side) |> put_gln_status(side, nil)
+          gln == String.trim(previous["#{side}_gln"] || "") ->
+            acc
+
+          Regex.match?(~r/\A\d{13}\z/, gln) ->
+            acc |> clear_autofill(side) |> lookup_gln(side, gln)
+
+          true ->
+            acc |> clear_autofill(side) |> put_gln_status(side, nil)
         end
       end)
 

@@ -153,7 +153,11 @@ defmodule ThamaniDawa.Distributor.DataUpload do
     opts = [api_token: Organizations.gs1_api_key(organization_id), receive_timeout: 120_000]
 
     with {:ok, accepted, skipped} <- upload_gtins(rows, opts),
-         rows = Enum.filter(rows, &(blank?(value(&1, :gtin)) or gtin_key(value(&1, :gtin)) in accepted)),
+         rows =
+           Enum.filter(
+             rows,
+             &(blank?(value(&1, :gtin)) or gtin_key(value(&1, :gtin)) in accepted)
+           ),
          {:ok, batch_results} <- upload_batches(rows, opts),
          {:ok, sscc_results} <- upload_ssccs(rows, opts),
          {:ok, serial_results} <- upload_serials(rows, opts) do
@@ -217,7 +221,9 @@ defmodule ThamaniDawa.Distributor.DataUpload do
   defp gtin_already_added?(result),
     do: String.contains?(String.downcase(to_string(result["message"])), "already been added")
 
-  defp gtin_key(gtin) when is_binary(gtin), do: gtin |> String.trim() |> String.pad_leading(14, "0")
+  defp gtin_key(gtin) when is_binary(gtin),
+    do: gtin |> String.trim() |> String.pad_leading(14, "0")
+
   defp gtin_key(gtin), do: gtin
 
   defp upload_batches(rows, opts) do

@@ -128,5 +128,7 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Components do
   defp detail_messages(_body), do: []
 
   defp error_field("code"), do: "SSCC"
-  defp error_field(field), do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
+
+  defp error_field(field),
+    do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
 end

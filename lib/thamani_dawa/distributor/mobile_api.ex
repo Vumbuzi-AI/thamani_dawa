@@ -155,6 +155,13 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
+  @doc "The shipment's pick list checked against what is packed so far."
+  def shipment_pick_list(%MobileUser{} = mobile_user, id) do
+    with {:ok, shipment} <- Distributor.get_shipment_for_mobile_user(mobile_user, id) do
+      {:ok, ShipmentJson.pick_list(shipment)}
+    end
+  end
+
   def shipment_labels(%MobileUser{} = mobile_user, id) do
     with :ok <- Authorization.authorize_packer(mobile_user, :dist_view),
          {:ok, shipment} <- Distributor.get_selected_shipment_for_mobile_user(mobile_user, id) do

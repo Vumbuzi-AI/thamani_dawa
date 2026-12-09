@@ -28,8 +28,19 @@ defmodule ThamaniDawa.Distributor.ShipmentJson do
       approved_at: iso8601(shipment.approved_at),
       rejection_reason: shipment.rejection_reason,
       shippers: Enum.map(assoc_list(shipment.shippers), &shipper/1),
+      pick_list: pick_list(shipment),
       validation_problems: shipment_problems(shipment)
     })
+  end
+
+  @doc """
+  The shipment's pick list with packing progress: what to pack, how much is
+  packed, and units packed that no line asked for.
+  """
+  def pick_list(%Shipment{} = shipment) do
+    shipment
+    |> Map.put(:shippers, assoc_list(shipment.shippers))
+    |> ThamaniDawa.Distributor.pick_list_check()
   end
 
   def shipper(%Shipper{} = shipper) do

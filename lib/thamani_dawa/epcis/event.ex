@@ -21,14 +21,17 @@ defmodule ThamaniDawa.Epcis.Event do
   Distributor inbound receiving (D1). The PPB Hub spec (§3.2.1/§3.3.1) lists
   `epcList` as mandatory for Receiving with no `quantityList` alternative
   (unlike Dispensing/Regulator Approval, which explicitly allow either) —
-  so `ssccs` (the inbound case/pallet SSCCs) must be non-empty; there is no
-  class-level fallback.
+  so `ssccs` (the inbound case/pallet SSCCs) and/or `sgtins` (loose serialised
+  units as `%{gtin:, serial:}`, e.g. packs a customer returns) must hold at
+  least one EPC; there is no class-level fallback.
   """
   def receiving(args) do
     with {:ok, biz_location} <- sgln(args, :biz_location_gln),
          {:ok, source_party} <- sgln(args, :source_party_gln),
          {:ok, destination_party} <- sgln(args, :destination_party_gln),
-         {:ok, epcs} <- sscc_urns(args),
+         {:ok, sscc_epcs} <- sscc_urns(args),
+         {:ok, sgtin_epcs} <- sgtin_urns(args, :sgtins, :sgtin),
+         epcs = sscc_epcs ++ sgtin_epcs,
          :ok <- require_content(epcs, []) do
       event = %{
         "type" => "ObjectEvent",

@@ -15,6 +15,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
          search: :dist_view,
          show: :dist_view,
          labels: :dist_view,
+         pick_list: :dist_view,
          select: :dist_shipment_prepare,
          release: :dist_shipment_prepare,
          create_shipper: :dist_shipment_prepare,
@@ -58,6 +59,15 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
     with {:ok, shipment_id} <- parse_id(id),
          {:ok, rows} <- MobileApi.shipment_labels(mobile_user(conn), shipment_id) do
       Response.data(conn, rows)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def pick_list(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, check} <- MobileApi.shipment_pick_list(mobile_user(conn), shipment_id) do
+      Response.data(conn, check)
     else
       {:error, reason} -> {:error, reason}
     end

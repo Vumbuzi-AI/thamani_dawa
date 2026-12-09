@@ -24,6 +24,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
     {:ok,
      socket
      |> assign(:find_error, nil)
+     |> assign(:pick_check, nil)
      |> assign(:remove_offer, nil)
      |> assign(:serial_hit, nil)
      |> assign(:search_form, to_form(%{"q" => ""}, as: :search))
@@ -237,6 +238,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
      |> assign(:serial_hit, serial_hit)
      |> assign(:results, results)
      |> assign(:find_error, nil)
+     |> assign(:pick_check, nil)
      |> assign(:product, nil)
      |> assign(:stock, [])}
   end
@@ -710,6 +712,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
       |> assign(:unit_count, shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum())
       |> assign(:sscc_count, outgoing_count(shipment))
       |> assign(:received_units, Packing.received_units(shipment))
+      |> assign(:pick_check, Distributor.pick_list_check(shipment))
     else
       socket
       |> assign(:shipment, shipment)
@@ -788,9 +791,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
   end
 
   defp problem_text(problems) when is_list(problems),
-    do: problems |> Enum.map(&inspect/1) |> Enum.join(", ")
+    do: problems |> Enum.map(&problem_message/1) |> Enum.join(" ")
 
   defp problem_text(problem), do: inspect(problem)
+
+  defp problem_message(%{message: message}), do: message
+  defp problem_message(problem), do: inspect(problem)
 
   defp error_message(:unit_not_found), do: "That SSCC is not in stock at this shipment's site."
   defp error_message(:unit_opened), do: "That unit has been opened. Break bulk to ship its packs."
@@ -867,6 +873,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
         </nav>
 
         <div class="td-pad td-stack">
+          <.pick_list_progress :if={@pick_check} id="pack-pick-list" check={@pick_check} />
           <section :if={@tab == "pick"} class="td-card" id="pack-add-stock">
             <.td_card_header
               title="Add stock"

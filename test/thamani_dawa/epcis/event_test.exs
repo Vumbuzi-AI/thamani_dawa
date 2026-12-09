@@ -56,6 +56,20 @@ defmodule ThamaniDawa.Epcis.EventTest do
     assert {:error, :empty_event} = Event.receiving(receiving_args(%{ssccs: []}))
   end
 
+  test "receiving loose returned units reports each pack as its SGTIN" do
+    assert {:ok, event} =
+             Event.receiving(
+               receiving_args(%{
+                 ssccs: [],
+                 disposition: "returned",
+                 sgtins: [%{gtin: "00614141107346", serial: "SN1"}]
+               })
+             )
+
+    assert ["urn:epc:id:sgtin:" <> _] = event["epcList"]
+    assert event["disposition"] == "returned"
+  end
+
   test "receiving with a missing supplier GLN names the field" do
     assert {:error, {:source_party_gln, :missing}} =
              Event.receiving(receiving_args(%{source_party_gln: nil}))

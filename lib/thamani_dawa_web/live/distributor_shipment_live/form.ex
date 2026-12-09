@@ -85,6 +85,76 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     |> assign(:shipment, shipment)
     |> assign(:page_title, title)
     |> assign(:form, to_form(Distributor.change_shipment(shipment), as: :shipment))
+    |> assign_pick_stock()
+  end
+
+  # Stock at the chosen origin, reloaded only when the origin changes.
+  defp assign_pick_stock(socket) do
+    origin = socket.assigns.form[:origin_gln].value
+
+    if Map.get(socket.assigns, :pick_stock_origin) == origin and
+         Map.has_key?(socket.assigns, :pick_stock) do
+      socket
+    else
+      stock =
+        if is_binary(origin) and origin != "",
+          do:
+            Distributor.pick_stock(
+              socket.assigns.current_scope.organization_id,
+              origin,
+              socket.assigns.shipment.id
+            ),
+          else: []
+
+      assign(socket, pick_stock: stock, pick_stock_origin: origin)
+    end
+  end
+
+  defp product_options(stock, current_gtin) do
+    today = Date.utc_today()
+
+    options =
+      stock
+      |> Enum.group_by(&{&1.gtin, &1.product_name})
+      |> Enum.map(fn {{gtin, name}, rows} ->
+        in_date =
+          rows
+          |> Enum.reject(&(&1.expiry_date && Date.compare(&1.expiry_date, today) == :lt))
+          |> Enum.map(& &1.packs)
+          |> Enum.sum()
+
+        {"#{name} · #{gtin} (#{in_date} available)", gtin}
+      end)
+      |> Enum.sort()
+
+    if current_gtin in [nil, ""] or Enum.any?(options, &(elem(&1, 1) == current_gtin)),
+      do: options,
+      else: [{"#{current_gtin} (no stock at this site)", current_gtin} | options]
+  end
+
+  defp batch_options(stock, gtin, current_batch) do
+    today = Date.utc_today()
+
+    options =
+      stock
+      |> Enum.filter(&(&1.gtin == gtin))
+      |> Enum.reject(&(&1.expiry_date && Date.compare(&1.expiry_date, today) == :lt))
+      |> Enum.sort_by(&{Date.to_iso8601(&1.expiry_date || ~D[9999-12-31]), &1.batch_no})
+      |> Enum.map(fn row ->
+        expiry =
+          if row.expiry_date,
+            do: "exp " <> Calendar.strftime(row.expiry_date, "%d %b %Y"),
+            else: "no expiry"
+
+        {"#{row.batch_no} · #{expiry} · #{row.packs} available", row.batch_no}
+      end)
+
+    options =
+      if current_batch in [nil, ""] or Enum.any?(options, &(elem(&1, 1) == current_batch)),
+        do: options,
+        else: [{"#{current_batch} (not available)", current_batch} | options]
+
+    [{"FEFO: earliest expiry first", ""} | options]
   end
 
   def handle_event("validate", %{"shipment" => attrs}, socket) do
@@ -93,7 +163,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
       |> Distributor.change_shipment(put_locked_origin(socket, attrs))
       |> Map.put(:action, :validate)
 
-    {:noreply, assign(socket, :form, to_form(changeset, as: :shipment))}
+    {:noreply, socket |> assign(:form, to_form(changeset, as: :shipment)) |> assign_pick_stock()}
   end
 
   def handle_event("toggle_address_destination", _params, socket) do
@@ -348,6 +418,114 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                     <p :if={@address_mode?} class="td-note" id="address-destination-note">
                       PPB needs a destination GLN, so the shipping event is recorded as blocked.
                     </p>
+                  </div>
+                </div>
+
+                <div class="p-5 sm:p-6" id="pick-list-section">
+                  <div class="mb-5 flex items-start gap-3">
+                    <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">
+                      3
+                    </span>
+                    <div>
+                      <h2 class="text-sm font-semibold text-thamani-ink">
+                        Pick list <span class="font-normal text-thamani-pewter">(optional)</span>
+                      </h2>
+                      <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
+                        Choose from stock at the origin site. Leave the batch on FEFO and we split the quantity
+                        across batches, earliest expiry first, when you save. Leave shipper blank for any shipper.
+                        When set, the shipment can't be submitted until what's packed matches.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="space-y-3 pl-0 sm:pl-10">
+                    <div
+                      :if={@form[:pick_list].value not in [nil, []]}
+                      class="hidden grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_6rem_6rem_2.25rem] gap-3 px-1 text-xs font-semibold uppercase tracking-wide text-thamani-pewter md:grid"
+                    >
+                      <span>Product</span>
+                      <span>Batch</span>
+                      <span>Units</span>
+                      <span>Shipper #</span>
+                      <span></span>
+                    </div>
+                    <.inputs_for :let={line} field={@form[:pick_list]}>
+                      <div
+                        id={"pick-line-#{line.index}"}
+                        class="grid grid-cols-2 items-start gap-3 rounded-xl border border-thamani-stone p-3 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_6rem_6rem_2.25rem] md:border-0 md:p-0"
+                      >
+                        <input type="hidden" name="shipment[pick_list_sort][]" value={line.index} />
+                        <input
+                          type="hidden"
+                          name={line[:product_name].name}
+                          value={line[:product_name].value}
+                        />
+                        <div class="col-span-2 md:col-span-1">
+                          <.input
+                            field={line[:gtin]}
+                            type="select"
+                            prompt="Choose a product"
+                            options={product_options(@pick_stock, line[:gtin].value)}
+                            aria-label="Product"
+                          />
+                          <p
+                            :if={line[:product_name].value}
+                            class="mt-1 truncate text-xs text-thamani-pewter"
+                          >
+                            {line[:product_name].value}
+                          </p>
+                        </div>
+                        <.input
+                          field={line[:batch]}
+                          type="select"
+                          options={batch_options(@pick_stock, line[:gtin].value, line[:batch].value)}
+                          aria-label="Batch"
+                        />
+                        <.input
+                          field={line[:quantity]}
+                          type="number"
+                          min="1"
+                          placeholder="Units"
+                          aria-label="Units"
+                        />
+                        <.input
+                          field={line[:shipper_number]}
+                          type="number"
+                          min="1"
+                          placeholder="Any"
+                          aria-label="Shipper number"
+                        />
+                        <button
+                          type="button"
+                          name="shipment[pick_list_drop][]"
+                          value={line.index}
+                          phx-click={JS.dispatch("change")}
+                          id={"remove-pick-line-#{line.index}"}
+                          class="mt-1 grid size-9 place-items-center rounded-lg text-thamani-pewter transition hover:bg-red-50 hover:text-red-600"
+                          aria-label="Remove line"
+                        >
+                          <.icon name="hero-trash" class="size-4" />
+                        </button>
+                      </div>
+                    </.inputs_for>
+                    <p
+                      :if={@pick_stock == []}
+                      id="pick-list-no-stock"
+                      class="rounded-lg bg-thamani-canvas px-3 py-2 text-xs text-thamani-pewter"
+                    >
+                      No stock at the selected origin yet. Choose the origin first, or receive stock there.
+                    </p>
+                    <input type="hidden" name="shipment[pick_list_drop][]" />
+                    <button
+                      type="button"
+                      name="shipment[pick_list_sort][]"
+                      value="new"
+                      phx-click={JS.dispatch("change")}
+                      id="add-pick-line"
+                      class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-thamani-stone px-3 py-2 text-sm font-medium text-thamani-forest transition hover:border-thamani-forest/40 hover:bg-td-accent-tint"
+                    >
+                      <.icon name="hero-plus" class="size-4" /> Add pick line
+                    </button>
                   </div>
                 </div>
 

@@ -90,6 +90,7 @@ defmodule ThamaniDawa.Distributor.SupplierReturnTest do
 
     assert {:ok, _} = pack_and_submit(ctx, shipment, [contents.sscc])
     assert {:ok, _} = Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
+    assert {:ok, _} = Distributor.ship_shipment(ctx.organization.id, ctx.user, shipment.id)
 
     assert Repo.get_by!(LogisticUnit, organization_id: ctx.organization.id, sscc: contents.sscc).status ==
              :decommissioned

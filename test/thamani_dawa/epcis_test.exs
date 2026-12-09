@@ -186,9 +186,34 @@ defmodule ThamaniDawa.EpcisTest do
       %{organization: organization, user: user, shipment: shipment, batch: batch}
     end
 
-    test "approval enqueues packing then shipping in order", ctx do
+    test "approval alone reports nothing; shipping out records the events", ctx do
       assert {:ok, approved} =
                Distributor.approve_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+
+      assert approved.shipped_at == nil
+      assert Outbox.list_events(ctx.organization.id) == []
+
+      assert {:ok, shipped} =
+               Distributor.ship_shipment(ctx.organization.id, ctx.user, approved.id)
+
+      assert shipped.shipped_at
+      assert shipped.shipped_by_id == ctx.user.id
+      assert Outbox.list_events(ctx.organization.id) != []
+
+      assert {:error, :already_shipped} =
+               Distributor.ship_shipment(ctx.organization.id, ctx.user, approved.id)
+    end
+
+    test "shipping a shipment that is not approved is refused", ctx do
+      assert {:error, :not_approved} =
+               Distributor.ship_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+    end
+
+    test "approval then ship-out enqueues packing then shipping in order", ctx do
+      assert {:ok, approved} =
+               Distributor.approve_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+
+      assert {:ok, _} = Distributor.ship_shipment(ctx.organization.id, ctx.user, approved.id)
 
       events =
         ctx.organization.id
@@ -242,6 +267,9 @@ defmodule ThamaniDawa.EpcisTest do
     test "every pending event carries a unique urn:uuid eventID", ctx do
       assert {:ok, _} =
                Distributor.approve_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+
+      assert {:ok, _} =
+               Distributor.ship_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
 
       events = Outbox.pending_for_organization(ctx.organization.id)
       ids = Enum.map(events, & &1.payload["eventID"])
