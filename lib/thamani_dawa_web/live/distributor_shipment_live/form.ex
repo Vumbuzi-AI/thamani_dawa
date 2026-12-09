@@ -81,6 +81,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
   end
 
   defp assign_form(socket, shipment, title) do
+    shipment = %{shipment | split_mode: initial_split(shipment)}
+
     socket
     |> assign(:shipment, shipment)
     |> assign(:page_title, title)
@@ -88,11 +90,20 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     |> assign(:manual_batches, MapSet.new())
     |> assign(
       :form,
-      to_form(Distributor.change_shipment(%{shipment | split_mode: initial_split(shipment)}),
-        as: :shipment
-      )
+      to_form(Distributor.change_shipment(shipment), as: :shipment)
     )
     |> assign_pick_stock()
+    |> assign_pick_plan()
+  end
+
+  defp rebuild_form(socket, params) do
+    changeset =
+      socket.assigns.shipment
+      |> Distributor.change_shipment(put_locked_origin(socket, params))
+      |> Map.put(:action, :validate)
+
+    socket
+    |> assign(:form, to_form(changeset, as: :shipment))
     |> assign_pick_plan()
   end
 
@@ -120,12 +131,33 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   defp split_modes(has_saved_split?) do
     [
-      has_saved_split? && {"keep", "Keep current split", "As saved last time."},
-      {"none", "Packer decides", "No shipper plan; any shipper is fine."},
-      {"per_shipper", "Units per shipper", "Fill each shipper up to a size."},
-      {"shippers", "Number of shippers", "Spread evenly across N shippers."}
+      has_saved_split? &&
+        {"keep", "Keep current split", "As saved last time.", "hero-bookmark"},
+      {"none", "Packer decides", "No plan. Only totals are checked.", "hero-hand-raised"},
+      {"per_shipper", "Units per shipper", "Fill each shipper up to a size.", "hero-cube"},
+      {"shippers", "Number of shippers", "Spread evenly across N shippers.", "hero-squares-2x2"}
     ]
     |> Enum.filter(& &1)
+  end
+
+  defp plan_product_count(plan),
+    do:
+      plan.lines
+      |> Enum.filter(&(&1.allocation != []))
+      |> Enum.map(& &1.product_name)
+      |> Enum.uniq()
+      |> length()
+
+  defp split_summary([only]), do: "1 shipper of #{only.units} units"
+
+  defp split_summary(shippers) do
+    last = List.last(shippers)
+    first = hd(shippers)
+    count = length(shippers)
+
+    if last.units == first.units,
+      do: "#{count} shippers of #{first.units} units",
+      else: "#{count} shippers, last one has #{last.units} units"
   end
 
   defp expiry_label(nil), do: "no expiry"
@@ -198,6 +230,36 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
         else: [{"#{current_batch} (not available)", current_batch} | options]
 
     [{"FEFO: earliest expiry first", ""} | options]
+  end
+
+  def handle_event("set_split_mode", %{"mode" => mode}, socket) do
+    params = socket.assigns.form.params || %{}
+    total = socket.assigns.pick_plan.total
+
+    default =
+      case mode do
+        "per_shipper" -> min(max(total, 1), 20)
+        "shippers" -> 2
+        _ -> nil
+      end
+
+    value = if params["split_mode"] == mode, do: params["split_value"], else: default
+
+    {:noreply,
+     rebuild_form(socket, Map.merge(params, %{"split_mode" => mode, "split_value" => value}))}
+  end
+
+  def handle_event("step_split_value", %{"delta" => delta}, socket) do
+    params = socket.assigns.form.params || %{}
+
+    current =
+      case Integer.parse(to_string(params["split_value"] || "")) do
+        {n, _} -> n
+        :error -> 1
+      end
+
+    next = max(current + String.to_integer(delta), 1)
+    {:noreply, rebuild_form(socket, Map.put(params, "split_value", next))}
   end
 
   def handle_event("toggle_manual_batch", %{"index" => index}, socket) do
@@ -638,61 +700,149 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                 </div>
 
                 <div :if={@pick_plan.total > 0} class="p-5 sm:p-6" id="shipper-split-section">
-                  <div class="mb-5 flex items-start gap-3">
-                    <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">
-                      4
-                    </span>
-                    <div>
-                      <h2 class="text-sm font-semibold text-thamani-ink">Split into shippers</h2>
-                      <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
-                        <span id="pick-total" class="font-semibold text-thamani-ink tabular-nums">
-                          {@pick_plan.total} units
-                        </span>
-                        in total. How should they be packed?
-                      </p>
+                  <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                      <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">
+                        4
+                      </span>
+                      <div>
+                        <h2 class="text-sm font-semibold text-thamani-ink">Split into shippers</h2>
+                        <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
+                          Decide how the packer boxes these units.
+                        </p>
+                      </div>
+                    </div>
+                    <div
+                      id="pick-total"
+                      class="flex items-baseline gap-1.5 rounded-xl bg-thamani-canvas px-3 py-2"
+                    >
+                      <span class="text-xl font-semibold tabular-nums text-thamani-ink">
+                        {@pick_plan.total}
+                      </span>
+                      <span class="text-xs text-thamani-pewter">
+                        units · {plan_product_count(@pick_plan)} {if plan_product_count(@pick_plan) ==
+                                                                       1,
+                                                                     do: "product",
+                                                                     else: "products"}
+                      </span>
                     </div>
                   </div>
 
-                  <div class="space-y-4 pl-0 sm:pl-10">
-                    <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" id="split-modes">
-                      <label
-                        :for={{mode, title, hint} <- split_modes(@has_saved_split?)}
+                  <div class="space-y-5 pl-0 sm:pl-10">
+                    <input
+                      type="hidden"
+                      name="shipment[split_mode]"
+                      value={@form[:split_mode].value}
+                    />
+                    <div
+                      class="grid gap-3 sm:grid-cols-3"
+                      id="split-modes"
+                      role="radiogroup"
+                      aria-label="How to split into shippers"
+                    >
+                      <button
+                        :for={{mode, title, hint, icon} <- split_modes(@has_saved_split?)}
+                        type="button"
+                        role="radio"
+                        aria-checked={to_string(@form[:split_mode].value == mode)}
                         id={"split-mode-#{mode}"}
+                        phx-click="set_split_mode"
+                        phx-value-mode={mode}
                         class={[
-                          "flex cursor-pointer flex-col gap-1 rounded-xl border p-3 transition",
+                          "group relative flex items-start gap-3 rounded-xl border p-4 text-left transition duration-200",
                           if(@form[:split_mode].value == mode,
-                            do:
-                              "border-thamani-forest bg-td-accent-tint ring-1 ring-thamani-forest/30",
-                            else: "border-thamani-stone hover:border-thamani-forest/40"
+                            do: "border-thamani-forest bg-td-accent-tint shadow-sm",
+                            else:
+                              "border-thamani-stone bg-td-surface hover:-translate-y-0.5 hover:border-thamani-forest/40 hover:shadow-sm"
                           )
                         ]}
                       >
-                        <input
-                          type="radio"
-                          name="shipment[split_mode]"
-                          value={mode}
-                          checked={@form[:split_mode].value == mode}
-                          class="sr-only"
-                        />
-                        <span class="text-sm font-semibold text-thamani-ink">{title}</span>
-                        <span class="text-xs text-thamani-pewter">{hint}</span>
-                      </label>
+                        <span class={[
+                          "grid size-9 shrink-0 place-items-center rounded-lg transition",
+                          if(@form[:split_mode].value == mode,
+                            do: "bg-thamani-forest text-white",
+                            else: "bg-thamani-canvas text-thamani-forest"
+                          )
+                        ]}>
+                          <.icon name={icon} class="size-5" />
+                        </span>
+                        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span class="block text-sm font-semibold text-thamani-ink">{title}</span>
+                          <span class="block text-xs leading-5 text-thamani-pewter">{hint}</span>
+                        </span>
+                        <span class={[
+                          "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-2 transition",
+                          if(@form[:split_mode].value == mode,
+                            do: "border-thamani-forest",
+                            else: "border-thamani-stone"
+                          )
+                        ]}>
+                          <span
+                            :if={@form[:split_mode].value == mode}
+                            class="size-1.5 rounded-full bg-thamani-forest"
+                          ></span>
+                        </span>
+                      </button>
                     </div>
 
                     <div
                       :if={@form[:split_mode].value in ["per_shipper", "shippers"]}
-                      class="max-w-xs"
+                      id="split-size"
+                      class="flex flex-wrap items-center gap-3 rounded-xl border border-thamani-stone bg-thamani-canvas p-3"
                     >
-                      <.input
-                        field={@form[:split_value]}
-                        type="number"
-                        min="1"
-                        label={
-                          if @form[:split_mode].value == "per_shipper",
-                            do: "Units per shipper",
-                            else: "Number of shippers"
-                        }
-                      />
+                      <span class="text-sm text-thamani-ink">
+                        {if @form[:split_mode].value == "per_shipper",
+                          do: "Each shipper holds",
+                          else: "Spread across"}
+                      </span>
+                      <div class="flex items-center overflow-hidden rounded-lg border border-thamani-stone bg-td-surface">
+                        <button
+                          type="button"
+                          id="split-value-down"
+                          phx-click="step_split_value"
+                          phx-value-delta="-1"
+                          class="grid size-9 place-items-center text-thamani-pewter transition hover:bg-thamani-canvas hover:text-thamani-ink"
+                          aria-label="Decrease"
+                        >
+                          <.icon name="hero-minus" class="size-4" />
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          id="shipment-split-value"
+                          name="shipment[split_value]"
+                          value={@form[:split_value].value}
+                          phx-debounce="300"
+                          class="h-9 w-20 border-x border-thamani-stone bg-transparent text-center text-sm font-semibold tabular-nums text-thamani-ink focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          id="split-value-up"
+                          phx-click="step_split_value"
+                          phx-value-delta="1"
+                          class="grid size-9 place-items-center text-thamani-pewter transition hover:bg-thamani-canvas hover:text-thamani-ink"
+                          aria-label="Increase"
+                        >
+                          <.icon name="hero-plus" class="size-4" />
+                        </button>
+                      </div>
+                      <span class="text-sm text-thamani-ink">
+                        {if @form[:split_mode].value == "per_shipper", do: "units", else: "shippers"}
+                      </span>
+                      <span
+                        :if={@pick_plan.shippers != []}
+                        id="split-summary"
+                        class="ml-auto inline-flex items-center gap-1.5 text-sm text-thamani-pewter"
+                      >
+                        <.icon name="hero-arrow-right" class="size-4" />
+                        {split_summary(@pick_plan.shippers)}
+                      </span>
+                      <span
+                        :for={msg <- Keyword.get_values(@form.errors, :split_value)}
+                        class="w-full text-xs text-red-600"
+                      >
+                        {elem(msg, 0)}
+                      </span>
                     </div>
 
                     <div
@@ -700,31 +850,56 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                       id="shipper-preview"
                       class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
                     >
+                      <% capacity = @pick_plan.shippers |> Enum.map(& &1.units) |> Enum.max() %>
                       <article
                         :for={shipper <- @pick_plan.shippers}
                         id={"shipper-preview-#{shipper.number}"}
-                        class="rounded-xl border border-thamani-stone bg-td-surface p-3"
+                        class="flex flex-col gap-3 rounded-xl border border-thamani-stone bg-td-surface p-4 transition hover:border-thamani-forest/30 hover:shadow-sm"
                       >
-                        <header class="mb-2 flex items-center justify-between">
-                          <span class="inline-flex items-center gap-1.5 text-sm font-semibold text-thamani-ink">
-                            <.icon name="hero-cube" class="size-4 text-thamani-forest" />
+                        <header class="flex items-center justify-between gap-2">
+                          <span class="inline-flex items-center gap-2 text-sm font-semibold text-thamani-ink">
+                            <span class="grid size-7 place-items-center rounded-lg bg-td-accent-tint text-thamani-forest">
+                              <.icon name="hero-cube" class="size-4" />
+                            </span>
                             Shipper {shipper.number}
                           </span>
-                          <span class="text-xs font-semibold tabular-nums text-thamani-pewter">
-                            {shipper.units} units
+                          <span class="text-sm font-semibold tabular-nums text-thamani-ink">
+                            {shipper.units}
+                            <span class="text-xs font-normal text-thamani-pewter">units</span>
                           </span>
                         </header>
-                        <ul class="space-y-1 text-xs">
-                          <li :for={item <- shipper.items} class="flex justify-between gap-2">
-                            <span class="truncate text-thamani-ink">
+                        <div class="h-1.5 overflow-hidden rounded-full bg-thamani-canvas">
+                          <div
+                            class="h-full rounded-full bg-thamani-forest transition-all duration-500"
+                            style={"width: #{round(shipper.units * 100 / max(capacity, 1))}%"}
+                          >
+                          </div>
+                        </div>
+                        <ul class="space-y-1.5 text-xs">
+                          <li
+                            :for={item <- shipper.items}
+                            class="flex items-center justify-between gap-2"
+                          >
+                            <span class="min-w-0 truncate text-thamani-ink">
                               {item.product_name}
-                              <span class="font-mono text-thamani-pewter">{item.batch_no}</span>
+                              <span class="ml-1 rounded bg-thamani-canvas px-1.5 py-0.5 font-mono text-[11px] text-thamani-pewter">
+                                {item.batch_no}
+                              </span>
                             </span>
-                            <span class="tabular-nums font-medium">× {item.quantity}</span>
+                            <span class="shrink-0 font-semibold tabular-nums">× {item.quantity}</span>
                           </li>
                         </ul>
                       </article>
                     </div>
+
+                    <p
+                      :if={@form[:split_mode].value == "none"}
+                      id="split-none-note"
+                      class="flex items-center gap-2 text-xs text-thamani-pewter"
+                    >
+                      <.icon name="hero-information-circle" class="size-4" />
+                      The packer can use as many shippers as they like; only the totals are checked.
+                    </p>
                   </div>
                 </div>
 

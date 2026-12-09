@@ -122,11 +122,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentImportLiveTest do
     assert has_element?(view, "#pick-total", "30 units")
     refute has_element?(view, "#shipper-preview")
 
-    view
-    |> form("#distributor-shipment-form")
-    |> render_change(params.(%{"split_mode" => "shippers", "split_value" => "2"}))
+    assert has_element?(view, "#split-mode-none[aria-checked=true]")
 
-    assert has_element?(view, "#shipper-preview-1", "15 units")
-    assert has_element?(view, "#shipper-preview-2", "15 units")
+    view |> element("#split-mode-shippers") |> render_click()
+    assert has_element?(view, "#split-mode-shippers[aria-checked=true]")
+    assert has_element?(view, "#shipper-preview-1", "15")
+    assert has_element?(view, "#shipper-preview-2", "15")
+    assert has_element?(view, "#split-summary", "2 shippers of 15 units")
+
+    view |> element("#split-value-up") |> render_click()
+    assert has_element?(view, "#shipper-preview-3")
+    assert has_element?(view, "#split-summary", "3 shippers of 10 units")
   end
 end
