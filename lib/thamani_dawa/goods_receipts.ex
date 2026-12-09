@@ -27,9 +27,7 @@ defmodule ThamaniDawa.GoodsReceipts do
   alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
-
-  @uploads_dir "priv/static/uploads/goods_receipts"
-  @draft_uploads_dir "priv/static/uploads/receiving_drafts"
+  alias ThamaniDawa.Uploads
 
   def get_receiving_draft(organization_id, user_id) do
     Repo.one(
@@ -64,7 +62,7 @@ defmodule ThamaniDawa.GoodsReceipts do
 
   def store_draft_attachment!(%ReceivingDraft{} = draft, doc_type, tmp_path, entry)
       when doc_type in [:delivery_note, :invoice, :po, :other] do
-    dir = Path.join(@draft_uploads_dir, to_string(draft.id))
+    dir = Path.join(Uploads.dir("receiving_drafts"), to_string(draft.id))
     File.mkdir_p!(dir)
 
     stored_filename = "#{Ecto.UUID.generate()}-#{entry.client_name}"
@@ -139,7 +137,7 @@ defmodule ThamaniDawa.GoodsReceipts do
     draft = Repo.preload(draft, :attachments)
 
     Enum.each(draft.attachments, fn attachment ->
-      dir = Path.join(@uploads_dir, to_string(receipt.id))
+      dir = Path.join(Uploads.dir("goods_receipts"), to_string(receipt.id))
       File.mkdir_p!(dir)
       stored_filename = "#{Ecto.UUID.generate()}-#{attachment.filename}"
       dest = Path.join(dir, stored_filename)
@@ -160,7 +158,7 @@ defmodule ThamaniDawa.GoodsReceipts do
   end
 
   def delete_receiving_draft!(%ReceivingDraft{} = draft) do
-    File.rm_rf(Path.join(@draft_uploads_dir, to_string(draft.id)))
+    File.rm_rf(Path.join(Uploads.dir("receiving_drafts"), to_string(draft.id)))
     Repo.delete!(draft)
   end
 
@@ -1102,13 +1100,14 @@ defmodule ThamaniDawa.GoodsReceipts do
 
   @doc """
   Copies a consumed upload entry's temp file to
-  `priv/static/uploads/goods_receipts/<receipt_id>/` and records it as an
+  `goods_receipts/<receipt_id>/` under the uploads root (see
+  `ThamaniDawa.Uploads`) and records it as an
   `Attachment`. Called once the `GoodsReceipt` row exists (its id names the
   storage directory).
   """
   def store_attachment!(%GoodsReceipt{} = receipt, doc_type, tmp_path, entry, uploaded_by_id)
       when doc_type in [:delivery_note, :invoice, :coa, :po, :other] do
-    dir = Path.join(@uploads_dir, to_string(receipt.id))
+    dir = Path.join(Uploads.dir("goods_receipts"), to_string(receipt.id))
     File.mkdir_p!(dir)
 
     stored_filename = "#{Ecto.UUID.generate()}-#{entry.client_name}"

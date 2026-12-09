@@ -1,7 +1,9 @@
 defmodule ThamaniDawa.Release do
   @moduledoc """
-  Used for executing DB release tasks when run in production without Mix
-  installed.
+  Tasks for the packaged release, where Mix is not available.
+
+  `rel/overlays/bin/server` runs `migrate/0` before starting the app, so every
+  deploy applies pending migrations and stops if one fails. It never seeds.
   """
   @app :thamani_dawa
 
@@ -18,12 +20,9 @@ defmodule ThamaniDawa.Release do
     {:ok, _, _} = Ecto.Migrator.with_repo(repo, &Ecto.Migrator.run(&1, :down, to: version))
   end
 
-  defp repos do
-    Application.fetch_env!(@app, :ecto_repos)
-  end
+  defp repos, do: Application.fetch_env!(@app, :ecto_repos)
 
   defp load_app do
-    # Many platforms require SSL when connecting to the database
     Application.ensure_all_started(:ssl)
     Application.ensure_loaded(@app)
   end
