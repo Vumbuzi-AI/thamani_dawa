@@ -21,15 +21,6 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
     defexception message: "unknown operation", plug_status: 404
   end
 
-  # Where a group sits in the home page work sequence (manufacturer steps).
-  @sequence %{
-    "account" => {1, "manufacturer_step_1_title"},
-    "serialisation" => {2, "manufacturer_step_2_title"},
-    "orders" => {3, "manufacturer_step_3_title"},
-    "events" => {4, "manufacturer_step_4_title"},
-    "webhooks" => {4, "manufacturer_step_4_title"}
-  }
-
   @impl true
   def mount(params, _session, socket) do
     {:ok, mount_action(socket.assigns.live_action, params, socket)}
@@ -56,7 +47,6 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
       page_title: ref.title,
       canonical_url: Hosts.url(:docs, Nav.operation_path(op.id)),
       ref: ref,
-      seq: @sequence[ref.group.id],
       sandbox_host: host_path(:sandbox_api, ""),
       key_url: Hosts.url(:app, "/onboarding/api-keys")
     )
@@ -109,11 +99,6 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
       <.docs_layout current={{:operation, @ref.op.id}}>
         <div class="ah">
           <.crumbs section={Strings.t("nav_api_reference")} current={@ref.group.title} />
-          <div :if={@seq} class="seqbar">
-            <span class="ticks"><i :for={n <- 1..4} class={n <= elem(@seq, 0) && "on"}></i></span>
-            <span>0{elem(@seq, 0)} / 04</span>
-            <span class="seqbar-t">{Strings.t(elem(@seq, 1))}</span>
-          </div>
           <h1 class="h1 page-t">{@ref.title}</h1>
         </div>
         <div class="ref-call">
@@ -134,6 +119,63 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
           <p>{Strings.t("planned_notice_body")}</p>
         </div>
         <p :if={@ref.op.description} class="p ref-desc">{@ref.op.description}</p>
+
+        <div class="codegrp">
+          <div class="rail-eh">
+            <span class="eyebrow">{Strings.t("label_request")}</span>
+            <span class="chip"><span class="dot dot-sandbox"></span>{@sandbox_host}</span>
+          </div>
+          <%= if @ref.samples == [] do %>
+            <p class="ref-cap">{Strings.t("planned_notice_short")}</p>
+          <% else %>
+            <div :for={{sample, i} <- Enum.with_index(@ref.samples)} class="ref-sample">
+              <span :if={sample.variant} class="mono ref-vn">{sample.variant}</span>
+              <.code_panel id={"ref-sample-#{i}"} title={@ref.op.id} code={sample.code} />
+            </div>
+          <% end %>
+          <%= if @ref.response_example do %>
+            <span class="eyebrow rail-e2">{Strings.t("label_response")}</span>
+            <.json_panel
+              id="ref-response-example"
+              title="application/json"
+              body={@ref.response_example.json}
+              status={@ref.response_example.status}
+            />
+            <p class="ref-cap">{Strings.t("response_example_caption")}</p>
+          <% end %>
+          <%= if @ref.samples == [] do %>
+            <button
+              type="button"
+              id="try-sandbox"
+              class="btn pri ref-try"
+              disabled
+              aria-disabled="true"
+              title={Strings.t("try_sandbox_disabled_tooltip")}
+            >
+              <.d_icon name="play" size={14} />{Strings.t("try_sandbox_label")}
+            </button>
+          <% else %>
+            <button
+              type="button"
+              id="try-sandbox"
+              class="btn pri ref-try"
+              phx-hook="DocsCopy"
+              data-copy-from="#ref-sample-0"
+              data-copied-label={Strings.t("copied_label")}
+              data-toast="try-sandbox-toast"
+              aria-label={Strings.t("try_sandbox_tooltip")}
+              title={Strings.t("try_sandbox_tooltip")}
+            >
+              <.d_icon name="play" size={14} />{Strings.t("try_sandbox_label")}
+            </button>
+            <p id="try-sandbox-toast" class="ref-toast" role="status" hidden>
+              {Strings.t("try_sandbox_toast_success")}
+            </p>
+          <% end %>
+          <a :if={@ref.samples != []} href={@key_url} class="ref-key" id="sandbox-key-link">
+            {Strings.t("try_sandbox_get_key")} <.d_icon name="arrow-up-right" size={12} />
+          </a>
+        </div>
 
         <div class="dsec" id="ref-headers">
           <h3 class="h3">{Strings.t("section_headers")}</h3>
@@ -196,63 +238,6 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
             <span class="chip">TD_PARTNER_REQUEST_BYTES 1 MiB</span>
           </div>
         </div>
-
-        <:rail>
-          <div class="rail-eh">
-            <span class="eyebrow">{Strings.t("label_request")}</span>
-            <span class="chip"><span class="dot dot-sandbox"></span>{@sandbox_host}</span>
-          </div>
-          <%= if @ref.samples == [] do %>
-            <p class="ref-cap">{Strings.t("planned_notice_short")}</p>
-          <% else %>
-            <div :for={{sample, i} <- Enum.with_index(@ref.samples)} class="ref-sample">
-              <span :if={sample.variant} class="mono ref-vn">{sample.variant}</span>
-              <.code_panel id={"ref-sample-#{i}"} title={@ref.op.id} code={sample.code} />
-            </div>
-          <% end %>
-          <%= if @ref.response_example do %>
-            <span class="eyebrow rail-e2">{Strings.t("label_response")}</span>
-            <.json_panel
-              id="ref-response-example"
-              title="application/json"
-              body={@ref.response_example.json}
-              status={@ref.response_example.status}
-            />
-            <p class="ref-cap">{Strings.t("response_example_caption")}</p>
-          <% end %>
-          <%= if @ref.samples == [] do %>
-            <button
-              type="button"
-              id="try-sandbox"
-              class="btn pri ref-try"
-              disabled
-              aria-disabled="true"
-              title={Strings.t("try_sandbox_disabled_tooltip")}
-            >
-              <.d_icon name="play" size={14} />{Strings.t("try_sandbox_label")}
-            </button>
-          <% else %>
-            <button
-              type="button"
-              id="try-sandbox"
-              class="btn pri ref-try"
-              phx-hook="DocsCopy"
-              data-copy-from="#ref-sample-0"
-              data-copied-label={Strings.t("copied_label")}
-              data-toast="try-sandbox-toast"
-              aria-label={Strings.t("try_sandbox_tooltip")}
-              title={Strings.t("try_sandbox_tooltip")}
-            >
-              <.d_icon name="play" size={14} />{Strings.t("try_sandbox_label")}
-            </button>
-            <p id="try-sandbox-toast" class="ref-toast" role="status" hidden>
-              {Strings.t("try_sandbox_toast_success")}
-            </p>
-          <% end %>
-          <a :if={@ref.samples != []} href={@key_url} class="ref-key" id="sandbox-key-link">
-            {Strings.t("try_sandbox_get_key")} <.d_icon name="arrow-up-right" size={12} />
-          </a>
-        </:rail>
       </.docs_layout>
     </.docs_shell>
     """

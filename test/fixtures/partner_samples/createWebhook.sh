@@ -3,14 +3,14 @@ curl -X POST \
   -H "Authorization: Bearer $TD_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-  "event_types": [
-    "job.completed",
-    "job.failed",
-    "shipment.dispatched",
-    "shipment.cancelled",
-    "event.confirmed",
-    "event.rejected",
-    "event.unknown"
-  ],
-  "url": "https://erp.example.com/hooks/thamani"
-}'
+    "event_types": [
+      "job.completed",
+      "job.failed",
+      "shipment.dispatched",
+      "shipment.cancelled",
+      "event.confirmed",
+      "event.rejected",
+      "event.unknown"
+    ],
+    "url": "https://erp.example.com/hooks/thamani"
+  }'

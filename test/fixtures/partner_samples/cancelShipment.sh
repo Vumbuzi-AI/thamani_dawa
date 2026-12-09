@@ -4,5 +4,5 @@ curl -X POST \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{
-  "reason": "Customer cancelled the order"
-}'
+    "reason": "Customer cancelled the order"
+  }'

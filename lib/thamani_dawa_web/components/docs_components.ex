@@ -153,7 +153,9 @@ defmodule ThamaniDawaWeb.DocsComponents do
       title={Strings.t("copy_label")}
       aria-label={@label || Strings.t("copy_label")}
     >
-      <.d_icon name="copy" size={14} />
+      <.d_icon name="copy" size={14} class="ic-copy" />
+      <.d_icon name="check" size={14} class="ic-check" />
+      <span class="tip" aria-live="polite">{Strings.t("copied_label")}</span>
     </button>
     """
   end
@@ -255,7 +257,6 @@ defmodule ThamaniDawaWeb.DocsComponents do
       </div>
       <div class="ft-b">
         <span>{Strings.t("footer_copyright")}</span>
-        <span class="mono">{host_path(:docs, "/llms.txt")}</span>
       </div>
     </footer>
     """
@@ -310,7 +311,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
           </a>
           <%= if section == :api_reference do %>
             <a :for={group <- Nav.groups()} href={Nav.group_path(group)} class="pg">
-              <span class="n">{group.number}</span>{group.title}
+              {group.title}
             </a>
           <% end %>
         </div>
@@ -324,23 +325,21 @@ defmodule ThamaniDawaWeb.DocsComponents do
   end
 
   @doc """
-  The three-column docs page (frames 02 to 04): sidebar, article and an
-  optional right rail. `current` is the nav page id, or `{:operation, id}`.
+  The two-column docs page (Doop usability round, 9 December 2026): a 256px
+  sidebar and the article. There is no right rail; code panels sit inline in
+  the article, in a `.codegrp`. `current` is the nav page id, or
+  `{:operation, id}`.
   """
   attr :current, :any, required: true
   slot :inner_block, required: true
-  slot :rail
 
   def docs_layout(assigns) do
     ~H"""
-    <div class={["dbody", @rail != [] && "has-rail"]}>
+    <div class="dbody">
       <.sidebar current={@current} />
       <div class="art">
         {render_slot(@inner_block)}
       </div>
-      <aside :if={@rail != []} class="rail">
-        <div class="rail-in">{render_slot(@rail)}</div>
-      </aside>
     </div>
     """
   end
@@ -375,7 +374,6 @@ defmodule ThamaniDawaWeb.DocsComponents do
         <%= if section == :api_reference do %>
           <details :for={group <- Nav.groups()} class="gd" open={group.id == @current_group}>
             <summary class="gt">
-              <span class="n">{group.number}</span>
               <span class="gt-t">{group.title}</span>
               <.d_icon name="caret-right" size={12} class="gt-c" />
             </summary>
@@ -485,7 +483,9 @@ defmodule ThamaniDawaWeb.DocsComponents do
           aria-label={Strings.t("copy_label")}
           title={Strings.t("copy_label")}
         >
-          <.d_icon name="copy" size={14} />
+          <.d_icon name="copy" size={14} class="ic-copy" />
+          <.d_icon name="check" size={14} class="ic-check" />
+          <span class="tip" aria-live="polite">{Strings.t("copied_label")}</span>
         </button>
       </div>
       <pre

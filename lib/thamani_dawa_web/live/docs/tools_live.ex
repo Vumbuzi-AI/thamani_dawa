@@ -283,9 +283,6 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
           <h1 class="h1 page-t">{@nav.title}</h1>
         </div>
         {page(assigns)}
-        <:rail :if={@live_action != :changelog}>
-          {rail(assigns)}
-        </:rail>
       </.docs_layout>
     </.docs_shell>
     """
@@ -301,6 +298,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
       <span class="chip">max_attempts <b>{@max_attempts}</b></span>
       <span class="chip">HMAC-SHA256</span>
     </div>
+    {rail(assigns)}
     <section class="dsec" id="events">
       <h2 class="h3">{Strings.t("webhooks_section_events")}</h2>
       <table class="tb2">
@@ -354,6 +352,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
   defp page(%{live_action: :mcp} = assigns) do
     ~H"""
     <p class="lead page-l">{Strings.t("home_mcp_intro")}</p>
+    {rail(assigns)}
     <section class="dsec" id="server-urls">
       <h2 class="h3">{Strings.t("mcp_section_urls")}</h2>
       <div class="tl-scroll">
@@ -454,6 +453,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
   defp page(%{live_action: :sandbox} = assigns) do
     ~H"""
     <p class="lead page-l">{Strings.t("sandbox_page_lead")}</p>
+    {rail(assigns)}
     <section class="dsec" id="base-urls">
       <h2 class="h3">{Strings.t("sandbox_section_base_urls")}</h2>
       <div class="tl-scroll">
@@ -559,34 +559,40 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
 
   defp rail(%{live_action: :webhooks} = assigns) do
     ~H"""
-    <.code_panel id="verify-signature" title={Strings.t("webhooks_verify_label")} code={@verify} />
+    <div class="codegrp">
+      <.code_panel id="verify-signature" title={Strings.t("webhooks_verify_label")} code={@verify} />
+    </div>
     <.toc toc={for {id, key} <- @toc, do: %{id: id, title: Strings.t(key)}} />
     """
   end
 
   defp rail(%{live_action: :mcp} = assigns) do
     ~H"""
-    <.code_panel
-      id="client-config"
-      title={Strings.t("mcp_section_clients")}
-      code={@configs}
-      tabs={config_tabs()}
-    />
+    <div class="codegrp">
+      <.code_panel
+        id="client-config"
+        title={Strings.t("mcp_section_clients")}
+        code={@configs}
+        tabs={config_tabs()}
+      />
+    </div>
     <.toc toc={for {id, key} <- @toc, do: %{id: id, title: Strings.t(key)}} />
     """
   end
 
   defp rail(%{live_action: :sandbox} = assigns) do
     ~H"""
-    <.code_panel id="sandbox-me" title={"GET " <> @me.path} code={@me_code} />
-    <p class="ref-cap">{Strings.html("sandbox_sample_request_caption")}</p>
-    <.json_panel
-      :if={@me_response}
-      id="sandbox-me-response"
-      title={Strings.t("label_response")}
-      body={@me_response}
-      status="200"
-    />
+    <div class="codegrp">
+      <.code_panel id="sandbox-me" title={"GET " <> @me.path} code={@me_code} />
+      <p class="ref-cap">{Strings.html("sandbox_sample_request_caption")}</p>
+      <.json_panel
+        :if={@me_response}
+        id="sandbox-me-response"
+        title={Strings.t("label_response")}
+        body={@me_response}
+        status="200"
+      />
+    </div>
     <.toc toc={for {id, key} <- @toc, do: %{id: id, title: Strings.t(key)}} />
     """
   end

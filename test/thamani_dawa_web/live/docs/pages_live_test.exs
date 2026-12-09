@@ -60,14 +60,15 @@ defmodule ThamaniDawaWeb.Docs.PagesLiveTest do
 
     assert count(html, ~r/data-status="202"/) == 1
     assert has_element?(view, ~s(#step-5 [data-status="202"]), "Location: /jobs/{id}")
-    refute has_element?(view, "#step-5 .chip:not([data-status]) b", "202")
+    refute has_element?(view, "#step-5 .qs-chips .chip:not([data-status]) b", "202")
   end
 
-  test "the rail shows the selected step's sample on the sandbox host", %{conn: conn} do
+  test "every step has its sample inline on the sandbox host, and no right rail", %{conn: conn} do
     {:ok, view, html} = live(conn, "/quickstart/distributor")
 
     assert html =~ bare(:sandbox_api, "")
-    assert has_element?(view, "#qs-sample-1 .fn", "GET /receipts/incoming")
+    refute has_element?(view, "aside.rail")
+    assert has_element?(view, "#step-1 .codegrp #qs-sample-1 .fn", "GET /receipts/incoming")
 
     assert has_element?(
              view,
@@ -77,9 +78,13 @@ defmodule ThamaniDawaWeb.Docs.PagesLiveTest do
 
     refute render(view) =~ Hosts.url(:api, "/partner/v1")
 
-    view |> element("#step-5") |> render_click()
-    assert has_element?(view, "#qs-sample-5 .fn", "POST /orders/{order_id}/shipments")
-    assert has_element?(view, "#qs-response-5", "job_id")
+    assert has_element?(
+             view,
+             "#step-5 .codegrp #qs-sample-5 .fn",
+             "POST /orders/{order_id}/shipments"
+           )
+
+    assert has_element?(view, "#step-5 .codegrp #qs-response-5", "job_id")
   end
 
   defp count(html, regex), do: regex |> Regex.scan(html) |> length()

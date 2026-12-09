@@ -4,11 +4,11 @@ curl -X POST \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{
-  "external_shipment_id": "SHIP-001",
-  "units": [
-    {
-      "kind": "pallet",
-      "sscc": "061600000000000050"
-    }
-  ]
-}'
+    "external_shipment_id": "SHIP-001",
+    "units": [
+      {
+        "kind": "pallet",
+        "sscc": "061600000000000050"
+      }
+    ]
+  }'

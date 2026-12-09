@@ -4,16 +4,16 @@ curl -X POST \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{
-  "external_shipment_id": "SHIP-001",
-  "parcels": [
-    {
-      "external_parcel_id": "CASE-001",
-      "items": [
-        {
-          "gtin": "00012345600012",
-          "serial": "000042"
-        }
-      ]
-    }
-  ]
-}'
+    "external_shipment_id": "SHIP-001",
+    "parcels": [
+      {
+        "external_parcel_id": "CASE-001",
+        "items": [
+          {
+            "gtin": "00012345600012",
+            "serial": "000042"
+          }
+        ]
+      }
+    ]
+  }'

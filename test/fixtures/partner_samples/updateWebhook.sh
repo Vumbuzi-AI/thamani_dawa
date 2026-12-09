@@ -3,5 +3,5 @@ curl -X PATCH \
   -H "Authorization: Bearer $TD_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-  "active": false
-}'
+    "active": false
+  }'

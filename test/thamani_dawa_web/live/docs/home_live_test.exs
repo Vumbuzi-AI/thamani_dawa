@@ -48,7 +48,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
       view
       |> render()
       |> LazyHTML.from_document()
-      |> LazyHTML.query(".cards .cell .cnt")
+      |> LazyHTML.query(".cards .icard .ops")
       |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
     assert counts == [
@@ -69,29 +69,46 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     assert html =~ ~s(href="/openapi.yaml")
   end
 
-  test "each reference card renders its count once, after its summary", %{conn: conn} do
+  test "each API card has its count once, then a Read the guide call to action", %{conn: conn} do
     {:ok, _view, html} = live(conn, "/")
 
     doc = LazyHTML.from_document(html)
-    cards = LazyHTML.query(doc, ".ref-card")
+    cards = LazyHTML.query(doc, "a.icard")
     assert Enum.count(cards) == 7
 
     for card <- cards do
-      assert card |> LazyHTML.query(".cnt") |> Enum.count() == 1
+      assert card |> LazyHTML.query(".ops") |> Enum.count() == 1
+
+      assert card |> LazyHTML.query(".cta") |> LazyHTML.text() |> String.trim() ==
+               "Read the guide"
+
+      assert card |> LazyHTML.query(".cta svg") |> Enum.count() == 1
+      assert card |> LazyHTML.query(".num") |> Enum.count() == 0
 
       html = LazyHTML.to_html(card)
 
       positions =
-        for c <- [
-              ~s(class="mono num"),
-              ~s(class="cell-t"),
-              ~s(class="p cell-p"),
-              ~s(class="mono cnt")
-            ],
+        for c <- [~s(class="cell-t"), ~s(class="p cell-p"), ~s(class="ops"), ~s(class="cta")],
             do: elem(:binary.match(html, c), 0)
 
       assert positions == Enum.sort(positions)
     end
+  end
+
+  test "the work sequence cards have no numbers, and the arrow sits in the title row",
+       %{conn: conn} do
+    {:ok, _view, html} = live(conn, "/")
+    doc = LazyHTML.from_document(html)
+
+    assert doc |> LazyHTML.query("#seq-manufacturer .num") |> Enum.count() == 0
+    assert doc |> LazyHTML.query("#seq-manufacturer .cell-top") |> Enum.count() == 0
+    assert doc |> LazyHTML.query("#seq-manufacturer h3.cell-h .cell-arrow") |> Enum.count() == 4
+  end
+
+  test "the footer has no llms.txt line", %{conn: conn} do
+    {:ok, _view, html} = live(conn, "/")
+    doc = LazyHTML.from_document(html)
+    refute doc |> LazyHTML.query(".ft-b") |> LazyHTML.text() =~ "llms.txt"
   end
 
   test "docs home has no mono eyebrow labels", %{conn: conn} do

@@ -4,13 +4,13 @@ curl -X POST \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{
-  "items": [
-    {
-      "batch_id": 3301,
-      "quantity": 12
-    }
-  ],
-  "kind": "supplier_return",
-  "reason": "Damaged in transit",
-  "site_gln": "0614141000012"
-}'
+    "items": [
+      {
+        "batch_id": 3301,
+        "quantity": 12
+      }
+    ],
+    "kind": "supplier_return",
+    "reason": "Damaged in transit",
+    "site_gln": "0614141000012"
+  }'

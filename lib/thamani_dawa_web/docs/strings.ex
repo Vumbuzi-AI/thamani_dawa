@@ -83,6 +83,8 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "status_live" => "Live",
     "copy_label" => "Copy",
     "copied_label" => "Copied",
+    # R2, Copy deck "Card CTA" (9 December 2026)
+    "integration_card_cta" => "Read the guide",
     "search_tooltip_move" => "Move through the results",
     "search_tooltip_open" => "Open the selected result",
     "search_group_pages" => "Pages",
