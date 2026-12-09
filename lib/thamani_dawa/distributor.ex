@@ -860,12 +860,160 @@ defmodule ThamaniDawa.Distributor do
         {allocated, _taken} =
           Enum.flat_map_reduce(kept, %{}, &allocate_pick_line(&1, &2, stock))
 
-        changeset = Ecto.Changeset.put_embed(changeset, :pick_list, allocated)
+        if Enum.all?(allocated, & &1.valid?) do
+          lines =
+            allocated
+            |> Enum.map(&Ecto.Changeset.apply_changes/1)
+            |> split_into_shippers(
+              Ecto.Changeset.get_field(changeset, :split_mode),
+              Ecto.Changeset.get_field(changeset, :split_value)
+            )
 
-        if Enum.all?(allocated, & &1.valid?),
-          do: changeset,
-          else: %{changeset | valid?: false}
+          Ecto.Changeset.put_embed(changeset, :pick_list, lines)
+        else
+          changeset
+          |> Ecto.Changeset.put_embed(:pick_list, allocated)
+          |> Map.put(:valid?, false)
+        end
     end
+  end
+
+  @doc """
+  Assigns pick lines to shippers. `mode`:
+
+    * `"keep"` (or nil): lines unchanged
+    * `"none"`: no shipper numbers, the packer decides
+    * `"per_shipper"`: fills Shipper 1, 2, … with `value` units each
+    * `"shippers"`: spreads the total evenly over `value` shippers
+
+  Lines are filled in order and split across shippers where they overflow.
+  Works on `PickLine` structs or plain maps with `:quantity` and
+  `:shipper_number`.
+  """
+  def split_into_shippers(lines, mode, value)
+
+  def split_into_shippers(lines, "none", _value),
+    do: Enum.map(lines, &%{&1 | shipper_number: nil})
+
+  def split_into_shippers(lines, "per_shipper", value) when is_integer(value) and value > 0,
+    do: fill_shippers(lines, value)
+
+  def split_into_shippers(lines, "shippers", value) when is_integer(value) and value > 0 do
+    total = lines |> Enum.map(& &1.quantity) |> Enum.sum()
+    fill_shippers(lines, max(div(total + value - 1, value), 1))
+  end
+
+  def split_into_shippers(lines, _keep, _value), do: lines
+
+  defp fill_shippers(lines, capacity) do
+    {split, _state} =
+      Enum.flat_map_reduce(lines, {1, capacity}, fn line, state ->
+        fill_line(line, line.quantity, state, capacity, [])
+      end)
+
+    split
+  end
+
+  defp fill_line(_line, 0, state, _capacity, acc), do: {Enum.reverse(acc), state}
+
+  defp fill_line(line, left, {number, 0}, capacity, acc),
+    do: fill_line(line, left, {number + 1, capacity}, capacity, acc)
+
+  defp fill_line(line, left, {number, room}, capacity, acc) do
+    take = min(left, room)
+    part = %{line | quantity: take, shipper_number: number}
+    fill_line(line, left - take, {number, room - take}, capacity, [part | acc])
+  end
+
+  @doc """
+  Previews a pick list for the form: each line's FEFO (or chosen batch)
+  allocation against `stock` (from `pick_stock/3`), and the shippers the
+  split produces. `lines` are maps or structs with `gtin`, `batch`,
+  `quantity`. Returns
+  `%{lines: [%{allocation: [%{batch_no, expiry_date, quantity}], error}],
+     total: units, shippers: [%{number, units, items: [%{product_name, batch_no, quantity}]}]}`.
+  """
+  def plan_pick_list(stock, lines, mode, value) do
+    {planned, _taken} =
+      Enum.map_reduce(lines, %{}, fn line, taken -> plan_line(stock, line, taken) end)
+
+    flat =
+      for plan <- planned, part <- plan.allocation do
+        %{
+          product_name: plan.product_name,
+          batch_no: part.batch_no,
+          quantity: part.quantity,
+          shipper_number: nil
+        }
+      end
+
+    shippers =
+      if mode in ["per_shipper", "shippers"] and is_integer(value) and value > 0 do
+        flat
+        |> split_into_shippers(mode, value)
+        |> Enum.group_by(& &1.shipper_number)
+        |> Enum.sort()
+        |> Enum.map(fn {number, items} ->
+          %{number: number, units: items |> Enum.map(& &1.quantity) |> Enum.sum(), items: items}
+        end)
+      else
+        []
+      end
+
+    %{
+      lines: planned,
+      total: flat |> Enum.map(& &1.quantity) |> Enum.sum(),
+      shippers: shippers
+    }
+  end
+
+  defp plan_line(stock, line, taken) do
+    gtin = line.gtin
+    batch = line.batch
+    quantity = line.quantity
+    rows = Enum.filter(stock, &(&1.gtin == gtin))
+    name = (List.first(rows) || %{})[:product_name] || gtin
+    expiry = Map.new(rows, &{&1.batch_no, &1.expiry_date})
+    empty = %{product_name: name, allocation: [], error: nil}
+
+    cond do
+      gtin in [nil, ""] or not is_integer(quantity) or quantity <= 0 ->
+        {empty, taken}
+
+      rows == [] ->
+        {%{empty | error: "No stock at the origin site"}, taken}
+
+      batch in [nil, ""] ->
+        case fefo_allocate(stock, gtin, quantity, taken) do
+          {:ok, allocation} ->
+            parts =
+              Enum.map(allocation, fn {b, q} ->
+                %{batch_no: b, expiry_date: expiry[b], quantity: q}
+              end)
+
+            {%{empty | allocation: parts}, add_taken(taken, gtin, allocation)}
+
+          {:error, available} ->
+            {%{empty | error: "Only #{available} in date in stock"}, taken}
+        end
+
+      true ->
+        row = Enum.find(rows, &(&1.batch_no == batch))
+        free = if row, do: row.packs - Map.get(taken, {gtin, batch}, 0), else: 0
+
+        if free >= quantity do
+          part = %{batch_no: batch, expiry_date: expiry[batch], quantity: quantity}
+          {%{empty | allocation: [part]}, add_taken(taken, gtin, [{batch, quantity}])}
+        else
+          {%{empty | error: "Only #{max(free, 0)} left in batch #{batch}"}, taken}
+        end
+    end
+  end
+
+  defp add_taken(taken, gtin, allocation) do
+    Enum.reduce(allocation, taken, fn {batch, qty}, acc ->
+      Map.update(acc, {gtin, batch}, qty, &(&1 + qty))
+    end)
   end
 
   defp allocate_pick_line(%Ecto.Changeset{valid?: false} = line, taken, _stock),

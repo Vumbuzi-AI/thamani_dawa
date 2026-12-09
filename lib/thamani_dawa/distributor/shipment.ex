@@ -60,6 +60,12 @@ defmodule ThamaniDawa.Distributor.Shipment do
 
     embeds_many :pick_list, ThamaniDawa.Distributor.PickLine, on_replace: :delete
 
+    # How saving splits the pick list into shippers: "keep" (as entered),
+    # "none" (packer decides), "per_shipper" (`split_value` units each) or
+    # "shippers" (`split_value` shippers, evenly).
+    field :split_mode, :string, virtual: true, default: "keep"
+    field :split_value, :integer, virtual: true
+
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :partner_shipment, ThamaniDawa.Partners.Shipment, type: :binary_id
     belongs_to :origin_site, ThamaniDawa.Sites.Site
@@ -109,8 +115,12 @@ defmodule ThamaniDawa.Distributor.Shipment do
       :destination_contact_name,
       :destination_contact_phone,
       :is_return,
-      :reference_shipment_id
+      :reference_shipment_id,
+      :split_mode,
+      :split_value
     ])
+    |> validate_inclusion(:split_mode, ~w(keep none per_shipper shippers))
+    |> validate_split_value()
     |> update_change(:order_number, &trim/1)
     |> update_change(:origin_gln, &trim/1)
     |> update_change(:destination_gln, &trim/1)
@@ -124,6 +134,16 @@ defmodule ThamaniDawa.Distributor.Shipment do
       sort_param: :pick_list_sort,
       drop_param: :pick_list_drop
     )
+  end
+
+  defp validate_split_value(changeset) do
+    if get_field(changeset, :split_mode) in ["per_shipper", "shippers"] do
+      changeset
+      |> validate_required([:split_value], message: "Enter a number")
+      |> validate_number(:split_value, greater_than: 0, less_than_or_equal_to: 100_000)
+    else
+      changeset
+    end
   end
 
   @doc "True when the shipment goes to an address rather than a GLN."

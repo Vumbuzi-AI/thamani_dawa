@@ -71,6 +71,77 @@ defmodule ThamaniDawa.Distributor.PickListTest do
     end
   end
 
+  describe "split_into_shippers/3" do
+    defp lines(qtys), do: Enum.map(qtys, &%PickLine{gtin: @gtin_a, batch: "B#{&1}", quantity: &1})
+
+    test "fills shippers by size, splitting lines that overflow" do
+      split = Distributor.split_into_shippers(lines([30, 20]), "per_shipper", 20)
+
+      assert Enum.map(split, &{&1.batch, &1.quantity, &1.shipper_number}) == [
+               {"B30", 20, 1},
+               {"B30", 10, 2},
+               {"B20", 10, 2},
+               {"B20", 10, 3}
+             ]
+    end
+
+    test "spreads evenly over a number of shippers" do
+      split = Distributor.split_into_shippers(lines([50]), "shippers", 3)
+      assert Enum.map(split, &{&1.quantity, &1.shipper_number}) == [{17, 1}, {17, 2}, {16, 3}]
+    end
+
+    test "none clears shipper numbers and keep leaves them" do
+      numbered = [%PickLine{gtin: @gtin_a, quantity: 2, shipper_number: 4}]
+      assert [%{shipper_number: nil}] = Distributor.split_into_shippers(numbered, "none", nil)
+      assert numbered == Distributor.split_into_shippers(numbered, "keep", nil)
+    end
+  end
+
+  describe "plan_pick_list/4" do
+    test "previews FEFO batches, errors and shippers" do
+      stock = [
+        %{
+          gtin: @gtin_a,
+          batch_no: "LATE",
+          expiry_date: ~D[2030-01-01],
+          packs: 40,
+          product_name: "Amoxil"
+        },
+        %{
+          gtin: @gtin_a,
+          batch_no: "SOON",
+          expiry_date: ~D[2029-01-01],
+          packs: 10,
+          product_name: "Amoxil"
+        }
+      ]
+
+      plan =
+        Distributor.plan_pick_list(
+          stock,
+          [
+            %PickLine{gtin: @gtin_a, quantity: 30},
+            %PickLine{gtin: @gtin_b, quantity: 1},
+            %PickLine{gtin: @gtin_a, quantity: 50}
+          ],
+          "per_shipper",
+          25
+        )
+
+      assert [first, missing, short] = plan.lines
+
+      assert Enum.map(first.allocation, &{&1.batch_no, &1.quantity}) == [
+               {"SOON", 10},
+               {"LATE", 20}
+             ]
+
+      assert missing.error =~ "No stock"
+      assert short.error =~ "Only 20"
+      assert plan.total == 30
+      assert Enum.map(plan.shippers, &{&1.number, &1.units}) == [{1, 25}, {2, 5}]
+    end
+  end
+
   describe "saving a pick list" do
     setup do
       organization = distributor_organization_fixture()
@@ -161,6 +232,21 @@ defmodule ThamaniDawa.Distributor.PickListTest do
 
       assert {:error, cs} = save(ctx, [%{"gtin" => "06169999999990", "quantity" => "1"}])
       assert %{pick_list: [%{gtin: ["has no stock at the origin site"]}]} = errors_on(cs)
+    end
+
+    test "saving with a split assigns shipper numbers", ctx do
+      {:ok, updated} =
+        Distributor.update_shipment(ctx.organization.id, ctx.user, ctx.shipment, %{
+          "split_mode" => "per_shipper",
+          "split_value" => "4",
+          "pick_list" => %{"0" => %{"gtin" => ctx.product.gtin, "quantity" => "6"}}
+        })
+
+      assert Enum.map(updated.pick_list, &{&1.batch, &1.quantity, &1.shipper_number}) == [
+               {"EARLY", 3, 1},
+               {"LATE", 1, 1},
+               {"LATE", 2, 2}
+             ]
     end
 
     test "rejects malformed lines", ctx do

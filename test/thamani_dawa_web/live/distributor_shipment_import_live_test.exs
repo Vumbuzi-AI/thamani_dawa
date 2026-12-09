@@ -73,4 +73,60 @@ defmodule ThamaniDawaWeb.DistributorShipmentImportLiveTest do
 
     refute has_element?(view, "#pick-line-0")
   end
+
+  test "items show FEFO batches and split into shippers", %{conn: conn, distributor: distributor} do
+    product =
+      ThamaniDawa.ProductsFixtures.product_fixture(%{
+        organization_id: distributor.organization_id
+      })
+
+    for {lot, days, qty} <- [{"LOTLATE", 400, 40}, {"LOTSOON", 60, 10}] do
+      batch =
+        received_unit_fixture(
+          distributor.organization_id,
+          distributor.current_site_id,
+          distributor.id,
+          %{
+            product: product,
+            batch_no: lot,
+            expiry_date: Date.add(Date.utc_today(), days)
+          }
+        )
+
+      ThamaniDawa.Repo.update!(
+        Ecto.Changeset.change(batch, remaining_quantity: qty, quantity: qty)
+      )
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/shipments/new")
+
+    params = fn extra ->
+      %{
+        "shipment" =>
+          Map.merge(
+            %{
+              "pick_list_sort" => ["0"],
+              "pick_list" => %{
+                "0" => %{"gtin" => product.gtin, "quantity" => "30", "batch" => ""}
+              }
+            },
+            extra
+          )
+      }
+    end
+
+    view |> form("#distributor-shipment-form") |> render_change(params.(%{}))
+
+    assert has_element?(view, "#pick-line-0-plan", "LOTSOON")
+    assert has_element?(view, "#pick-line-0-plan", "LOTLATE")
+    assert has_element?(view, "#pick-total", "30 units")
+    refute has_element?(view, "#shipper-preview")
+
+    view
+    |> form("#distributor-shipment-form")
+    |> render_change(params.(%{"split_mode" => "shippers", "split_value" => "2"}))
+
+    assert has_element?(view, "#shipper-preview-1", "15 units")
+    assert has_element?(view, "#shipper-preview-2", "15 units")
+  end
 end
