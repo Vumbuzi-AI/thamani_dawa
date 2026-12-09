@@ -198,9 +198,8 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
             <table class="td-rows" id="incoming-table">
               <thead>
                 <tr>
-                  <th>Shipment</th>
+                  <th>SSCC</th>
                   <th>From</th>
-                  <th>SSCCs</th>
                   <th>Batches</th>
                   <th>Shipped (EAT)</th>
                   <th></th>
@@ -208,20 +207,18 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
               </thead>
               <tbody>
                 <tr :for={shipment <- @incoming} id={"incoming-#{shipment.id}"}>
-                  <td>
+                  <td id={"incoming-ssccs-#{shipment.id}"}>
                     <.link
+                      :for={code <- ssccs(shipment)}
                       navigate={~p"/distributor/receiving/incoming/#{shipment.id}"}
-                      class="td-mono"
+                      class="td-mono block"
                     >
-                      {shipment.reference}
+                      {code}
                     </.link>
                   </td>
                   <td>
                     {shipment.origin_company ||
                       (shipment.organization && shipment.organization.name)}
-                  </td>
-                  <td id={"incoming-ssccs-#{shipment.id}"}>
-                    <div :for={code <- ssccs(shipment)} class="td-mono">{code}</div>
                   </td>
                   <td id={"incoming-batches-#{shipment.id}"}>
                     <div :for={{batch_no, product} <- batches(shipment)}>

@@ -519,11 +519,12 @@ defmodule ThamaniDawa.DistributorTest do
   end
 
   describe "mobile users" do
-    test "create_mobile_user/2 emails a PIN and stores only its hash", ctx do
+    test "create_mobile_user/2 stores a PIN hash and a viewable encrypted PIN", ctx do
       mobile_user = mobile_user_fixture(ctx.organization.id)
+      reloaded = Distributor.get_mobile_user!(ctx.organization.id, mobile_user.id)
 
-      assert mobile_user.pin_hash
-      refute Map.has_key?(mobile_user, :pin)
+      assert reloaded.pin =~ ~r/^\d{4}$/
+      assert Bcrypt.verify_pass(reloaded.pin, reloaded.pin_hash)
     end
 
     test "deactivating revokes app access", ctx do

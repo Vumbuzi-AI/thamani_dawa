@@ -581,7 +581,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     {:ok, _approved} =
       Manufacturing.approve_shipment(organization.id, manufacturer, shipment.id)
 
-    assert has_element?(view, "#incoming-#{shipment.id}", shipment.reference)
+    assert has_element?(view, "#incoming-ssccs-#{shipment.id}", shipper.code)
+    refute has_element?(view, "#incoming-#{shipment.id}", shipment.reference)
     assert has_element?(view, "#tab-incoming", "1")
 
     {:ok, detail, _html} =
