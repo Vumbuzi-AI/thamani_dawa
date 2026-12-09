@@ -1444,7 +1444,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                               data-gs1-text={gs1}
                               class="size-16 shrink-0 bg-white"
                             ></canvas>
-                            <span class="td-mono break-all text-xs text-thamani-subtle">{gs1}</span>
+                            <.gs1_hri id={"shipper-hri-#{shipper.id}"} text={gs1} class="is-compact" />
                           </div>
                         <% end %>
                       </td>
@@ -1663,9 +1663,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                       class="size-16 shrink-0"
                     ></canvas>
                     <div class="min-w-0 flex-1 pr-6 text-xs">
-                      <p class="truncate font-mono text-sm text-thamani-ink">{item.serial}</p>
+                      <.gs1_hri id={"unit-hri-#{item.id}"} text={gs1_text(item)} class="is-compact" />
 
-                      <p class="text-thamani-pewter">
+                      <p class="mt-1 text-thamani-pewter">
                         {(item.scanned_by && item.scanned_by.name) || "—"} · {date_time(
                           item.scanned_at
                         )}

@@ -1722,13 +1722,16 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       phx-value-serial={@serial.serial}
     >
       <td>
-        <canvas
-          id={"serial-dm-#{dom_key(@serial.serial)}"}
-          phx-hook="DataMatrix"
-          phx-update="ignore"
-          data-gs1-text={gs1_text(@product, @batch, @serial)}
-          class="td-serial-dm"
-        ></canvas>
+        <div class="flex items-center gap-3">
+          <canvas
+            id={"serial-dm-#{dom_key(@serial.serial)}"}
+            phx-hook="DataMatrix"
+            phx-update="ignore"
+            data-gs1-text={gs1_text(@product, @batch, @serial)}
+            class="td-serial-dm"
+          ></canvas>
+          <.gs1_hri text={gs1_text(@product, @batch, @serial)} class="is-compact" />
+        </div>
       </td>
       <td class="font-mono">
         {@serial.serial}

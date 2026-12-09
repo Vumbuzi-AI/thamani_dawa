@@ -1255,7 +1255,6 @@ defmodule ThamaniDawaWeb.SiteStock do
     assigns =
       assigns
       |> assign(:gs1_text, ThamaniDawa.GS1Encoder.bwipjs_text(assigns.batch))
-      |> assign(:human_text, ThamaniDawa.GS1Encoder.human_readable(assigns.batch))
 
     ~H"""
     <.modal
@@ -1274,8 +1273,7 @@ defmodule ThamaniDawaWeb.SiteStock do
           ></canvas>
           <div class="td-label-preview-body">
             <span class="td-label-preview-title">{product_name(@batch.product)}</span>
-            <span class="td-mono">{@human_text}</span>
-            <span>Expiry {TimeFormat.date(@batch.expiry_date)} · Batch {@batch.batch_no}</span>
+            <.gs1_hri id={"batch-label-hri-#{@batch.id}"} text={@gs1_text} />
           </div>
         </div>
         <div class="td-fgrid is-2 no-print">

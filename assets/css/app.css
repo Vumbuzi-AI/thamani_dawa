@@ -5896,3 +5896,12 @@ tr.is-selected > td { background: var(--color-td-accent-tint); }
 
 .td-export-menu-pop { left: auto; right: 0; width: 240px; }
 .td-export-menu-note { margin: 0; padding: 2px 8px 6px; font-size: 12px; line-height: 1.4; white-space: normal; }
+
+/* Labelled human-readable GS1 elements beside a DataMatrix. */
+.td-gs1-hri { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; row-gap: 1px; margin: 0; font-size: 12px; line-height: 1.35; min-width: 0; }
+.td-gs1-hri-row { display: contents; }
+.td-gs1-hri dt { font-weight: 600; color: var(--color-td-ink-2, currentColor); letter-spacing: 0.02em; }
+.td-gs1-hri dd { margin: 0; font-family: var(--font-mono, ui-monospace, monospace); color: var(--color-td-ink, currentColor); overflow-wrap: anywhere; }
+.td-gs1-hri.is-compact { font-size: 11px; }
+.td-serial-label-tx .td-gs1-hri { font-size: 7px; column-gap: 4px; row-gap: 0.5mm; }
+.td-serial-label-tx .td-gs1-hri dt { color: inherit; }

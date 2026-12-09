@@ -97,6 +97,8 @@ defmodule ThamaniDawaWeb do
       import ThamaniDawaWeb.DashboardComponents
       # Distributor shipment workflow badges and formatters
       import ThamaniDawaWeb.DistributorComponents
+      # Labelled human-readable text beside every GS1 DataMatrix
+      import ThamaniDawaWeb.Gs1Hri, only: [gs1_hri: 1]
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

@@ -51,35 +51,13 @@ defmodule ThamaniDawaWeb.BatchLabelComponent do
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-            <div>
-              <span class="text-thamani-pewter">GTIN:</span>
-              <span class="code-pill ml-1">{@batch.gtin}</span>
+          <.gs1_hri id={"batch-label-hri-#{@batch.id}"} text={@bwip_text} />
+
+          <div :if={@batch.site} class="grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+            <div class="col-span-2">
+              <span class="text-thamani-pewter">Site:</span>
+              <span class="font-medium ml-1">{@batch.site.name}</span>
             </div>
-            <div>
-              <span class="text-thamani-pewter">Batch/Lot:</span>
-              <span class="code-pill ml-1">{@batch.batch_no}</span>
-            </div>
-            <div>
-              <span class="text-thamani-pewter">Mfg Date:</span>
-              <span class="font-medium ml-1">{@batch.manufacture_date || "—"}</span>
-            </div>
-            <div>
-              <span class="text-thamani-pewter">Expiry:</span>
-              <span class="font-medium ml-1">{@batch.expiry_date}</span>
-            </div>
-            <%= if @batch.serial do %>
-              <div class="col-span-2">
-                <span class="text-thamani-pewter">Serial:</span>
-                <span class="font-mono font-medium ml-1">{@batch.serial}</span>
-              </div>
-            <% end %>
-            <%= if @batch.site do %>
-              <div class="col-span-2">
-                <span class="text-thamani-pewter">Site:</span>
-                <span class="font-medium ml-1">{@batch.site.name}</span>
-              </div>
-            <% end %>
           </div>
         </div>
       </div>

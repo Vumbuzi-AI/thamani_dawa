@@ -19,11 +19,7 @@ defmodule ThamaniDawaWeb.SerialLabelComponents do
       ></canvas>
       <div class="td-serial-label-tx">
         <b>{@product.name}</b>
-        <span>GTIN {@product.gtin}</span>
-        <span>BATCH {@batch.batch_no}</span>
-        <span>MFD {label_date(@batch.production_date)}</span>
-        <span>EXP {label_date(@batch.expiry_date)}</span>
-        <span>SN {@serial.serial}</span>
+        <.gs1_hri text={gs1_text(@product, @batch, @serial)} />
       </div>
     </div>
     """
@@ -103,7 +99,4 @@ defmodule ThamaniDawaWeb.SerialLabelComponents do
 
   defp date_ai(nil), do: ""
   defp date_ai(date), do: Calendar.strftime(date, "%y%m%d")
-
-  defp label_date(nil), do: ""
-  defp label_date(date), do: Calendar.strftime(date, "%d.%m.%Y")
 end

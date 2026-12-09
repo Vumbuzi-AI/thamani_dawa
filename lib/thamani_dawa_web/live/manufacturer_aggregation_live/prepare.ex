@@ -321,9 +321,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:label_shipper, nil)
     |> assign(:print_serials_shipper, nil)
     |> assign(:print_serials, [])
-    |> assign(:selected_serials, MapSet.new())
+    |> assign(:selected_serials, preselected_serials(params))
     |> assign(:preview_serial, nil)
-    |> assign(:section, nil)
+    |> assign(:section, if(params["serials"] in [nil, ""], do: nil, else: "serials"))
     |> assign(:serial_page, 1)
     |> assign(:creating_shipper, nil)
     |> assign(:new_shipper_id, nil)
@@ -941,6 +941,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp cap_selected(_selected, nil), do: MapSet.new()
   defp cap_selected(selected, limit), do: selected |> Enum.take(limit) |> MapSet.new()
 
+  # Serials ticked on the batch page arrive as a comma list; load_page_data
+  # drops any that are not unpacked any more.
+  defp preselected_serials(%{"serials" => serials}) when is_binary(serials) do
+    serials
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> MapSet.new()
+  end
+
+  defp preselected_serials(_params), do: MapSet.new()
+
   defp shipper_creation_possible?(assigns) do
     is_nil(gln_issue(assigns)) and is_integer(assigns.packs_per_shipper) and
       assigns.packs_per_shipper > 0
@@ -1310,6 +1322,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                         aria-label={"GS1 DataMatrix for serial #{serial.serial}"}
                       ></canvas>
                     </div>
+                    <.gs1_hri
+                      text={serial_gs1_text(@product, serial, @batch)}
+                      class="is-compact mt-1"
+                    />
                   </td>
                   <td class="td-mono">
                     <button
@@ -1678,11 +1694,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       ></canvas>
       <div class="td-serial-label-tx">
         <b>{@product.name}</b>
-        <span>GTIN {@product.gtin}</span>
-        <span>BATCH {@serial.batch}</span>
-        <span>MFD {label_date(@serial.production_date)}</span>
-        <span>EXP {label_date(@serial.expiry_date)}</span>
-        <span>SN {@serial.serial}</span>
+        <.gs1_hri text={serial_gs1_text(@product, @serial)} />
       </div>
     </div>
     """
@@ -1699,9 +1711,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp gtin14(product), do: String.pad_leading(product.gtin, 14, "0")
   defp date_ai(nil), do: ""
   defp date_ai(date), do: Calendar.strftime(date, "%y%m%d")
-
-  defp label_date(nil), do: ""
-  defp label_date(date), do: Calendar.strftime(date, "%d.%m.%Y")
 
   defp dom_key(value), do: String.replace(value, ~r/[^A-Za-z0-9_-]/, "_")
 end

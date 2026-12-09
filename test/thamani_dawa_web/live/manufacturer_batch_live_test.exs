@@ -360,6 +360,28 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
              "damaged"
   end
 
+  test "packs selected serials by opening the shipper builder with them ticked", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    create_serials(organization, product, batch, [{"PACK-1", "available"}])
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+    render_hook(view, "review_outstanding", %{})
+
+    serial = Repo.get_by!(Serial, organization_id: organization.id, serial: "PACK-1")
+    view |> element("#select-serial-#{serial.id}") |> render_click()
+
+    assert {:error, {:live_redirect, %{to: to}}} =
+             view |> element("#batch-pack-selected") |> render_click()
+
+    assert to =~ "/manufacturer/aggregations/batches/#{batch.id}/prepare"
+    assert URI.decode_query(URI.parse(to).query)["serials"] == "PACK-1"
+  end
+
   test "serials sealed from the GS1 service show on the batch page", %{
     conn: conn,
     organization: organization,

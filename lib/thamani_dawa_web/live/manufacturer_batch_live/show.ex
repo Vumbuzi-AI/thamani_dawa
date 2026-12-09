@@ -137,6 +137,22 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> stream_serials()}
   end
 
+  def handle_event("pack_selected", _params, socket) do
+    %{batch: batch, selected_serials: selected} = socket.assigns
+
+    if MapSet.size(selected) > 0 and not batch.shipper_labels_requested do
+      return_to = ~p"/manufacturer/batches/#{batch.id}?tab=serials"
+
+      {:noreply,
+       push_navigate(socket,
+         to:
+           ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare?#{%{serials: selected |> MapSet.to_list() |> Enum.sort() |> Enum.join(","), return_to: return_to}}"
+       )}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_event("clear_selection", _params, socket) do
     {:noreply, socket |> assign(:selected_serials, MapSet.new()) |> stream_serials()}
   end
@@ -1491,6 +1507,15 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         <span class="td-batch-selection-actions">
           <.td_button id="batch-selection-clear" label="Clear" phx-click="clear_selection" />
           <.td_button
+            :if={!@batch.shipper_labels_requested}
+            id="batch-pack-selected"
+            variant="primary"
+            glyph="package"
+            label="Pack…"
+            tip="Pack the selected serials into a shipper."
+            phx-click="pack_selected"
+          />
+          <.td_button
             id="batch-mark-unused"
             label="Mark unused…"
             phx-click="open_declare"
@@ -1623,7 +1648,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         event="serial_page"
       />
       <p :if={@declarable?} class="td-note">
-        Tick serials that weren't packed to mark them damaged or unused.
+        Tick serials that weren't packed to pack them into a shipper, or mark them damaged or unused.
       </p>
     </section>
     """
