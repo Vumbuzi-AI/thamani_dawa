@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
 
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Epcis.Client
+  alias ThamaniDawa.Epcis.EventBatches
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Epcis.OutboxEvent
   alias ThamaniDawa.Epcis.SubmissionWorker
@@ -52,7 +53,9 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
      |> assign(:site_filter, "")
      |> assign(:confirm_action, nil)
      |> stream_configure(:events, dom_id: fn event -> "epcis-events-#{event.id}" end)
-     |> stream(:events, [])}
+     |> stream_configure(:batches, dom_id: fn batch -> "epcis-batch-#{batch.id}" end)
+     |> stream(:events, [])
+     |> stream(:batches, [])}
   end
 
   def handle_event("refresh", _params, socket) do
@@ -330,25 +333,14 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
       |> filter_tier(socket.assigns.epcis_portal)
       |> filter_site(scope_gln(socket))
 
-    events =
-      scoped
-      |> filter_events(socket.assigns.selected_status)
-      |> filter_by_search(socket.assigns.search_query)
-
-    total = length(events)
-    total_pages = max(ceil(total / @page_size), 1)
-    page = min(max(socket.assigns.page, 1), total_pages)
-    visible = Enum.slice(events, (page - 1) * @page_size, @page_size)
+    {visible_events, visible_batches, pagination} =
+      if socket.assigns.epcis_portal == :distributor,
+        do: paginate_batches(organization_id, scoped, socket.assigns),
+        else: paginate_events(scoped, socket.assigns)
 
     socket
-    |> assign(:page, page)
-    |> assign(:pagination, %{
-      from: if(total == 0, do: 0, else: (page - 1) * @page_size + 1),
-      to: min(page * @page_size, total),
-      total: total,
-      current: page,
-      pages: total_pages
-    })
+    |> assign(:page, pagination.current)
+    |> assign(:pagination, pagination)
     |> assign(:organization, organization)
     |> assign(:tnt_keys_missing?, tnt_keys_missing?(organization, socket.assigns.epcis_portal))
     |> assign(:missing_tiers, missing_key_tiers(organization, socket.assigns.epcis_portal))
@@ -359,7 +351,122 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
     |> assign(:status_counts, status_counts(scoped))
     |> assign(:site_names, site_names)
     |> assign(:site_options, site_options(socket.assigns.epcis_portal, site_names))
-    |> stream(:events, visible, reset: true)
+    |> stream(:events, visible_events, reset: true)
+    |> stream(:batches, visible_batches, reset: true)
+  end
+
+  defp paginate_events(scoped, assigns) do
+    events =
+      scoped
+      |> filter_events(assigns.selected_status)
+      |> filter_by_search(assigns.search_query)
+
+    {page_items, pagination} = paginate(events, assigns.page)
+    {page_items, [], pagination}
+  end
+
+  defp paginate_batches(organization_id, scoped, assigns) do
+    events = Enum.sort_by(scoped, &{DateTime.to_unix(&1.occurred_at), &1.id})
+    {keys_by_event, batch_info} = EventBatches.resolve(organization_id, events)
+    query = assigns.search_query |> String.trim() |> String.downcase()
+
+    groups =
+      events
+      |> Enum.flat_map(fn event ->
+        Enum.map(Map.get(keys_by_event, event.id, []), &{&1, event})
+      end)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.map(fn {{gtin, batch_no} = key, all_events} ->
+        shown =
+          all_events
+          |> filter_events(assigns.selected_status)
+          |> filter_group_search(query, batch_no)
+
+        %{
+          id: "b#{:erlang.phash2(key)}",
+          batch_no: batch_no,
+          gtin: gtin,
+          product_name: get_in(batch_info, [key, :product_name]),
+          events: shown,
+          also_in: also_in(shown, key, keys_by_event),
+          pending_count: Enum.count(all_events, &(&1.status == "pending")),
+          latest: all_events |> List.last() |> Map.get(:occurred_at)
+        }
+      end)
+      |> Enum.reject(&(&1.events == []))
+      |> Enum.sort_by(&{&1.latest, &1.batch_no}, fn {a, an}, {b, bn} ->
+        case DateTime.compare(a, b) do
+          :gt -> true
+          :lt -> false
+          :eq -> an <= bn
+        end
+      end)
+
+    unbatched =
+      events
+      |> Enum.reject(&Map.has_key?(keys_by_event, &1.id))
+      |> filter_events(assigns.selected_status)
+      |> filter_by_search(assigns.search_query)
+      |> Enum.reverse()
+
+    unbatched_group =
+      if unbatched != [] do
+        %{
+          id: "unbatched",
+          batch_no: nil,
+          gtin: nil,
+          product_name: "Events that could not be traced to a batch",
+          events: unbatched,
+          also_in: %{},
+          pending_count: Enum.count(unbatched, &(&1.status == "pending"))
+        }
+      end
+
+    {page_groups, pagination} = paginate(groups, assigns.page)
+
+    visible =
+      if pagination.current == 1 and unbatched_group,
+        do: [unbatched_group | page_groups],
+        else: page_groups
+
+    {[], visible, pagination}
+  end
+
+  defp filter_group_search(events, "", _batch_no), do: events
+
+  defp filter_group_search(events, query, batch_no) do
+    if String.contains?(String.downcase(batch_no), query),
+      do: events,
+      else: filter_by_search(events, query)
+  end
+
+  defp also_in(events, key, keys_by_event) do
+    Map.new(events, fn event ->
+      others =
+        keys_by_event
+        |> Map.get(event.id, [])
+        |> Enum.reject(&(&1 == key))
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.uniq()
+        |> Enum.sort()
+
+      {event.id, others}
+    end)
+  end
+
+  defp paginate(items, page) do
+    total = length(items)
+    total_pages = max(ceil(total / @page_size), 1)
+    page = min(max(page, 1), total_pages)
+
+    {Enum.slice(items, (page - 1) * @page_size, @page_size),
+     %{
+       from: if(total == 0, do: 0, else: (page - 1) * @page_size + 1),
+       to: min(page * @page_size, total),
+       total: total,
+       current: page,
+       pages: total_pages
+     }}
   end
 
   defp parse_page(page) when is_binary(page) do
@@ -515,6 +622,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
         site_names={@site_names}
         inspecting_event={@inspecting_event}
         inspection_tab={@inspection_tab}
+        batches={@streams.batches}
         confirm_action={@confirm_action}
       />
     </Layouts.distributor_shell>

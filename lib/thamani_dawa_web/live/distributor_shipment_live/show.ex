@@ -810,6 +810,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     |> Enum.filter(fn {_ai, value} -> value not in [nil, false, ""] end)
   end
 
+  defp row_gs1_text(_labels, %{sscc: nil}), do: nil
+
+  defp row_gs1_text(labels, shipper) do
+    case Enum.find(labels, &(&1.id == shipper.id)) do
+      nil -> "(00)#{shipper.sscc}"
+      label -> label_gs1_text(label)
+    end
+  end
+
   defp label_gs1_text(label) do
     label |> label_ai_pairs() |> Enum.map_join(fn {ai, value} -> "(#{ai})#{value}" end)
   end
@@ -1361,6 +1370,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                       <th class="is-num">Units</th>
 
                       <th>Expiry</th>
+
+                      <th :if={not @order?}>SSCC label</th>
                     </tr>
                   </thead>
 
@@ -1422,6 +1433,21 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
                         <td>{short_date(shipper_expiry(shipper))}</td>
                       <% end %>
+
+                      <td :if={not @order?} id={"shipper-gs1-#{shipper.id}"}>
+                        <%= if gs1 = row_gs1_text(@labels, shipper) do %>
+                          <div class="flex items-center gap-3">
+                            <canvas
+                              id={"shipper-row-dm-#{shipper.id}"}
+                              phx-hook="DataMatrix"
+                              phx-update="ignore"
+                              data-gs1-text={gs1}
+                              class="size-16 shrink-0 bg-white"
+                            ></canvas>
+                            <span class="td-mono break-all text-xs text-thamani-subtle">{gs1}</span>
+                          </div>
+                        <% end %>
+                      </td>
                     </tr>
                   </tbody>
                 </table>

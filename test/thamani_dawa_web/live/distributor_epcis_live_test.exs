@@ -22,8 +22,8 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    assert has_element?(view, "#epcis-events-#{accepted.id}", "Sent")
-    assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{accepted.id}", "Sent")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{pending.id}", "Pending")
   end
 
   test "hides events from other tiers", %{conn: conn, distributor: distributor} do
@@ -34,8 +34,8 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    assert has_element?(view, "#epcis-events-#{own.id}")
-    refute has_element?(view, "#epcis-events-#{other_tier.id}")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{own.id}")
+    refute has_element?(view, "#epcis-batch-unbatched-event-#{other_tier.id}")
   end
 
   test "filters events by status and can return to all events", %{
@@ -50,14 +50,14 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     view |> element("#epcis-status-tab-pending") |> render_click()
 
     assert has_element?(view, "#epcis-status-tab-pending.is-active")
-    assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
-    refute has_element?(view, "#epcis-events-#{accepted.id}")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{pending.id}", "Pending")
+    refute has_element?(view, "#epcis-batch-unbatched-event-#{accepted.id}")
 
     view |> element("#epcis-status-tab-all") |> render_click()
 
     assert has_element?(view, "#epcis-status-tab-all.is-active")
-    assert has_element?(view, "#epcis-events-#{accepted.id}", "Sent")
-    assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{accepted.id}", "Sent")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{pending.id}", "Pending")
   end
 
   test "groups rejected and blocked events under needs attention", %{
@@ -70,12 +70,12 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
     view |> element("#epcis-status-tab-attention") |> render_click()
-    assert has_element?(view, "#epcis-events-#{rejected.id}")
-    refute has_element?(view, "#epcis-events-#{accepted.id}")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{rejected.id}")
+    refute has_element?(view, "#epcis-batch-unbatched-event-#{accepted.id}")
 
     view |> element("#epcis-status-tab-sent") |> render_click()
-    assert has_element?(view, "#epcis-events-#{accepted.id}")
-    refute has_element?(view, "#epcis-events-#{rejected.id}")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{accepted.id}")
+    refute has_element?(view, "#epcis-batch-unbatched-event-#{rejected.id}")
   end
 
   test "warns when hub submission is disabled", %{conn: conn} do
@@ -119,7 +119,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
     assert has_element?(view, "#epcis-queue-halted")
-    assert has_element?(view, "#epcis-events-#{rejected.id}", "Failed")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{rejected.id}", "Failed")
     assert has_element?(view, "#discard-epcis-event-#{rejected.id}", "Discard")
     assert has_element?(view, "#resubmit-epcis-event-#{rejected.id}", "Resubmit anyway")
   end
@@ -154,9 +154,9 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     view |> element("#discard-epcis-event-#{rejected.id}-confirm") |> render_click()
 
     assert ThamaniDawa.Repo.get(OutboxEvent, rejected.id) == nil
-    refute has_element?(view, "#epcis-events-#{rejected.id}")
+    refute has_element?(view, "#epcis-batch-unbatched-event-#{rejected.id}")
     refute has_element?(view, "#epcis-queue-halted")
-    assert has_element?(view, "#epcis-events-#{pending.id}", "Pending")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{pending.id}", "Pending")
     assert has_element?(view, "#flash-group .td-toast.is-success", "discarded")
   end
 
@@ -187,7 +187,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    refute has_element?(view, "#epcis-events-#{blocked.id}")
+    refute has_element?(view, "#epcis-batch-unbatched-event-#{blocked.id}")
     refute has_element?(view, "#resubmit-epcis-event-#{blocked.id}")
     refute has_element?(view, "#epcis-filter-blocked")
   end
@@ -197,12 +197,42 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    assert has_element?(view, "#epcis-events-#{event.id}", "Sent with warnings")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{event.id}", "Sent with warnings")
     view |> element("#inspect-epcis-event-#{event.id}") |> render_click()
     assert has_element?(view, "#epcis-inspect-overview")
     view |> element("#epcis-inspect-tab-issues") |> render_click()
     assert has_element?(view, "#epcis-payload-modal", "UNKNOWN_SGLN")
     assert has_element?(view, "#epcis-payload-modal", "Location is not registered")
+  end
+
+  test "groups events by the batch they cover", %{conn: conn, distributor: distributor} do
+    lot_event =
+      distributor.organization_id
+      |> insert_event("accepted")
+      |> Ecto.Changeset.change(
+        payload: %{
+          "bizStep" => "decommissioning",
+          "bizLocation" => %{"id" => site_urn(distributor.organization_id)},
+          "quantityList" => [
+            %{"epcClass" => "urn:epc:class:lgtin:6160001.000001.LOT-GROUP-1", "quantity" => 5}
+          ]
+        }
+      )
+      |> ThamaniDawa.Repo.update!()
+
+    loose = insert_event(distributor.organization_id, "pending")
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
+
+    group_id = "b#{:erlang.phash2({"06160001000011", "LOT-GROUP-1"})}"
+    assert has_element?(view, "#epcis-batch-title-#{group_id}", "Batch LOT-GROUP-1")
+    assert has_element?(view, "#epcis-batch-#{group_id}-event-#{lot_event.id}")
+    assert has_element?(view, "#epcis-batch-unbatched-event-#{loose.id}")
+
+    view |> element("#epcis-batch-search-form") |> render_change(%{"search" => "group-1"})
+
+    assert has_element?(view, "#epcis-batch-#{group_id}-event-#{lot_event.id}")
+    refute has_element?(view, "#epcis-batch-unbatched-event-#{loose.id}")
   end
 
   defp tier!(event, tier) do

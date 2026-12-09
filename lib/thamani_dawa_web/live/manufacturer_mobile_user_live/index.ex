@@ -28,6 +28,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
      |> assign(:sites, sites)
      |> assign(:search, "")
      |> assign(:resend_user, nil)
+     |> assign(:revealed_pins, MapSet.new())
      |> assign(:deactivate_user, nil)
      |> load_users()}
   end
@@ -110,6 +111,21 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
      socket
      |> load_users()
      |> put_flash(:info, "Mobile users refreshed.")}
+  end
+
+  def handle_event("toggle_pin", %{"id" => id}, socket) do
+    mobile_user = Distributor.get_mobile_user!(socket.assigns.current_scope.organization_id, id)
+    revealed = socket.assigns.revealed_pins
+
+    revealed =
+      if MapSet.member?(revealed, mobile_user.id),
+        do: MapSet.delete(revealed, mobile_user.id),
+        else: MapSet.put(revealed, mobile_user.id)
+
+    {:noreply,
+     socket
+     |> assign(:revealed_pins, revealed)
+     |> stream_insert(:mobile_users, mobile_user)}
   end
 
   def handle_event("ask_resend", %{"id" => id}, socket) do
@@ -233,7 +249,7 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
     >
       <.td_list_page
         title="Mobile users"
-        subtitle="People who scan and pack with the Thamani Dawa mobile app. PINs are emailed, never shown here."
+        subtitle="People who scan and pack with the Thamani Dawa mobile app. Click a PIN to reveal it."
       >
         <:actions>
           <.td_button
@@ -280,6 +296,30 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserLive.Index do
 
           <:col :let={{_id, mobile_user}} label="Contact">
             <.td_key_value label={mobile_user.email} value={mobile_user.phone || "—"} />
+          </:col>
+
+          <:col :let={{_id, mobile_user}} label="PIN">
+            <button
+              type="button"
+              id={"toggle-pin-#{mobile_user.id}"}
+              phx-click="toggle_pin"
+              phx-value-id={mobile_user.id}
+              title={
+                if MapSet.member?(@revealed_pins, mobile_user.id), do: "Hide PIN", else: "Show PIN"
+              }
+              class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-mono text-sm tracking-widest transition-colors hover:bg-black/5"
+            >
+              <%= cond do %>
+                <% is_nil(mobile_user.pin) -> %>
+                  <span class="font-sans text-xs tracking-normal opacity-60">Resend to view</span>
+                <% MapSet.member?(@revealed_pins, mobile_user.id) -> %>
+                  <span id={"pin-#{mobile_user.id}"}>{mobile_user.pin}</span>
+                  <.icon name="hero-eye-slash" class="size-4 opacity-60" />
+                <% true -> %>
+                  <span>••••</span>
+                  <.icon name="hero-eye" class="size-4 opacity-60" />
+              <% end %>
+            </button>
           </:col>
 
           <:col :let={{_id, mobile_user}} label="Last sign-in">

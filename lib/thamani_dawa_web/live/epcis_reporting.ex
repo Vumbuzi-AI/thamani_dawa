@@ -40,6 +40,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :inspecting_event, :any, default: nil
   attr :inspection_tab, :atom, default: :overview
   attr :confirm_action, :any, default: nil
+  attr :batches, :any, default: nil
 
   def epcis_body(assigns) do
     assigns = assign(assigns, :pending_count, assigns.status_counts["pending"] || 0)
@@ -170,9 +171,38 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             </:actions>
           </.td_card_header>
 
+          <div :if={@batches} class="td-toolbar">
+            <.td_table_search
+              id="epcis-batch-search"
+              form_id="epcis-batch-search-form"
+              value={@search_query}
+              placeholder="Search by batch number or event"
+              debounce="300"
+              class="is-full"
+            />
+          </div>
+
           <.status_group_tabs status_counts={@status_counts} selected_status={@selected_status} />
 
-          <div>
+          <div :if={@batches} class="td-card-body" id="epcis-batches" phx-update="stream">
+            <div id="epcis-batches-empty" class="hidden only:block">
+              <.td_empty title="No batch events yet" hint={@empty_copy} />
+            </div>
+
+            <.batch_event_group
+              :for={{id, group} <- @batches}
+              id={id}
+              group={group}
+              site_names={@site_names}
+              show_location?={@show_location?}
+              paused?={false}
+              keys_missing?={@tnt_keys_missing?}
+              readonly?={false}
+              show_send?={false}
+            />
+          </div>
+
+          <div :if={!@batches}>
             <table class="td-rows">
               <thead>
                 <tr>
@@ -213,13 +243,13 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           </div>
 
           <.td_pagination
-            id="epcis-events-pagination"
+            id={if(@batches, do: "epcis-batches-pagination", else: "epcis-events-pagination")}
             from={@pagination.from}
             to={@pagination.to}
             total={@pagination.total}
             current={@pagination.current}
             pages={@pagination.pages}
-            noun="events"
+            noun={if(@batches, do: "batches", else: "events")}
             event="page"
           />
         </section>
@@ -442,6 +472,8 @@ defmodule ThamaniDawaWeb.EpcisReporting do
   attr :paused?, :boolean, required: true
   attr :keys_missing?, :boolean, required: true
   attr :automatic?, :boolean, default: false
+  attr :readonly?, :boolean, default: true
+  attr :show_send?, :boolean, default: true
 
   defp batch_event_group(%{group: group} = assigns) do
     assigns =
@@ -498,7 +530,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
 
         <div class="td-key-row-actions">
           <.td_button
-            :if={!@automatic? or @group.pending_count > 0}
+            :if={@show_send? and (!@automatic? or @group.pending_count > 0)}
             id={"send-epcis-batch-#{@group.id}"}
             variant="primary"
             glyph="paper-plane-tilt"
@@ -537,7 +569,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
                 also_in={Map.get(@group.also_in, event.id, [])}
                 site_names={@site_names}
                 show_location?={@show_location?}
-                readonly?={true}
+                readonly?={@readonly?}
               />
             </tbody>
           </table>

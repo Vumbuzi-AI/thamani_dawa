@@ -202,9 +202,9 @@ defmodule ThamaniDawa.Distributor do
     do: MobileUser.changeset(mobile_user, attrs)
 
   @doc """
-  Creates a mobile app user with a random 4-digit PIN. Only the PIN's hash
-  is stored; the plaintext is emailed once via `pin_notifier/0` and never
-  shown in the portal.
+  Creates a mobile app user with a random 4-digit PIN. The PIN is stored
+  as a bcrypt hash (for login) and Cloak-encrypted (for viewing in the
+  portal), and emailed via `pin_notifier/0`.
   """
   def create_mobile_user(organization_id, attrs) do
     pin = MobileUser.generate_pin()
@@ -213,6 +213,7 @@ defmodule ThamaniDawa.Distributor do
       %MobileUser{organization_id: organization_id}
       |> MobileUser.changeset(attrs)
       |> Ecto.Changeset.put_change(:pin_hash, Bcrypt.hash_pwd_salt(pin))
+      |> Ecto.Changeset.put_change(:pin, pin)
 
     with {:ok, mobile_user} <- Repo.audited_insert(changeset) do
       deliver_pin(mobile_user, pin)
@@ -240,7 +241,7 @@ defmodule ThamaniDawa.Distributor do
   end
 
   @doc """
-  Issues a brand-new PIN (the old plaintext is unrecoverable), clears any
+  Issues a brand-new PIN, clears any
   lockout, revokes every session for the user, and emails the new PIN.
   """
   def resend_mobile_user_pin(%MobileUser{} = mobile_user) do

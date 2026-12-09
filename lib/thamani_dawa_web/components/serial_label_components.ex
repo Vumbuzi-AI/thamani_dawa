@@ -86,7 +86,15 @@ defmodule ThamaniDawaWeb.SerialLabelComponents do
   end
 
   def gs1_text(product, batch, serial) do
-    "(01)#{gtin14(product)}(10)#{batch.batch_no}(11)#{date_ai(batch.production_date)}(17)#{date_ai(batch.expiry_date)}(21)#{serial.serial}"
+    [
+      {"01", gtin14(product)},
+      {"10", batch.batch_no},
+      {"11", date_ai(batch.production_date)},
+      {"17", date_ai(batch.expiry_date)},
+      {"21", serial.serial}
+    ]
+    |> Enum.reject(fn {_ai, value} -> value in [nil, ""] end)
+    |> Enum.map_join(fn {ai, value} -> "(#{ai})#{value}" end)
   end
 
   def dom_key(value), do: String.replace(value, ~r/[^A-Za-z0-9_-]/, "_")
