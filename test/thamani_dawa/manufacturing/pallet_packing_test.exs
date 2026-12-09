@@ -214,8 +214,8 @@ defmodule ThamaniDawa.Manufacturing.PalletPackingTest do
     organization: organization,
     owner: owner
   } do
-    first = local_shipper(organization.id, batch: "LOT-A")
-    second = local_shipper(organization.id, batch: "LOT-B")
+    first = local_shipper(organization.id, batch: "LOTA")
+    second = local_shipper(organization.id, batch: "LOTB")
 
     {:ok, :created, box} = PalletPacking.open_pallet(organization.id, owner)
 

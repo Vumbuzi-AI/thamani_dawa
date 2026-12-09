@@ -65,7 +65,7 @@ defmodule ThamaniDawa.Distributor.UploadContainersTest do
     {:ok, line} =
       UploadContainers.add_line(shipper, %{
         "gtin" => "06160000000000",
-        "batch" => "B-1",
+        "batch" => "B1",
         "production_date" => "2026-01-01",
         "expiry_date" => "2028-01-01"
       })

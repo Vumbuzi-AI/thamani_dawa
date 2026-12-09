@@ -140,14 +140,14 @@ defmodule ThamaniDawaWeb.PharmacyDashboardLiveTest do
         site_id: site.id,
         product_id: product.id,
         gtin: gtin,
-        batch_no: "LOT-NEAR-EXPIRY",
+        batch_no: "LOTNEAREXPIRY",
         expiry_date: Date.add(Date.utc_today(), 10)
       })
 
       {:ok, lv, _html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy")
 
       assert {:error, {:live_redirect, %{to: to}}} =
-               lv |> element("#near-expiry td", "LOT-NEAR-EXPIRY") |> render_click()
+               lv |> element("#near-expiry td", "LOTNEAREXPIRY") |> render_click()
 
       assert to == ~p"/pharmacy/scan?gtin=#{gtin}"
     end

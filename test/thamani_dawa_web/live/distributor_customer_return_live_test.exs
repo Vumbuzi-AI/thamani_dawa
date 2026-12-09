@@ -49,7 +49,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
         shipper_id: shipper.id,
         raw_data_matrix: "raw",
         gtin: product.gtin,
-        batch: "LOT-RET",
+        batch: "LOTRET",
         serial: "SN-RET-1",
         expiry_date: Date.add(Date.utc_today(), 400),
         product_id: product.id,
@@ -107,7 +107,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       "customer_return_id" => to_string(customer_return.id),
       "product_id" => to_string(product.id),
       "quantity" => "1",
-      "batch_no" => "LOT-OFF-MANIFEST",
+      "batch_no" => "LOTOFFMANIFEST",
       "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 100))
     })
 
@@ -164,7 +164,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
           shipper_id: shipper.id,
           raw_data_matrix: "raw-#{n}",
           gtin: product.gtin,
-          batch: "LOT-RET-#{n}",
+          batch: "LOTRET#{n}",
           serial: "SN-RET-#{n}",
           expiry_date: Date.add(Date.utc_today(), 400),
           product_id: product.id,
@@ -236,7 +236,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       CustomerReturns.add_item(customer_return, %{
         "product_id" => product.id,
         "quantity" => 1,
-        "batch_no" => "LOT-A",
+        "batch_no" => "LOTA",
         "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 100))
       })
 
@@ -244,7 +244,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       CustomerReturns.add_item(customer_return, %{
         "product_id" => product.id,
         "quantity" => 1,
-        "batch_no" => "LOT-B",
+        "batch_no" => "LOTB",
         "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 100))
       })
 
@@ -274,7 +274,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
 
     {:ok, _item2} =
       customer_return.items
-      |> Enum.find(&(&1.batch_no == "LOT-B"))
+      |> Enum.find(&(&1.batch_no == "LOTB"))
       |> CustomerReturns.set_item_condition("damaged")
 
     {:ok, view, _html} = live(conn, ~p"/distributor/returns/customer/#{customer_return.id}")

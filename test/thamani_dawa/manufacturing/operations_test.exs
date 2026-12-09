@@ -797,7 +797,7 @@ defmodule ThamaniDawa.Manufacturing.OperationsTest do
 
   defp batch_attrs(site, overrides \\ %{}) do
     %{
-      "batch_no" => "TEST-B#{System.unique_integer([:positive])}",
+      "batch_no" => "TESTB#{System.unique_integer([:positive])}",
       "production_date" => "2026-01-05",
       "expiry_date" => "2027-01-05",
       "pack_quantity" => "4",

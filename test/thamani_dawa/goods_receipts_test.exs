@@ -44,8 +44,8 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
 
   test "posts multiple delivery items as one receipt and activates inventory", ctx do
     items = [
-      delivery_item(ctx, "LOT-ONE", 20),
-      delivery_item(ctx, "LOT-TWO", 10)
+      delivery_item(ctx, "LOTONE", 20),
+      delivery_item(ctx, "LOTTWO", 10)
     ]
 
     assert {:ok, receipt} =
@@ -58,7 +58,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
 
     assert receipt.number =~ ~r/^GRN-\d{6}$/
     assert length(receipt.items) == 2
-    assert receipt.items |> Enum.map(& &1.batch_no) |> Enum.sort() == ["LOT-ONE", "LOT-TWO"]
+    assert receipt.items |> Enum.map(& &1.batch_no) |> Enum.sort() == ["LOTONE", "LOTTWO"]
 
     assert Enum.all?(
              receipt.items,
@@ -119,7 +119,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
 
   test "retrying a posting key returns the original receipt without duplicate stock", ctx do
     key = Ecto.UUID.generate()
-    items = [delivery_item(ctx, "LOT-RETRY", 12)]
+    items = [delivery_item(ctx, "LOTRETRY", 12)]
 
     assert {:ok, first} =
              GoodsReceipts.receive_delivery(ctx.organization.id, ctx.user.id, items, key)
@@ -135,7 +135,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
 
   test "posting the same SSCC under a new key returns the original receipt", ctx do
     sscc = valid_sscc()
-    item = delivery_item(ctx, "LOT-SAME-SSCC", 4)
+    item = delivery_item(ctx, "LOTSAMESSCC", 4)
     item = %{item | attrs: Map.put(item.attrs, "sscc", sscc)}
 
     assert {:ok, first} =
@@ -192,7 +192,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
   end
 
   test "posts a delivery into organization stock when no site is supplied", ctx do
-    item = delivery_item(ctx, "LOT-ORG-STOCK", 15)
+    item = delivery_item(ctx, "LOTORGSTOCK", 15)
     item = update_in(item.attrs, &Map.delete(&1, "site_id"))
 
     assert {:ok, receipt} =
@@ -215,7 +215,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
 
   test "folds serialized units of one case onto a single site batch", ctx do
     sscc = valid_sscc()
-    batch_no = "LOT-SEALED-SERIALS"
+    batch_no = "LOTSEALEDSERIALS"
 
     items =
       Enum.map(["SER-A", "SER-B"], fn serial ->
@@ -250,7 +250,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
   end
 
   test "invalid delivery rolls back its receipt and all inventory", ctx do
-    duplicate_batch_no = "LOT-ATOMIC"
+    duplicate_batch_no = "LOTATOMIC"
     items = [delivery_item(ctx, duplicate_batch_no, 5), delivery_item(ctx, duplicate_batch_no, 5)]
 
     assert {:error, _changeset} =
@@ -266,7 +266,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
   end
 
   test "snapshots a live-resolved origin onto the receipt header when given one", ctx do
-    item = delivery_item(ctx, "LOT-ORIGIN", 8)
+    item = delivery_item(ctx, "LOTORIGIN", 8)
     item = update_in(item.attrs, &Map.delete(&1, "supplier_id"))
 
     origin = %{
@@ -321,7 +321,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
         "site_id" => ctx.warehouse.id,
         "supplier_id" => ctx.supplier.id,
         "gtin" => short,
-        "batch_no" => "LOT-GTIN-PAD",
+        "batch_no" => "LOTGTINPAD",
         "expiry_date" => "2028-12-31",
         "quantity" => "4",
         "sscc" => valid_sscc()
@@ -352,7 +352,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
   end
 
   test "receives a delivery when the resolved origin has no PO box", ctx do
-    item = delivery_item(ctx, "LOT-NO-PO-BOX", 4)
+    item = delivery_item(ctx, "LOTNOPOBOX", 4)
     item = update_in(item.attrs, &Map.delete(&1, "supplier_id"))
 
     origin = %{
@@ -384,8 +384,8 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
     sscc = "006141411234567890"
 
     items = [
-      cased_item(ctx, ctx.product, "CASE-A", 20, sscc),
-      cased_item(ctx, product_b, "CASE-B", 15, sscc),
+      cased_item(ctx, ctx.product, "CASEA", 20, sscc),
+      cased_item(ctx, product_b, "CASEB", 15, sscc),
       loose_item(ctx, "LOOSE-1", 10)
     ]
 
@@ -399,8 +399,8 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
 
     by_no = ctx.organization.id |> Batches.list_batches() |> Map.new(&{&1.batch_no, &1})
 
-    unit_a = by_no["CASE-A"].logistic_unit_id
-    unit_b = by_no["CASE-B"].logistic_unit_id
+    unit_a = by_no["CASEA"].logistic_unit_id
+    unit_b = by_no["CASEB"].logistic_unit_id
 
     # One unit owns both cased lines (a mixed case); loose stock stays unit-less.
     assert unit_a && unit_a == unit_b

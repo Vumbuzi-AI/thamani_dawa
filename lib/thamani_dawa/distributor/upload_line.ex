@@ -31,9 +31,7 @@ defmodule ThamaniDawa.Distributor.UploadLine do
     |> validate_format(:gtin, ~r/\A(\d{8}|\d{12}|\d{13}|\d{14})\z/,
       message: "must be an 8, 12, 13 or 14-digit GTIN"
     )
-    |> validate_format(:batch, ~r/\A[A-Za-z0-9\-\/\.]{1,20}\z/,
-      message: "must be 1–20 letters, numbers, dashes, slashes or dots"
-    )
+    |> ThamaniDawa.GS1.BatchNumber.validate(:batch)
     |> validate_dates()
     |> unique_constraint([:shipper_id, :gtin, :batch],
       message: "this GTIN and batch is already in the shipper"

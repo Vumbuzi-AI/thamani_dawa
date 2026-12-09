@@ -469,8 +469,8 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
 
   test "submit_now identifies the pending prerequisite event and batch" do
     organization = manufacturer_organization_fixture()
-    shipper = pallet_ready_shipper_fixture(organization.id, batch: "LOT-DEPENDENCY")
-    batch = Repo.get_by!(Batch, organization_id: organization.id, batch_no: "LOT-DEPENDENCY")
+    shipper = pallet_ready_shipper_fixture(organization.id, batch: "LOTDEPENDENCY")
+    batch = Repo.get_by!(Batch, organization_id: organization.id, batch_no: "LOTDEPENDENCY")
     product = Repo.get_by!(Product, organization_id: organization.id, gtin: shipper.gtin)
 
     Repo.insert!(%Serial{
@@ -505,7 +505,7 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
              event_type: "commissioning",
              event_id: commissioning.event_id,
              source_label: "batch",
-             source_identifier: "LOT-DEPENDENCY",
+             source_identifier: "LOTDEPENDENCY",
              status: "pending"
            }
   end
@@ -514,7 +514,7 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     organization: organization
   } do
     organization = with_manufacturer_key(organization)
-    {shipper, batch} = shipper_with_batch(organization, "LOT-PACK-UNLOCK")
+    {shipper, batch} = shipper_with_batch(organization, "LOTPACKUNLOCK")
     base = DateTime.utc_now() |> DateTime.truncate(:second)
 
     commissioning =
@@ -553,8 +553,8 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     organization: organization
   } do
     organization = with_manufacturer_key(organization)
-    {shipper_a, batch_a} = shipper_with_batch(organization, "LOT-REJECT-A")
-    {_shipper_b, batch_b} = shipper_with_batch(organization, "LOT-REJECT-B")
+    {shipper_a, batch_a} = shipper_with_batch(organization, "LOTREJECTA")
+    {_shipper_b, batch_b} = shipper_with_batch(organization, "LOTREJECTB")
     base = DateTime.utc_now() |> DateTime.truncate(:second)
 
     rejected =
@@ -599,8 +599,8 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     organization: organization
   } do
     organization = with_manufacturer_key(organization)
-    {shipper_a, batch_a} = shipper_with_batch(organization, "LOT-PALLET-A")
-    {shipper_b, batch_b} = shipper_with_batch(organization, "LOT-PALLET-B")
+    {shipper_a, batch_a} = shipper_with_batch(organization, "LOTPALLETA")
+    {shipper_b, batch_b} = shipper_with_batch(organization, "LOTPALLETB")
     pallet = pallet_for_shippers(organization, [shipper_a, shipper_b])
 
     shipment = shipment_for_shippers(organization, [shipper_a, shipper_b], "SHP-PALLET")
@@ -696,7 +696,7 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
 
   test "shipping waits for a loose shipper's packing", %{organization: organization} do
     organization = with_manufacturer_key(organization)
-    {shipper, batch} = shipper_with_batch(organization, "LOT-LOOSE-SHIP")
+    {shipper, batch} = shipper_with_batch(organization, "LOTLOOSESHIP")
 
     shipment = shipment_for_shippers(organization, [shipper], "SHP-LOOSE")
 
@@ -848,8 +848,8 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
   test "pending_for_batch returns only that batch's pending events in send order", %{
     organization: organization
   } do
-    batch_a = batch_fixture(organization, "BATCH-QUEUE-A")
-    batch_b = batch_fixture(organization, "BATCH-QUEUE-B")
+    batch_a = batch_fixture(organization, "BATCHQUEUEA")
+    batch_b = batch_fixture(organization, "BATCHQUEUEB")
     base = DateTime.utc_now() |> DateTime.truncate(:second)
 
     later =
@@ -891,8 +891,8 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     organization: organization
   } do
     organization = with_manufacturer_key(organization)
-    batch_a = batch_fixture(organization, "BATCH-FORCED-A")
-    batch_b = batch_fixture(organization, "BATCH-FORCED-B")
+    batch_a = batch_fixture(organization, "BATCHFORCEDA")
+    batch_b = batch_fixture(organization, "BATCHFORCEDB")
 
     event_a =
       manufacturer_enqueue(organization, %{
@@ -926,7 +926,7 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     organization: organization
   } do
     organization = with_manufacturer_key(organization)
-    batch = batch_fixture(organization, "BATCH-AUTO")
+    batch = batch_fixture(organization, "BATCHAUTO")
     base = DateTime.utc_now() |> DateTime.truncate(:second)
 
     event =
@@ -956,8 +956,8 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     organization: organization
   } do
     organization = with_manufacturer_key(organization)
-    {shipper, batch_a} = shipper_with_batch(organization, "LOT-CROSS-BATCH-A")
-    batch_b = batch_fixture(organization, "LOT-CROSS-BATCH-B")
+    {shipper, batch_a} = shipper_with_batch(organization, "LOTCROSSBATCHA")
+    batch_b = batch_fixture(organization, "LOTCROSSBATCHB")
     base = DateTime.utc_now() |> DateTime.truncate(:second)
 
     commissioning =

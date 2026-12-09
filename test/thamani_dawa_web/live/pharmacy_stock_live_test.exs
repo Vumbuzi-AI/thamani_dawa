@@ -83,10 +83,10 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
       {org_id, pharmacist, [site_a, site_b]} = pharmacist_assigned_to(["Site A", "Site B"])
 
       batch_a =
-        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "BATCH-SITE-A"})
+        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "BATCHSITEA"})
 
       batch_b =
-        batch_fixture(%{organization_id: org_id, site_id: site_b.id, batch_no: "BATCH-SITE-B"})
+        batch_fixture(%{organization_id: org_id, site_id: site_b.id, batch_no: "BATCHSITEB"})
 
       {:ok, _view, html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy/stock?view=batches")
 
@@ -102,13 +102,13 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
       off_limits = site_fixture(%{organization_id: org_id, name: "Site Off Limits"})
 
       mine =
-        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "BATCH-MINE"})
+        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "BATCHMINE"})
 
       theirs =
         batch_fixture(%{
           organization_id: org_id,
           site_id: off_limits.id,
-          batch_no: "BATCH-THEIRS"
+          batch_no: "BATCHTHEIRS"
         })
 
       {:ok, lv, html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy/stock?view=batches")
@@ -129,12 +129,12 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
     test "batches from another organization never appear", %{conn: conn} do
       {org_id, pharmacist, [site_a]} = pharmacist_assigned_to(["Site A"])
 
-      mine = batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "BATCH-MINE"})
+      mine = batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "BATCHMINE"})
 
       other_org = organization_fixture()
 
       other_org_batch =
-        batch_fixture(%{organization_id: other_org.id, batch_no: "OTHER-ORG-BATCH"})
+        batch_fixture(%{organization_id: other_org.id, batch_no: "OTHERORGBATCH"})
 
       {:ok, _view, html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy/stock?view=batches")
 
@@ -149,7 +149,7 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
         batch_fixture(%{
           organization_id: org_id,
           site_id: site_a.id,
-          batch_no: "ACTIVE-BATCH",
+          batch_no: "ACTIVEBATCH",
           expiry_date: Date.add(Date.utc_today(), 365)
         })
 
@@ -157,7 +157,7 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
         batch_fixture(%{
           organization_id: org_id,
           site_id: site_a.id,
-          batch_no: "PENDING-BATCH",
+          batch_no: "PENDINGBATCH",
           pending: true
         })
 
@@ -176,7 +176,7 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
       batch_fixture(%{
         organization_id: org_id,
         site_id: site_a.id,
-        batch_no: "TRACE-BATCH",
+        batch_no: "TRACEBATCH",
         serial: "SN-77665",
         manufacture_date: ~D[2026-04-01],
         supplier_id: supplier.id
@@ -192,7 +192,7 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
     test "shows a dash for serial, manufacture date, and supplier when absent", %{conn: conn} do
       {org_id, pharmacist, [site_a]} = pharmacist_assigned_to(["Site A"])
 
-      batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "BARE-BATCH"})
+      batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "BAREBATCH"})
 
       {:ok, view, _html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy/stock?view=batches")
 
@@ -285,13 +285,13 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
       {org_id, pharmacist, [site_a]} = pharmacist_assigned_to(["Site A"])
 
       active =
-        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "ACTIVE-BATCH"})
+        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "ACTIVEBATCH"})
 
       pending =
         batch_fixture(%{
           organization_id: org_id,
           site_id: site_a.id,
-          batch_no: "PENDING-BATCH",
+          batch_no: "PENDINGBATCH",
           pending: true
         })
 
@@ -308,13 +308,13 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
       {org_id, pharmacist, [site_a]} = pharmacist_assigned_to(["Site A"])
 
       active =
-        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "ACTIVE-BATCH"})
+        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "ACTIVEBATCH"})
 
       pending =
         batch_fixture(%{
           organization_id: org_id,
           site_id: site_a.id,
-          batch_no: "PENDING-BATCH",
+          batch_no: "PENDINGBATCH",
           pending: true
         })
 
@@ -335,13 +335,13 @@ defmodule ThamaniDawaWeb.PharmacyStockLiveTest do
       {org_id, pharmacist, [site_a]} = pharmacist_assigned_to(["Site A"])
 
       active =
-        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "ACTIVE-BATCH"})
+        batch_fixture(%{organization_id: org_id, site_id: site_a.id, batch_no: "ACTIVEBATCH"})
 
       pending =
         batch_fixture(%{
           organization_id: org_id,
           site_id: site_a.id,
-          batch_no: "PENDING-BATCH",
+          batch_no: "PENDINGBATCH",
           pending: true
         })
 

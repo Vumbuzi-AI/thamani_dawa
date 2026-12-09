@@ -114,7 +114,7 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
 
       params = %{
         "gtin" => "06160000000000",
-        "batch" => "B-1",
+        "batch" => "B1",
         "serials" => ["S-1"],
         "sscc" => "061600000000000019"
       }
@@ -127,7 +127,7 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
       assert {:ok, %{"serials_added" => 1}} =
                MemberApi.upload_serials(
                  "06160000000000",
-                 "B-1",
+                 "B1",
                  ["S-1"],
                  "061600000000000019",
                  api_token: @token

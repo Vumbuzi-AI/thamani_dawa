@@ -27,13 +27,13 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
           organization_id: organization.id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "LOT-HERE",
+          batch_no: "LOTHERE",
           pending: true
         })
 
       {:ok, lv, html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy/receive-stock")
 
-      assert html =~ "LOT-HERE"
+      assert html =~ "LOTHERE"
       assert has_element?(lv, "#pending_batches-#{batch.id}")
     end
 
@@ -49,13 +49,13 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
           organization_id: organization.id,
           site_id: other_site.id,
           product_id: product.id,
-          batch_no: "LOT-ELSEWHERE",
+          batch_no: "LOTELSEWHERE",
           pending: true
         })
 
       {:ok, _lv, html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy/receive-stock")
 
-      refute html =~ "LOT-ELSEWHERE"
+      refute html =~ "LOTELSEWHERE"
     end
 
     test "shows serial, manufacture date, and supplier when present", %{conn: conn} do
@@ -70,7 +70,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
           organization_id: organization.id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "LOT-TRACE",
+          batch_no: "LOTTRACE",
           serial: "SN-55443",
           manufacture_date: ~D[2026-03-01],
           supplier_id: supplier.id,
@@ -94,7 +94,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
         organization_id: organization.id,
         site_id: site.id,
         product_id: product.id,
-        batch_no: "LOT-BARE",
+        batch_no: "LOTBARE",
         pending: true
       })
 
@@ -116,7 +116,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
           organization_id: organization.id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "LOT-MODAL",
+          batch_no: "LOTMODAL",
           quantity: 50,
           pending: true
         })
@@ -132,7 +132,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
         )
 
       assert has_element?(lv, "#receive-batch-modal")
-      assert render(lv) =~ "LOT-MODAL"
+      assert render(lv) =~ "LOTMODAL"
     end
 
     test "confirming receipt approves the batch and closes the modal", %{conn: conn} do
@@ -146,7 +146,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
           organization_id: organization.id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "LOT-CONFIRM",
+          batch_no: "LOTCONFIRM",
           quantity: 100,
           pending: true
         })
@@ -182,7 +182,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
           organization_id: organization.id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "LOT-SHORT-SHIP",
+          batch_no: "LOTSHORTSHIP",
           quantity: 100,
           pending: true
         })
@@ -213,7 +213,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
           organization_id: organization.id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "LOT-CANCEL",
+          batch_no: "LOTCANCEL",
           quantity: 10,
           pending: true
         })
@@ -243,7 +243,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLiveTest do
           organization_id: organization.id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "LOT-NEG",
+          batch_no: "LOTNEG",
           quantity: 10,
           pending: true
         })

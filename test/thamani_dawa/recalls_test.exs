@@ -10,7 +10,7 @@ defmodule ThamaniDawa.RecallsTest do
   describe "initiate_recall/6" do
     test "creates a Recall and a RecallHolder per matching batch, cascading :recalled" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
+      batch_no = "BATCHSHARED#{rem(System.unique_integer([:positive]), 1_000_000)}"
 
       batch_a = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
       batch_b = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
@@ -41,7 +41,7 @@ defmodule ThamaniDawa.RecallsTest do
 
     test "does not recall a batch already destroyed" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
+      batch_no = "BATCHSHARED#{rem(System.unique_integer([:positive]), 1_000_000)}"
 
       destroyed = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
       superadmin = AccountsFixtures.superadmin_fixture()
@@ -76,7 +76,7 @@ defmodule ThamaniDawa.RecallsTest do
   describe "acknowledge_holder/2" do
     test "succeeds for an admin of the holder's own organization" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
+      batch_no = "BATCHSHARED#{rem(System.unique_integer([:positive]), 1_000_000)}"
       batch = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
       superadmin = AccountsFixtures.superadmin_fixture()
 
@@ -93,7 +93,7 @@ defmodule ThamaniDawa.RecallsTest do
 
     test "rejects an admin from a different organization" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
+      batch_no = "BATCHSHARED#{rem(System.unique_integer([:positive]), 1_000_000)}"
       _batch = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no})
       superadmin = AccountsFixtures.superadmin_fixture()
 
@@ -110,7 +110,7 @@ defmodule ThamaniDawa.RecallsTest do
   describe "progress/1" do
     test "reflects acknowledgement and recovery read live off batch status" do
       gtin = BatchesFixtures.unique_gtin()
-      batch_no = "BATCH-SHARED-#{rem(System.unique_integer([:positive]), 1_000_000)}"
+      batch_no = "BATCHSHARED#{rem(System.unique_integer([:positive]), 1_000_000)}"
       batch = batch_with_prefix_fixture(%{gtin: gtin, batch_no: batch_no, quantity: 50})
       superadmin = AccountsFixtures.superadmin_fixture()
 

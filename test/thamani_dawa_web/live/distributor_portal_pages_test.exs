@@ -43,14 +43,14 @@ defmodule ThamaniDawaWeb.DistributorPortalPagesTest do
       organization_id: organization_id,
       product_id: current_product.id,
       site_id: current_site_id,
-      batch_no: "CURRENT-SITE-BATCH"
+      batch_no: "CURRENTSITEBATCH"
     })
 
     batch_fixture(%{
       organization_id: organization_id,
       product_id: other_product.id,
       site_id: other_site.id,
-      batch_no: "OTHER-SITE-BATCH"
+      batch_no: "OTHERSITEBATCH"
     })
 
     {:ok, view, _html} = live(conn, ~p"/distributor/inventory")

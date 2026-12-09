@@ -27,7 +27,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
         organization_id: organization.id,
         code: code,
         gtin: "06141411234567",
-        batch: "LOCAL-LOT"
+        batch: "LOCALLOT"
       })
 
     %{conn: log_in_user(conn, user), organization: organization, sscc: sscc}
@@ -40,7 +40,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
         "name" => "Amoxicillin",
         "batches" => [
           %{
-            "batch" => "GS1-LOT",
+            "batch" => "GS1LOT",
             "production_date" => "2026-01-15",
             "expiry_date" => "2027-06-01",
             "serials" => [%{"serial" => "SN-2"}, %{"serial" => "SN-1"}]
@@ -65,7 +65,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
     assert {:ok, [first, second]} = Manufacturing.fetch_sscc_serials(organization.id, sscc.code)
     assert first.serial == "SN-1"
     assert second.serial == "SN-2"
-    assert first.batch == "GS1-LOT"
+    assert first.batch == "GS1LOT"
     assert first.expiry_date == ~D[2027-06-01]
     assert sscc.code in MemberApiStub.requested_contents()
   end

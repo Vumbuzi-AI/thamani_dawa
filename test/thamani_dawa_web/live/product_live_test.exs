@@ -641,7 +641,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
           organization_id: admin.organization_id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "BATCH-001",
+          batch_no: "BATCH001",
           remaining_quantity: 50
         })
 
@@ -660,7 +660,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
 
       render_click(lv, "switch_stock_tab", %{"tab" => "sites"})
 
-      assert has_element?(lv, "#batches", "BATCH-001")
+      assert has_element?(lv, "#batches", "BATCH001")
       assert has_element?(lv, "#batches", "Active")
     end
 
@@ -696,14 +696,14 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
           organization_id: admin.organization_id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "PENDING-LOT",
+          batch_no: "PENDINGLOT",
           pending: true
         })
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/products/#{product.id}")
       render_click(lv, "switch_stock_tab", %{"tab" => "sites"})
 
-      assert has_element?(lv, "#batches", "PENDING-LOT")
+      assert has_element?(lv, "#batches", "PENDINGLOT")
       assert has_element?(lv, "#batches", "Pending receipt")
     end
 
@@ -728,7 +728,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
       |> form("#batch-form",
         batch: %{
           gtin: product.gtin,
-          batch_no: "LOT-ADMIN-1",
+          batch_no: "LOTADMIN1",
           expiry_date: "2027-06-01",
           quantity: 200
         }
@@ -738,7 +738,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
       assert_patch(lv, ~p"/org/products/#{product.id}")
       html = render(lv)
       assert html =~ "Batch recorded as stock"
-      assert html =~ "LOT-ADMIN-1"
+      assert html =~ "LOTADMIN1"
       assert html =~ "200"
 
       org_batch =
@@ -765,7 +765,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
       assert_patch(lv, ~p"/org/products/#{product.id}")
       html = render(lv)
       assert html =~ "Batch dispatched"
-      assert html =~ "LOT-ADMIN-1"
+      assert html =~ "LOTADMIN1"
     end
 
     test "dispatching the same batch/lot to a site that already has it succeeds as a separate delivery",
@@ -781,7 +781,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
           organization_id: admin.organization_id,
           product_id: product.id,
           gtin: product.gtin,
-          batch_no: "LOT-REPEAT",
+          batch_no: "LOTREPEAT",
           quantity: 100
         })
 
@@ -812,8 +812,8 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
         ThamaniDawa.Batches.list_pending_batches_for_site(admin.organization_id, site.id)
 
       assert Enum.count(site_batches, &(&1.source_batch_id == org_batch.id)) == 2
-      assert Enum.any?(site_batches, &(&1.batch_no == "LOT-REPEAT"))
-      assert Enum.any?(site_batches, &(&1.batch_no == "LOT-REPEAT-D2"))
+      assert Enum.any?(site_batches, &(&1.batch_no == "LOTREPEAT"))
+      assert Enum.any?(site_batches, &(&1.batch_no == "LOTREPEATD2"))
     end
 
     test "dispatching a batch captures serial, manufacture date, and supplier, and displays them",
@@ -836,7 +836,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
       |> form("#batch-form",
         batch: %{
           gtin: product.gtin,
-          batch_no: "LOT-TRACE-1",
+          batch_no: "LOTTRACE1",
           serial: "SN-12345",
           manufacture_date: "2026-01-01",
           expiry_date: "2027-06-01",
@@ -887,13 +887,13 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
         organization_id: admin.organization_id,
         site_id: site.id,
         product_id: product.id,
-        batch_no: "LOT-BARE-1"
+        batch_no: "LOTBARE1"
       })
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/products/#{product.id}")
       render_click(lv, "switch_stock_tab", %{"tab" => "sites"})
 
-      assert has_element?(lv, "#batches td", "LOT-BARE-1")
+      assert has_element?(lv, "#batches td", "LOTBARE1")
       refute has_element?(lv, "#batches td", "Serial")
       refute has_element?(lv, "#batches td", "Mfd")
     end
@@ -911,7 +911,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
         organization_id: admin.organization_id,
         product_id: product.id,
         gtin: product.gtin,
-        batch_no: "LOT-REPEAT"
+        batch_no: "LOTREPEAT"
       })
 
       {:ok, lv, _html} =
@@ -922,7 +922,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
         |> form("#batch-form",
           batch: %{
             gtin: product.gtin,
-            batch_no: "LOT-REPEAT",
+            batch_no: "LOTREPEAT",
             expiry_date: "2027-06-01",
             quantity: 50
           }
@@ -967,7 +967,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
         |> form("#batch-form",
           batch: %{
             gtin: "00614141000011",
-            batch_no: "LOT-BAD-GTIN",
+            batch_no: "LOTBADGTIN",
             expiry_date: "2027-06-01",
             quantity: 10
           }
@@ -995,7 +995,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
           organization_id: admin.organization_id,
           product_id: product.id,
           gtin: gtin,
-          batch_no: "LOT-DM-001"
+          batch_no: "LOTDM001"
         })
 
       {:ok, lv, _html} =
@@ -1011,7 +1011,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
 
       assert html =~ "Batch dispatched"
       assert html =~ "Batch GS1 Data Matrix Label"
-      assert html =~ "LOT-DM-001"
+      assert html =~ "LOTDM001"
       assert html =~ "Print Label"
     end
 
@@ -1027,7 +1027,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
           organization_id: admin.organization_id,
           product_id: product.id,
           site_id: site.id,
-          batch_no: "LOT-PRINT-ME"
+          batch_no: "LOTPRINTME"
         })
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/products/#{product.id}")
@@ -1036,7 +1036,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
       html = lv |> element("#btn-datamatrix-#{batch.id}") |> render_click()
 
       assert html =~ "Batch GS1 Data Matrix Label"
-      assert html =~ "LOT-PRINT-ME"
+      assert html =~ "LOTPRINTME"
       assert html =~ "Print Label"
     end
   end

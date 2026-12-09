@@ -526,7 +526,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-2026-ORDER-ONLY",
+        "batch_no" => "LOT2026ORDERONLY",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "4",
@@ -586,7 +586,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-2026-11",
+        "batch_no" => "LOT202611",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "20",
@@ -637,7 +637,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(lv, "#serial-wizard-step-batch.is-current")
     refute has_element?(lv, "button#serial-wizard-step-order")
-    assert has_element?(lv, ~s(input[name="serial_generation[batch_no]"][value="LOT-2026-11"]))
+    assert has_element?(lv, ~s(input[name="serial_generation[batch_no]"][value="LOT202611"]))
 
     lv |> form("#manufacturer-serial-generation-form") |> render_submit()
 
@@ -666,7 +666,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       ThamaniDawa.Manufacturing.get_batch_by_product_and_no(
         organization.id,
         product.id,
-        "LOT-2026-11"
+        "LOT202611"
       )
 
     expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}"
@@ -676,7 +676,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
         organization.id,
         product.id,
-        "LOT-2026-11"
+        "LOT202611"
       )
 
     assert {:ok, _allocated} =
@@ -723,7 +723,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
                organization.id,
                product,
                %{
-                 "batch_no" => "OLDER-BATCH",
+                 "batch_no" => "OLDERBATCH",
                  "production_date" => "2026-11-22",
                  "expiry_date" => "2027-11-22"
                },
@@ -736,7 +736,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
                organization.id,
                product,
                %{
-                 "batch_no" => "NEWEST-BATCH",
+                 "batch_no" => "NEWESTBATCH",
                  "production_date" => "2026-01-01",
                  "expiry_date" => "2027-01-01"
                },
@@ -747,8 +747,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert {:ok, [newest, older]} =
              Manufacturing.fetch_product_batches(organization.id, product.gtin)
 
-    assert newest.batch_no == "NEWEST-BATCH"
-    assert older.batch_no == "OLDER-BATCH"
+    assert newest.batch_no == "NEWESTBATCH"
+    assert older.batch_no == "OLDERBATCH"
     assert newest.created_at
 
     {:ok, view, _html} =
@@ -756,7 +756,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     await_gs1(view)
 
-    assert has_element?(view, "#selected-serial-batch", "NEWEST-BATCH")
+    assert has_element?(view, "#selected-serial-batch", "NEWESTBATCH")
 
     assert has_element?(
              view,
@@ -765,7 +765,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
            )
 
     view |> element("#serial-batch-OLDER-BATCH") |> render_click()
-    assert has_element?(view, "#selected-serial-batch", "OLDER-BATCH")
+    assert has_element?(view, "#selected-serial-batch", "OLDERBATCH")
     assert has_element?(view, "#manufacturer-serials")
   end
 
@@ -816,7 +816,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-2026-ORDER",
+        "batch_no" => "LOT2026ORDER",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "8",
@@ -958,14 +958,14 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
         }
       })
 
-    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-ORDER"
+    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT2026ORDER"
     assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
     operation =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
         organization.id,
         product.id,
-        "LOT-2026-ORDER"
+        "LOT2026ORDER"
       )
 
     assert {:ok, _allocated} =
@@ -1026,7 +1026,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-2026-SHIP-INTENT",
+        "batch_no" => "LOT2026SHIPINTENT",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "1000",
@@ -1108,7 +1108,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       ThamaniDawa.Manufacturing.get_batch_by_product_and_no(
         organization.id,
         product.id,
-        "LOT-2026-SHIP-INTENT"
+        "LOT2026SHIPINTENT"
       )
 
     expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}"
@@ -1118,7 +1118,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
         organization.id,
         product.id,
-        "LOT-2026-SHIP-INTENT"
+        "LOT2026SHIPINTENT"
       )
 
     assert operation.create_shippers
@@ -1160,7 +1160,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-2026-NON-DIV",
+        "batch_no" => "LOT2026NONDIV",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "1000",
@@ -1229,7 +1229,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-DEFERRED",
+        "batch_no" => "LOTDEFERRED",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "10",
@@ -1264,7 +1264,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       ThamaniDawa.Manufacturing.get_batch_by_product_and_no(
         organization.id,
         product.id,
-        "LOT-DEFERRED"
+        "LOTDEFERRED"
       )
 
     expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=#{batch.batch_no}"
@@ -1274,7 +1274,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
         organization.id,
         product.id,
-        "LOT-DEFERRED"
+        "LOTDEFERRED"
       )
 
     assert {:ok, _allocated} =
@@ -1759,7 +1759,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-2026-GEN",
+        "batch_no" => "LOT2026GEN",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "4",
@@ -1788,27 +1788,27 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       ThamaniDawa.Manufacturing.get_batch_by_product_and_no(
         organization.id,
         product.id,
-        "LOT-2026-GEN"
+        "LOT2026GEN"
       )
 
-    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GEN"
+    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT2026GEN"
     assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
     {:ok, serials_lv, _html} = live(conn, expected_path)
-    assert has_element?(serials_lv, "#serial-allocation-pending", "LOT-2026-GEN")
+    assert has_element?(serials_lv, "#serial-allocation-pending", "LOT2026GEN")
     refute has_element?(serials_lv, "#serial-batches-empty")
 
     op =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
         organization.id,
         product.id,
-        "LOT-2026-GEN"
+        "LOT2026GEN"
       )
 
     assert {:ok, _updated} = ThamaniDawa.Manufacturing.Operations.allocate_identifiers(op.id)
     await_gs1(serials_lv)
 
-    assert has_element?(serials_lv, "#selected-serial-batch", "LOT-2026-GEN")
+    assert has_element?(serials_lv, "#selected-serial-batch", "LOT2026GEN")
     refute has_element?(serials_lv, "#serial-allocation-pending")
 
     # Arming SSCC allocation reuses the operation, but must not resurrect the
@@ -1835,7 +1835,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-2026-GS1-CHECK",
+        "batch_no" => "LOT2026GS1CHECK",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "4",
@@ -1857,17 +1857,17 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
         "serial_generation" => %{"order_intent" => "stock"}
       })
 
-    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GS1-CHECK"
+    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT2026GS1CHECK"
     assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
-    serials_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GS1-CHECK"
+    serials_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT2026GS1CHECK"
     {:ok, serials_lv, _html} = live(conn, serials_path)
 
     op =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
         organization.id,
         product.id,
-        "LOT-2026-GS1-CHECK"
+        "LOT2026GS1CHECK"
       )
 
     ThamaniDawa.GS1.MemberApiStub.fail_next(:unavailable)
@@ -1886,7 +1886,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       |> render_click()
     end
 
-    assert has_element?(serials_lv, "#selected-serial-batch", "LOT-2026-GS1-CHECK")
+    assert has_element?(serials_lv, "#selected-serial-batch", "LOT2026GS1CHECK")
     refute has_element?(serials_lv, "#serial-allocation-error")
     refute has_element?(serials_lv, "#reconcile-serial-allocation")
   end
@@ -1903,7 +1903,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-2026-GS1-FAILED",
+        "batch_no" => "LOT2026GS1FAILED",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "4",
@@ -1925,17 +1925,17 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
         "serial_generation" => %{"order_intent" => "stock"}
       })
 
-    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GS1-FAILED"
+    expected_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT2026GS1FAILED"
     assert {:error, {:live_redirect, %{to: ^expected_path}}} = redirect
 
-    serials_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT-2026-GS1-FAILED"
+    serials_path = "/manufacturer/products/#{product.gtin}/serials?batch=LOT2026GS1FAILED"
     {:ok, serials_lv, _html} = live(conn, serials_path)
 
     op =
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
         organization.id,
         product.id,
-        "LOT-2026-GS1-FAILED"
+        "LOT2026GS1FAILED"
       )
 
     ThamaniDawa.GS1.MemberApiStub.fail_next({:invalid, "GTIN is not registered"})
@@ -1961,7 +1961,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
         organization_id: organization.id,
         code: "061600000000000018",
         gtin: product.gtin,
-        batch: "LIST-LABEL",
+        batch: "LISTLABEL",
         count_of_trade_items: 3
       })
 
@@ -1996,7 +1996,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     lv
     |> form("#manufacturer-serial-generation-form", %{
       "serial_generation" => %{
-        "batch_no" => "LOT-VIEWER-CHECK",
+        "batch_no" => "LOTVIEWERCHECK",
         "production_date" => "2026-11-20",
         "expiry_date" => "2027-11-20",
         "primary_quantity" => "4",
@@ -2016,7 +2016,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       ThamaniDawa.Manufacturing.Operations.generation_status_for_product(
         organization.id,
         product.id,
-        "LOT-VIEWER-CHECK"
+        "LOTVIEWERCHECK"
       )
 
     ThamaniDawa.Manufacturing.GenerationOperation
@@ -2031,7 +2031,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     viewer_conn = log_in_user(build_conn(), viewer)
 
     {:ok, serials_lv, _html} =
-      live(viewer_conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=LOT-VIEWER-CHECK")
+      live(viewer_conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=LOTVIEWERCHECK")
 
     refute has_element?(serials_lv, "#reconcile-serial-allocation")
 
@@ -2080,7 +2080,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     ThamaniDawa.GS1.MemberApiStub.post_create_serials(%{
       "barcode" => product.gtin,
-      "batch" => "EXT-UI",
+      "batch" => "EXTUI",
       "production" => "260101",
       "expiry" => "280101",
       "trade_item_qty" => "3",
@@ -2090,7 +2090,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     conn = log_in_user(conn, user)
 
     {:ok, serials, _html} =
-      live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=EXT-UI")
+      live(conn, ~p"/manufacturer/products/#{product.gtin}/serials?batch=EXTUI")
 
     await_gs1(serials)
 
@@ -2098,7 +2098,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       Repo.get_by!(Manufacturing.Batch,
         organization_id: organization.id,
         manufacturer_product_id: product.id,
-        batch_no: "EXT-UI"
+        batch_no: "EXTUI"
       )
 
     assert batch.source == "external"

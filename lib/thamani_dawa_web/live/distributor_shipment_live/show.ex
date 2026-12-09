@@ -1694,123 +1694,177 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             </article>
           </section>
         </div>
-      </div>
-
-      <div
-        id="shipment-labels-panel"
-        hidden={@section != "labels"}
-        class={[@section != "labels" && "hidden"]}
-      >
-        <div class="td-pad td-stack">
-          <div
-            :if={@labels == [] and @pallet_labels == []}
-            class="no-print"
-            id="shipment-labels-empty"
-          >
-            <.td_empty
-              title="No SSCC labels yet"
-              hint="Labels appear once the shipment is approved and its SSCCs are issued."
-            />
-          </div>
-
-          <div
-            :if={@labels != [] or @pallet_labels != []}
-            id="distributor-sscc-labels"
-            class="td-stack"
-          >
-            <div class="no-print td-card">
-              <.td_card_header
-                title="Labels"
-                subtitle={labels_subtitle(@pallet_labels, @labels)}
-              >
-                <:actions>
-                  <.td_button
-                    id="print-distributor-labels"
-                    type="button"
-                    glyph="printer"
-                    label="Print labels"
-                    phx-hook="PrintAllLabels"
-                    data-print-container="#distributor-sscc-labels"
-                    data-print-target=".printable-sscc-label"
-                  />
-                  <.td_button
-                    id="download-all-distributor-labels-svg"
-                    type="button"
-                    glyph="download-simple"
-                    label="Download all as SVG"
-                    phx-hook="DownloadAllLabelsSvg"
-                    data-download-container="#distributor-sscc-labels"
-                  />
-                </:actions>
-              </.td_card_header>
+        <div
+          id="shipment-labels-panel"
+          hidden={@section != "labels"}
+          class={[@section != "labels" && "hidden"]}
+        >
+          <div class="td-pad td-stack">
+            <div
+              :if={@labels == [] and @pallet_labels == []}
+              class="no-print"
+              id="shipment-labels-empty"
+            >
+              <.td_empty
+                title="No SSCC labels yet"
+                hint="Labels appear once the shipment is approved and its SSCCs are issued."
+              />
             </div>
 
-            <div class="printable-sscc-labels td-stack">
-              <section :if={@pallet_labels != []} id="distributor-pallet-labels" class="td-stack">
-                <h2 class="td-sec no-print">Pallet labels</h2>
-                <article
-                  :for={label <- @pallet_labels}
-                  id={"pallet-label-card-#{label.id}"}
-                  class="td-card"
+            <div
+              :if={@labels != [] or @pallet_labels != []}
+              id="distributor-sscc-labels"
+              class="td-stack"
+            >
+              <div class="no-print td-card">
+                <.td_card_header
+                  title="Labels"
+                  subtitle={labels_subtitle(@pallet_labels, @labels)}
                 >
-                  <div class="no-print">
-                    <.td_card_header
-                      title={label.name || "Pallet"}
-                      subtitle={"SSCC #{label.sscc} · #{pallet_inside(label)}"}
-                    >
-                      <:actions>
-                        <.td_button
-                          id={"print-pallet-label-#{label.id}"}
-                          type="button"
-                          glyph="printer"
-                          label="Print"
-                          phx-hook="LabelPrint"
-                          data-print-target={pallet_print_target(label)}
-                          data-label-size={label.shippers != [] && "100mm auto"}
-                        />
-                        <.svg_download
-                          id={"download-svg-pallet-label-#{label.id}"}
-                          fields={download_fields(label)}
-                        />
-                      </:actions>
-                    </.td_card_header>
-                  </div>
-                  <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
-                    <div class="no-print min-w-0">
-                      <%= if label.shippers != [] do %>
-                        <p class="text-sm font-medium text-thamani-forest">Shippers on this pallet</p>
-                        <p class="td-note mt-1">
-                          {pallet_inside(label)}. Each shipper has its own label below.
-                        </p>
-                        <ul
-                          id={"pallet-contents-#{label.id}"}
-                          class="mt-3 divide-y divide-td-hairline overflow-hidden rounded-xl border border-td-hairline"
-                        >
-                          <li
-                            :for={shipper <- label.shippers}
-                            id={"pallet-shipper-#{shipper.id}"}
-                            class="flex items-center justify-between gap-3 px-3 py-2.5"
+                  <:actions>
+                    <.td_button
+                      id="print-distributor-labels"
+                      type="button"
+                      glyph="printer"
+                      label="Print labels"
+                      phx-hook="PrintAllLabels"
+                      data-print-container="#distributor-sscc-labels"
+                      data-print-target=".printable-sscc-label"
+                    />
+                    <.td_button
+                      id="download-all-distributor-labels-svg"
+                      type="button"
+                      glyph="download-simple"
+                      label="Download all as SVG"
+                      phx-hook="DownloadAllLabelsSvg"
+                      data-download-container="#distributor-sscc-labels"
+                    />
+                  </:actions>
+                </.td_card_header>
+              </div>
+
+              <div class="printable-sscc-labels td-stack">
+                <section :if={@pallet_labels != []} id="distributor-pallet-labels" class="td-stack">
+                  <h2 class="td-sec no-print">Pallet labels</h2>
+                  <article
+                    :for={label <- @pallet_labels}
+                    id={"pallet-label-card-#{label.id}"}
+                    class="td-card"
+                  >
+                    <div class="no-print">
+                      <.td_card_header
+                        title={label.name || "Pallet"}
+                        subtitle={"SSCC #{label.sscc} · #{pallet_inside(label)}"}
+                      >
+                        <:actions>
+                          <.td_button
+                            id={"print-pallet-label-#{label.id}"}
+                            type="button"
+                            glyph="printer"
+                            label="Print"
+                            phx-hook="LabelPrint"
+                            data-print-target={pallet_print_target(label)}
+                            data-label-size={label.shippers != [] && "100mm auto"}
+                          />
+                          <.svg_download
+                            id={"download-svg-pallet-label-#{label.id}"}
+                            fields={download_fields(label)}
+                          />
+                        </:actions>
+                      </.td_card_header>
+                    </div>
+                    <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                      <div class="no-print min-w-0">
+                        <%= if label.shippers != [] do %>
+                          <p class="text-sm font-medium text-thamani-forest">
+                            Shippers on this pallet
+                          </p>
+                          <p class="td-note mt-1">
+                            {pallet_inside(label)}. Each shipper has its own label below.
+                          </p>
+                          <ul
+                            id={"pallet-contents-#{label.id}"}
+                            class="mt-3 divide-y divide-td-hairline overflow-hidden rounded-xl border border-td-hairline"
                           >
-                            <span class="min-w-0">
-                              <span class="block truncate font-medium text-thamani-forest">
-                                {shipper.name}
+                            <li
+                              :for={shipper <- label.shippers}
+                              id={"pallet-shipper-#{shipper.id}"}
+                              class="flex items-center justify-between gap-3 px-3 py-2.5"
+                            >
+                              <span class="min-w-0">
+                                <span class="block truncate font-medium text-thamani-forest">
+                                  {shipper.name}
+                                </span>
+                                <span class="td-mono block truncate text-xs text-thamani-pewter">
+                                  {shipper.sscc}
+                                </span>
                               </span>
-                              <span class="td-mono block truncate text-xs text-thamani-pewter">
-                                {shipper.sscc}
+                              <span class="shrink-0 text-sm tabular-nums text-thamani-ink">
+                                {count_phrase(shipper.unit_count, "unit")}
                               </span>
-                            </span>
-                            <span class="shrink-0 text-sm tabular-nums text-thamani-ink">
-                              {count_phrase(shipper.unit_count, "unit")}
-                            </span>
-                          </li>
-                        </ul>
-                      <% else %>
-                        <p class="text-sm font-medium text-thamani-forest">Units in this pallet</p>
-                        <p class="td-note mt-1">{pallet_inside(label)}</p>
-                        <ul
-                          id={"pallet-serials-#{label.id}"}
-                          class="mt-3 flex flex-wrap gap-1.5"
-                        >
+                            </li>
+                          </ul>
+                        <% else %>
+                          <p class="text-sm font-medium text-thamani-forest">Units in this pallet</p>
+                          <p class="td-note mt-1">{pallet_inside(label)}</p>
+                          <ul
+                            id={"pallet-serials-#{label.id}"}
+                            class="mt-3 flex flex-wrap gap-1.5"
+                          >
+                            <li
+                              :for={serial <- label.serials}
+                              class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
+                            >
+                              {serial}
+                            </li>
+                          </ul>
+                        <% end %>
+                      </div>
+                      <div class="flex justify-center">
+                        <PalletLabel.sheet
+                          :if={label.shippers != []}
+                          pallet={pallet_sheet(label)}
+                          id_prefix="dist-pallet-label"
+                        />
+                        <.shipper_sheet :if={label.shippers == []} label={label} />
+                      </div>
+                    </div>
+                  </article>
+                </section>
+
+                <section :if={@labels != []} id="distributor-shipper-labels" class="td-stack">
+                  <h2 class="td-sec no-print">Shipper labels</h2>
+                  <article
+                    :for={label <- @labels}
+                    id={"sscc-label-#{label.id}"}
+                    class="td-card"
+                  >
+                    <div class="no-print">
+                      <.td_card_header
+                        title={label.name || "Shipper"}
+                        subtitle={"SSCC #{label.sscc} · #{count_phrase(label.unit_count, "unit")}"}
+                      >
+                        <:actions>
+                          <.td_button
+                            id={"print-distributor-label-#{label.id}"}
+                            type="button"
+                            glyph="printer"
+                            label="Print"
+                            phx-hook="LabelPrint"
+                            data-print-target={"#sscc-label-content-#{label.id}"}
+                          />
+                          <.svg_download
+                            id={"download-svg-distributor-label-#{label.id}"}
+                            fields={download_fields(label)}
+                          />
+                        </:actions>
+                      </.td_card_header>
+                    </div>
+                    <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                      <div class="no-print min-w-0">
+                        <p class="text-sm font-medium text-thamani-forest">Serials in this shipper</p>
+                        <p class="td-note mt-1">{count_phrase(length(label.serials), "unit")}</p>
+                        <ul id={"label-serials-#{label.id}"} class="mt-3 flex flex-wrap gap-1.5">
                           <li
                             :for={serial <- label.serials}
                             class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
@@ -1818,67 +1872,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                             {serial}
                           </li>
                         </ul>
-                      <% end %>
+                      </div>
+                      <div class="flex justify-center">
+                        <.shipper_sheet label={label} />
+                      </div>
                     </div>
-                    <div class="flex justify-center">
-                      <PalletLabel.sheet
-                        :if={label.shippers != []}
-                        pallet={pallet_sheet(label)}
-                        id_prefix="dist-pallet-label"
-                      />
-                      <.shipper_sheet :if={label.shippers == []} label={label} />
-                    </div>
-                  </div>
-                </article>
-              </section>
-
-              <section :if={@labels != []} id="distributor-shipper-labels" class="td-stack">
-                <h2 class="td-sec no-print">Shipper labels</h2>
-                <article
-                  :for={label <- @labels}
-                  id={"sscc-label-#{label.id}"}
-                  class="td-card"
-                >
-                  <div class="no-print">
-                    <.td_card_header
-                      title={label.name || "Shipper"}
-                      subtitle={"SSCC #{label.sscc} · #{count_phrase(label.unit_count, "unit")}"}
-                    >
-                      <:actions>
-                        <.td_button
-                          id={"print-distributor-label-#{label.id}"}
-                          type="button"
-                          glyph="printer"
-                          label="Print"
-                          phx-hook="LabelPrint"
-                          data-print-target={"#sscc-label-content-#{label.id}"}
-                        />
-                        <.svg_download
-                          id={"download-svg-distributor-label-#{label.id}"}
-                          fields={download_fields(label)}
-                        />
-                      </:actions>
-                    </.td_card_header>
-                  </div>
-                  <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
-                    <div class="no-print min-w-0">
-                      <p class="text-sm font-medium text-thamani-forest">Serials in this shipper</p>
-                      <p class="td-note mt-1">{count_phrase(length(label.serials), "unit")}</p>
-                      <ul id={"label-serials-#{label.id}"} class="mt-3 flex flex-wrap gap-1.5">
-                        <li
-                          :for={serial <- label.serials}
-                          class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
-                        >
-                          {serial}
-                        </li>
-                      </ul>
-                    </div>
-                    <div class="flex justify-center">
-                      <.shipper_sheet label={label} />
-                    </div>
-                  </div>
-                </article>
-              </section>
+                  </article>
+                </section>
+              </div>
             </div>
           </div>
         </div>

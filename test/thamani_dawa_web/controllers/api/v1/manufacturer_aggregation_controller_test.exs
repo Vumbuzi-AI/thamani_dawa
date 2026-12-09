@@ -431,7 +431,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationControllerTest do
     site = Sites.get_site!(user.organization_id, user.current_site_id)
     product = manufacturer_product_fixture(user.organization_id)
     order? = Keyword.get(opts, :order?, false)
-    batch_no = "TEST-BATCH-#{System.unique_integer([:positive])}"
+    batch_no = "TESTBATCH#{System.unique_integer([:positive])}"
     production_date = Date.utc_today()
     expiry_date = Date.add(production_date, 365)
 

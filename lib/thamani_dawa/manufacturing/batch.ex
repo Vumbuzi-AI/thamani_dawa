@@ -95,6 +95,7 @@ defmodule ThamaniDawa.Manufacturing.Batch do
       value -> value
     end)
     |> validate_required([:batch_no, :production_date, :expiry_date])
+    |> ThamaniDawa.GS1.BatchNumber.validate(:batch_no)
     |> ThamaniDawa.Manufacturing.Destination.clear_address_when_gln()
     |> ThamaniDawa.Manufacturing.Destination.validate_address()
     |> validate_dates()

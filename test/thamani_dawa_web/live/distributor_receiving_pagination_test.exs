@@ -43,7 +43,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingPaginationTest do
           "product_id" => product.id,
           "site_id" => warehouse.id,
           "gtin" => product.gtin,
-          "batch_no" => "LOT-#{n}",
+          "batch_no" => "LOT#{n}",
           "expiry_date" => Date.add(Date.utc_today(), 365),
           "quantity" => 10,
           "remaining_quantity" => 10,

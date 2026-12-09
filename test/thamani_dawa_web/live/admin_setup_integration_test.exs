@@ -174,7 +174,7 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
     |> form("#batch-form",
       batch: %{
         gtin: gtin,
-        batch_no: "LOT-INITIAL-1",
+        batch_no: "LOTINITIAL1",
         expiry_date: Date.to_iso8601(Date.add(Date.utc_today(), 365)),
         quantity: 200,
         cost_per_unit: "50.00"
@@ -188,7 +188,7 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
              Batches.list_undispatched_batches_for_product(organization.id, product.id)
 
     assert is_nil(org_batch.site_id)
-    assert org_batch.batch_no == "LOT-INITIAL-1"
+    assert org_batch.batch_no == "LOTINITIAL1"
 
     {:ok, dispatch_view, _html} =
       live(admin_conn, ~p"/org/products/#{product.id}/batches/#{org_batch.id}/dispatch")
@@ -202,7 +202,7 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
     assert [batch] = Batches.list_batches_for_product(organization.id, product.id)
     assert batch.site_id == site.id
     assert batch.source_batch_id == org_batch.id
-    assert batch.batch_no == "LOT-INITIAL-1"
+    assert batch.batch_no == "LOTINITIAL1"
     assert batch.quantity == 200
     assert batch.remaining_quantity == 200
     assert is_nil(batch.approver_id)

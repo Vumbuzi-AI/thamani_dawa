@@ -99,7 +99,7 @@ defmodule ThamaniDawaWeb.ManufacturerSerialWizardBatchNumberTest do
       MemberApi.create_serials(
         %{
           "barcode" => ctx.product.gtin,
-          "batch" => "REMOTE-1",
+          "batch" => "REMOTE1",
           "production" => "2026-11-20",
           "expiry" => "2027-11-20",
           "trade_item_qty" => 1,
@@ -111,7 +111,7 @@ defmodule ThamaniDawaWeb.ManufacturerSerialWizardBatchNumberTest do
     view = open_wizard(ctx.conn, ctx.product)
     next(view, "remote-1")
 
-    assert has_element?(view, ".td-field-error", "REMOTE-1 already exists")
+    assert has_element?(view, ".td-field-error", "REMOTE1 already exists")
     assert has_element?(view, "#serial-wizard-step-batch.is-current")
     refute has_element?(view, "#serial-wizard-existing-batch")
   end

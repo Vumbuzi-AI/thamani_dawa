@@ -152,8 +152,8 @@ defmodule ThamaniDawa.Manufacturing.ShipmentDispatchTest do
   end
 
   test "mixed products and batches can ship in one consignment", ctx do
-    first = pallet_ready_shipper_fixture(ctx.organization.id, batch: "BATCH-ONE")
-    second = pallet_ready_shipper_fixture(ctx.organization.id, batch: "BATCH-TWO")
+    first = pallet_ready_shipper_fixture(ctx.organization.id, batch: "BATCHONE")
+    second = pallet_ready_shipper_fixture(ctx.organization.id, batch: "BATCHTWO")
 
     assert {:ok, shipment} = create(ctx, [{:shipper, first.id}, {:shipper, second.id}])
 

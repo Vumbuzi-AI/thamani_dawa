@@ -221,8 +221,8 @@ defmodule ThamaniDawaWeb.DistributorBatchLiveTest do
       })
       |> ThamaniDawa.Repo.insert()
 
-    batch_a = cased_batch(organization, site, product_a, "LOT-A", 60, sscc, unit, user)
-    batch_b = cased_batch(organization, site, product_b, "LOT-B", 40, sscc, unit, user)
+    batch_a = cased_batch(organization, site, product_a, "LOTA", 60, sscc, unit, user)
+    batch_b = cased_batch(organization, site, product_b, "LOTB", 40, sscc, unit, user)
 
     %{
       conn: log_in_user(conn, user),
@@ -266,7 +266,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLiveTest do
           "site_id" => site.id,
           "supplier_id" => supplier.id,
           "gtin" => product.gtin,
-          "batch_no" => "LOT-UI",
+          "batch_no" => "LOTUI",
           "manufacturer" => "Acme",
           "manufacture_date" => ~D[2026-01-15],
           "expiry_date" => ~D[2027-06-01],
