@@ -3,5 +3,5 @@ curl -X POST \
   -H "Authorization: Bearer $TD_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-  "scan": "(01)00012345600012(17)271231(10)LOT1(21)ABC123"
-}'
+    "scan": "(01)00012345600012(17)271231(10)LOT1(21)ABC123"
+  }'

@@ -38,10 +38,8 @@ defmodule ThamaniDawaWeb.Docs.PageLive do
           <h1 class="h1 page-t">{@page.title}</h1>
           <p :if={@page.lead} class="lead page-l">{@page.lead}</p>
         </div>
+        <.toc toc={@page.toc} />
         <article class="md">{Phoenix.HTML.raw(@page.html)}</article>
-        <:rail :if={@page.toc != []}>
-          <.toc toc={@page.toc} />
-        </:rail>
       </.docs_layout>
     </.docs_shell>
     """

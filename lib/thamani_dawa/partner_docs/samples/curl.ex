@@ -33,7 +33,7 @@ defmodule ThamaniDawa.PartnerDocs.Samples.Curl do
   defp body_lines({:json, value}) do
     [
       header("Content-Type: application/json", :plain),
-      "  -d " <> single_quote(Jason.encode!(value, pretty: true))
+      "  -d " <> single_quote(indent_body(Jason.encode!(value, pretty: true)))
     ]
   end
 
@@ -42,6 +42,14 @@ defmodule ThamaniDawa.PartnerDocs.Samples.Curl do
       header("Content-Type: text/csv", :plain),
       "  --data-binary @#{Samples.csv_file()}"
     ]
+  end
+
+  # The body sits 2 spaces deeper than `-d '{`; the closing `}'` lines up with `-d`.
+  defp indent_body(json) do
+    case String.split(json, "\n") do
+      [single] -> single
+      [first | rest] -> Enum.join([first | Enum.map(rest, &("  " <> &1))], "\n")
+    end
   end
 
   # Headers that contain a shell variable or substitution need double quotes.

@@ -22,14 +22,25 @@ const DocsCopy = {
       } catch (_e) {
         return
       }
+      // Phosphor Check and an inline "Copied" tooltip (aria-live) for 1.5s; the
+      // fade is CSS (150ms). The try-in-sandbox button has no tooltip and keeps
+      // announcing through its aria-label.
       const label = this.el.getAttribute("aria-label")
-      this.el.classList.add("is-copied")
-      this.el.setAttribute("aria-label", this.el.dataset.copiedLabel)
+      const hasTip = !!this.el.querySelector(".tip")
+      const tip = this.el.querySelector(".tip")
+      if (tip) {
+        // A live region only announces a change, so re-set the text.
+        const text = tip.textContent
+        tip.textContent = ""
+        requestAnimationFrame(() => (tip.textContent = text))
+      }
+      this.el.classList.add("copied")
+      if (!hasTip) this.el.setAttribute("aria-label", this.el.dataset.copiedLabel)
       clearTimeout(this.timer)
       this.timer = setTimeout(() => {
-        this.el.classList.remove("is-copied")
-        this.el.setAttribute("aria-label", label)
-      }, 1600)
+        this.el.classList.remove("copied")
+        if (!hasTip) this.el.setAttribute("aria-label", label)
+      }, 1500)
       const toast = this.el.dataset.toast && document.getElementById(this.el.dataset.toast)
       if (toast) {
         toast.hidden = false

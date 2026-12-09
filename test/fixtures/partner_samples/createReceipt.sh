@@ -4,9 +4,9 @@ curl -X POST \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{
-  "from_gln": "0614141000029",
-  "ship_to_gln": "0614141000012",
-  "ssccs": [
-    "061600000000000050"
-  ]
-}'
+    "from_gln": "0614141000029",
+    "ship_to_gln": "0614141000012",
+    "ssccs": [
+      "061600000000000050"
+    ]
+  }'

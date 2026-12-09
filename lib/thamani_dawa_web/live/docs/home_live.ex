@@ -64,10 +64,8 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
     for {role, steps} <- @sequence do
       {role,
        steps
-       |> Enum.with_index(1)
-       |> Enum.map(fn {{key, ids}, index} ->
+       |> Enum.map(fn {key, ids} ->
          %{
-           number: index |> Integer.to_string() |> String.pad_leading(2, "0"),
            title: Strings.t(key <> "_title"),
            body: Strings.t(key <> "_body"),
            operations: Enum.map(ids, &(Spec.operation(&1) |> elem(1)))
@@ -106,7 +104,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
     <.docs_shell>
       <section class="hero">
         <div class="hero-copy">
-          <h1 class="h1 hero-t">{Strings.t("home_hero_title")}</h1>
+          <h1 class="h1 display hero-t">{Strings.t("home_hero_title")}</h1>
           <p class="lead hero-l">{Strings.t("home_hero_lead")}</p>
           <div class="hero-cta">
             <.link navigate={quickstart_path(:manufacturer)} class="btn pri lg">
@@ -175,11 +173,10 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
           style={role == :distributor && "display: none"}
         >
           <.link :for={step <- steps} navigate={quickstart_path(role)} class="cell hvdim">
-            <div class="cell-top">
-              <span class="mono num">{step.number}</span>
+            <h3 class="h3 cell-h">
+              <span>{step.title}</span>
               <.d_icon name="arrow-right" size={14} class="cell-arrow" />
-            </div>
-            <h3 class="h3">{step.title}</h3>
+            </h3>
             <p class="p cell-p">{step.body}</p>
             <div class="cell-chips">
               <.op_chip :for={op <- step.operations} operation={op} />
@@ -195,11 +192,16 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
           </div>
         </div>
         <div class="cards cards-4">
-          <.link :for={group <- @groups} navigate={Nav.group_path(group)} class="cell hvdim ref-card">
-            <span class="mono num">{group.number}</span>
+          <.link :for={group <- @groups} navigate={Nav.group_path(group)} class="cell icard">
             <div class="cell-t">{group.title}</div>
             <p class="p cell-p">{group.summary}</p>
-            <span class="mono cnt">{Strings.count(:operations, length(group.operations))}</span>
+            <div class="icard-f">
+              <span class="ops">{Strings.count(:operations, length(group.operations))}</span>
+              <span class="cta">
+                {Strings.t("integration_card_cta")}
+                <.d_icon name="arrow-right" size={14} />
+              </span>
+            </div>
           </.link>
           <a href="/openapi.yaml" class="cell hvdim cell-file">
             <div class="cell-top cell-top-sm">

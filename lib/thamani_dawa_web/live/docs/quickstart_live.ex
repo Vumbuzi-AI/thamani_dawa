@@ -38,12 +38,6 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
     ]
   }
 
-  # Where each quickstart sits in the home page work sequence (02 / 04).
-  @sequence %{
-    manufacturer: {2, "manufacturer_step_2_title"},
-    distributor: {2, "distributor_row_2_title"}
-  }
-
   @doc "The steps of a quickstart, for tests and the search index."
   def steps(role), do: Map.fetch!(@steps, role)
 
@@ -51,7 +45,6 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
   def mount(_params, _session, socket) do
     role = socket.assigns.live_action
     page = Nav.page!(:"#{role}_quickstart")
-    {seq, seq_key} = @sequence[role]
 
     {:ok,
      assign(socket,
@@ -60,18 +53,8 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
        page_title: Strings.t("#{role}_quickstart_title"),
        canonical_url: Hosts.url(:docs, page.path),
        steps: build_steps(role),
-       selected: 1,
-       seq: seq,
-       seq_title: Strings.t(seq_key),
        sandbox_host: host_path(:sandbox_api, "")
      )}
-  end
-
-  @impl true
-  def handle_event("select_step", %{"step" => step}, socket) do
-    step = String.to_integer(step)
-    count = length(socket.assigns.steps)
-    {:noreply, assign(socket, :selected, step |> max(1) |> min(count))}
   end
 
   defp build_steps(role) do
@@ -91,7 +74,6 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
         end
 
       %{
-        number: index |> Integer.to_string() |> String.pad_leading(2, "0"),
         index: index,
         op: op,
         method: op.method |> Atom.to_string() |> String.upcase(),
@@ -110,18 +92,11 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :current, Enum.at(assigns.steps, assigns.selected - 1))
-
     ~H"""
     <.docs_shell>
       <.docs_layout current={@page.id}>
         <div class="ah">
           <.crumbs section={Strings.t("crumb_get_started")} current={@page_title} />
-          <div class="seqbar">
-            <span class="ticks"><i :for={n <- 1..4} class={n <= @seq && "on"}></i></span>
-            <span>0{@seq} / 04</span>
-            <span class="seqbar-t">{@seq_title}</span>
-          </div>
           <h1 class="h1 page-t">{@page_title}</h1>
           <p class="lead page-l">{Strings.t("#{@role}_quickstart_intro")}</p>
         </div>
@@ -133,51 +108,42 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
           <span class="chip">{Strings.t("#{@role}_quickstart_calls")}</span>
         </div>
         <ol class="qs-steps">
-          <li
-            :for={step <- @steps}
-            id={"step-#{step.index}"}
-            class={["dsec qs-step", step.index == @selected && "on"]}
-            phx-click="select_step"
-            phx-value-step={step.index}
-          >
-            <span class="qs-n">{step.number}</span>
-            <div>
-              <h3 class="h3 qs-h">
-                <span class="qs-call">
-                  <.method_tag method={step.op.method} />
-                  <.link navigate={Nav.operation_path(step.op.id)} class="mono qs-path">
-                    {step.op.path}
-                  </.link>
-                </span>
-                <.status_badge status={step.op.status} size={:lg} />
-              </h3>
-              <p class="p qs-p">{step.explainer}</p>
-              <div class="qs-chips">
-                <span :if={step.op.idempotent?} class="chip">Idempotency-Key</span>
-                <span :if={step.location?} class="chip" data-status={step.status}>
-                  <b>{step.status}</b> · Location: /jobs/{"{id}"}
-                </span>
-                <span :if={!step.location?} class="chip" data-status={step.status}>
-                  <b>{step.status}</b>
-                </span>
-              </div>
+          <li :for={step <- @steps} id={"step-#{step.index}"} class="dsec qs-step">
+            <h3 class="h3 qs-h">
+              <span class="qs-call">
+                <.method_tag method={step.op.method} />
+                <.link navigate={Nav.operation_path(step.op.id)} class="mono qs-path">
+                  {step.op.path}
+                </.link>
+              </span>
+              <.status_badge status={step.op.status} size={:lg} />
+            </h3>
+            <p class="p qs-p">{step.explainer}</p>
+            <div class="qs-chips">
+              <span :if={step.op.idempotent?} class="chip">Idempotency-Key</span>
+              <span :if={step.location?} class="chip" data-status={step.status}>
+                <b>{step.status}</b> · Location: /jobs/{"{id}"}
+              </span>
+              <span :if={!step.location?} class="chip" data-status={step.status}>
+                <b>{step.status}</b>
+              </span>
+            </div>
+            <div class="codegrp">
+              <.code_panel
+                id={"qs-sample-#{step.index}"}
+                title={"#{step.method} #{step.op.path}"}
+                code={step.code}
+              />
+              <.json_panel
+                :if={step.response}
+                id={"qs-response-#{step.index}"}
+                title={Strings.t("label_response")}
+                body={step.response}
+                status={step.status}
+              />
             </div>
           </li>
         </ol>
-        <:rail>
-          <.code_panel
-            id={"qs-sample-#{@current.index}"}
-            title={"#{@current.method} #{@current.op.path}"}
-            code={@current.code}
-          />
-          <.json_panel
-            :if={@current.response}
-            id={"qs-response-#{@current.index}"}
-            title={Strings.t("label_response")}
-            body={@current.response}
-            status={@current.status}
-          />
-        </:rail>
       </.docs_layout>
     </.docs_shell>
     """

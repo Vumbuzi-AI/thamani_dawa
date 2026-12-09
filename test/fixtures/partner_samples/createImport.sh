@@ -4,35 +4,35 @@ curl -X POST \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{
-  "entries": [
-    {
-      "order": {
-        "destination_gln": "0614141000029",
-        "external_order_id": "ERP-001",
-        "lines": [
-          {
-            "gtin": "00012345600012",
-            "quantity": 2
-          }
-        ],
-        "ship_from_gln": "0614141000012"
-      },
-      "shipment": {
-        "external_shipment_id": "SHIP-001",
-        "parcels": [
-          {
-            "external_parcel_id": "CASE-001",
-            "items": [
-              {
-                "gtin": "00012345600012",
-                "serial": "000042"
-              }
-            ]
-          }
-        ]
+    "entries": [
+      {
+        "order": {
+          "destination_gln": "0614141000029",
+          "external_order_id": "ERP-001",
+          "lines": [
+            {
+              "gtin": "00012345600012",
+              "quantity": 2
+            }
+          ],
+          "ship_from_gln": "0614141000012"
+        },
+        "shipment": {
+          "external_shipment_id": "SHIP-001",
+          "parcels": [
+            {
+              "external_parcel_id": "CASE-001",
+              "items": [
+                {
+                  "gtin": "00012345600012",
+                  "serial": "000042"
+                }
+              ]
+            }
+          ]
+        }
       }
-    }
-  ],
-  "mode": "validate",
-  "ship_from_gln": "0614141000012"
-}'
+    ],
+    "mode": "validate",
+    "ship_from_gln": "0614141000012"
+  }'

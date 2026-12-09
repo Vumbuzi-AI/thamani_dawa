@@ -3,6 +3,6 @@ curl -X POST \
   -H "Authorization: Bearer $TD_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-  "scan": "(00)061600000000000050",
-  "site_gln": "0614141000012"
-}'
+    "scan": "(00)061600000000000050",
+    "site_gln": "0614141000012"
+  }'
