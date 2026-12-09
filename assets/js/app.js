@@ -100,11 +100,20 @@ window.addEventListener("td:copy", ({target}) => {
 })
 
 window.addEventListener("phx:scroll-into-view", ({detail: {id}}) => {
-  const target = document.getElementById(id)
-  const scrollContainer = target?.closest(".td-ct")
-  if (!target || !scrollContainer) return
+  window.setTimeout(() => scrollToTarget(id), 50)
+})
 
+function scrollToTarget(id) {
+  const target = document.getElementById(id)
+  if (!target) return
+  const scrollContainer = target.closest(".td-ct")
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+  if (!scrollContainer) {
+    target.scrollIntoView({block: "start", behavior: reducedMotion ? "auto" : "smooth"})
+    return
+  }
+
   const top = target.getBoundingClientRect().top -
     scrollContainer.getBoundingClientRect().top +
     scrollContainer.scrollTop - 16
@@ -114,7 +123,7 @@ window.addEventListener("phx:scroll-into-view", ({detail: {id}}) => {
   void target.offsetWidth
   target.classList.add("is-scroll-target")
   window.setTimeout(() => target.classList.remove("is-scroll-target"), 2400)
-})
+}
 
 // connect if there are any LiveViews on the page
 liveSocket.connect()

@@ -818,8 +818,8 @@ defmodule ThamaniDawaWeb.CoreComponents do
   # Helper used by inputs to generate form errors
   defp error(assigns) do
     ~H"""
-    <p class="validation-error mt-1.5 flex items-center gap-2 text-sm text-thamani-error">
-      <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-thamani-error" /> {render_slot(
+    <p class="validation-error mt-1.5 flex items-center gap-2 text-sm text-td-danger">
+      <.icon name="hero-exclamation-circle" class="size-5 shrink-0 text-td-danger" /> {render_slot(
         @inner_block
       )}
     </p>

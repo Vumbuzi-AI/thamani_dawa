@@ -51,6 +51,12 @@ defmodule ThamaniDawa.Grp.Licence do
 
   def address(_licence), do: nil
 
+  @doc "Extracts the P.O. Box line from a GRP licence map, or nil."
+  def po_box(licence) when is_map(licence),
+    do: po_box_line(Map.get(licence, "address") || %{})
+
+  def po_box(_licence), do: nil
+
   defp field(address, key) do
     case Map.get(address, key) do
       %{"value" => value} -> value

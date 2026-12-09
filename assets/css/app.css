@@ -752,8 +752,12 @@ label {
   color: var(--thamani-error) !important;
 }
 
-.thamani-input.border-red-600 {
+.thamani-input.border-red-600,
+input.thamani-input.border-red-600:not(.hidden):not([hidden]),
+textarea.thamani-input.border-red-600:not(.hidden):not([hidden]),
+select.thamani-input.border-red-600:not(.hidden):not([hidden]) {
   border-color: var(--thamani-error) !important;
+  box-shadow: 0 0 0 1px var(--thamani-error) !important;
 }
 
 /* Receiving — a scanned unit settles in with the same ease as a step change. */

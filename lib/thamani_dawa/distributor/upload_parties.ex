@@ -8,7 +8,7 @@ defmodule ThamaniDawa.Distributor.UploadParties do
 
   @fields ~w(from_gln from_company_name from_address from_po_box
              to_gln to_company_name to_address to_po_box)a
-  @required ~w(from_gln from_company_name from_address to_gln to_company_name to_address)a
+  @required @fields
 
   def fields, do: @fields
 

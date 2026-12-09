@@ -152,13 +152,15 @@ defmodule ThamaniDawa.Distributor.DataUpload do
   defp sync_rows(organization_id, rows) do
     opts = [api_token: Organizations.gs1_api_key(organization_id), receive_timeout: 120_000]
 
-    with {:ok, gtins_result} <- upload_gtins(rows, opts),
+    with {:ok, accepted, skipped} <- upload_gtins(rows, opts),
+         rows = Enum.filter(rows, &(blank?(value(&1, :gtin)) or gtin_key(value(&1, :gtin)) in accepted)),
          {:ok, batch_results} <- upload_batches(rows, opts),
          {:ok, sscc_results} <- upload_ssccs(rows, opts),
          {:ok, serial_results} <- upload_serials(rows, opts) do
       {:ok,
        %{
-         gtins: gtins_result,
+         gtins: MapSet.size(accepted),
+         skipped: skipped,
          batches: batch_results,
          ssccs: sscc_results,
          serials: serial_results
@@ -179,8 +181,44 @@ defmodule ThamaniDawa.Distributor.DataUpload do
 
     gtins
     |> Enum.chunk_every(500)
-    |> call_chunks(fn chunk -> MemberApi.upload_gtins(chunk, opts) end)
+    |> Enum.reduce_while({:ok, MapSet.new(), []}, fn chunk, {:ok, accepted, skipped} ->
+      case MemberApi.upload_gtins(chunk, opts) do
+        {:ok, body} ->
+          {:cont, classify_gtins(chunk, body, accepted, skipped)}
+
+        {:error, {:invalid, %{"gtins" => [_ | _]} = body}} ->
+          {:cont, classify_gtins(chunk, body, accepted, skipped)}
+
+        error ->
+          {:halt, error}
+      end
+    end)
   end
+
+  defp classify_gtins(chunk, body, accepted, skipped) do
+    results =
+      Map.new(List.wrap(body["gtins"]), fn result -> {gtin_key(result["gtin"]), result} end)
+
+    Enum.reduce(chunk, {:ok, accepted, skipped}, fn %{"gtin" => gtin}, {:ok, accepted, skipped} ->
+      case results[gtin_key(gtin)] do
+        %{"status" => "failed"} = result ->
+          if gtin_already_added?(result),
+            do: {:ok, MapSet.put(accepted, gtin_key(gtin)), skipped},
+            else:
+              {:ok, accepted,
+               skipped ++ [%{"gtin" => gtin, "message" => result["message"] || result["reason"]}]}
+
+        _created_or_unlisted ->
+          {:ok, MapSet.put(accepted, gtin_key(gtin)), skipped}
+      end
+    end)
+  end
+
+  defp gtin_already_added?(result),
+    do: String.contains?(String.downcase(to_string(result["message"])), "already been added")
+
+  defp gtin_key(gtin) when is_binary(gtin), do: gtin |> String.trim() |> String.pad_leading(14, "0")
+  defp gtin_key(gtin), do: gtin
 
   defp upload_batches(rows, opts) do
     rows
@@ -232,6 +270,7 @@ defmodule ThamaniDawa.Distributor.DataUpload do
     |> Enum.reject(&blank?(value(&1, :shipper_sscc)))
     |> Enum.group_by(&value(&1, :shipper_sscc))
     |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.reject(fn {_sscc, shipper_rows} -> sscc_gtins(shipper_rows) == [] end)
     |> Enum.reduce_while({:ok, []}, fn {shipper_sscc, shipper_rows}, {:ok, results} ->
       first = Enum.find(shipper_rows, &complete_parties?/1) || List.first(shipper_rows)
 
@@ -307,7 +346,11 @@ defmodule ThamaniDawa.Distributor.DataUpload do
 
   @doc false
   def already_uploaded?(%{"gtins" => [_ | _] = rows}),
-    do: Enum.all?(rows, &(&1["reason"] == "exists"))
+    do:
+      Enum.all?(rows, fn row ->
+        row["reason"] == "exists" and
+          String.contains?(String.downcase(to_string(row["message"])), "already been added")
+      end)
 
   def already_uploaded?(%{"errors" => [_ | _] = errors}),
     do:
@@ -413,7 +456,7 @@ defmodule ThamaniDawa.Distributor.DataUpload do
         errors ++
           [
             prefix <>
-              "shipper_sscc needs one container row with complete from and to party details."
+              "shipper_sscc needs one container row with complete from and to details (GLN, company name, address and P.O. Box)."
           ]
 
       not blank?(row["pallet_sscc"]) and not valid_sscc?(row["pallet_sscc"]) ->
@@ -435,7 +478,7 @@ defmodule ThamaniDawa.Distributor.DataUpload do
 
   defp complete_parties?(row) do
     Enum.all?(
-      ~w(from_gln from_company_name from_address to_gln to_company_name to_address),
+      ~w(from_gln from_company_name from_address from_po_box to_gln to_company_name to_address to_po_box),
       fn key ->
         not blank?(value(row, key))
       end
@@ -444,6 +487,9 @@ defmodule ThamaniDawa.Distributor.DataUpload do
 
   defp normalize_header(value),
     do: value |> String.trim() |> String.downcase() |> String.replace(~r/[\s-]+/, "_")
+
+  defp value(row, key) when is_binary(key),
+    do: Map.get(row, key) || Map.get(row, String.to_existing_atom(key))
 
   defp value(row, key), do: Map.get(row, key) || Map.get(row, Atom.to_string(key))
   defp date_string(%Date{} = date), do: Date.to_iso8601(date)

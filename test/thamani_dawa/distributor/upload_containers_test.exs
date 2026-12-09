@@ -9,9 +9,11 @@ defmodule ThamaniDawa.Distributor.UploadContainersTest do
     "from_gln" => "0614141000784",
     "from_company_name" => "Origin Ltd",
     "from_address" => "Nairobi",
+    "from_po_box" => "P.O. Box 1",
     "to_gln" => "0614141000456",
     "to_company_name" => "Destination Ltd",
-    "to_address" => "Mombasa"
+    "to_address" => "Mombasa",
+    "to_po_box" => "P.O. Box 2"
   }
 
   setup do
