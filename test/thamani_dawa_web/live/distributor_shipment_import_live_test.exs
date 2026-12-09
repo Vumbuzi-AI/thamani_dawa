@@ -134,4 +134,49 @@ defmodule ThamaniDawaWeb.DistributorShipmentImportLiveTest do
     assert has_element?(view, "#shipper-preview-3")
     assert has_element?(view, "#split-summary", "3 shippers of 10 units")
   end
+
+  test "the shipment page opens on its packing list", %{conn: conn, distributor: distributor} do
+    product =
+      ThamaniDawa.ProductsFixtures.product_fixture(%{
+        organization_id: distributor.organization_id
+      })
+
+    batch =
+      received_unit_fixture(
+        distributor.organization_id,
+        distributor.current_site_id,
+        distributor.id,
+        %{
+          product: product,
+          batch_no: "LOTA"
+        }
+      )
+
+    ThamaniDawa.Repo.update!(Ecto.Changeset.change(batch, remaining_quantity: 30, quantity: 30))
+
+    warehouse =
+      ThamaniDawa.Sites.get_site!(distributor.organization_id, distributor.current_site_id)
+
+    shipment =
+      shipment_fixture(distributor.organization_id, distributor, %{warehouse: warehouse})
+
+    {:ok, _} =
+      ThamaniDawa.Distributor.update_shipment(
+        distributor.organization_id,
+        distributor,
+        shipment,
+        %{
+          "split_mode" => "shippers",
+          "split_value" => "2",
+          "pick_list" => %{"0" => %{"gtin" => product.gtin, "quantity" => "20"}}
+        }
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/shipments/#{shipment.id}")
+
+    assert has_element?(view, "#shipment-tab-packing")
+    assert has_element?(view, "#shipment-packing-panel:not([hidden])")
+    assert has_element?(view, "#shipment-packing-plan-1", "0 / 10 packed")
+    assert has_element?(view, "#shipment-packing-plan-2", "LOTA")
+  end
 end

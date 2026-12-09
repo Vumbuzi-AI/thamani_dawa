@@ -77,12 +77,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       {"activity", "Activity", length(assigns.shipment.events)}
     ]
 
-    if label_count > 0, do: [labels | rest], else: rest ++ [labels]
+    tabs = if label_count > 0, do: [labels | rest], else: rest ++ [labels]
+
+    if assigns.pick_check.has_pick_list,
+      do: [{"packing", "Packing list", length(assigns.pick_check.lines)} | tabs],
+      else: tabs
   end
 
   def handle_params(params, _url, socket) do
     section =
-      if params["section"] in ~w(shippers units route activity labels),
+      if params["section"] in ~w(packing shippers units route activity labels),
         do: params["section"],
         else: socket.assigns |> shipment_tabs() |> hd() |> elem(0)
 
@@ -1342,6 +1346,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           </div>
 
           <div
+            :if={@pick_check.has_pick_list}
+            id="shipment-packing-panel"
+            hidden={@section != "packing"}
+            class={["space-y-4", @section != "packing" && "hidden"]}
+          >
+            <.pick_list_progress id="shipment-pick-list" check={@pick_check} />
+            <.packing_plan id="shipment-packing-plan" check={@pick_check} />
+          </div>
+
+          <div
             id="shipment-route-panel"
             hidden={@section != "route"}
             class={[@section != "route" && "hidden"]}
@@ -1621,9 +1635,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           hidden={@section != "units"}
           class={[@section != "units" && "hidden"]}
         >
-          <div :if={@pick_check.has_pick_list} class="td-pad">
-            <.pick_list_progress id="shipment-pick-list" check={@pick_check} />
-          </div>
           <div :if={@item_groups == []} id="shipment-units-empty" class="td-pad">
             <.td_empty
               title="No units packed yet"
