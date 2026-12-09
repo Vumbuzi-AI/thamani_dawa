@@ -1,4 +1,5 @@
-curl -X POST "https://api.thamanidawa.com/partner/v1/receipts" \
+curl -X POST \
+  "https://api.thamanidawa.com/partner/v1/receipts" \
   -H "Authorization: Bearer $TD_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \

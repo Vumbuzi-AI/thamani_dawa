@@ -110,6 +110,14 @@ config :esbuild,
       ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
+  ],
+  # The public developer docs: their own script and plain CSS (no Tailwind),
+  # written to priv/static/assets/docs/docs.{js,css}.
+  docs: [
+    args:
+      ~w(js/docs.js css/docs.css --bundle --target=es2022 --outdir=../priv/static/assets/docs --entry-names=[name] --external:/fonts/* --external:/images/*),
+    cd: Path.expand("../assets", __DIR__),
+    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]
 
 # Configure tailwind (the version is required)

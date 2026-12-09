@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="csrf-token" content={get_csrf_token()} />
+    <meta name="description" content={docs_meta(assigns).description} />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#F9F9FA" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121413" media="(prefers-color-scheme: dark)" />
+    <link :if={assigns[:canonical_url]} rel="canonical" href={assigns[:canonical_url]} />
+
+    <%!-- Social card from /workspace/og-inspo HANDOFF.md. Absolute URLs come from
+         ThamaniDawaWeb.Hosts so each environment points at its own docs host. --%>
+    <meta property="og:site_name" content="Thamani Dawa" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={docs_meta(assigns).title} />
+    <meta property="og:description" content={docs_meta(assigns).og_description} />
+    <meta
+      property="og:url"
+      content={assigns[:canonical_url] || ThamaniDawaWeb.Hosts.url(:docs, "/")}
+    />
+    <meta property="og:image" content={docs_meta(assigns).image} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content={docs_meta(assigns).image_alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={docs_meta(assigns).title} />
+    <meta name="twitter:description" content={docs_meta(assigns).og_description} />
+    <meta name="twitter:image" content={docs_meta(assigns).image} />
+    <meta name="twitter:image:alt" content={docs_meta(assigns).image_alt} />
+
+    <.live_title default="Thamani Dawa Developers" phx-no-format>{if assigns[:page_title], do: "#{assigns[:page_title]} · #{assigns[:title_suffix] || "Thamani Dawa Developers"}"}</.live_title>
+    <link rel="icon" type="image/png" sizes="32x32" href={~p"/favicon-32x32.png"} />
+    <link rel="shortcut icon" href={~p"/favicon.ico"} />
+    <link rel="apple-touch-icon" sizes="180x180" href={~p"/apple-touch-icon.png"} />
+    <link
+      rel="preload"
+      href={~p"/fonts/docs/inter-latin-wght.woff2"}
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href={~p"/fonts/docs/geist-mono-latin-wght.woff2"}
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <script>
+      // The docs' own theme choice: "system", "light" or "dark" in localStorage
+      // under "phx:theme" ("system" = no key). This is the docs origin's own
+      // storage, so it is not shared with the app. "light" and "dark" set
+      // <html data-theme>; "system" removes the attribute and the CSS follows
+      // prefers-color-scheme, so there is no flash before this runs or without it.
+      (() => {
+        const KEY = "phx:theme";
+        const PREFS = ["system", "light", "dark"];
+        const root = document.documentElement;
+
+        const readPref = () => {
+          let pref = null;
+          try { pref = localStorage.getItem(KEY); } catch (_e) {}
+          if (PREFS.includes(pref)) return pref;
+          if (pref !== null) { try { localStorage.removeItem(KEY); } catch (_e) {} }
+          return "system";
+        };
+
+        const syncControls = () => {
+          const pref = readPref();
+          document.querySelectorAll("[data-phx-theme]").forEach((el) => {
+            el.setAttribute("aria-pressed", String(el.dataset.phxTheme === pref));
+          });
+        };
+
+        const apply = (pref) => {
+          if (pref === "system") root.removeAttribute("data-theme");
+          else root.setAttribute("data-theme", pref);
+          syncControls();
+        };
+
+        const setTheme = (pref) => {
+          if (!PREFS.includes(pref)) return;
+          try {
+            if (pref === "system") localStorage.removeItem(KEY);
+            else localStorage.setItem(KEY, pref);
+          } catch (_e) {}
+          apply(pref);
+        };
+
+        apply(readPref());
+
+        window.addEventListener("phx:set-theme", (e) => setTheme(e.target.dataset.phxTheme));
+        window.addEventListener("storage", (e) => e.key === KEY && apply(readPref()));
+        document.addEventListener("DOMContentLoaded", syncControls);
+        window.addEventListener("phx:page-loading-stop", syncControls);
+      })();
+    </script>
+    <link phx-track-static rel="stylesheet" href={~p"/assets/docs/docs.css"} />
+    <script defer phx-track-static type="text/javascript" src={~p"/assets/docs/docs.js"}>
+    </script>
+  </head>
+  <body class="docs">
+    {@inner_content}
+  </body>
+</html>

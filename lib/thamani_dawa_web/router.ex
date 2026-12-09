@@ -41,11 +41,12 @@ defmodule ThamaniDawaWeb.Router do
   # behind these three pipelines.
   pipeline :docs_html do
     plug :accepts, ["html"]
-    # Only needed so the shared root and app layouts can read the CSRF token
-    # and flash. No sign-in: fetch_session just reads or sets a cookie.
+    # LiveView needs the session for its CSRF token. No sign-in: fetch_session
+    # just reads or sets the host-only session cookie.
     plug :fetch_session
     plug :fetch_live_flash
-    plug :put_root_layout, html: {ThamaniDawaWeb.Layouts, :root}
+    plug :put_root_layout, html: {ThamaniDawaWeb.Layouts, :docs_root}
+    plug :protect_from_forgery
     plug :put_secure_browser_headers
   end
 
@@ -59,18 +60,41 @@ defmodule ThamaniDawaWeb.Router do
   end
 
   # Docs host (`TD_DOCS_HOST`, which must start with "docs."). Declared before
-  # the app routes so "/" resolves to the docs home on that host. These two
-  # routes reuse the existing developer page until the docs LiveViews replace it.
-  scope "/", ThamaniDawaWeb, host: "docs." do
+  # the app routes so "/" resolves to the docs home on that host.
+  scope "/", ThamaniDawaWeb.Docs, host: "docs." do
     pipe_through :docs_html
 
-    get "/", PageController, :partner_api_docs
+    live_session :docs, layout: false do
+      live "/", HomeLive, :index
+      live "/quickstart/manufacturer", QuickstartLive, :manufacturer
+      live "/quickstart/distributor", QuickstartLive, :distributor
+      live "/overview", PageLive, :overview
+      live "/authentication", PageLive, :authentication
+      live "/idempotency", PageLive, :idempotency
+      live "/jobs", PageLive, :jobs
+      live "/status-fields", PageLive, :status_fields
+      live "/errors", PageLive, :errors
+      live "/rate-limits", PageLive, :rate_limits
+      live "/versioning", PageLive, :versioning
+      live "/guides/orders-and-shipments", PageLive, :orders_and_shipments
+      live "/guides/manufacturer-workflow", PageLive, :manufacturer_workflow
+      live "/guides/bulk-import", PageLive, :bulk_import
+      live "/reference", ReferenceLive, :index
+      live "/reference/:operation_id", ReferenceLive, :show
+      live "/webhooks", ToolsLive, :webhooks
+      live "/mcp-server", ToolsLive, :mcp
+      live "/sandbox", ToolsLive, :sandbox
+      live "/changelog", ToolsLive, :changelog
+    end
   end
 
   scope "/", ThamaniDawaWeb, host: "docs." do
     pipe_through :docs_asset
 
     get "/openapi.yaml", PageController, :partner_api_openapi
+    get "/llms.txt", DocsFilesController, :llms_txt
+    get "/sitemap.xml", DocsFilesController, :sitemap
+    get "/changelog.rss", DocsFilesController, :changelog_rss
   end
 
   # Stateless MCP over HTTP for the public docs. `forward` so that OPTIONS and the
@@ -79,6 +103,14 @@ defmodule ThamaniDawaWeb.Router do
     pipe_through :docs_mcp
 
     forward "/mcp", MCP.Plug
+  end
+
+  # Anything else on the docs host is the docs 404 page. Last of the docs
+  # scopes, and limited to the docs host, so no app route is shadowed.
+  scope "/", ThamaniDawaWeb, host: "docs." do
+    pipe_through :docs_html
+
+    get "/*path", DocsFilesController, :not_found
   end
 
   pipeline :api_mcp do

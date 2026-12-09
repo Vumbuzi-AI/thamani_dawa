@@ -78,6 +78,7 @@ defmodule ThamaniDawa.MixProject do
       {:gettext, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:yaml_elixir, "~> 2.13"},
+      {:mdex, "~> 0.15.1"},
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
       {:cloak, "~> 1.1"},
@@ -100,10 +101,16 @@ defmodule ThamaniDawa.MixProject do
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
-      "assets.build": ["compile", "tailwind thamani_dawa", "esbuild thamani_dawa"],
+      "assets.build": [
+        "compile",
+        "tailwind thamani_dawa",
+        "esbuild thamani_dawa",
+        "esbuild docs"
+      ],
       "assets.deploy": [
         "tailwind thamani_dawa --minify",
         "esbuild thamani_dawa --minify",
+        "esbuild docs --minify",
         "phx.digest"
       ],
       precommit: [

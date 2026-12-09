@@ -21,7 +21,7 @@ Poll `getSerialBatch` or the job `Location`. When it finishes, `listSerials` ret
 
 A Manufacturer manifest uses `units` instead of `parcels`:
 
-```json
+```json-request
 {"external_shipment_id": "SHIP-002", "units": [{"kind": "pallet", "sscc": "061600000000000050"}]}
 ```
 

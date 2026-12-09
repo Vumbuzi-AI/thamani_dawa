@@ -448,7 +448,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     assert Enum.any?(unowned, &(&1["gln"] == site.gln and &1["member_registered"] == false))
   end
 
-  test "a scan past packs per shipper is shipper_full", %{
+  test "a shipper can hold more serials than packs per shipper", %{
     organization: organization,
     site: site,
     packer: packer,
@@ -479,12 +479,20 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{raw: first})
     |> json_response(201)
 
+    build_conn()
+    |> authed(token)
+    |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{raw: second})
+    |> json_response(201)
+
     conn =
       build_conn()
       |> authed(token)
-      |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{raw: second})
+      |> put_req_header("idempotency-key", Ecto.UUID.generate())
+      |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/save")
 
-    assert json_response(conn, 422)["error"]["code"] == "shipper_full"
+    saved = json_response(conn, 200)["data"]
+    assert saved["status"] == "saved"
+    assert saved["count"] == 2
   end
 
   test "claims a serial, repeats on the same box, and rejects a second packer", %{

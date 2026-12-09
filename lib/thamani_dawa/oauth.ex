@@ -1,12 +1,13 @@
 defmodule ThamaniDawa.OAuth do
   @moduledoc """
   OAuth 2.1 for the API MCP server: public clients registered dynamically
-  (RFC 7591), the authorization code grant with PKCE (S256 only), short-lived
+  (RFC 7591) or named by a Client ID Metadata Document URL
+  (`ThamaniDawa.OAuth.MetadataDocument`), the authorization code grant with PKCE (S256 only), short-lived
   access tokens bound to one resource (the MCP URL), and rotating refresh tokens
   with reuse detection.
 
-  A token acts as one partner integration, chosen by a signed-in admin of its
-  organization on the consent page. Its grants are the integration's grants at
+  A token acts as one partner integration, chosen on the consent page by a signed-in admin of its organization (any
+  member in a sandbox). Its grants are the integration's grants at
   consent, intersected with the integration's current grants on every use, so
   narrowing an integration narrows its tokens. Codes and tokens are random and
   stored only as SHA-256 hashes.
@@ -15,7 +16,8 @@ defmodule ThamaniDawa.OAuth do
   import Ecto.Query
 
   alias ThamaniDawa.Accounts.User
-  alias ThamaniDawa.OAuth.{AuthorizationCode, Client, Token}
+  alias ThamaniDawa.Environment
+  alias ThamaniDawa.OAuth.{AuthorizationCode, Client, MetadataDocument, Token}
   alias ThamaniDawa.Partners.Integration
   alias ThamaniDawa.Repo
 
@@ -121,8 +123,7 @@ defmodule ThamaniDawa.OAuth do
   message}` and must be shown to the user, never redirected.
   """
   def validate_authorization(params, [default_resource | _] = resources) do
-    with %Client{} = client <-
-           get_client(params["client_id"]) || {:error, :no_redirect, "Unknown client_id."},
+    with {:ok, client} <- authorization_client(params["client_id"]),
          true <-
            params["redirect_uri"] in client.redirect_uris ||
              {:error, :no_redirect, "redirect_uri is not registered for this client."},
@@ -162,12 +163,65 @@ defmodule ThamaniDawa.OAuth do
     end
   end
 
+  # A registered client, or a Client ID Metadata Document URL. A document is
+  # fetched when the stored copy is missing or older than MetadataDocument.ttl/0,
+  # and a failed fetch is an error even if a stale copy exists (fail closed).
+  defp authorization_client(client_id) do
+    if MetadataDocument.url?(client_id) do
+      case get_client(client_id) do
+        %Client{} = client ->
+          if fresh_document?(client), do: {:ok, client}, else: fetch_document_client(client_id)
+
+        nil ->
+          fetch_document_client(client_id)
+      end
+    else
+      case get_client(client_id) do
+        %Client{} = client -> {:ok, client}
+        nil -> {:error, :no_redirect, "Unknown client_id."}
+      end
+    end
+  end
+
+  defp fresh_document?(%Client{updated_at: updated_at}),
+    do: DateTime.diff(DateTime.utc_now(), updated_at) < MetadataDocument.ttl()
+
+  defp fetch_document_client(url) do
+    case MetadataDocument.fetch(url) do
+      {:ok, %{client_name: name, redirect_uris: uris}} ->
+        now = DateTime.utc_now(:second)
+
+        client =
+          Repo.insert!(
+            %Client{
+              client_id: url,
+              client_name: name,
+              redirect_uris: uris,
+              inserted_at: now,
+              updated_at: now
+            },
+            on_conflict: [set: [client_name: name, redirect_uris: uris, updated_at: now]],
+            conflict_target: :client_id,
+            returning: true
+          )
+
+        {:ok, client}
+
+      {:error, reason} ->
+        {:error, :no_redirect, reason}
+    end
+  end
+
   defp check(true, _code, _message), do: :ok
   defp check(_false, code, message), do: {:error, code, message}
 
-  @doc "The integrations this user may authorize: active ones in their organization, for admins."
+  @doc """
+  The integrations this user may authorize: active ones in their organization.
+  In production only organization admins may approve an agent; in a sandbox any
+  member may.
+  """
   def consentable_integrations(%User{} = user) do
-    if :admin in user.roles do
+    if may_consent?(user) do
       Repo.all(
         from i in Integration,
           where: i.organization_id == ^user.organization_id and i.active == true,
@@ -177,6 +231,9 @@ defmodule ThamaniDawa.OAuth do
       []
     end
   end
+
+  @doc "True when this user may approve an agent here: an admin, or anyone in a sandbox."
+  def may_consent?(%User{} = user), do: :admin in user.roles or Environment.sandbox?()
 
   @doc "Records consent and returns a one-time code for the client's redirect."
   def create_code(request, %User{} = user, integration_id) do

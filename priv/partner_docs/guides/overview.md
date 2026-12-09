@@ -24,7 +24,7 @@ Some operations are marked **planned**. They are designed but not available yet,
 ## Where to read next
 
 - `authentication` explains the bearer credential and grants.
-- `idempotency` explains the `Idempotency-Key` that every POST needs.
+- `idempotency` explains the `Idempotency-Key` header and the six operations that do not take one.
 - `async-jobs` explains the 202 responses and how to poll them.
 - `errors` lists the error codes and what to do about each.
 - `orders-and-shipments` walks through order, manifest and dispatch.

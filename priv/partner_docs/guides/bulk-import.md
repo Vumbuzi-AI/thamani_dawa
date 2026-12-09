@@ -6,12 +6,15 @@
 
 Each CSV row is one serialized item. The header is:
 
-```
+```text
 external_order_id,external_shipment_id,external_parcel_id,ship_from_gln,destination_gln,sscc,scan,gtin,serial
 ```
 
-```
-curl -X POST "https://api.thamanidawa.com/partner/v1/imports?mode=validate&ship_from_gln=0614141000012" \
+This request uses the API host configured for this site. Use the hosts your Thamani Dawa contact gives you.
+
+```bash
+curl -X POST \
+  "{{TD_API_BASE}}/imports?mode=validate&ship_from_gln=0614141000012" \
   -H "Authorization: Bearer $TD_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: text/csv" \

@@ -614,7 +614,7 @@ paths:
       tags:
       - Serial batches
       summary: Push your own serials
-      description: "Planned. Not available yet: the request and response shapes may change before release. For partners that serialize on their own line: push externally generated serials, which are checked for format and duplicates, then commissioned."
+      description: "For partners that serialize on their own line: push externally generated serials, which are checked for format and duplicates, then commissioned."
       x-role:
       - manufacturer
       x-grant: "serials:write"
@@ -980,7 +980,7 @@ paths:
                 properties:
                   data: {}
               example:
-                environment: production
+                environment: sandbox
                 integration_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
                 namespace: erp
                 role: manufacturer
@@ -1226,6 +1226,7 @@ paths:
     post:
       operationId: parseScan
       x-status: live
+      x-mcp-read: true
       tags:
       - GS1
       summary: Parse a GS1 scan
@@ -1580,6 +1581,7 @@ paths:
     post:
       operationId: resolveStock
       x-status: live
+      x-mcp-read: true
       tags:
       - Receiving and stock
       summary: Resolve a scan at a site
@@ -2308,7 +2310,7 @@ paths:
       tags:
       - Logistic units
       summary: Unpack or repack a logistic unit
-      description: "Planned. Not available yet: the request and response shapes may change before release. Disaggregates a shipper or pallet so its contents can be repacked."
+      description: "Disaggregates a shipper or pallet so its contents can be repacked."
       x-role:
       - manufacturer
       x-grant: "logistic_units:write"
@@ -2368,7 +2370,7 @@ paths:
       tags:
       - Logistic units
       summary: Get a logistic unit label
-      description: "Planned. Not available yet: the request and response shapes may change before release. A GS1-128 label for the unit as ZPL or PDF."
+      description: "A GS1-128 label for the unit as ZPL or PDF."
       x-role:
       - manufacturer
       x-grant: "logistic_units:read"
@@ -2406,7 +2408,7 @@ paths:
       tags:
       - Logistic units
       summary: Push a packing hierarchy
-      description: "Planned. Not available yet: the request and response shapes may change before release. For partners that aggregate on their own line: push a full pallet, shipper and item tree in one call."
+      description: "For partners that aggregate on their own line: push a full pallet, shipper and item tree in one call."
       x-role:
       - manufacturer
       x-grant: "serials:write"
@@ -2462,7 +2464,7 @@ paths:
       tags:
       - Events
       summary: Retry a rejected event
-      description: "Planned. Not available yet: the request and response shapes may change before release. Re-queues a rejected event after the cause is fixed."
+      description: "Re-queues a rejected event after the cause is fixed."
       x-role:
       - distributor
       - manufacturer
@@ -2513,7 +2515,7 @@ paths:
       tags:
       - Traceability
       summary: Trace an SGTIN or SSCC
-      description: "Planned. Not available yet: the request and response shapes may change before release. The full chain of custody for one serialized item or logistic unit."
+      description: "The full chain of custody for one serialized item or logistic unit."
       x-role:
       - distributor
       - manufacturer
@@ -2561,7 +2563,7 @@ paths:
       tags:
       - Traceability
       summary: List active recalls
-      description: "Planned. Not available yet: the request and response shapes may change before release. Active recalls that touch stock you hold."
+      description: "Active recalls that touch stock you hold."
       x-role:
       - distributor
       - manufacturer

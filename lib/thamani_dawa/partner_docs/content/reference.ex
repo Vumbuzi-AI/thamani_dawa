@@ -122,7 +122,8 @@ defmodule ThamaniDawa.PartnerDocs.Content.Reference do
   defp schema_name(_schema), do: nil
 
   defp samples(op) do
-    case Samples.generate(op, :curl) do
+    # The base URL is filled in at runtime by Content, from the configured host.
+    case Samples.generate(op, :curl, base_url: "{{TD_API_BASE}}") do
       {:ok, code} -> "## cURL sample\n\n```sh\n#{String.trim_trailing(code)}\n```"
       {:error, _reason} -> nil
     end

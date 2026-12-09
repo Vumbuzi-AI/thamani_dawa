@@ -36,4 +36,4 @@ The secret is shown once, in the `createWebhook` response. If you lose it, delet
 
 ## Retries and redelivery
 
-A delivery that does not get a 2xx response is retried 13 times with exponential backoff, starting at 30 seconds and capped at 4 hours between attempts (about 20 hours in total), then marked failed. Find failed deliveries with `listWebhookDeliveries` and `state=failed`, and send one again with `redeliverWebhook`. Pause an endpoint with `updateWebhook` and `"active": false`.
+A delivery that does not get a 2xx response is attempted up to 13 times with exponential backoff, starting at 30 seconds and capped at 4 hours between attempts (about 16 hours in total), then marked failed. Find failed deliveries with `listWebhookDeliveries` and `state=failed`, and send one again with `redeliverWebhook`. Pause an endpoint with `updateWebhook` and `"active": false`.

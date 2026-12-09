@@ -65,6 +65,13 @@ defmodule ThamaniDawaWeb.OAuthController do
   end
 
   defp consent(conn, params, request) do
+    # The consent screen uses the flat docs header and styles (Bau's frames
+    # 01-05), not the app's pill header.
+    conn = put_root_layout(conn, html: {ThamaniDawaWeb.Layouts, :docs_root})
+    conn = put_layout(conn, false)
+    conn = assign(conn, :page_title, ThamaniDawaWeb.Docs.Strings.t("oauth_consent_title"))
+    conn = assign(conn, :title_suffix, "Thamani Dawa")
+
     case conn.assigns[:current_scope] do
       %{user: %{} = user} ->
         render(conn, :consent,
@@ -75,6 +82,8 @@ defmodule ThamaniDawaWeb.OAuthController do
               ~w(client_id redirect_uri response_type code_challenge code_challenge_method state resource)
             ),
           integrations: OAuth.consentable_integrations(user),
+          sandbox?: ThamaniDawa.Environment.sandbox?(),
+          may_consent?: OAuth.may_consent?(user),
           user: user
         )
 

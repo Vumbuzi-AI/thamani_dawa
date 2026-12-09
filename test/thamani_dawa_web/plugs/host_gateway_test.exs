@@ -41,19 +41,34 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
     )
   end
 
+  describe "surfaces" do
+    test "every surface except the app has an allowed-pipelines entry" do
+      gateway = ThamaniDawaWeb.Plugs.HostGateway
+
+      for surface <- Hosts.surfaces() -- [:app] do
+        assert [_ | _] = Map.get(gateway.allowed_pipelines(), surface),
+               "surface #{inspect(surface)} has no entry in HostGateway.allowed_pipelines/0"
+      end
+    end
+
+    test "the docs surface may reach the docs LiveViews' pipeline" do
+      assert :docs_html in ThamaniDawaWeb.Plugs.HostGateway.allowed_pipelines().docs
+    end
+  end
+
   describe "docs host" do
     test "serves the docs home without a session or sign-in" do
       conn = request("docs.localhost", "/")
       html = html_response(conn, 200)
 
-      assert html =~ "Partner API v1"
+      assert html =~ "Build your integration with the Thamani Dawa Partner API"
       assert html =~ ~s(href="/openapi.yaml")
       assert conn.private[:td_surface] == :docs
     end
 
     test "the docs home names the API host as the base URL" do
       html = "docs.localhost" |> request("/") |> html_response(200)
-      assert html =~ "http://api.localhost"
+      assert html =~ "api.localhost"
     end
 
     test "serves the OpenAPI document, listing the API host as its server" do
@@ -79,7 +94,16 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
           ] do
         conn = request("docs.localhost", method, path)
         assert conn.status == 404, "#{method} #{path}"
-        assert response(conn, 404) == "Not found"
+        body = response(conn, 404)
+
+        if method == :get do
+          # Unknown docs-host pages get the docs 404 page, never the app.
+          assert body =~ ~s(id="docs-not-found"), "#{method} #{path}"
+          refute body =~ ~s(name="user[password]"), "#{method} #{path}"
+        else
+          # Other methods never reach the router; the gateway answers plain text.
+          assert body == "Not found", "#{method} #{path}"
+        end
       end
     end
 
@@ -112,7 +136,10 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
 
     test "matches the host ignoring case" do
       conn = request("DOCS.LOCALHOST", "/")
-      assert html_response(conn, 200) =~ "Partner API v1"
+
+      assert html_response(conn, 200) =~
+               "Build your integration with the Thamani Dawa Partner API"
+
       assert conn.host == "docs.localhost"
     end
   end

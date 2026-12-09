@@ -1,4 +1,5 @@
-curl -X POST "https://api.thamanidawa.com/partner/v1/gs1/parse" \
+curl -X POST \
+  "https://api.thamanidawa.com/partner/v1/gs1/parse" \
   -H "Authorization: Bearer $TD_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{

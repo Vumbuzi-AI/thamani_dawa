@@ -27,6 +27,7 @@ config :thamani_dawa, ThamaniDawaWeb.Endpoint,
   secret_key_base: "6MqmogtkdLlJ0VVbfQeACGCAXwHO1+QvcjAhGszI/SS8lpWOGv7ZpeTMuvYwc5e0",
   watchers: [
     esbuild: {Esbuild, :install_and_run, [:thamani_dawa, ~w(--sourcemap=inline --watch)]},
+    esbuild_docs: {Esbuild, :install_and_run, [:docs, ~w(--sourcemap=inline --watch)]},
     tailwind: {Tailwind, :install_and_run, [:thamani_dawa, ~w(--watch)]}
   ]
 
@@ -162,3 +163,6 @@ config :thamani_dawa, ThamaniDawa.Gln,
   company_prefix: System.get_env("GS1_COMPANY_PREFIX") || "0614141"
 
 config :thamani_dawa, ThamaniDawa.Partners.Webhooks, allow_insecure_urls: true
+
+# CIMD client_id URLs may be http on a loopback host in dev, for local clients.
+config :thamani_dawa, ThamaniDawa.OAuth.MetadataDocument, allow_loopback: true

@@ -28,7 +28,7 @@ defmodule ThamaniDawa.PartnerDocs.Content do
     "malformed_input" =>
       "Send a JSON object with Content-Type: application/json, or text/csv for the CSV import.",
     "idempotency_key_required" =>
-      "Send exactly one Idempotency-Key header of 1 to 128 printable ASCII characters on every POST.",
+      "Send exactly one Idempotency-Key header of 1 to 128 printable ASCII characters on every POST that creates or changes data.",
     "unauthorized" =>
       "Check the Authorization: Bearer header. If the credential was revoked or replaced, use the new one.",
     "forbidden" =>
@@ -90,7 +90,7 @@ defmodule ThamaniDawa.PartnerDocs.Content do
 
   @doc "Every page: guides first, then the operation references."
   @spec pages() :: [Page.t()]
-  def pages, do: guide_pages() ++ @reference_pages
+  def pages, do: guide_pages() ++ Enum.map(@reference_pages, &%{&1 | body: expand(&1.body)})
 
   @doc "A page by slug, for example `idempotency` or `reference/createOrder`."
   @spec page(String.t()) :: {:ok, Page.t()} | :error
@@ -219,6 +219,12 @@ defmodule ThamaniDawa.PartnerDocs.Content do
 
   defp guide_pages do
     for {slug, title, summary, body} <- @guides,
-        do: %Page{slug: slug, title: title, kind: :guide, summary: summary, body: body}
+        do: %Page{slug: slug, title: title, kind: :guide, summary: summary, body: expand(body)}
   end
+
+  # Guides write `{{TD_API_BASE}}` where a request needs the API base URL, so
+  # examples follow the configured host (`ThamaniDawaWeb.Hosts`) at runtime.
+  defp expand(body),
+    do:
+      String.replace(body, "{{TD_API_BASE}}", ThamaniDawa.PartnerDocs.Samples.default_base_url())
 end

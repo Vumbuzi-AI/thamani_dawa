@@ -15,6 +15,10 @@ defmodule ThamaniDawa.PartnerDocs.Spec do
   Grants: `x-grant` is the grant the controller checks first. `x-required-grants`
   lists every grant the operation needs when that is more than one (for example
   bulk import). `Operation.grants` always holds the complete list.
+
+  `x-mcp-read: true` marks a POST that only reads (`parseScan`, `resolveStock`):
+  `Operation.write?/1` is false for it, so the API MCP server lists it as a read
+  tool without the integration's write opt-in.
   """
 
   alias ThamaniDawa.PartnerDocs.Spec.{Operation, Parser}

@@ -1,40 +1,164 @@
-<main id="oauth-consent" class="mx-auto max-w-xl p-6">
-  <h1>Connect an AI agent</h1>
-  <p>
-    <strong>{@request.client.client_name || @request.client.client_id}</strong>
-    wants to use the Thamani Dawa Partner API as one of your partner integrations.
-    Signed in as {@user.email}.
-  </p>
-  <p>
-    It will be sent to <code>{@request.redirect_uri}</code>
-    and can reach <code>{@request.resource}</code>.
-  </p>
+<%!-- Bau's consent screen, Doop LQFIZlhE35, Developers page, "Consent screen" row
+     (frames 01-05). Every visible string comes from ThamaniDawaWeb.Docs.Strings. --%>
+<div class="page cns" id="oauth-consent">
+  <header class="tb">
+    <div class="tb-l">
+      <a href="/" class="wm">Thamani Dawa</a>
+    </div>
+    <div class="tb-r">
+      <ThamaniDawaWeb.GlassOrb.glass_orb seed={@user.email || @user.name || ""} id="consent" />
+    </div>
+  </header>
 
-  <%= if @integrations == [] do %>
-    <p id="oauth-no-integrations">
-      There is no active partner integration you can authorize. Only organization admins can connect agents.
-    </p>
-    <form method="post" action={~p"/oauth/authorize"}>
-      <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
-      <input :for={{k, v} <- @params} type="hidden" name={k} value={v} />
-      <button type="submit" name="decision" value="deny">Cancel</button>
-    </form>
-  <% else %>
-    <form method="post" action={~p"/oauth/authorize"}>
-      <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
-      <input :for={{k, v} <- @params} type="hidden" name={k} value={v} />
-      <fieldset>
-        <legend>Integration</legend>
-        <label :for={{integration, i} <- Enum.with_index(@integrations)} style="display:block">
-          <input type="radio" name="integration_id" value={integration.id} checked={i == 0} />
-          {integration.role} / {integration.namespace} ({Enum.join(
-            Enum.sort(integration.grants),
-            ", "
-          )}) {if integration.mcp_writes_enabled, do: "· can write", else: "· read only"}
-        </label>
-      </fieldset>
-      <button type="submit" name="decision" value="allow">Allow</button>
-      <button type="submit" name="decision" value="deny">Deny</button>
-    </form>
-  <% end %>
-</main>
+  <main class="stage">
+    <div class="cc">
+      <div :if={client_logo(@request.client)} class="cc-id">
+        <ThamaniDawaWeb.DocsComponents.client_img
+          class="logo"
+          src={client_logo(@request.client)}
+          size={32}
+        />
+        <span class="sep"></span>
+        <span class="wm">Thamani Dawa</span>
+      </div>
+
+      <div class="cc-body">
+        <div class="cc-title">
+          <h1>{Strings.t("oauth_consent_title")}</h1>
+          <span :if={@sandbox?} class="chip" style="height:20px" id="oauth-env-sandbox">
+            <span class="dot dot-sandbox"></span>{Strings.t("oauth_consent_env_sandbox")}
+          </span>
+          <span :if={not @sandbox?} class="chip" style="height:20px" id="oauth-env-production">
+            <span class="dot"></span>{Strings.t("oauth_consent_env_production")}
+          </span>
+        </div>
+
+        <p class="creq" id="oauth-consent-client">
+          <.consent_text
+            key="oauth_consent_client_request"
+            token="client"
+            value={@request.client.client_name || @request.client.client_id}
+            strong?={true}
+          />
+        </p>
+        <%!-- A Client ID Metadata Document client: show where its metadata came
+             from, since its name is self-asserted. Not placed in the frames. --%>
+        <p
+          :if={ThamaniDawa.OAuth.MetadataDocument.url?(@request.client.client_id)}
+          class="signed"
+          id="oauth-client-host"
+        >
+          {Strings.t("oauth_consent_cimd_line",
+            host: URI.parse(@request.client.client_id).host
+          )}
+        </p>
+        <p class="signed">{Strings.t("oauth_consent_signed_in", email: @user.email)}</p>
+
+        <div class="ends">
+          <div class="er">
+            <span class="el">{label_before("oauth_consent_redirect_label", "redirect_uri")}</span>
+            <span class="ev" title={@request.redirect_uri}>{@request.redirect_uri}</span>
+          </div>
+          <div class="er">
+            <span class="el">{label_before("oauth_consent_resource_line", "resource")}</span>
+            <span class="ev" title={@request.resource}>{@request.resource}</span>
+          </div>
+        </div>
+
+        <%= if @integrations == [] do %>
+          <div
+            class="es"
+            id={if @may_consent?, do: "oauth-no-integrations", else: "oauth-admin-only"}
+          >
+            <span class="ic"><.empty_icon lock?={not @may_consent?} /></span>
+            <p>
+              {if @may_consent?,
+                do: Strings.t("oauth_consent_no_integrations"),
+                else: Strings.t("oauth_consent_admin_only")}
+            </p>
+          </div>
+
+          <form method="post" action={~p"/oauth/authorize"}>
+            <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
+            <input :for={{k, v} <- @params} type="hidden" name={k} value={v} />
+            <div class="acts">
+              <button type="submit" class="btn sec lg" name="decision" value="deny">{Strings.t(
+                "oauth_consent_cancel"
+              )}</button>
+            </div>
+          </form>
+        <% else %>
+          <form method="post" action={~p"/oauth/authorize"}>
+            <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
+            <input :for={{k, v} <- @params} type="hidden" name={k} value={v} />
+
+            <div class="blk">
+              <div class="blk-h">
+                <span>{Strings.t("oauth_consent_integration_heading")}</span>
+              </div>
+              <div class="picker">
+                <label :for={{integration, i} <- Enum.with_index(@integrations)} class="opt">
+                  <input
+                    type="radio"
+                    name="integration_id"
+                    value={integration.id}
+                    checked={i == 0}
+                    data-writes={to_string(integration.mcp_writes_enabled)}
+                  />
+                  <span class="radio"><i></i></span>
+                  <span class="oid">
+                    <span class="oline">
+                      <span class="role">{integration.role}</span>
+                      <span class="sep2">/</span>
+                    </span>
+                    <span class="ns" title={integration.namespace}>{integration.namespace}</span>
+                  </span>
+                  <span class="chip wchip" data-writes={to_string(integration.mcp_writes_enabled)}>
+                    {if integration.mcp_writes_enabled,
+                      do: Strings.t("oauth_consent_option_can_write"),
+                      else: Strings.t("oauth_consent_option_read_only")}
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div class="blk">
+              <div class="scopes">
+                <div class="scp" id="oauth-scope-read">
+                  <div>
+                    <div class="scp-top">
+                      <span class="chip">{Strings.t("mcp_scope_read")}</span>
+                    </div>
+                    <div class="sd">{Strings.t("oauth_consent_read_tools_description")}</div>
+                  </div>
+                </div>
+                <div class="scp scp-write" id="oauth-scope-write">
+                  <div>
+                    <div class="scp-top">
+                      <span class="chip" style="color:#9A5B06">{Strings.t("mcp_scope_write")}</span>
+                      <span class="chip wtools">{Strings.t("mcp_writes_per_integration")}</span>
+                    </div>
+                    <div class="sd">{Strings.t("oauth_consent_write_tools_description")}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <p class="note" id="oauth-consent-note">{Strings.t("oauth_consent_note")}</p>
+
+            <div class="acts">
+              <button type="submit" class="btn pri lg" name="decision" value="allow">{Strings.t(
+                "oauth_consent_allow"
+              )}</button>
+              <button type="submit" class="btn sec lg" name="decision" value="deny">{Strings.t(
+                "oauth_consent_deny"
+              )}</button>
+            </div>
+          </form>
+        <% end %>
+
+        <p class="tok" id="oauth-tokens-note">{Strings.t("oauth_consent_tokens_note")}</p>
+      </div>
+    </div>
+  </main>
+</div>

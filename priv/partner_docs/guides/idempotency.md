@@ -1,8 +1,8 @@
 # Idempotency
 
-Every POST needs an `Idempotency-Key` header. It lets you retry a request after a timeout or a dropped connection without creating the work twice.
+Send an `Idempotency-Key` header on POST requests that create or change orders, shipments, serial batches, logistic units, receipts, disposals and imports. It lets you retry a request after a timeout or a dropped connection without creating the work twice. Six operations do not take an `Idempotency-Key`: `parseScan` (`POST /gs1/parse`), `resolveStock` (`POST /stock/resolve`), and the webhook management calls `createWebhook` (`POST /webhooks`), `updateWebhook` (`PATCH /webhooks/{id}`), `deleteWebhook` (`DELETE /webhooks/{id}`) and `redeliverWebhook` (`POST /webhook-deliveries/{id}/redeliver`).
 
-The key is 1 to 128 printable ASCII characters. A UUID works well. Send exactly one `Idempotency-Key` header. A POST without a valid key returns `400 idempotency_key_required`.
+The key is 1 to 128 printable ASCII characters. A UUID works well. Send exactly one `Idempotency-Key` header. A POST that needs a key and has no valid one returns `400 idempotency_key_required`.
 
 ## Rules
 
@@ -16,8 +16,11 @@ Thamani Dawa keeps keys, results and resources for the life of the integration, 
 
 ## Example
 
-```
-curl -X POST "https://api.thamanidawa.com/partner/v1/orders" \
+This example uses the API host configured for this site. Use the hosts your Thamani Dawa contact gives you.
+
+```bash
+curl -X POST \
+  "{{TD_API_BASE}}/orders" \
   -H "Authorization: Bearer $TD_API_KEY" \
   -H "Idempotency-Key: 5d0f4a52-93a5-4f0b-a2c8-38c7ac1c4ad1" \
   -H "Content-Type: application/json" \

@@ -20,6 +20,17 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ ~s(property="og:title")
     assert html =~ ~s(property="og:image")
     assert html =~ ~s(name="twitter:card" content="summary_large_image")
+
+    image = ThamaniDawaWeb.Hosts.url(:app, "/images/og/og-landing.png")
+    assert html =~ ~s(property="og:image" content="#{image}")
+    assert html =~ ~s(name="twitter:image" content="#{image}")
+    assert html =~ ~s(property="og:image:width" content="1200")
+    assert html =~ ~s(property="og:title" content="GS1 traceability for Kenyan medicine supply")
+    assert html =~ ~s(name="twitter:image:alt")
+
+    assert File.exists?(
+             Application.app_dir(:thamani_dawa, "priv/static/images/og/og-landing.png")
+           )
   end
 
   test "GET / authenticated as pharmacist redirects to /pharmacy", %{conn: conn} do

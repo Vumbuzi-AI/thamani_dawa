@@ -2,7 +2,7 @@
 
 Send your credential as a bearer token on every request.
 
-```
+```http
 Authorization: Bearer tdp_<credential_id>.<secret>
 ```
 

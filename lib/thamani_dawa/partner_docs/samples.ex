@@ -5,7 +5,7 @@ defmodule ThamaniDawa.PartnerDocs.Samples do
 
   Languages: cURL, Python (`requests`), Node.js (built-in `fetch`, Node 18+) and
   Java (`java.net.http`, JDK 17+ text blocks). Each sample reads the key from
-  `TD_API_KEY`, and every POST gets a freshly generated `Idempotency-Key`.
+  `TD_API_KEY`, and every call that needs one gets a freshly generated `Idempotency-Key`.
 
   `generate/3` builds one sample. `variants/1` lists every sample worth showing
   for an operation: one per named request example and one per request media type.
@@ -16,7 +16,6 @@ defmodule ThamaniDawa.PartnerDocs.Samples do
   alias ThamaniDawa.PartnerDocs.Spec.Operation
 
   @languages [:curl, :python, :node, :java]
-  @default_base_url "https://api.thamanidawa.com/partner/v1"
   @json "application/json"
   # Used when an operation has several named examples and none was asked for.
   @preferred_examples ["distributor", "shipper"]
@@ -42,8 +41,8 @@ defmodule ThamaniDawa.PartnerDocs.Samples do
   @doc "The supported languages."
   def languages, do: @languages
 
-  @doc "The base URL used when none is given."
-  def default_base_url, do: @default_base_url
+  @doc "The base URL used when none is given: the configured API host (`ThamaniDawaWeb.Hosts`)."
+  def default_base_url, do: ThamaniDawaWeb.Hosts.url(:api, "/partner/v1")
 
   @doc "File extension for a language's sample."
   def extension(:curl), do: "sh"
@@ -77,7 +76,7 @@ defmodule ThamaniDawa.PartnerDocs.Samples do
 
   Options:
 
-    * `:base_url` - API base URL (default `#{@default_base_url}`)
+    * `:base_url` - API base URL (default: the configured API host, see `default_base_url/0`)
     * `:media` - request media type (default `application/json`)
     * `:example` - name of a named request example (operations with several)
   """
@@ -137,7 +136,9 @@ defmodule ThamaniDawa.PartnerDocs.Samples do
   @doc false
   @spec request(Operation.t(), keyword()) :: {:ok, Request.t()} | {:error, String.t()}
   def request(%Operation{} = op, opts) do
-    base_url = opts |> Keyword.get(:base_url, @default_base_url) |> String.trim_trailing("/")
+    base_url =
+      opts |> Keyword.get_lazy(:base_url, &default_base_url/0) |> String.trim_trailing("/")
+
     media = Keyword.get(opts, :media, @json)
 
     with {:ok, body} <- body(op, media, opts[:example]) do

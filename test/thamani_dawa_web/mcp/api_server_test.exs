@@ -109,7 +109,7 @@ defmodule ThamaniDawaWeb.MCP.ApiServerTest do
       expected =
         :distributor
         |> Spec.for_grants(@grants)
-        |> Enum.filter(&(&1.method == :get))
+        |> Enum.filter(&(&1.method == :get or &1.mcp_read?))
         |> Enum.map(& &1.id)
         |> Enum.sort()
 
@@ -118,6 +118,33 @@ defmodule ThamaniDawaWeb.MCP.ApiServerTest do
       refute "createOrder" in expected
       refute "listProducts" in expected
       refute Enum.any?(Spec.planned_operations(), &(&1.id in expected))
+    end
+
+    test "x-mcp-read POSTs are read tools: listed without the write opt-in, read-only hint",
+         ctx do
+      {:ok, integration} =
+        Partners.create_integration(ctx.integration.organization_id, %{
+          role: :distributor,
+          namespace: "erp-reads",
+          site_ids: [ctx.site.id],
+          grants: @grants ++ ~w(stock:read)
+        })
+
+      refute integration.mcp_writes_enabled
+      {:ok, token} = Partners.issue_credential(integration.id)
+
+      tools =
+        token |> rpc("tools/list", %{}) |> json_response(200) |> get_in(["result", "tools"])
+
+      names = Enum.map(tools, & &1["name"])
+      assert "resolveStock" in names
+      assert "parseScan" in names
+      refute "createOrder" in names
+
+      for name <- ~w(resolveStock parseScan) do
+        tool = Enum.find(tools, &(&1["name"] == name))
+        assert tool["annotations"]["readOnlyHint"] == true
+      end
     end
 
     test "write tools appear when mcp_writes_enabled is on; dispatchShipment only in a sandbox",

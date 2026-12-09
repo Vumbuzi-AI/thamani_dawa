@@ -21,6 +21,31 @@ defmodule ThamaniDawaWeb.Layouts do
   # and other static content.
   embed_templates "layouts/*"
 
+  @docs_og_title "Connect your ERP to Thamani Dawa"
+  @docs_og_description "Documentation for the Thamani Dawa Partner API, covering the REST API, sandbox, webhooks and the MCP server for AI agents."
+
+  @doc """
+  Meta tags for the docs root layout (`docs_root.html.heex`). The social card
+  copy and image come from the OG handoff; page-specific titles and
+  descriptions come from the LiveView's `page_title` and `meta_description`.
+  Image URLs are absolute on the docs host, built with `ThamaniDawaWeb.Hosts`.
+  """
+  def docs_meta(assigns) do
+    title =
+      case assigns[:page_title] do
+        nil -> @docs_og_title
+        page_title -> "#{page_title} · Thamani Dawa Developers"
+      end
+
+    %{
+      title: title,
+      description: assigns[:meta_description] || @docs_og_description,
+      og_description: assigns[:meta_description] || @docs_og_description,
+      image: ThamaniDawaWeb.Hosts.url(:docs, "/images/og/og-docs.png"),
+      image_alt: "#{@docs_og_title}. #{@docs_og_description}"
+    }
+  end
+
   @doc """
   Renders the authenticated app shell: a nav gated by role (Team/Sites for
   admins, Pharmacy for admin+pharmacist, Lab for admin+lab_technician),
