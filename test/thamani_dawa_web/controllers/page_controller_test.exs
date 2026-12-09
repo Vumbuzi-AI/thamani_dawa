@@ -8,29 +8,9 @@ defmodule ThamaniDawaWeb.PageControllerTest do
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Accounts.Scope
 
-  test "GET / unauthenticated shows Get started and Log in", %{conn: conn} do
+  test "GET / unauthenticated hard-redirects to log in", %{conn: conn} do
     conn = get(conn, ~p"/")
-    html = html_response(conn, 200)
-    assert html =~ "Every batch tracked. Every branch connected."
-    assert html =~ "Log in"
-    assert html =~ "Get started"
-    assert html =~ "Medicine Traceability &amp; Pharmacy Operations · Thamani Dawa</title>"
-    assert html =~ ~s(name="robots" content="index, follow")
-    assert html =~ ~s(rel="canonical" href="#{ThamaniDawaWeb.Endpoint.url()}/")
-    assert html =~ ~s(property="og:title")
-    assert html =~ ~s(property="og:image")
-    assert html =~ ~s(name="twitter:card" content="summary_large_image")
-
-    image = ThamaniDawaWeb.Hosts.url(:app, "/images/og/og-landing.png")
-    assert html =~ ~s(property="og:image" content="#{image}")
-    assert html =~ ~s(name="twitter:image" content="#{image}")
-    assert html =~ ~s(property="og:image:width" content="1200")
-    assert html =~ ~s(property="og:title" content="GS1 traceability for Kenyan medicine supply")
-    assert html =~ ~s(name="twitter:image:alt")
-
-    assert File.exists?(
-             Application.app_dir(:thamani_dawa, "priv/static/images/og/og-landing.png")
-           )
+    assert redirected_to(conn, 302) == ~p"/login"
   end
 
   test "GET / authenticated as pharmacist redirects to /pharmacy", %{conn: conn} do

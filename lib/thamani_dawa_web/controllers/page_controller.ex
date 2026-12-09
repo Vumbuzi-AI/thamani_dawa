@@ -3,30 +3,38 @@ defmodule ThamaniDawaWeb.PageController do
 
   alias ThamaniDawaWeb.{Hosts, PageComponents}
 
-  plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:home]
+  plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:home, :landing]
   plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :contact}] when action in [:contact]
 
+  # The app host's base URL goes straight to log in. The marketing landing lives
+  # on its own site, so the signed-out visitor is sent to /login. The landing
+  # page itself is kept in `landing/2`.
   def home(conn, _params) do
     case conn.assigns[:current_scope] do
       %{user: user} = scope when not is_nil(user) ->
         redirect(conn, to: PageComponents.dashboard_path(scope))
 
       _scope ->
-        render(conn, :home,
-          page_title: "Medicine Traceability & Pharmacy Operations",
-          meta_description:
-            "Thamani Dawa connects pharmaceutical manufacturers, distributors, pharmacies and laboratories with GS1 medicine traceability, serialization, inventory and dispensing workflows.",
-          canonical_url: public_url("/"),
-          meta_robots: "index, follow",
-          # Social card from /workspace/og-inspo/final/HANDOFF.md (frame zujpGYJuTL).
-          social_image_url: Hosts.url(:app, "/images/og/og-landing.png"),
-          social_image_png?: true,
-          social_image_alt:
-            "GS1 traceability for Kenyan medicine supply. Scan unit serials, pack shippers and pallets, and receive by SSCC.",
-          og_title: "GS1 traceability for Kenyan medicine supply",
-          og_description: "Scan unit serials, pack shippers and pallets, and receive by SSCC."
-        )
+        redirect(conn, to: ~p"/login")
     end
+  end
+
+  @doc "The marketing landing page. Not routed; kept for reuse."
+  def landing(conn, _params) do
+    render(conn, :home,
+      page_title: "Medicine Traceability & Pharmacy Operations",
+      meta_description:
+        "Thamani Dawa connects pharmaceutical manufacturers, distributors, pharmacies and laboratories with GS1 medicine traceability, serialization, inventory and dispensing workflows.",
+      canonical_url: public_url("/"),
+      meta_robots: "index, follow",
+      # Social card from /workspace/og-inspo/final/HANDOFF.md (frame zujpGYJuTL).
+      social_image_url: Hosts.url(:app, "/images/og/og-landing.png"),
+      social_image_png?: true,
+      social_image_alt:
+        "GS1 traceability for Kenyan medicine supply. Scan unit serials, pack shippers and pallets, and receive by SSCC.",
+      og_title: "GS1 traceability for Kenyan medicine supply",
+      og_description: "Scan unit serials, pack shippers and pallets, and receive by SSCC."
+    )
   end
 
   def privacy(conn, _params) do

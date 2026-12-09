@@ -166,6 +166,10 @@ defmodule ThamaniDawaWeb.SessionController do
   defp render_login(conn, params) do
     render(conn, :new,
       form: to_form(params, as: nil),
+      # The login page is where the app host's base URL lands, so it carries
+      # the app's social card (the landing's og-landing.png).
+      social_image_url: ThamaniDawaWeb.Hosts.url(:app, "/images/og/og-landing.png"),
+      social_image_png?: true,
       remember: remember?(params),
       demo_accounts: demo_accounts()
     )

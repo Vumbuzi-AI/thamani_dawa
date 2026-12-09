@@ -14,6 +14,14 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
   alias ThamaniDawa.Repo
 
   describe "GET /login" do
+    test "carries the app's social card", %{conn: conn} do
+      html = conn |> get(~p"/login") |> html_response(200)
+      image = ThamaniDawaWeb.Hosts.url(:app, "/images/og/og-landing.png")
+
+      assert html =~ ~s(property="og:image" content="#{image}")
+      assert html =~ ~s(property="og:image:width" content="1200")
+    end
+
     test "renders the login form for unauthenticated users", %{conn: conn} do
       conn = get(conn, ~p"/login")
 
@@ -83,7 +91,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
       assert get_session(conn, :user_token) == nil
 
       conn = conn |> recycle() |> get(~p"/")
-      assert html_response(conn, 200)
+      assert redirected_to(conn, 302) == ~p"/login"
     end
   end
 
