@@ -20,7 +20,13 @@ defmodule ThamaniDawaWeb.PageController do
           meta_description: "GS1-based traceability for the medicine supply chain.",
           canonical_url: public_url("/"),
           meta_robots: "index, follow",
-          social_image_url: public_url("/images/hero-pharmacy-scan.webp")
+          # Social card from /workspace/og-inspo/final/HANDOFF.md (frame zujpGYJuTL).
+          social_image_url: Hosts.url(:app, "/images/og/og-landing.png"),
+          social_image_png?: true,
+          social_image_alt:
+            "GS1 traceability for Kenyan medicine supply. Scan unit serials, pack shippers and pallets, and receive by SSCC.",
+          og_title: "GS1 traceability for Kenyan medicine supply",
+          og_description: "Scan unit serials, pack shippers and pallets, and receive by SSCC."
         )
     end
   end

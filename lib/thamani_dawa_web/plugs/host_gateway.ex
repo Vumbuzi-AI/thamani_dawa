@@ -32,6 +32,14 @@ defmodule ThamaniDawaWeb.Plugs.HostGateway do
     sandbox_api: [:partner_api, :api_mcp]
   }
 
+  @doc """
+  The router pipelines each restricted surface may reach. Every surface except
+  `:app` must have an entry, so a new surface cannot ship open by accident (the
+  gateway test checks this against `Hosts.surfaces/0`).
+  """
+  @spec allowed_pipelines() :: %{atom() => [atom()]}
+  def allowed_pipelines, do: @allowed_pipelines
+
   def init(opts), do: opts
 
   def call(conn, _opts) do

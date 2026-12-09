@@ -19,14 +19,22 @@ defmodule ThamaniDawa.PartnerDocs.SpecTest do
     assert length(Spec.operation_ids()) == length(Enum.uniq(Spec.operation_ids()))
   end
 
-  test "every operation is either live or planned, and planned ones say so in the description" do
+  test "every operation is either live or planned, and planned ones are marked by x-status" do
     assert Enum.sort(Enum.map(Spec.live_operations() ++ Spec.planned_operations(), & &1.id)) ==
              Enum.sort(Spec.operation_ids())
 
     assert Spec.planned_operations() != []
 
+    # The docs show the Planned badge from x-status, so descriptions no longer
+    # repeat it. pushEvent and decommissionSerials keep their notice until the
+    # PPB question is settled.
     for op <- Spec.planned_operations() do
-      assert op.description =~ "Planned.", op.id
+      assert op.status == :planned, op.id
+    end
+
+    for id <- ~w(pushEvent decommissionSerials) do
+      {:ok, op} = Spec.operation(id)
+      assert op.description =~ "Planned.", id
     end
 
     for op <- Spec.live_operations() do

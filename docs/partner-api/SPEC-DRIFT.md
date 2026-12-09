@@ -40,3 +40,17 @@ Until each one is decided, [openapi.yaml](openapi.yaml) follows the code.
   distributor integration passes the gate.
 - **openapi.yaml** and the portal developer page list both roles for it.
 - **Decide:** add a role check (manufacturer only), or change SPEC.md.
+
+## Follow-up: per-operation error codes
+
+The spec lists error codes once, globally, in `x-error-codes`. It does not say which codes each operation can return, so the docs reference pages show each operation's documented error statuses with a general meaning, not a per-operation code list. Adding an `x-error-codes` list (or response examples per code) to each operation would let the reference pages list the exact codes, as the design frame shows.
+
+## Follow-up: EPCIS event per operation
+
+The reference frame shows an "EPCIS event" section on write operations (for
+example ObjectEvent · shipping on dispatch). The spec does not say which EPCIS
+event each operation records: the event schemas exist, but no operation links to
+one (no `x-epcis-event` or similar). The docs leave the section out rather than
+guess. Add an `x-epcis-event` extension (event type, business step, disposition)
+to each write operation that records one, and the reference page can render it.
+

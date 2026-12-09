@@ -9,7 +9,8 @@ defmodule ThamaniDawa.PartnerDocs.Samples.Curl do
 
     lines =
       [
-        "curl -X #{method(request.method)} #{quote_arg(url)}",
+        "curl -X #{method(request.method)}",
+        "  #{quote_arg(url)}",
         header("Authorization: Bearer $TD_API_KEY", :raw)
       ] ++
         idempotency(request) ++ body_lines(request.body)

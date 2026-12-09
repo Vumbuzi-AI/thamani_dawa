@@ -6,6 +6,8 @@ defmodule ThamaniDawa.PartnerDocs.SamplesTest do
   alias ThamaniDawa.PartnerDocs.Spec
 
   @fixtures Path.expand("../../fixtures/partner_samples", __DIR__)
+  # The goldens were written with this base URL; the default now follows the configured API host.
+  @golden_base_url "https://api.thamanidawa.com/partner/v1"
   @api_key "tdp_test.key"
   @tmp_root Path.join(System.tmp_dir!(), "td_samples_#{System.unique_integer([:positive])}")
 
@@ -22,7 +24,7 @@ defmodule ThamaniDawa.PartnerDocs.SamplesTest do
     for op <- Spec.live_operations(),
         {variant, opts} <- Samples.variants(op),
         language <- Samples.languages(),
-        do: {op, variant, opts, language}
+        do: {op, variant, Keyword.put_new(opts, :base_url, @golden_base_url), language}
   end
 
   defp golden_path(op, variant, language) do

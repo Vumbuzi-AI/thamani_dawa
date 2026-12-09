@@ -67,6 +67,39 @@ One Phoenix app answers on several hosts and `ThamaniDawaWeb.Plugs.HostGateway` 
 
 Startup fails if `TD_DOCS_HOST` does not start with `docs.`, or if any two of the four hosts are the same. The docs and API hosts are not restricted in how the app host behaves: on the docs host and the API hosts, paths outside their surface return 404. Production also accepts LiveView sockets from the app and docs hosts (`check_origin`). Browsers resolve `*.localhost` to the loopback address, so `http://docs.localhost:5780` works in dev.
 
+### Demo hosts on td.uzskicorp.agency
+
+The demo runs the same app on subdomains of `td.uzskicorp.agency`, set only through the variables above. Nothing in the code names these hosts.
+
+| Variable | Demo value | Status |
+| --- | --- | --- |
+| `TD_APP_HOST` | `app.td.uzskicorp.agency` | Decided |
+| `TD_DOCS_HOST` | `docs.td.uzskicorp.agency` | Decided |
+| `TD_API_HOST` | `api.td.uzskicorp.agency` | Proposal, not decided |
+| `TD_SANDBOX_API_HOST` | `sandbox-api.td.uzskicorp.agency` | Proposal, not decided |
+
+These are two levels below the Cloudflare zone, and Cloudflare's free Universal SSL certificate covers only one level (`*.uzskicorp.agency`). The certificate choice is still open, so the demo DNS waits on it.
+
+Session cookies are host-only (no `domain:` option), so a sign-in on the app host is never sent to the docs host. Keep it that way: the docs are public.
+
+To try the demo names on your own machine, map them to the loopback address in `/etc/hosts` and set the variables when you start the server:
+
+```
+127.0.0.1 app.td.uzskicorp.agency docs.td.uzskicorp.agency
+```
+
+```sh
+TD_APP_HOST=app.td.uzskicorp.agency TD_DOCS_HOST=docs.td.uzskicorp.agency MIX_ENV=dev mix phx.server
+```
+
+Then open `http://docs.td.uzskicorp.agency:<port>/`, where `<port>` is the port your server runs on (5780 by default, or `PORT` if you set it). Generated links and social image URLs keep that port, and `/login` on the docs host is a 404.
+
+### Adding another surface
+
+1. Add the surface to `@surfaces` in `ThamaniDawaWeb.Hosts` and a `TD_*_HOST` variable in `config/runtime.exs`.
+2. Give its routes their own pipeline and add that pipeline to `@allowed_pipelines` in `ThamaniDawaWeb.Plugs.HostGateway`. `HostGatewayTest` fails if a surface has no entry.
+3. If the surface serves LiveViews, add its host to `check_origin` in `config/runtime.exs`.
+
 ### Docs MCP server
 
 `POST /mcp` on the docs host is a read-only, stateless MCP server over the public docs. It needs no sign-in, has no sessions or streams, and serves only the 15 published operations and their guides. `GET` and `DELETE` return 405.
@@ -78,6 +111,8 @@ Startup fails if `TD_DOCS_HOST` does not start with `docs.`, or if any two of th
 | `TD_TRUSTED_PROXY_HOPS` | `0` | Reverse proxies that append to `x-forwarded-for`. At `0` the rate limit keys on the socket address, which behind a proxy is the proxy. Set it to the number of proxies so the limit keys on the real client. Never set it higher than the real number: the client controls the entries on the left |
 
 Fixed caps: request body 32 KiB (413 above), search query 200 characters, 20 search results, tool results 100 KB.
+
+> **Warning: `TD_TRUSTED_PROXY_HOPS`.** Set it to exactly the number of proxies in front of the app that append to `x-forwarded-for`. Too high, and a client can put any address in the header and get a fresh MCP rate-limit bucket on every request. Too low (or `0` behind a proxy), and every client shares the proxy's bucket, so one busy agent rate-limits everyone. Check it again whenever a load balancer or CDN is added or removed.
 
 Production also enables SSL forcing in `config/prod.exs`, sends mail through MailSafi Postal via `Swoosh.Adapters.Postal` with `Swoosh.ApiClient.Req`, and expects static assets to be digested with `mix assets.deploy`.
 

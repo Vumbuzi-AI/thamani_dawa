@@ -16,7 +16,8 @@ defmodule ThamaniDawa.PartnerDocs.Spec.Operation do
     parameters: [],
     request_body: nil,
     responses: %{},
-    idempotent?: false
+    idempotent?: false,
+    mcp_read?: false
   ]
 
   @type t :: %__MODULE__{
@@ -33,13 +34,19 @@ defmodule ThamaniDawa.PartnerDocs.Spec.Operation do
           parameters: [map()],
           request_body: map() | nil,
           responses: %{optional(String.t()) => map()},
-          idempotent?: boolean()
+          idempotent?: boolean(),
+          mcp_read?: boolean()
         }
 
   @doc "True when the operation is in the router today."
   def live?(%__MODULE__{status: status}), do: status == :live
 
-  @doc "True for operations that change state (every non-GET)."
+  @doc """
+  True for operations that change state: every non-GET, except a POST the spec
+  marks `x-mcp-read: true` (it takes a body but only reads, like `parseScan`).
+  MCP serves those as read tools, without the integration's write opt-in.
+  """
+  def write?(%__MODULE__{mcp_read?: true}), do: false
   def write?(%__MODULE__{method: method}), do: method != :get
 
   @doc "The path as it appears on the wire, relative to the API base, with params filled in."

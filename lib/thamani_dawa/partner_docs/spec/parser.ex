@@ -49,6 +49,7 @@ defmodule ThamaniDawa.PartnerDocs.Spec.Parser do
       parameters: parameters,
       request_body: op["requestBody"],
       responses: op["responses"] || %{},
+      mcp_read?: op["x-mcp-read"] == true,
       idempotent?:
         Enum.any?(parameters, &(&1["name"] == "Idempotency-Key" and &1["in"] == "header"))
     }

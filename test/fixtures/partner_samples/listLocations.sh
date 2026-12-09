@@ -1,2 +1,3 @@
-curl -X GET "https://api.thamanidawa.com/partner/v1/locations" \
+curl -X GET \
+  "https://api.thamanidawa.com/partner/v1/locations" \
   -H "Authorization: Bearer $TD_API_KEY"

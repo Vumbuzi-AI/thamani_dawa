@@ -6,7 +6,7 @@ The flow for a Distributor ERP: create the order, send a manifest of the seriali
 
 `createOrder` takes the ship-from and destination GLNs and the expected quantity for each GTIN.
 
-```json
+```json-request
 {
   "external_order_id": "ERP-001",
   "ship_from_gln": "0614141000012",
@@ -21,7 +21,7 @@ The response is `201` with a draft order and `Location: /partner/v1/orders/{id}`
 
 `createShipment` sends the parcels and the serialized items in each one.
 
-```json
+```json-request
 {
   "external_shipment_id": "SHIP-001",
   "parcels": [
@@ -41,7 +41,7 @@ Several manifests can fulfil one order, up to its GTIN quantities. A reservation
 
 After the goods physically leave, call `dispatchShipment` with the real event time and every confirmed SSCC.
 
-```json
+```json-request
 {
   "event_time": "2026-12-02T09:35:00+03:00",
   "ssccs": ["061600000000000050"]
