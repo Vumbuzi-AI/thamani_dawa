@@ -257,6 +257,14 @@ td_environment =
 
 config :thamani_dawa, :environment, td_environment
 
+# TD_UPLOADS_DIR: where uploaded documents are written. Unset keeps the default,
+# priv/static/uploads under the working directory (dev and test). The release
+# image sets it to a persistent volume; see ThamaniDawa.Uploads.
+case System.get_env("TD_UPLOADS_DIR") do
+  dir when dir not in [nil, ""] -> config :thamani_dawa, :uploads_dir, String.trim(dir)
+  _ -> :ok
+end
+
 member_api = [
   base_url: System.get_env("GS1_MEMBER_API_BASE_URL")
 ]
