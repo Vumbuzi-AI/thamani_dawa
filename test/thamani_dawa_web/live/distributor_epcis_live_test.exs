@@ -214,7 +214,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
           "bizStep" => "decommissioning",
           "bizLocation" => %{"id" => site_urn(distributor.organization_id)},
           "quantityList" => [
-            %{"epcClass" => "urn:epc:class:lgtin:6160001.000001.LOT-GROUP-1", "quantity" => 5}
+            %{"epcClass" => "urn:epc:class:lgtin:6160001.000001.LOTGROUP1", "quantity" => 5}
           ]
         }
       )
@@ -224,8 +224,8 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/epcis")
 
-    group_id = "b#{:erlang.phash2({"06160001000011", "LOT-GROUP-1"})}"
-    assert has_element?(view, "#epcis-batch-title-#{group_id}", "Batch LOT-GROUP-1")
+    group_id = "b#{:erlang.phash2({"06160001000011", "LOTGROUP1"})}"
+    assert has_element?(view, "#epcis-batch-title-#{group_id}", "Batch LOTGROUP1")
     assert has_element?(view, "#epcis-batch-#{group_id}-event-#{lot_event.id}")
     assert has_element?(view, "#epcis-batch-unbatched-event-#{loose.id}")
 

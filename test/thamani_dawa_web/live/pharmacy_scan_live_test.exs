@@ -46,7 +46,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
           site_id: site.id,
           product_id: product.id,
           gtin: gtin,
-          batch_no: "LOT-APPROVED",
+          batch_no: "LOTAPPROVED",
           expiry_date: ~D[2028-06-30],
           quantity: 200,
           remaining_quantity: 200
@@ -83,7 +83,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
       {:ok, lv, _} = live(log_in_user(conn, p), ~p"/pharmacy/scan")
       lv |> form("#scan-form", gtin: gtin) |> render_submit()
 
-      assert has_element?(lv, "#result-batch-no", "LOT-APPROVED")
+      assert has_element?(lv, "#result-batch-no", "LOTAPPROVED")
     end
 
     test "aggregates batches when multiple exist", %{
@@ -100,7 +100,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
         site_id: site.id,
         product_id: product.id,
         gtin: gtin,
-        batch_no: "LOT-APPROVED-2",
+        batch_no: "LOTAPPROVED2",
         expiry_date: ~D[2028-01-01],
         quantity: 150,
         remaining_quantity: 150
@@ -171,7 +171,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
         site_id: site.id,
         product_id: product.id,
         gtin: gtin,
-        batch_no: "LOT-QUERY-PARAM",
+        batch_no: "LOTQUERYPARAM",
         expiry_date: ~D[2028-06-30]
       })
 
@@ -209,7 +209,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
           site_id: site_b.id,
           product_id: product.id,
           gtin: gtin,
-          batch_no: "LOT-OTHER-SITE"
+          batch_no: "LOTOTHERSITE"
         })
 
       pharmacist_a = pharmacist_at(organization, site_a)
@@ -238,7 +238,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
           site_id: site.id,
           product_id: product.id,
           gtin: gtin,
-          batch_no: "LOT-PENDING",
+          batch_no: "LOTPENDING",
           pending: true
         })
 
@@ -283,7 +283,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
           site_id: site_b.id,
           product_id: product_b.id,
           gtin: gtin,
-          batch_no: "LOT-ORG-B"
+          batch_no: "LOTORGB"
         })
 
       pharmacist_a = pharmacist_at(org_a, site_a)
@@ -320,7 +320,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLiveTest do
         site_id: site.id,
         product_id: product.id,
         gtin: gtin,
-        batch_no: "LOT-UNNAMED"
+        batch_no: "LOTUNNAMED"
       })
 
       {:ok, lv, _} = live(log_in_user(conn, pharmacist), ~p"/pharmacy/scan")

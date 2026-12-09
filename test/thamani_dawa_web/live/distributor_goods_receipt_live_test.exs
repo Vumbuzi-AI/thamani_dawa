@@ -121,7 +121,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLiveTest do
     GoodsReceipts.create_discrepancy!(ctx.organization.id, receipt.id, %{
       "sscc" => "061600010000000035",
       "gtin" => ctx.product.gtin,
-      "batch_no" => "LOT-MISSING-#{System.unique_integer([:positive])}",
+      "batch_no" => "LOTMISSING#{System.unique_integer([:positive])}",
       "serial" => "SN-MISSING",
       "quantity" => 1,
       "expiry_date" => Date.add(Date.utc_today(), 365),

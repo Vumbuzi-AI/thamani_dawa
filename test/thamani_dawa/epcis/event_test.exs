@@ -303,14 +303,14 @@ defmodule ThamaniDawa.Epcis.EventTest do
       event_time: @event_time,
       org_prefix: "6164005",
       biz_location_gln: @gln,
-      lot_number: "LOT-1001",
+      lot_number: "LOT1001",
       item_expiration_date: ~D[2028-11-30],
       epcs: [%{gtin: "6164005056517", serial: "1001"}]
     }
 
     assert {:ok, event} = Event.commission(args)
     assert event["epcList"] == ["urn:epc:id:sgtin:6164005.005651.1001"]
-    assert event["ilmd"] == %{"lotNumber" => "LOT-1001", "itemExpirationDate" => "2028-11-30"}
+    assert event["ilmd"] == %{"lotNumber" => "LOT1001", "itemExpirationDate" => "2028-11-30"}
   end
 
   test "damaged builds a manufacturer inspection ObjectEvent with declared SGTINs" do

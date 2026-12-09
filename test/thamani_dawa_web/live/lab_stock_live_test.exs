@@ -74,7 +74,7 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
           product_id: product1.id,
           site_id: lab_site.id,
           supplier_id: supplier.id,
-          batch_no: "LAB-BATCH-001",
+          batch_no: "LABBATCH001",
           approver_id: admin.id
         })
 
@@ -84,7 +84,7 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
           product_id: product2.id,
           site_id: lab_site.id,
           supplier_id: supplier.id,
-          batch_no: "LAB-BATCH-002",
+          batch_no: "LABBATCH002",
           pending: true
         })
 
@@ -94,7 +94,7 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
           product_id: product1.id,
           site_id: pharmacy_site.id,
           supplier_id: supplier.id,
-          batch_no: "PHARMA-BATCH-999",
+          batch_no: "PHARMABATCH999",
           approver_id: admin.id
         })
 
@@ -141,8 +141,8 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
         |> element("#batches-tab")
         |> render_click()
 
-      assert html =~ "LAB-BATCH-001"
-      assert html =~ "LAB-BATCH-002"
+      assert html =~ "LABBATCH001"
+      assert html =~ "LABBATCH002"
     end
 
     test "search filters product list", %{conn: conn, tech: tech} do
@@ -165,8 +165,8 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
       view |> element("#lab-stock-status-pending") |> render_click()
 
       html = render(view)
-      assert html =~ "LAB-BATCH-002"
-      refute html =~ "LAB-BATCH-001"
+      assert html =~ "LABBATCH002"
+      refute html =~ "LABBATCH001"
       assert has_element?(view, "#lab-stock-chip-status", "Pending receipt")
     end
 
@@ -180,8 +180,8 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
       assert html =~ "Reagent Alpha"
       assert has_element?(view, "#stock-product-scan", "Scan lookup")
       assert has_element?(view, "#stock-product-requisition", "Add to requisition")
-      assert html =~ "LAB-BATCH-001"
-      refute html =~ "PHARMA-BATCH-999"
+      assert html =~ "LABBATCH001"
+      refute html =~ "PHARMABATCH999"
     end
 
     test "drilling down to batch details displays batch info and usage history", %{
@@ -192,7 +192,7 @@ defmodule ThamaniDawaWeb.LabStockLiveTest do
       {:ok, view, html} =
         live(log_in_user(conn, tech), ~p"/lab/stock/batches/#{batch_active.id}")
 
-      assert html =~ "Batch LAB-BATCH-001"
+      assert html =~ "Batch LABBATCH001"
       assert html =~ "Usage history"
       assert has_element?(view, ".td-back-link", "Back to product")
 

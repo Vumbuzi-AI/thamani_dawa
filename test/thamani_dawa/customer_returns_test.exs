@@ -22,7 +22,7 @@ defmodule ThamaniDawa.CustomerReturnsTest do
         "product_id" => product.id,
         "site_id" => warehouse.id,
         "gtin" => product.gtin,
-        "batch_no" => "LOT-BACK",
+        "batch_no" => "LOTBACK",
         "expiry_date" => expiry,
         "quantity" => 3,
         "remaining_quantity" => 3,
@@ -47,7 +47,7 @@ defmodule ThamaniDawa.CustomerReturnsTest do
       CustomerReturns.add_item(customer_return, %{
         "product_id" => product.id,
         "quantity" => 2,
-        "batch_no" => "LOT-BACK",
+        "batch_no" => "LOTBACK",
         "expiry_date" => Date.to_iso8601(expiry)
       })
 

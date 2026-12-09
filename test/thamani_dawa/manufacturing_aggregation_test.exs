@@ -262,8 +262,8 @@ defmodule ThamaniDawa.ManufacturingAggregationTest do
       user: user
     } do
       origin = ThamaniDawa.Gln.generate!()
-      a = pallet_ready_shipper_fixture(organization.id, batch: "LOT-A", from_gln: origin)
-      b = pallet_ready_shipper_fixture(organization.id, batch: "LOT-B", from_gln: origin)
+      a = pallet_ready_shipper_fixture(organization.id, batch: "LOTA", from_gln: origin)
+      b = pallet_ready_shipper_fixture(organization.id, batch: "LOTB", from_gln: origin)
 
       pallet = pallet_from_shippers_fixture(organization.id, user, [a, b], "PO-PALLET")
 

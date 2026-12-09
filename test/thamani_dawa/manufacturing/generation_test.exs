@@ -35,7 +35,7 @@ defmodule ThamaniDawa.Manufacturing.GenerationTest do
   defp prepare(ctx, overrides \\ %{}) do
     attrs =
       %{
-        "batch_no" => "GEN-#{System.unique_integer([:positive])}",
+        "batch_no" => "GEN#{System.unique_integer([:positive])}",
         "production_date" => "2026-01-05",
         "expiry_date" => "2027-01-05",
         "pack_quantity" => "4",

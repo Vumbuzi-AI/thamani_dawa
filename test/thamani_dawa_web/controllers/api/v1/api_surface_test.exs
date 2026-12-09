@@ -512,7 +512,7 @@ defmodule ThamaniDawaWeb.Api.V1.ApiSurfaceTest do
     receipt_attrs = %{
       "product_id" => product.id,
       "gtin" => unique_gtin(),
-      "batch_no" => "LAB-API-#{System.unique_integer([:positive])}",
+      "batch_no" => "LABAPI#{System.unique_integer([:positive])}",
       "expiry_date" => "2028-01-01",
       "quantity" => 10
     }

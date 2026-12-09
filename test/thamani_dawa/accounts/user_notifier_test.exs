@@ -107,7 +107,7 @@ defmodule ThamaniDawa.Accounts.UserNotifierTest do
         UserNotifier.deliver_confirmation_instructions(user, "http://example.com/c"),
         UserNotifier.deliver_password_reset(user, "http://example.com/p"),
         UserNotifier.deliver_mobile_pin(mobile_user, "Acme Pharmacy", "1234"),
-        UserNotifier.deliver_recall_notice(user, "1234567890123", "BATCH-1", "INC-1")
+        UserNotifier.deliver_recall_notice(user, "1234567890123", "BATCH1", "INC-1")
       ]
 
       for {:ok, email} <- emails do

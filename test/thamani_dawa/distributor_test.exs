@@ -425,7 +425,7 @@ defmodule ThamaniDawa.DistributorTest do
           "name" => "Amoxicillin",
           "batches" => [
             %{
-              "batch" => "LOT-1",
+              "batch" => "LOT1",
               "production_date" => "2026-01-15",
               "expiry_date" => "2027-06-01",
               "serials" => [%{"serial" => "SN-1"}, %{"serial" => "SN-2"}]
@@ -437,7 +437,7 @@ defmodule ThamaniDawa.DistributorTest do
       assert {:ok, shipper} = Distributor.lookup_shipper_by_sscc(sscc)
       assert Enum.map(shipper.items, & &1.serial) == ["SN-1", "SN-2"]
       assert hd(shipper.items).gtin == "06141411234567"
-      assert hd(shipper.items).batch == "LOT-1"
+      assert hd(shipper.items).batch == "LOT1"
       assert hd(shipper.items).expiry_date == ~D[2027-06-01]
       assert {:error, :not_found} = Distributor.lookup_shipper_by_sscc("000000000000000000")
     end

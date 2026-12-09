@@ -49,10 +49,10 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
   end
 
   test "a batch is not offered whole when one of its shippers also holds another batch", ctx do
-    mixed = loose_shipper(ctx, batch: "LOT-MIX-A")
-    batch = complete_batch(ctx.organization.id, "LOT-MIX-A")
-    _other = loose_shipper(ctx, batch: "LOT-MIX-B")
-    other = complete_batch(ctx.organization.id, "LOT-MIX-B")
+    mixed = loose_shipper(ctx, batch: "LOTMIXA")
+    batch = complete_batch(ctx.organization.id, "LOTMIXA")
+    _other = loose_shipper(ctx, batch: "LOTMIXB")
+    other = complete_batch(ctx.organization.id, "LOTMIXB")
     link_batch(mixed, batch)
     link_batch(mixed, other)
 
@@ -115,9 +115,9 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
   end
 
   test "a completed batch is offered whole and dispatching it ships every SSCC", ctx do
-    first = loose_shipper(ctx, batch: "LOT-WHOLE")
-    batch = complete_batch(ctx.organization.id, "LOT-WHOLE")
-    second = loose_shipper(ctx, batch: "LOT-OTHER")
+    first = loose_shipper(ctx, batch: "LOTWHOLE")
+    batch = complete_batch(ctx.organization.id, "LOTWHOLE")
+    second = loose_shipper(ctx, batch: "LOTOTHER")
     link_batch(first, batch)
     Repo.update!(Ecto.Changeset.change(second, manufacturer_batch_id: batch.id))
 
@@ -137,9 +137,9 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
   end
 
   test "a batch is not offered whole once one of its shippers has shipped", ctx do
-    first = loose_shipper(ctx, batch: "LOT-SPLIT")
-    batch = complete_batch(ctx.organization.id, "LOT-SPLIT")
-    second = loose_shipper(ctx, batch: "LOT-SPLIT-2")
+    first = loose_shipper(ctx, batch: "LOTSPLIT")
+    batch = complete_batch(ctx.organization.id, "LOTSPLIT")
+    second = loose_shipper(ctx, batch: "LOTSPLIT2")
     Repo.update!(Ecto.Changeset.change(second, manufacturer_batch_id: batch.id))
     Repo.update!(Ecto.Changeset.change(first, manufacturer_batch_id: batch.id))
 

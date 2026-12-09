@@ -37,7 +37,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: product.id,
                  site_id: site.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-1",
+                 batch_no: "LOT1",
                  expiry_date: ~D[2027-01-01],
                  quantity: 50
                })
@@ -53,7 +53,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: product.id,
                  site_id: site.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-1",
+                 batch_no: "LOT1",
                  expiry_date: ~D[2027-01-01],
                  quantity: 50
                })
@@ -73,7 +73,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: product.id,
                  site_id: site.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-1",
+                 batch_no: "LOT1",
                  expiry_date: ~D[2027-01-01],
                  quantity: 50,
                  remaining_quantity: 10
@@ -101,7 +101,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: product.id,
                  site_id: site.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-1",
+                 batch_no: "LOT1",
                  expiry_date: ~D[2027-01-01],
                  quantity: 50
                })
@@ -118,7 +118,7 @@ defmodule ThamaniDawa.BatchesTest do
                  site_id: site.id,
                  supplier_id: nil,
                  gtin: "00614141000012",
-                 batch_no: "LOT-1",
+                 batch_no: "LOT1",
                  expiry_date: ~D[2027-01-01],
                  quantity: 50
                })
@@ -137,7 +137,7 @@ defmodule ThamaniDawa.BatchesTest do
                  site_id: site.id,
                  supplier_id: hostile_supplier.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-X",
+                 batch_no: "LOTX",
                  expiry_date: ~D[2027-01-01],
                  quantity: 10
                })
@@ -156,7 +156,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: product.id,
                  site_id: site.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-1",
+                 batch_no: "LOT1",
                  expiry_date: ~D[2027-01-01],
                  quantity: -5
                })
@@ -175,7 +175,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: product.id,
                  site_id: hostile_site.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-X",
+                 batch_no: "LOTX",
                  expiry_date: ~D[2027-01-01],
                  quantity: 10
                })
@@ -194,7 +194,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: hostile_product.id,
                  site_id: site.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-X",
+                 batch_no: "LOTX",
                  expiry_date: ~D[2027-01-01],
                  quantity: 10
                })
@@ -215,7 +215,7 @@ defmodule ThamaniDawa.BatchesTest do
                  site_id: site.id,
                  supplier_id: hostile_supplier.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-X",
+                 batch_no: "LOTX",
                  expiry_date: ~D[2027-01-01],
                  quantity: 10
                })
@@ -235,7 +235,7 @@ defmodule ThamaniDawa.BatchesTest do
                  site_id: site.id,
                  supplier_id: supplier.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-X",
+                 batch_no: "LOTX",
                  expiry_date: ~D[2027-01-01],
                  quantity: 10
                })
@@ -253,7 +253,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: product.id,
                  site_id: site.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-X",
+                 batch_no: "LOTX",
                  expiry_date: ~D[2027-01-01],
                  quantity: 10
                })
@@ -272,7 +272,7 @@ defmodule ThamaniDawa.BatchesTest do
                  "site_id" => to_string(site.id),
                  "supplier_id" => "",
                  "gtin" => "00614141000012",
-                 "batch_no" => "LOT-BLANK-SUPPLIER",
+                 "batch_no" => "LOTBLANKSUPPLIER",
                  "expiry_date" => "2027-01-01",
                  "quantity" => "10"
                })
@@ -290,7 +290,7 @@ defmodule ThamaniDawa.BatchesTest do
                  product_id: product.id,
                  site_id: site.id,
                  gtin: "00614141000011",
-                 batch_no: "LOT-1",
+                 batch_no: "LOT1",
                  expiry_date: ~D[2027-01-01],
                  quantity: 50
                })
@@ -307,7 +307,7 @@ defmodule ThamaniDawa.BatchesTest do
         product_id: product.id,
         site_id: site.id,
         gtin: "00614141000012",
-        batch_no: "LOT-DUP",
+        batch_no: "LOTDUP",
         expiry_date: ~D[2027-01-01],
         quantity: 50
       }
@@ -328,7 +328,7 @@ defmodule ThamaniDawa.BatchesTest do
         product_id: product.id,
         site_id: site.id,
         gtin: "00614141000012",
-        batch_no: "LOT-SPLIT",
+        batch_no: "LOTSPLIT",
         expiry_date: ~D[2027-01-01],
         quantity: 8
       }
@@ -351,7 +351,7 @@ defmodule ThamaniDawa.BatchesTest do
       common_attrs = %{
         product_id: product.id,
         gtin: "00614141000012",
-        batch_no: "LOT-SPLIT",
+        batch_no: "LOTSPLIT",
         expiry_date: ~D[2027-01-01],
         quantity: 10
       }
@@ -373,7 +373,7 @@ defmodule ThamaniDawa.BatchesTest do
                Batches.receive_into_org_stock(organization.id, %{
                  product_id: product.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-ORG-1",
+                 batch_no: "LOTORG1",
                  expiry_date: ~D[2027-01-01],
                  quantity: 50
                })
@@ -405,7 +405,7 @@ defmodule ThamaniDawa.BatchesTest do
                Batches.receive_into_org_stock(organization.id, %{
                  product_id: hostile_product.id,
                  gtin: "00614141000012",
-                 batch_no: "LOT-ORG-X",
+                 batch_no: "LOTORGX",
                  expiry_date: ~D[2027-01-01],
                  quantity: 10
                })
@@ -420,7 +420,7 @@ defmodule ThamaniDawa.BatchesTest do
       attrs = %{
         product_id: product.id,
         gtin: "00614141000012",
-        batch_no: "LOT-ORG-DUP",
+        batch_no: "LOTORGDUP",
         expiry_date: ~D[2027-01-01],
         quantity: 50
       }
@@ -738,11 +738,11 @@ defmodule ThamaniDawa.BatchesTest do
           site_id: site.id,
           product_id: product.id,
           gtin: gtin,
-          batch_no: "LOT-NO-OPTS",
+          batch_no: "LOTNOOPTS",
           pending: true
         })
 
-      assert {:ok, found} = Batches.find_pending_batch(organization.id, gtin, "LOT-NO-OPTS")
+      assert {:ok, found} = Batches.find_pending_batch(organization.id, gtin, "LOTNOOPTS")
       assert found.id == batch.id
     end
   end
@@ -954,7 +954,7 @@ defmodule ThamaniDawa.BatchesTest do
         "product_id" => product.id,
         "site_id" => site.id,
         "gtin" => "00614141000012",
-        "batch_no" => "LOT-SSCC",
+        "batch_no" => "LOTSSCC",
         "expiry_date" => ~D[2027-01-01],
         "quantity" => 10
       }

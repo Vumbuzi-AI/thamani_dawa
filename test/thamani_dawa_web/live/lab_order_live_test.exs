@@ -171,7 +171,7 @@ defmodule ThamaniDawaWeb.LabOrderLiveTest do
         site_id: ctx.site.id,
         product_id: medicine.id,
         gtin: medicine.gtin,
-        batch_no: "MED-LOT"
+        batch_no: "MEDLOT"
       })
 
       consumable_batch =
@@ -180,7 +180,7 @@ defmodule ThamaniDawaWeb.LabOrderLiveTest do
           site_id: ctx.site.id,
           product_id: consumable.id,
           gtin: consumable.gtin,
-          batch_no: "LAB-LOT",
+          batch_no: "LABLOT",
           quantity: 20
         })
 

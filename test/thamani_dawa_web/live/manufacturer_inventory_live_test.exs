@@ -20,7 +20,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     product =
       manufacturer_product_fixture(organization.id, %{name: "Amoxicillin", gtin: "12345678901234"})
 
-    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "BATCH-1"})
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "BATCH1"})
 
     {:ok, view, html} = live(conn, ~p"/manufacturer/inventory")
 
@@ -29,12 +29,12 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     assert has_element?(view, "#inventory-batches-table")
     assert html =~ "Amoxicillin"
     assert html =~ "12345678901234"
-    assert html =~ "BATCH-1"
+    assert html =~ "BATCH1"
 
     assert has_element?(
              view,
              "#inventory-batch-serials-#{batch.id}[href='/manufacturer/batches/#{batch.id}']",
-             "BATCH-1"
+             "BATCH1"
            )
 
     assert has_element?(view, "#inventory-batch-lifecycle-#{batch.id}")
@@ -52,8 +52,8 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     p2 =
       manufacturer_product_fixture(organization.id, %{name: "Ibuprofen", gtin: "22222222222222"})
 
-    b1 = manufacturer_batch_fixture(organization.id, p1.id, %{batch_no: "PARA-1"})
-    _b2 = manufacturer_batch_fixture(organization.id, p2.id, %{batch_no: "IBU-1"})
+    b1 = manufacturer_batch_fixture(organization.id, p1.id, %{batch_no: "PARA1"})
+    _b2 = manufacturer_batch_fixture(organization.id, p2.id, %{batch_no: "IBU1"})
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/inventory")
 
@@ -70,7 +70,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
 
     assert_patch(view, ~p"/manufacturer/inventory?q=Para&tab=batches")
     assert has_element?(view, "#inventory-batch-#{b1.id}")
-    refute has_element?(view, "#inventory-batches-table", "IBU-1")
+    refute has_element?(view, "#inventory-batches-table", "IBU1")
 
     view
     |> element("#inventory-status-status-ready_to_pack")
@@ -84,7 +84,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     organization: organization
   } do
     product = manufacturer_product_fixture(organization.id, %{name: "Cough Syrup"})
-    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "CS-1"})
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "CS1"})
 
     {:ok, shipper} =
       manufacturer_shipper_fixture(organization.id, nil, %{
@@ -111,7 +111,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
 
   test "shows pallet composition summary", %{conn: conn, organization: organization} do
     product = manufacturer_product_fixture(organization.id, %{name: "Tablet A"})
-    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "TAB-1"})
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "TAB1"})
 
     {:ok, pallet} =
       manufacturer_pallet_fixture(organization.id, %{
@@ -137,7 +137,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     assert html =~ pallet.code
     assert html =~ "1 shipper"
     assert html =~ "1 product"
-    assert html =~ "Batch TAB-1"
+    assert html =~ "Batch TAB1"
     refute html =~ "TrackIQ"
     refute html =~ "standalone"
   end
@@ -147,17 +147,17 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     organization: organization
   } do
     product = manufacturer_product_fixture(organization.id)
-    older = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "OLD-1"})
-    newer = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "NEW-1"})
+    older = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "OLD1"})
+    newer = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "NEW1"})
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/inventory")
     html = render(view)
-    assert html =~ ~r/NEW-1.*OLD-1/s
+    assert html =~ ~r/NEW1.*OLD1/s
 
     view |> element("#inventory-sort-sort-oldest") |> render_click()
     assert_patch(view, ~p"/manufacturer/inventory?sort=oldest&tab=batches")
     html = render(view)
-    assert html =~ ~r/OLD-1.*NEW-1/s
+    assert html =~ ~r/OLD1.*NEW1/s
     _ = older
     _ = newer
   end
@@ -175,7 +175,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
 
     for n <- 1..11 do
       manufacturer_batch_fixture(organization.id, product.id, %{
-        batch_no: "PAG-#{String.pad_leading(to_string(n), 3, "0")}"
+        batch_no: "PAG#{String.pad_leading(to_string(n), 3, "0")}"
       })
     end
 
@@ -183,13 +183,13 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
 
     assert has_element?(view, "#inventory-pagination")
     assert html =~ "of 11 results"
-    assert html =~ "PAG-011"
-    refute html =~ "PAG-001"
+    assert html =~ "PAG011"
+    refute html =~ "PAG001"
 
     view |> element("#inventory-pagination a[aria-label='Next page']") |> render_click()
     assert_patch(view, ~p"/manufacturer/inventory?tab=batches&page=2")
     html = render(view)
-    assert html =~ "PAG-001"
-    refute html =~ "PAG-011"
+    assert html =~ "PAG001"
+    refute html =~ "PAG011"
   end
 end

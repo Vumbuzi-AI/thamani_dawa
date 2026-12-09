@@ -44,17 +44,17 @@ defmodule ThamaniDawa.Manufacturing.BatchImportTest do
 
   test "stores a batch made in another system with its serials", ctx do
     %{organization: organization, product: product} = ctx
-    external_batch(product, "EXT-1", 3)
+    external_batch(product, "EXT1", 3)
 
     assert {:ok, %{serials: serials, batch_id: batch_id}} =
-             Manufacturing.sync_batch_serials(organization.id, product, %{batch_no: "EXT-1"})
+             Manufacturing.sync_batch_serials(organization.id, product, %{batch_no: "EXT1"})
 
     assert length(serials) == 3
     assert is_integer(batch_id)
 
     batch = Repo.get!(Batch, batch_id)
     assert batch.source == "external"
-    assert batch.batch_no == "EXT-1"
+    assert batch.batch_no == "EXT1"
     assert batch.production_date == ~D[2026-01-01]
     assert batch.expiry_date == ~D[2028-01-01]
     assert batch.issued_count == 3
@@ -64,15 +64,15 @@ defmodule ThamaniDawa.Manufacturing.BatchImportTest do
 
   test "syncing the same batch twice creates no duplicates", ctx do
     %{organization: organization, product: product} = ctx
-    external_batch(product, "EXT-2", 2)
+    external_batch(product, "EXT2", 2)
 
     assert {:ok, %{batch_id: first}} =
-             Manufacturing.sync_batch_serials(organization.id, product, %{batch_no: "EXT-2"})
+             Manufacturing.sync_batch_serials(organization.id, product, %{batch_no: "EXT2"})
 
     assert {:ok, %{batch_id: ^first}} =
-             Manufacturing.sync_batch_serials(organization.id, product, %{batch_no: "EXT-2"})
+             Manufacturing.sync_batch_serials(organization.id, product, %{batch_no: "EXT2"})
 
-    assert Repo.aggregate(from(b in Batch, where: b.batch_no == "EXT-2"), :count) == 1
+    assert Repo.aggregate(from(b in Batch, where: b.batch_no == "EXT2"), :count) == 1
     assert local_serials(organization.id, first) == ["0001", "0002"]
   end
 
@@ -81,15 +81,15 @@ defmodule ThamaniDawa.Manufacturing.BatchImportTest do
 
     {:ok, local} =
       Manufacturing.create_batch(organization.id, product.id, %{
-        batch_no: "APP-1",
+        batch_no: "APP1",
         production_date: ~D[2026-01-01],
         expiry_date: ~D[2028-01-01]
       })
 
-    external_batch(product, "APP-1", 2)
+    external_batch(product, "APP1", 2)
 
     assert {:ok, %{batch_id: batch_id}} =
-             Manufacturing.sync_batch_serials(organization.id, product, %{batch_no: "APP-1"})
+             Manufacturing.sync_batch_serials(organization.id, product, %{batch_no: "APP1"})
 
     assert batch_id == local.id
     assert Repo.get!(Batch, local.id).source == "app"

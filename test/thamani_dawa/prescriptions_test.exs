@@ -235,7 +235,7 @@ defmodule ThamaniDawa.PrescriptionsTest do
           site_id: site.id,
           product_id: product.id,
           gtin: product.gtin,
-          batch_no: "EARLY-LOT",
+          batch_no: "EARLYLOT",
           expiry_date: ~D[2026-12-01],
           quantity: 10
         })
@@ -246,7 +246,7 @@ defmodule ThamaniDawa.PrescriptionsTest do
           site_id: site.id,
           product_id: product.id,
           gtin: product.gtin,
-          batch_no: "SCANNED-LOT",
+          batch_no: "SCANNEDLOT",
           expiry_date: ~D[2027-12-01],
           quantity: 10
         })

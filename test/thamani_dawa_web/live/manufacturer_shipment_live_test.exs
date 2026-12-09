@@ -212,7 +212,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     destination = warehouse_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
     product = manufacturer_product_fixture(organization.id)
-    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOTA"})
     shipper = linked_shipper(organization, batch)
     pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-PALLET")
 
@@ -280,7 +280,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     origin = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
     product = manufacturer_product_fixture(organization.id)
-    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOTA"})
     shipper = linked_shipper(organization, batch)
     pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-SCAN")
 
@@ -292,7 +292,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     assert has_element?(view, "#consignment-scan-notice", pallet.code)
     assert has_element?(view, "#consignment-selected", pallet.code)
-    assert has_element?(view, "#consignment-summary", "LOT-A")
+    assert has_element?(view, "#consignment-summary", "LOTA")
     assert has_element?(view, "#consignment-selection", "1 pallets · 0 shippers")
   end
 
@@ -324,8 +324,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
 
     product = manufacturer_product_fixture(organization.id)
-    batch_a = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
-    batch_b = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-B"})
+    batch_a = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOTA"})
+    batch_b = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOTB"})
 
     a1 = linked_shipper(organization, batch_a)
     a2 = linked_shipper(organization, batch_a)
@@ -606,13 +606,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
         ~p"/distributor/receiving/#{receipt_id(organization.id, shipment.id)}"
       )
 
-    assert has_element?(receipt_view, "#goods-receipt-items", "LOT-A")
+    assert has_element?(receipt_view, "#goods-receipt-items", "LOTA")
     assert has_element?(receipt_view, "#receipt-total-ssccs", "1")
     assert has_element?(receipt_view, "#receipt-source-shipment", shipment.reference)
     refute has_element?(receipt_view, "#goods-receipt-items", "No case label")
 
     receipt_view |> element("#goods-receipt-print") |> render_click()
-    assert has_element?(receipt_view, "#grn-lines", "LOT-A")
+    assert has_element?(receipt_view, "#grn-lines", "LOTA")
 
     receipt_view |> element("#receipt-tab-activity") |> render_click()
     assert has_element?(receipt_view, "#receipt-epcis")

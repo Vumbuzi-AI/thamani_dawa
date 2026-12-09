@@ -589,7 +589,7 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
           %{
             gtin: product.gtin,
             product_name: "Amoxil",
-            batch: "LOT-R1",
+            batch: "LOTR1",
             production_date: nil,
             expiry_date: Date.add(Date.utc_today(), 400),
             serial: "SN-R1"

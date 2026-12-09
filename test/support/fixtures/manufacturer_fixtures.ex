@@ -123,7 +123,7 @@ defmodule ThamaniDawa.ManufacturerFixtures do
 
     batch =
       manufacturer_batch_fixture(organization_id, product.id, %{
-        batch_no: Keyword.get(opts, :batch, "LOT-A")
+        batch_no: Keyword.get(opts, :batch, "LOTA")
       })
 
     serial = Integer.to_string(System.unique_integer([:positive]))
