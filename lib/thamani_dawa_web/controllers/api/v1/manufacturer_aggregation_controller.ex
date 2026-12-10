@@ -275,6 +275,8 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationController do
       id: batch.id,
       batch_no: batch.batch_no,
       status: batch.status,
+      loose_count: batch.loose_count,
+      created_at: batch.inserted_at,
       pack_quantity: batch.pack_quantity,
       packs_per_shipper: batch.packs_per_shipper,
       expected_shipper_count: batch.expected_shipper_count,

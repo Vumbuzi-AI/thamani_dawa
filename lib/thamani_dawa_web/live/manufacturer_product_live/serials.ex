@@ -1730,7 +1730,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             data-gs1-text={gs1_text(@product, @batch, @serial)}
             class="td-serial-dm"
           ></canvas>
-          <.gs1_hri text={gs1_text(@product, @batch, @serial)} class="is-compact" />
         </div>
       </td>
       <td class="font-mono">
