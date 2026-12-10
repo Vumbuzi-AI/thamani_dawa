@@ -18,11 +18,9 @@
         style="border-color: var(--thamani-stone); background: var(--thamani-canvas);"
       >
         <div class="flex items-center gap-3 mb-6">
-          <.icon
-            name="hero-building-office-2"
-            class="w-6 h-6"
-            style="color: var(--thamani-accent);"
-          />
+          <span style="color: var(--thamani-accent);">
+            <.icon name="hero-building-office-2" class="w-6 h-6" />
+          </span>
           <h2 class="text-xl font-semibold" style="color: var(--thamani-forest);">
             Manufacturers
           </h2>
@@ -58,7 +56,7 @@
         style="border-color: var(--thamani-stone); background: var(--thamani-canvas);"
       >
         <div class="flex items-center gap-3 mb-6">
-          <.icon name="hero-truck" class="w-6 h-6" style="color: var(--thamani-accent);" />
+          <span style="color: var(--thamani-accent);"><.icon name="hero-truck" class="w-6 h-6" /></span>
           <h2 class="text-xl font-semibold" style="color: var(--thamani-forest);">
             Distributors
           </h2>
@@ -69,13 +67,13 @@
               Shipping (reported to Track &amp; Trace)
             </dt>
             <dd class="text-lg font-semibold">
-              KES 0.10 <span class="text-sm font-normal">/ unit</span>
+              KES 0.05 <span class="text-sm font-normal">/ unit</span>
             </dd>
           </div>
           <div class="flex justify-between items-baseline gap-4">
             <dt style="color: var(--thamani-pewter);">New shipper / pallet label</dt>
             <dd class="text-lg font-semibold">
-              KES 5 <span class="text-sm font-normal">/ label</span>
+              KES 2 <span class="text-sm font-normal">/ label</span>
             </dd>
           </div>
           <div class="flex justify-between items-baseline gap-4">
@@ -118,10 +116,10 @@
                 note: "Ships shippers on as received",
                 lines: [
                   {"Receive 10,000 shippers", "Free"},
-                  {"Ship 1,000,000 units × KES 0.10", "100,000"}
+                  {"Ship 1,000,000 units × KES 0.05", "50,000"}
                 ],
-                total: "100,000",
-                vat: "116,000"
+                total: "50,000",
+                vat: "58,000"
               },
               %{
                 id: "example-distributor-repack",
@@ -129,11 +127,11 @@
                 note: "Repacks into 20,000 smaller shippers",
                 lines: [
                   {"Receive 10,000 shippers", "Free"},
-                  {"20,000 new labels × KES 5", "100,000"},
-                  {"Ship 1,000,000 units × KES 0.10", "100,000"}
+                  {"20,000 new labels × KES 2", "40,000"},
+                  {"Ship 1,000,000 units × KES 0.05", "50,000"}
                 ],
-                total: "200,000",
-                vat: "232,000"
+                total: "90,000",
+                vat: "104,400"
               }
             ] do %>
           <div
