@@ -4851,7 +4851,8 @@ defmodule ThamaniDawa.Manufacturing do
             from gr in GoodsReceipt,
               where: gr.manufacturer_shipment_id == parent_as(:incoming).id
           ),
-        where: s.id not in subquery(ThamaniDawa.GoodsReceipts.scanned_shipment_ids(organization_id))
+        where:
+          s.id not in subquery(ThamaniDawa.GoodsReceipts.scanned_shipment_ids(organization_id))
 
     query =
       if is_nil(site_id) do

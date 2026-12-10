@@ -43,6 +43,16 @@ defmodule ThamaniDawaWeb.PageController do
     )
   end
 
+  def pricing(conn, _params) do
+    render(conn, :pricing,
+      page_title: "Pricing",
+      meta_description:
+        "Simple prepaid pricing for serialisation and Track & Trace on Thamani Dawa.",
+      canonical_url: public_url("/pricing"),
+      meta_robots: "noindex, nofollow"
+    )
+  end
+
   def contact(conn, _params) do
     render(conn, :contact,
       page_title: "Contact",

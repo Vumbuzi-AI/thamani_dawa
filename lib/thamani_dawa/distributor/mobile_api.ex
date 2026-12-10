@@ -69,7 +69,12 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
-  def receive_sealed_shipper(%MobileUser{} = mobile_user, sscc, posting_key, damaged_serials \\ [])
+  def receive_sealed_shipper(
+        %MobileUser{} = mobile_user,
+        sscc,
+        posting_key,
+        damaged_serials \\ []
+      )
       when is_list(damaged_serials) do
     Logger.warning(
       "[receive-line] record.start user=#{mobile_user.id} org=#{mobile_user.organization_id} sscc=#{sscc}"
@@ -568,7 +573,9 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     }
   end
 
-  defp kind_json(%{kind: kind}) when kind in [:pallet, :case, "pallet", "case"], do: to_string(kind)
+  defp kind_json(%{kind: kind}) when kind in [:pallet, :case, "pallet", "case"],
+    do: to_string(kind)
+
   defp kind_json(_shipper), do: nil
 
   # A pallet or shipper packed on Thamani is read from the local tree, so the

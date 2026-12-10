@@ -1,0 +1,242 @@
+<%!-- ============================================================
+     PRICING (proposal) — prepaid credit, no bands
+     ============================================================ --%>
+
+<.legal_hero
+  title="Simple Pricing"
+  subtitle="No bands, no contracts, no monthly bills. Top up any amount by M-Pesa and your credit is used up as you work. Credit never expires."
+  date_label="Proposal · December 2026 · All prices exclude 16% VAT"
+/>
+
+<section id="pricing" style="background: var(--thamani-surface); padding: 64px 24px 96px;">
+  <div class="max-w-5xl mx-auto space-y-16">
+    <%!-- Price cards --%>
+    <div class="grid gap-6 md:grid-cols-2">
+      <div
+        id="pricing-manufacturer"
+        class="rounded-2xl border p-8 transition hover:-translate-y-0.5 hover:shadow-lg"
+        style="border-color: var(--thamani-stone); background: var(--thamani-canvas);"
+      >
+        <div class="flex items-center gap-3 mb-6">
+          <.icon
+            name="hero-building-office-2"
+            class="w-6 h-6"
+            style="color: var(--thamani-accent);"
+          />
+          <h2 class="text-xl font-semibold" style="color: var(--thamani-forest);">
+            Manufacturers
+          </h2>
+        </div>
+        <dl class="space-y-4">
+          <div class="flex justify-between items-baseline gap-4">
+            <dt style="color: var(--thamani-pewter);">Serialisation</dt>
+            <dd class="text-lg font-semibold">
+              KES 0.15 <span class="text-sm font-normal">/ unit</span>
+            </dd>
+          </div>
+          <div class="flex justify-between items-baseline gap-4">
+            <dt style="color: var(--thamani-pewter);">Serialisation + Track &amp; Trace</dt>
+            <dd class="text-lg font-semibold">
+              KES 0.20 <span class="text-sm font-normal">/ unit</span>
+            </dd>
+          </div>
+          <div class="flex justify-between items-baseline gap-4">
+            <dt style="color: var(--thamani-pewter);">Shipper &amp; pallet labels</dt>
+            <dd class="font-semibold">Included</dd>
+          </div>
+        </dl>
+        <p class="mt-6 text-sm leading-relaxed" style="color: var(--thamani-subtle);">
+          Serialisation gives each unit a unique GS1 serial and DataMatrix code. Track &amp; Trace
+          reports every unit to the national system when it is commissioned, packed and shipped.
+          Credit is shown as units left.
+        </p>
+      </div>
+
+      <div
+        id="pricing-distributor"
+        class="rounded-2xl border p-8 transition hover:-translate-y-0.5 hover:shadow-lg"
+        style="border-color: var(--thamani-stone); background: var(--thamani-canvas);"
+      >
+        <div class="flex items-center gap-3 mb-6">
+          <.icon name="hero-truck" class="w-6 h-6" style="color: var(--thamani-accent);" />
+          <h2 class="text-xl font-semibold" style="color: var(--thamani-forest);">
+            Distributors
+          </h2>
+        </div>
+        <dl class="space-y-4">
+          <div class="flex justify-between items-baseline gap-4">
+            <dt style="color: var(--thamani-pewter);">
+              Shipping (reported to Track &amp; Trace)
+            </dt>
+            <dd class="text-lg font-semibold">
+              KES 0.10 <span class="text-sm font-normal">/ unit</span>
+            </dd>
+          </div>
+          <div class="flex justify-between items-baseline gap-4">
+            <dt style="color: var(--thamani-pewter);">New shipper / pallet label</dt>
+            <dd class="text-lg font-semibold">
+              KES 5 <span class="text-sm font-normal">/ label</span>
+            </dd>
+          </div>
+          <div class="flex justify-between items-baseline gap-4">
+            <dt style="color: var(--thamani-pewter);">Receiving, unpacking, reprints</dt>
+            <dd class="font-semibold">Free</dd>
+          </div>
+        </dl>
+        <p class="mt-6 text-sm leading-relaxed" style="color: var(--thamani-subtle);">
+          Charged per unit inside each shipment: a shipper with 1,000 units counts as 1,000.
+          Credit is shown in KES, and every action shows its cost before it is confirmed.
+        </p>
+      </div>
+    </div>
+
+    <%!-- Examples --%>
+    <div id="pricing-examples">
+      <h2 class="text-2xl font-semibold mb-2" style="color: var(--thamani-forest);">
+        Examples: 1,000,000 units
+      </h2>
+      <p class="mb-8" style="color: var(--thamani-pewter);">
+        Packed 100 units per shipper (10,000 shippers) and 40 shippers per pallet (250 pallets).
+      </p>
+
+      <div class="grid gap-6 lg:grid-cols-3">
+        <%= for ex <- [
+              %{
+                id: "example-manufacturer",
+                title: "Manufacturer",
+                note: "Serialisation + Track & Trace",
+                lines: [
+                  {"1,000,000 units × KES 0.20", "200,000"},
+                  {"10,250 shipper & pallet labels", "Included"}
+                ],
+                total: "200,000",
+                vat: "232,000"
+              },
+              %{
+                id: "example-distributor-direct",
+                title: "Distributor",
+                note: "Ships shippers on as received",
+                lines: [
+                  {"Receive 10,000 shippers", "Free"},
+                  {"Ship 1,000,000 units × KES 0.10", "100,000"}
+                ],
+                total: "100,000",
+                vat: "116,000"
+              },
+              %{
+                id: "example-distributor-repack",
+                title: "Distributor",
+                note: "Repacks into 20,000 smaller shippers",
+                lines: [
+                  {"Receive 10,000 shippers", "Free"},
+                  {"20,000 new labels × KES 5", "100,000"},
+                  {"Ship 1,000,000 units × KES 0.10", "100,000"}
+                ],
+                total: "200,000",
+                vat: "232,000"
+              }
+            ] do %>
+          <div
+            id={ex.id}
+            class="rounded-2xl border p-6 flex flex-col"
+            style="border-color: var(--thamani-stone); background: var(--thamani-canvas);"
+          >
+            <p class="font-semibold" style="color: var(--thamani-forest);">{ex.title}</p>
+            <p class="text-sm mb-5" style="color: var(--thamani-subtle);">{ex.note}</p>
+            <ul class="space-y-2 text-sm flex-1">
+              <li :for={{label, amount} <- ex.lines} class="flex justify-between gap-3">
+                <span style="color: var(--thamani-pewter);">{label}</span>
+                <span class="font-medium whitespace-nowrap">{amount}</span>
+              </li>
+            </ul>
+            <div class="mt-5 pt-4 border-t" style="border-color: var(--thamani-stone);">
+              <div class="flex justify-between font-semibold">
+                <span>Total</span><span>KES {ex.total}</span>
+              </div>
+              <div class="flex justify-between text-sm" style="color: var(--thamani-subtle);">
+                <span>With 16% VAT</span><span>KES {ex.vat}</span>
+              </div>
+            </div>
+          </div>
+        <% end %>
+      </div>
+    </div>
+
+    <%!-- Manufacturer quick table --%>
+    <div id="pricing-manufacturer-table">
+      <h2 class="text-2xl font-semibold mb-6" style="color: var(--thamani-forest);">
+        Manufacturer cost by volume
+      </h2>
+      <div class="overflow-x-auto rounded-2xl border" style="border-color: var(--thamani-stone);">
+        <table class="w-full text-sm">
+          <thead style="background: var(--thamani-table-head);">
+            <tr class="text-left">
+              <th class="px-5 py-3">Units</th>
+              <th class="px-5 py-3">Serialisation</th>
+              <th class="px-5 py-3">+ Track &amp; Trace</th>
+              <th class="px-5 py-3">Track &amp; Trace adds</th>
+            </tr>
+          </thead>
+          <tbody style="background: var(--thamani-canvas);">
+            <tr
+              :for={
+                {units, serial, tnt, diff} <- [
+                  {"10,000", "1,500", "2,000", "500"},
+                  {"50,000", "7,500", "10,000", "2,500"},
+                  {"100,000", "15,000", "20,000", "5,000"},
+                  {"250,000", "37,500", "50,000", "12,500"},
+                  {"500,000", "75,000", "100,000", "25,000"},
+                  {"1,000,000", "150,000", "200,000", "50,000"}
+                ]
+              }
+              class="border-t"
+              style="border-color: var(--thamani-stone);"
+            >
+              <td class="px-5 py-3 font-medium">{units}</td>
+              <td class="px-5 py-3">KES {serial}</td>
+              <td class="px-5 py-3">KES {tnt}</td>
+              <td class="px-5 py-3" style="color: var(--thamani-subtle);">KES {diff}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="mt-3 text-sm" style="color: var(--thamani-subtle);">
+        Same price per unit at any volume. Splitting purchases into small top-ups never changes the price.
+      </p>
+    </div>
+
+    <%!-- How it works --%>
+    <div id="pricing-how">
+      <h2 class="text-2xl font-semibold mb-6" style="color: var(--thamani-forest);">
+        How it works
+      </h2>
+      <div class="grid gap-4 md:grid-cols-3">
+        <div
+          :for={
+            {n, title, body} <- [
+              {"1", "Top up",
+               "Pay any amount by M-Pesa. Credit is added instantly and never expires."},
+              {"2", "Work as normal",
+               "Generate, pack and ship. Credit is only used when Track & Trace accepts an event; failed sends are refunded."},
+              {"3", "Stay topped up",
+               "Get an alert when credit runs low, and see every charge on the usage page."}
+            ]
+          }
+          class="rounded-2xl p-6"
+          style="background: var(--thamani-stone);"
+        >
+          <span
+            class="inline-flex w-8 h-8 items-center justify-center rounded-full text-sm font-semibold mb-3"
+            style="background: var(--thamani-accent); color: var(--thamani-on-accent);"
+          >
+            {n}
+          </span>
+          <p class="font-semibold mb-1" style="color: var(--thamani-forest);">{title}</p>
+          <p class="text-sm leading-relaxed" style="color: var(--thamani-pewter);">{body}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<.page_footer active_link={:none} />

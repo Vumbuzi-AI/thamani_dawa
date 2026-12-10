@@ -626,7 +626,13 @@ defmodule ThamaniDawa.GoodsReceipts do
   """
   def receive_ssccs(scope, site, deliveries, origin, damaged_serials \\ [])
 
-  def receive_ssccs(%Scope{} = scope, %Site{} = site, [_ | _] = deliveries, origin, damaged_serials)
+  def receive_ssccs(
+        %Scope{} = scope,
+        %Site{} = site,
+        [_ | _] = deliveries,
+        origin,
+        damaged_serials
+      )
       when is_list(damaged_serials) do
     damaged = damaged_serials |> Enum.map(&to_string/1) |> MapSet.new()
 
@@ -753,7 +759,13 @@ defmodule ThamaniDawa.GoodsReceipts do
   defp ensure_origin(%{gln: gln}) when is_binary(gln) and gln != "", do: :ok
   defp ensure_origin(_origin), do: {:error, :origin_required}
 
-  defp post_ssccs!(%Scope{organization_id: organization_id} = scope, site, deliveries, origin, damaged) do
+  defp post_ssccs!(
+         %Scope{organization_id: organization_id} = scope,
+         site,
+         deliveries,
+         origin,
+         damaged
+       ) do
     ssccs = Enum.flat_map(deliveries, &[&1.sscc | Enum.map(&1.cases, fn c -> c.sscc end)])
     lines = Enum.flat_map(deliveries, &SsccContents.all_lines/1)
 
@@ -776,10 +788,19 @@ defmodule ThamaniDawa.GoodsReceipts do
   defp top_kind(%{kind: :pallet}), do: :pallet
   defp top_kind(_contents), do: :case
 
-  defp post_unit!(%Scope{organization_id: organization_id} = scope, site, receipt, contents, damaged) do
+  defp post_unit!(
+         %Scope{organization_id: organization_id} = scope,
+         site,
+         receipt,
+         contents,
+         damaged
+       ) do
     top_id = ensure_unit!(organization_id, site, receipt, contents.sscc, top_kind(contents), nil)
 
-    Enum.each(contents.lines, &post_lines!(scope, site, receipt, top_id, &1, contents.sscc, damaged))
+    Enum.each(
+      contents.lines,
+      &post_lines!(scope, site, receipt, top_id, &1, contents.sscc, damaged)
+    )
 
     Enum.each(contents.cases, fn %{sscc: sscc, lines: case_lines} ->
       case_id = ensure_unit!(organization_id, site, receipt, sscc, :case, top_id)
@@ -976,7 +997,9 @@ defmodule ThamaniDawa.GoodsReceipts do
 
     # Damaged serials stay on the receipt batch. They are not stock, so a
     # later pack or scan cannot treat them as sellable.
-    if status == :active, do: put_stock_serials!(scope.organization_id, site, receipt, batch, unit_id, line)
+    if status == :active,
+      do: put_stock_serials!(scope.organization_id, site, receipt, batch, unit_id, line)
+
     batch
   end
 
