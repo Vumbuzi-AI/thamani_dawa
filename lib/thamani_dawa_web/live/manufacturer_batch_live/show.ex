@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.PalletPacking
   alias ThamaniDawa.Organizations
   alias ThamaniDawaWeb.EpcisReporting
 
@@ -47,6 +48,10 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:complete_review, nil)
      |> assign(:completion_blockers, [])
      |> assign(:selected_serials, MapSet.new())
+     |> assign(:pallet_groups, nil)
+     |> assign(:pallet_selection, MapSet.new())
+     |> assign_pallet_po("")
+     |> assign(:pallet_error, nil)
      |> assign(:write_off_scan, nil)
      |> assign(:declare_kind, nil)
      |> assign(:declare_errors, [])
@@ -93,6 +98,99 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     case Integer.parse(to) do
       {page, ""} -> {:noreply, socket |> assign(:serial_page, page) |> stream_serials()}
       _other -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("open_pallet_builder", _params, socket) do
+    %{organization_id: org_id, product: product, batch: batch} = socket.assigns
+    owner = {:user, socket.assigns.current_scope.user}
+
+    groups =
+      PalletPacking.list_batch_pallet_candidates(org_id, owner, product.gtin, batch.batch_no)
+
+    selection =
+      case groups do
+        [only] -> MapSet.new(only.shippers, & &1.id)
+        _ -> MapSet.new()
+      end
+
+    {:noreply,
+     socket
+     |> assign(:pallet_groups, groups)
+     |> assign(:pallet_selection, selection)
+     |> assign_pallet_po(suggested_pallet_po(groups, selection))
+     |> assign(:pallet_error, nil)}
+  end
+
+  def handle_event("close_pallet_builder", _params, socket),
+    do: {:noreply, assign(socket, pallet_groups: nil, pallet_selection: MapSet.new())}
+
+  def handle_event("toggle_pallet_shipper", %{"id" => id}, socket) do
+    with {id, ""} <- Integer.parse(id),
+         group when not is_nil(group) <- pallet_group_of(socket.assigns.pallet_groups, id) do
+      current = socket.assigns.pallet_selection
+      # Shippers on one pallet must share a destination: picking from
+      # another destination starts a fresh selection there.
+      current =
+        if MapSet.subset?(current, MapSet.new(group.shippers, & &1.id)),
+          do: current,
+          else: MapSet.new()
+
+      selection =
+        if MapSet.member?(current, id),
+          do: MapSet.delete(current, id),
+          else: MapSet.put(current, id)
+
+      {:noreply,
+       socket
+       |> assign(pallet_selection: selection, pallet_error: nil)
+       |> assign_pallet_po(suggested_pallet_po(socket.assigns.pallet_groups, selection))}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("toggle_pallet_group", %{"key" => key}, socket) do
+    case Enum.find(socket.assigns.pallet_groups || [], &(&1.key == key)) do
+      nil ->
+        {:noreply, socket}
+
+      group ->
+        ids = MapSet.new(group.shippers, & &1.id)
+
+        selection =
+          if MapSet.equal?(socket.assigns.pallet_selection, ids), do: MapSet.new(), else: ids
+
+        {:noreply,
+         socket
+         |> assign(:pallet_selection, selection)
+         |> assign_pallet_po(suggested_pallet_po(socket.assigns.pallet_groups, selection))
+         |> assign(:pallet_error, nil)}
+    end
+  end
+
+  def handle_event("pallet_po", %{"pallet" => %{"order_number" => po}}, socket),
+    do: {:noreply, assign_pallet_po(socket, po)}
+
+  def handle_event("build_pallet", params, socket) do
+    po = get_in(params, ["pallet", "order_number"]) || socket.assigns.pallet_po
+    scope = socket.assigns.current_scope
+    ids = MapSet.to_list(socket.assigns.pallet_selection)
+
+    case PalletPacking.build_pallet(scope, scope.organization_id, {:user, scope.user}, ids, po) do
+      {:ok, saved} ->
+        {:noreply,
+         socket
+         |> assign(pallet_groups: nil, pallet_selection: MapSet.new())
+         |> assign_pallet_po("")
+         |> put_flash(
+           :info,
+           "Pallet SSCC #{saved.sscc} created with #{plural(length(ids), "shipper")}."
+         )
+         |> reload()}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :pallet_error, pallet_error(reason))}
     end
   end
 
@@ -1019,6 +1117,50 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   defp sealed_count(shippers), do: Enum.count(shippers, &(&1.status in @sealed_shipper_statuses))
 
+  defp assign_pallet_po(socket, po) do
+    socket
+    |> assign(:pallet_po, po)
+    |> assign(:pallet_form, to_form(%{"order_number" => po}, as: :pallet))
+  end
+
+  defp pallet_group_of(groups, id),
+    do: Enum.find(groups || [], fn group -> Enum.any?(group.shippers, &(&1.id == id)) end)
+
+  defp suggested_pallet_po(groups, selection) do
+    (groups || [])
+    |> Enum.flat_map(& &1.shippers)
+    |> Enum.filter(&MapSet.member?(selection, &1.id))
+    |> Manufacturing.suggested_po()
+    |> Kernel.||("")
+  end
+
+  defp pallet_selected_units(groups, selection) do
+    (groups || [])
+    |> Enum.flat_map(& &1.shippers)
+    |> Enum.filter(&MapSet.member?(selection, &1.id))
+    |> Enum.map(&(&1.count_of_trade_items || 0))
+    |> Enum.sum()
+  end
+
+  defp pallet_error(:empty_pallet), do: "Pick at least one shipper for the pallet."
+
+  defp pallet_error(:unconfigured),
+    do: "GS1 isn't set up for your organization. Add your GS1 key in organization settings."
+
+  defp pallet_error(reason) when reason in [:unauthorized, :forbidden],
+    do: "You don't have permission to build pallets, or GS1 rejected the API key."
+
+  defp pallet_error(:unavailable), do: "We couldn't reach GS1 to mint the pallet SSCC. Try again."
+
+  defp pallet_error(:manufacturing_site_required),
+    do: "Choose a manufacturing site with a GLN before building pallets."
+
+  defp pallet_error(:different_destination),
+    do: "All shippers on a pallet must go to the same destination."
+
+  defp pallet_error(_reason),
+    do: "One of the selected shippers is no longer available. Reopen the picker and try again."
+
   defp unpalletized_sealed(shippers),
     do:
       Enum.count(
@@ -1351,6 +1493,126 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             variant={if(@declare_kind == "damaged", do: "danger", else: "primary")}
             label={"Declare #{MapSet.size(@selected_serials)} #{@declare_kind}"}
             phx-disable-with="Declaring…"
+          />
+        </:footer>
+      </.td_modal>
+
+      <.td_modal
+        :if={@pallet_groups}
+        id="batch-pallet-modal"
+        show
+        class="is-tall"
+        title="Build a pallet"
+        subtitle={"Pick the sealed shippers from #{@batch.batch_no} to join on one pallet."}
+        on_cancel={JS.push("close_pallet_builder")}
+      >
+        <:body>
+          <div :if={@pallet_groups == []} id="batch-pallet-modal-empty" class="td-note">
+            No sealed shippers from this batch are free to palletize. Shippers already on a pallet,
+            on a shipment, or held in another draft don't appear here.
+          </div>
+
+          <div :if={@pallet_error} id="batch-pallet-error" class="td-ban is-danger mb-3">
+            <.td_icon name="warning-circle" class="size-4" />
+            <span>{@pallet_error}</span>
+          </div>
+
+          <p :if={length(@pallet_groups) > 1} class="td-note mb-3">
+            Shippers on one pallet must share a destination, so you can pick from one group at a time.
+          </p>
+
+          <section
+            :for={group <- @pallet_groups}
+            id={"batch-pallet-group-#{group.key |> :erlang.phash2()}"}
+            class="mb-4"
+          >
+            <div class="flex items-center justify-between gap-3 mb-2">
+              <div>
+                <b>{group.name}</b>
+                <span :if={group.gln} class="td-mono td-sub">{group.gln}</span>
+                <span :if={group.address} class="td-sub td-s12">{group.address}</span>
+              </div>
+              <.td_button
+                id={"batch-pallet-group-toggle-#{group.key |> :erlang.phash2()}"}
+                label={
+                  if MapSet.equal?(@pallet_selection, MapSet.new(group.shippers, & &1.id)),
+                    do: "Clear",
+                    else: "Select all #{length(group.shippers)}"
+                }
+                phx-click="toggle_pallet_group"
+                phx-value-key={group.key}
+              />
+            </div>
+
+            <div class="td-card">
+              <div class="td-table">
+                <table>
+                  <thead>
+                    <tr>
+                      <th><span class="sr-only">Select</span></th>
+                      <th>Shipper SSCC</th>
+                      <th>Order</th>
+                      <th class="is-num">Units</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      :for={shipper <- group.shippers}
+                      id={"batch-pallet-shipper-#{shipper.id}"}
+                      class="is-link"
+                      phx-click="toggle_pallet_shipper"
+                      phx-value-id={shipper.id}
+                    >
+                      <td>
+                        <input
+                          type="checkbox"
+                          id={"batch-pallet-check-#{shipper.id}"}
+                          checked={MapSet.member?(@pallet_selection, shipper.id)}
+                          aria-label={"Select shipper #{shipper.code}"}
+                          class="pointer-events-none"
+                          tabindex="-1"
+                        />
+                      </td>
+                      <td class="td-mono">{shipper.code}</td>
+                      <td>{shipper.order_number || "—"}</td>
+                      <td class="is-num">{shipper.count_of_trade_items || 0}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <.form
+            :if={@pallet_groups != []}
+            for={@pallet_form}
+            id="batch-pallet-form"
+            phx-change="pallet_po"
+            phx-submit="build_pallet"
+          >
+            <.input
+              field={@pallet_form[:order_number]}
+              type="text"
+              label="Order number (optional)"
+            />
+          </.form>
+        </:body>
+        <:footer>
+          <span id="batch-pallet-selection-summary" class="td-note mr-auto">
+            {plural(MapSet.size(@pallet_selection), "shipper")} · {plural(
+              pallet_selected_units(@pallet_groups, @pallet_selection),
+              "unit"
+            )}
+          </span>
+          <.td_button id="batch-pallet-cancel" label="Cancel" phx-click="close_pallet_builder" />
+          <.td_button
+            id="batch-pallet-submit"
+            variant="primary"
+            label="Create pallet SSCC"
+            type="submit"
+            form="batch-pallet-form"
+            disabled={MapSet.size(@pallet_selection) == 0}
+            phx-disable-with="Creating"
           />
         </:footer>
       </.td_modal>
@@ -1963,15 +2225,24 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             No sealed shippers waiting for a pallet
           <% end %>
         </p>
-        <.td_button
-          :if={@ready > 0}
-          id="batch-pallets-build"
-          variant="primary"
-          label="Build pallet"
-          navigate={
-            ~p"/manufacturer/aggregations/pallets/new?#{%{q: @batch.batch_no, return_to: ~p"/manufacturer/batches/#{@batch.id}?tab=pallets"}}"
-          }
-        />
+        <div :if={@ready > 0} class="flex items-center gap-2">
+          <.td_button
+            id="batch-pallets-scan"
+            label="Scan to build"
+            navigate={
+              ~p"/manufacturer/aggregations/pallets/new?#{%{q: @batch.batch_no, return_to: ~p"/manufacturer/batches/#{@batch.id}?tab=pallets"}}"
+            }
+            tip="Open the full pallet builder to scan shipper labels."
+            tip_align="end"
+          />
+          <.td_button
+            id="batch-pallets-build"
+            variant="primary"
+            label="Build pallet"
+            glyph="plus"
+            phx-click="open_pallet_builder"
+          />
+        </div>
       </div>
 
       <.td_empty

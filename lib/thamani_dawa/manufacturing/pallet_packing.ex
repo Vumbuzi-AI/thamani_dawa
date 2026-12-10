@@ -153,6 +153,79 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
     end
   end
 
+  @doc """
+  Sealed, loose shippers of one batch (by GTIN and batch number) that the
+  owner can put on a pallet from their site, grouped by destination. Each
+  group is `%{key, name, gln, address, shippers}`; only shippers sharing a
+  destination can go on the same pallet.
+  """
+  def list_batch_pallet_candidates(organization_id, owner, gtin, batch_no) do
+    case PalletSite.resolve(organization_id, owner) do
+      {:ok, site} ->
+        organization_id
+        |> list_eligible_shippers(%PalletBox{site_id: site.id})
+        |> Enum.filter(&(&1.gtin == gtin and &1.batch == batch_no))
+        |> Enum.group_by(&Destination.key/1)
+        |> Enum.map(fn {key, [first | _] = shippers} ->
+          %{
+            key: inspect(key),
+            name:
+              first.to_company_name || first.to_gln || first.to_address || "Unknown destination",
+            gln: first.to_gln,
+            address: first.to_address,
+            shippers: Enum.sort_by(shippers, & &1.code)
+          }
+        end)
+        |> Enum.sort_by(&{-length(&1.shippers), String.downcase(&1.name)})
+
+      {:error, _reason} ->
+        []
+    end
+  end
+
+  @doc """
+  Builds and saves a pallet from the given shipper SSCC ids in one step:
+  starts a draft, claims every shipper, then mints the pallet SSCC. If any
+  step fails the draft is discarded and the shippers stay loose.
+  """
+  def build_pallet(%Scope{} = scope, organization_id, owner, shipper_ids, po)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :mfg_aggregate_pallet),
+         [_ | _] <- shipper_ids || {:error, :empty_pallet},
+         shippers when shippers != [] <- fetch_shippers(organization_id, shipper_ids),
+         {:ok, _status, box} <- start_pallet(organization_id, owner) do
+      result =
+        with :ok <- claim_all(organization_id, box.id, shippers, owner) do
+          save_pallet(organization_id, box.id, Ecto.UUID.generate(), po || "", owner)
+        end
+
+      case result do
+        {:ok, saved} ->
+          {:ok, saved}
+
+        {:error, reason} ->
+          discard_draft(organization_id, box.id, owner)
+          {:error, reason}
+      end
+    else
+      [] -> {:error, :empty_pallet}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp fetch_shippers(organization_id, ids) do
+    Repo.all(from s in ShipperSscc, where: s.organization_id == ^organization_id and s.id in ^ids)
+  end
+
+  defp claim_all(organization_id, box_id, shippers, owner) do
+    Enum.reduce_while(shippers, :ok, fn shipper, :ok ->
+      case claim_shipper(organization_id, box_id, shipper.code, owner) do
+        {:ok, _status, _scan} -> {:cont, :ok}
+        {:error, reason} -> {:halt, {:error, reason}}
+      end
+    end)
+  end
+
   @doc "Chooses the destination of an empty draft before any shipper is added."
   def set_destination(organization_id, box_id, to_gln, owner) do
     edit_draft(organization_id, box_id, owner, fn box, site ->
