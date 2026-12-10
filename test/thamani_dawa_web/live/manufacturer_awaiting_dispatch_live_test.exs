@@ -62,6 +62,33 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
     refute batch.id in batch_ids
   end
 
+  test "awaiting stock filters by batch and date and groups by batch", ctx do
+    a = loose_shipper(ctx, batch: "LOTFILTA")
+    b = loose_shipper(ctx, batch: "LOTFILTB")
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments")
+    assert has_element?(view, "#awaiting-filter-lot-LOTFILTA")
+
+    view |> element("#awaiting-filter-lot-LOTFILTA") |> render_click()
+    assert has_element?(view, "#awaiting-shipper-#{a.id}")
+    refute has_element?(view, "#awaiting-shipper-#{b.id}")
+
+    view |> element("#awaiting-clear-filters") |> render_click()
+    assert has_element?(view, "#awaiting-shipper-#{b.id}")
+
+    {:ok, view, _html} =
+      live(
+        ctx.conn,
+        ~p"/manufacturer/shipments?date=custom&date_from=2000-01-01&date_to=2000-01-02"
+      )
+
+    refute has_element?(view, "#awaiting-shipper-#{a.id}")
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments?group=batch")
+    assert has_element?(view, "#awaiting-groups")
+    refute has_element?(view, "#awaiting-dispatch")
+  end
+
   test "a packed loose shipper waits for dispatch and leaves the list once dispatched", ctx do
     shipper = loose_shipper(ctx)
 

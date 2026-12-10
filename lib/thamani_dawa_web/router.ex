@@ -309,6 +309,11 @@ defmodule ThamaniDawaWeb.Router do
     get "/shippers/:shipper_id/packing-slip", DistributorShipmentController, :packing_slip
     delete "/items/:item_id", DistributorShipmentController, :delete_item
     post "/items/:item_id/move", DistributorShipmentController, :move_item
+    post "/shipments/:id/pallets", DistributorShipmentController, :create_pallet
+    post "/shipments/:id/ palletise", DistributorShipmentController, :palletise
+    post "/pallets/:pallet_id/shippers", DistributorShipmentController, :add_to_pallet
+    delete "/pallets/:pallet_id", DistributorShipmentController, :unwrap_pallet
+    delete "/shippers/:shipper_id/pallet", DistributorShipmentController, :remove_from_pallet
   end
 
   scope "/api/v1/manufacturer", ThamaniDawaWeb.Api.V1, as: :api_v1_manufacturer do
@@ -683,6 +688,7 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/products/:id", ManufacturerProductLive.Show, :show
 
       live "/manufacturer/inventory", ManufacturerInventoryLive, :index
+      live "/manufacturer/batches", ManufacturerBatchLive.Index, :index
       live "/manufacturer/batches/:id", ManufacturerBatchLive.Show, :show
       live "/manufacturer/batches/:id/pack", ManufacturerBatchLive.Pack, :show
       live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
@@ -803,13 +809,6 @@ defmodule ThamaniDawaWeb.Router do
       pipe_through :browser
 
       live "/scan-test", ScanTestLive, :index
-    end
-
-    scope "/dev" do
-      pipe_through :browser
-
-      live_dashboard "/dashboard", metrics: ThamaniDawaWeb.Telemetry
-      forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
   end
 end

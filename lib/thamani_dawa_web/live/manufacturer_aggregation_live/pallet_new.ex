@@ -94,6 +94,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     |> assign(:order_touched?, false)
     |> assign(:pallet_error, nil)
     |> assign(:seeded?, false)
+    |> assign(:auto_selected?, false)
     |> assign(:back_path, ~p"/manufacturer/aggregations")
     |> assign(:back_label, "Back to Aggregation")
   end
@@ -106,7 +107,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     do: {:noreply, socket}
 
   def handle_params(params, _url, %{assigns: %{started_draft?: true}} = socket) do
-    query = Map.take(params, ["sscc", "return_to", "tab", "pallet", "made", "q", "print"])
+    query =
+      Map.take(params, ["sscc", "return_to", "tab", "pallet", "made", "q", "print", "all"])
+
     path = ~p"/manufacturer/aggregations/pallets/drafts/#{socket.assigns.pallet.id}?#{query}"
 
     {:noreply,
@@ -128,6 +131,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       |> assign_print(params["print"])
       |> assign_search(params["q"])
       |> maybe_seed(params["sscc"])
+      |> maybe_select_all(params["all"])
 
     {:noreply, socket}
   end
@@ -1068,6 +1072,19 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       _ -> socket
     end
   end
+
+  defp maybe_select_all(%{assigns: %{auto_selected?: true}} = socket, _all), do: socket
+
+  defp maybe_select_all(socket, "1") do
+    rows = visible_shippers(socket.assigns.pick_list, socket.assigns)
+
+    socket
+    |> assign(:auto_selected?, true)
+    |> claim(Enum.reject(rows, & &1.selected?))
+    |> reload_draft()
+  end
+
+  defp maybe_select_all(socket, _all), do: assign(socket, :auto_selected?, true)
 
   defp claim_message(organization_id, reason, code)
 

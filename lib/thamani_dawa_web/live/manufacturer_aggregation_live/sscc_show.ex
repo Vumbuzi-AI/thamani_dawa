@@ -3,6 +3,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
 
   alias ThamaniDawa.GtinLookup
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Organizations
+  alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.ManufacturerSsccLive.Label
 
@@ -14,6 +16,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
      |> assign(:page_title, "Shipper SSCC")
      |> assign(:mode, nil)
      |> assign(:repack, nil)
+     |> assign(:relocate, nil)
      |> assign(:repack_result, nil)
      |> assign(:label?, false)
      |> assign(:serials_open?, false)
@@ -93,6 +96,49 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
   end
 
   def handle_event("save_repack", _params, socket), do: {:noreply, socket}
+
+  def handle_event("open_relocate", _params, socket) do
+    sscc = socket.assigns.sscc
+
+    if LiveAuthorization.can?(socket, :mfg_aggregate_shipper) and repackable?(sscc) do
+      {:noreply,
+       assign(socket, :relocate, %{
+         from: party(sscc.from_gln, sscc.from_company_name, sscc.from_address),
+         to: party(sscc.to_gln, sscc.to_company_name, sscc.to_address),
+         form: to_form(%{"reason" => ""}, as: :relocate)
+       })}
+    else
+      LiveAuthorization.deny(socket)
+    end
+  end
+
+  def handle_event("close_relocate", _params, socket),
+    do: {:noreply, assign(socket, :relocate, nil)}
+
+  def handle_event("save_relocate", %{"relocate" => params}, socket) do
+    with true <- LiveAuthorization.can?(socket, :mfg_aggregate_shipper),
+         %{} = relocate <- socket.assigns.relocate do
+      sscc = socket.assigns.sscc
+
+      cond do
+        is_nil(relocate.from) or is_nil(relocate.to) ->
+          {:noreply,
+           put_relocate_error(socket, params, "Choose an origin and a destination GLN.")}
+
+        relocate.from.gln == sscc.from_gln and relocate.to.gln == sscc.to_gln ->
+          {:noreply,
+           put_relocate_error(socket, params, "Change the origin or destination GLN first.")}
+
+        true ->
+          {:noreply, relocate(socket, relocate, params)}
+      end
+    else
+      false -> LiveAuthorization.deny(socket)
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("save_relocate", _params, socket), do: {:noreply, socket}
 
   def handle_event("view_serials", _params, socket),
     do: {:noreply, assign(socket, :serials_open?, true)}
@@ -334,6 +380,61 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
   defp lookup_message(:not_found), do: "This GTIN was not found on GS1."
   defp lookup_message(_reason), do: "GS1 verification is temporarily unavailable."
 
+  def handle_info({:gln_selected, "relocate-origin-gln", party}, socket),
+    do: {:noreply, update_relocate(socket, :from, party)}
+
+  def handle_info({:gln_selected, "relocate-destination-gln", party}, socket),
+    do: {:noreply, update_relocate(socket, :to, party)}
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp relocate(socket, relocate, params) do
+    parties = %{
+      from_gln: relocate.from.gln,
+      from_company_name: relocate.from.company,
+      from_address: relocate.from.address,
+      to_gln: relocate.to.gln,
+      to_company_name: relocate.to.company,
+      to_address: relocate.to.address
+    }
+
+    case Manufacturing.relocate_shipper(
+           socket.assigns.current_scope,
+           socket.assigns.sscc.id,
+           parties,
+           params["reason"] || ""
+         ) do
+      {:ok, destination} ->
+        socket
+        |> put_flash(:info, "Regenerated as shipper #{destination.code}.")
+        |> push_navigate(to: ~p"/manufacturer/aggregations/ssccs/#{destination.id}")
+
+      {:error, reason} ->
+        put_relocate_error(socket, params, relocate_message(reason))
+    end
+  end
+
+  defp update_relocate(%{assigns: %{relocate: %{} = relocate}} = socket, key, party),
+    do: assign(socket, :relocate, Map.put(relocate, key, party))
+
+  defp update_relocate(socket, _key, _party), do: socket
+
+  defp party(gln, company, address) when is_binary(gln) and gln != "",
+    do: %{gln: gln, company: company || "", address: address || ""}
+
+  defp party(_gln, _company, _address), do: nil
+
+  defp put_relocate_error(socket, params, message) do
+    form = to_form(params, as: :relocate, errors: [base: {message, []}])
+    assign(socket, :relocate, %{socket.assigns.relocate | form: form})
+  end
+
+  defp relocate_message(:invalid_gln), do: "Enter 13-digit origin and destination GLNs."
+  defp relocate_message(:same_party), do: "The origin and destination must be different."
+  defp relocate_message(:reason_required), do: "Enter a reason."
+  defp relocate_message(:repack_pending), do: "A change for this shipper is already in progress."
+  defp relocate_message(reason), do: repack_message(reason)
+
   defp put_repack_error(socket, params, reason) do
     form =
       to_form(params,
@@ -461,6 +562,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
             phx-click="open_repack"
           />
           <.td_button
+            :if={repackable?(@sscc)}
+            id="relocate-shipper"
+            variant="secondary"
+            label="Change locations & regenerate"
+            glyph="arrows-clockwise"
+            phx-click="open_relocate"
+          />
+          <.td_button
             id="print-sscc-label"
             variant="secondary"
             label="Print label"
@@ -469,6 +578,26 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
           />
         </:actions>
       </.td_page_header>
+
+      <section
+        id="shipper-sscc-summary"
+        class="mb-4 overflow-hidden rounded-2xl border border-emerald-950/10 bg-white shadow-sm"
+      >
+        <div class="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-[0.16em] text-thamani-pewter">
+              Shipper SSCC
+            </p>
+            <p
+              id="shipper-sscc-code"
+              class="mt-1 break-all font-mono text-lg font-semibold tracking-wide text-thamani-forest sm:text-xl"
+            >
+              {@sscc.code}
+            </p>
+          </div>
+          <span class="td-status-dot"><i></i> {String.replace(@sscc.status, "_", " ")}</span>
+        </div>
+      </section>
 
       <.td_route
         id="sscc-route"
@@ -786,6 +915,92 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
             type="submit"
             form="unpack-shipper-form"
             phx-disable-with="Unpacking..."
+          />
+        </:footer>
+      </.td_modal>
+
+      <.td_modal
+        :if={@relocate}
+        id="relocate-shipper-modal"
+        title="Change locations & regenerate"
+        subtitle="GS1 mints a new SSCC with the new locations. Every serial moves into it."
+        on_cancel={JS.push("close_relocate")}
+      >
+        <:body>
+          <div class="td-stack">
+            <.td_route
+              id="relocate-route"
+              from_name={@relocate.from && @relocate.from.company}
+              from_gln={@relocate.from && @relocate.from.gln}
+              to_name={@relocate.to && @relocate.to.company}
+              to_gln={@relocate.to && @relocate.to.gln}
+              to_fallback="Choose a destination below"
+            />
+
+            <.live_component
+              module={GlnField}
+              id="relocate-origin-gln"
+              name="relocate[from_gln]"
+              label="Origin (ship from)"
+              scope={:sites}
+              organization_id={@current_scope.organization_id}
+              api_token={Organizations.gs1_api_key(@current_scope.organization_id)}
+              selected={@relocate.from}
+              required
+            />
+
+            <.live_component
+              module={GlnField}
+              id="relocate-destination-gln"
+              name="relocate[to_gln]"
+              label="Destination"
+              organization_id={@current_scope.organization_id}
+              api_token={Organizations.gs1_api_key(@current_scope.organization_id)}
+              exclude_gln={@relocate.from && @relocate.from.gln}
+              selected={@relocate.to}
+              required
+            />
+
+            <.form
+              for={@relocate.form}
+              id="relocate-shipper-form"
+              phx-submit="save_relocate"
+              class="td-stack"
+            >
+              <.td_textarea
+                field={@relocate.form[:reason]}
+                id="relocate-reason"
+                label="Reason"
+                placeholder="For example, wrong destination GLN"
+                required
+              />
+              <div class="td-ban is-warning">
+                <.td_icon name="warning" />
+                <span>
+                  All {length(@sscc.packed_serials || [])} serials move to the new SSCC, and the unpack and new pack are reported to PPB.
+                  This uses one serialisation-plan unit. Shipper {@sscc.code} stays on record, empty, and cannot be shipped.
+                </span>
+              </div>
+              <p
+                :for={{message, _opts} <- Keyword.get_values(@relocate.form.errors, :base)}
+                id="relocate-shipper-error"
+                class="td-field-error"
+              >
+                {message}
+              </p>
+            </.form>
+          </div>
+        </:body>
+
+        <:footer>
+          <.td_button label="Cancel" phx-click="close_relocate" />
+          <.td_button
+            id="confirm-relocate-shipper"
+            variant="primary"
+            label="Regenerate shipper"
+            type="submit"
+            form="relocate-shipper-form"
+            phx-disable-with="Regenerating..."
           />
         </:footer>
       </.td_modal>

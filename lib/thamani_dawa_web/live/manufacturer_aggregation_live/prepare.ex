@@ -114,7 +114,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   end
 
   def handle_event("show_section", %{"section" => section}, socket)
-      when section in ["serials", "shippers"],
+      when section in ["serials", "shippers", "pallets"],
       do: {:noreply, assign(socket, :section, section)}
 
   def handle_event("scan_pack", %{"raw_gs1" => raw}, socket) when is_binary(raw) do
@@ -869,6 +869,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:packed_serials_count, counts.packed)
     |> assign(:reserved_serials, MapSet.new(Enum.flat_map(shippers, &(&1.packed_serials || []))))
     |> assign(:shippers, shippers)
+    |> assign_pallets(shippers)
     |> assign(:label_shipper, label_shipper)
     |> assign(:section, section)
     |> assign_serial_page(socket.assigns[:serial_page] || 1)
@@ -920,6 +921,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:selected_serials, selected)
     |> assign(:packed_serials_count, length(serials) - length(unpacked))
     |> assign(:shippers, shippers)
+    |> assign_pallets(shippers)
     |> assign(:label_shipper, label_shipper)
     |> assign(:section, section)
     |> assign_serial_page(socket.assigns[:serial_page] || 1)
@@ -931,6 +933,30 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp sort_time(%DateTime{} = at), do: DateTime.to_unix(at)
   defp sort_time(%NaiveDateTime{} = at), do: at |> DateTime.from_naive!("Etc/UTC") |> sort_time()
   defp sort_time(_other), do: 0
+
+  defp assign_pallets(socket, shippers) do
+    pallet_ids =
+      shippers
+      |> Enum.map(& &1.manufacturer_pallet_id)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    pallets =
+      Manufacturing.list_pallets_by_ids(
+        socket.assigns.current_scope.organization_id,
+        pallet_ids
+      )
+
+    eligible =
+      Enum.filter(shippers, fn shipper ->
+        shipper.status == "completed" and is_nil(shipper.manufacturer_pallet_id) and
+          (shipper.count_of_trade_items || 0) > 0
+      end)
+
+    socket
+    |> assign(:pallets, pallets)
+    |> assign(:pallet_eligible_shippers, eligible)
+  end
 
   defp assign_serial_page(%{assigns: %{local_batch?: true}} = socket, page) do
     result =
@@ -1491,14 +1517,26 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           subtitle={"#{@product.name} · Batch #{@batch.batch_no} · select serials or scan to create shippers."}
         />
 
-        <.td_route
-          id="prepare-shipment-parties"
-          compact={false}
-          from_name={@from_company_name}
-          from_gln={@from_gln}
-          to_name={@to_company_name}
-          to_gln={@to_gln}
-        />
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <.td_route
+            id="prepare-shipment-parties"
+            class="min-w-0 flex-1"
+            compact={false}
+            from_name={@from_company_name}
+            from_gln={@from_gln}
+            to_name={@to_company_name}
+            to_gln={@to_gln}
+          />
+          <button
+            :if={not @completed? and not destination_missing?(assigns)}
+            id="change-registry-shipper-setup"
+            type="button"
+            class="td-btn is-secondary shrink-0 self-start sm:mr-4 sm:self-center"
+            phx-click="open_registry_setup"
+          >
+            <.td_icon name="pencil-simple" class="size-4" /> Edit shipment details
+          </button>
+        </div>
 
         <div
           :if={@local_batch? and not @completed? and destination_missing?(assigns)}
@@ -1578,15 +1616,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             <div id="prepare-shipper-quantity" class="td-kv">
               <span class="td-kv-label">Units per shipper</span>
               <span class="td-kv-value">{@packs_per_shipper || "Not set"}</span>
-              <button
-                :if={not @completed?}
-                id="change-registry-shipper-setup"
-                type="button"
-                class="td-link mt-1 text-left text-xs"
-                phx-click="open_registry_setup"
-              >
-                Change setup
-              </button>
             </div>
             <div id="prepare-batch-packed" class="td-kv">
               <span class="td-kv-label">Packed</span>
@@ -1642,6 +1671,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             active={@section == "shippers"}
             phx-click="show_section"
             phx-value-section="shippers"
+          />
+          <.td_tab
+            id="prepare-tab-pallets"
+            label="Pallets"
+            count={length(@pallets)}
+            active={@section == "pallets"}
+            phx-click="show_section"
+            phx-value-section="pallets"
           />
         </nav>
 
@@ -2012,12 +2049,72 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           </div>
         </section>
 
+        <section
+          id="prepare-pallets"
+          class={["td-card td-anchor-target", @section != "pallets" && "hidden"]}
+        >
+          <.td_card_header
+            title="Pallets"
+            subtitle="Group the completed shippers from this batch onto one pallet."
+          >
+            <:actions>
+              <.td_button
+                :if={@pallet_eligible_shippers != []}
+                id="aggregate-all-shippers-into-pallet"
+                variant="primary"
+                glyph="package"
+                label={"Aggregate all #{length(@pallet_eligible_shippers)} shippers into a pallet"}
+                navigate={
+                  ~p"/manufacturer/aggregations/pallets/new?#{[sscc: hd(@pallet_eligible_shippers).id, q: @batch.batch_no, tab: "ready", all: "1", return_to: ~p"/manufacturer/aggregations/batches/#{@batch.id}/prepare?#{[return_to: @return_to]}"]}"
+                }
+              />
+            </:actions>
+          </.td_card_header>
+
+          <div :if={@pallets == []} id="prepare-pallets-empty" class="td-empty-card">
+            <p class="td-empty-title">No pallets for this batch yet</p>
+            <p class="td-note">
+              Completed loose shippers can be aggregated into a pallet using the button above.
+            </p>
+          </div>
+
+          <div :if={@pallets != []} class="td-table">
+            <table id="prepared-pallets-table">
+              <thead>
+                <tr>
+                  <th>Pallet SSCC</th>
+                  <th class="td-num">Shippers</th>
+                  <th>Status</th>
+                  <th><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={pallet <- @pallets} id={"prepared-pallet-#{pallet.id}"}>
+                  <td class="td-mono">{pallet.code}</td>
+                  <td class="td-num">
+                    {Enum.count(@shippers, &(&1.manufacturer_pallet_id == pallet.id))}
+                  </td>
+                  <td><.td_badge tone="success" label={humanize_status(pallet.status)} /></td>
+                  <td class="td-row-actions">
+                    <.td_button
+                      id={"open-prepared-pallet-#{pallet.id}"}
+                      variant="secondary"
+                      label="Open pallet"
+                      navigate={~p"/manufacturer/aggregations/pallets/#{pallet.id}"}
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <.td_modal
           :if={@setup_open? and not @completed?}
           id="registry-shipper-setup-modal"
           show
-          title="Set up shipper packing"
-          subtitle="Choose where these shippers are going and how many serials each shipper contains."
+          title={if(@packs_per_shipper, do: "Edit shipment details", else: "Set up shipper packing")}
+          subtitle="Destination (ship-to GLN or address) and how many serials go in each shipper."
           on_cancel={JS.push("close_registry_setup")}
         >
           <:body>
@@ -2087,7 +2184,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               type="submit"
               form="registry-shipper-setup-form"
               variant="primary"
-              label="Save and start packing"
+              label={if(@packs_per_shipper, do: "Save changes", else: "Save and start packing")}
             />
           </:footer>
         </.td_modal>

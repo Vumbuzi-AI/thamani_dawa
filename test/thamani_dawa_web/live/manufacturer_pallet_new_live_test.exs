@@ -419,6 +419,26 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     assert selected?(view, shipper)
   end
 
+  test "batch shortcut preselects every matching shipper for one pallet", %{
+    conn: conn,
+    organization: organization
+  } do
+    first = shipper!(organization.id, "SHIP-BATCH-A", batch: "LOTAUTO")
+    second = shipper!(organization.id, "SHIP-BATCH-B", batch: "LOTAUTO")
+    other = shipper!(organization.id, "SHIP-OTHER", batch: "LOTOTHER")
+
+    {:ok, view, _html} =
+      live(
+        conn,
+        ~p"/manufacturer/aggregations/pallets/new?#{[sscc: first.id, q: "LOTAUTO", tab: "ready", all: "1"]}"
+      )
+
+    assert selected?(view, first)
+    assert selected?(view, second)
+    refute selected?(view, other)
+    assert has_element?(view, "#pallet-builder-shippers", "2")
+  end
+
   test "only lists and accepts shippers packed at the current site", %{
     conn: conn,
     organization: organization

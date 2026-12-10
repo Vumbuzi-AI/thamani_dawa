@@ -417,7 +417,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         to={~p"/manufacturer/shipments"}
         label="Back to Shipments"
       />
-      <.td_page_header title={@shipment.reference}>
+      <.td_page_header title={@shipment.order_number || @shipment.reference}>
         <:status>
           <div id="shipment-status" class="flex flex-wrap items-center gap-2">
             <.td_badge tone={status_tone(@shipment)} label={status_label(@shipment.status)} />
@@ -809,12 +809,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         id="dispatch-shipment-modal"
         show
         title="Dispatch shipment"
-        subtitle={@shipment.reference}
+        subtitle={@shipment.order_number || @shipment.reference}
         on_cancel={JS.push("cancel_dispatch")}
       >
         <:body>
           <p class="td-note">
-            This dispatches {@shipment.reference} for order {@shipment.order_number}. It does not create another shipment.
+            This dispatches order {@shipment.order_number}. It does not create another shipment.
           </p>
         </:body>
         <:footer>
@@ -833,7 +833,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         id="change-destination-modal"
         show
         title="Change destination"
-        subtitle={"#{@shipment.reference} · packed, not dispatched"}
+        subtitle={"#{@shipment.order_number || @shipment.reference} · packed, not dispatched"}
         on_cancel={JS.push("close_change_destination")}
       >
         <:body>
@@ -922,7 +922,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         show
         width={900}
         title={if(@doc == :packing_list, do: "Packing list", else: "Delivery note")}
-        subtitle={@shipment.reference}
+        subtitle={@shipment.order_number || @shipment.reference}
         on_cancel={JS.push("close_doc")}
       >
         <:body>
@@ -1074,8 +1074,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         <div class="td-paper-title">
           <h1>{@title}</h1>
           <dl class="td-paper-meta">
-            <dt>Shipment</dt>
-            <dd class="td-paper-mono">{@shipment.reference}</dd>
             <dt>Order ref</dt>
             <dd>{@shipment.order_number || "—"}</dd>
             <dt>Dispatched</dt>
@@ -1203,7 +1201,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
       <% end %>
 
       <footer class="td-paper-foot">
-        <span>{@shipment.reference} · {@title}</span>
+        <span>{@shipment.order_number || @shipment.reference} · {@title}</span>
         <span>Printed from Thamani Dawa</span>
       </footer>
     </article>

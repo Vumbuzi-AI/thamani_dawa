@@ -5,6 +5,11 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
   GS1 `POST /unpack_shipper_sscc` mints the new shipper in the same call.
   The old SSCC stays on record, empty or with whatever was left. An unpack
   AggregationEvent DELETE is reported, then a packing ADD for the new SSCC.
+
+  Pass `parties:` to give the new shipper a different origin and destination
+  (a relocation): GS1 receives them as `from` and `to`, and the new SSCC is
+  stored and reported with them. Without it the new shipper copies the
+  source's parties.
   """
 
   use Ecto.Schema
@@ -30,6 +35,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
     field :serials, {:array, :string}
     field :children, {:array, :map}
     field :status, :string, default: "pending"
+    field :parties, :map
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :source, ShipperSscc
     belongs_to :destination, ShipperSscc
@@ -37,15 +43,55 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
     timestamps(type: :utc_datetime)
   end
 
-  def run(scope, source_id, serials, reason) do
+  def run(scope, source_id, serials, reason, opts \\ []) do
+    parties = opts |> Keyword.get(:parties) |> normalize_parties()
+
     with :ok <- Authorization.authorize(scope, :mfg_aggregate_shipper),
+         :ok <- validate_parties(parties),
          {:ok, operation} <-
-           reserve(scope, source_id, serials, String.trim(to_string(reason || ""))) do
+           reserve(scope, source_id, serials, String.trim(to_string(reason || "")), parties) do
       execute(operation)
     end
   end
 
-  defp reserve(scope, source_id, serials, reason) do
+  @party_keys ~w(from_gln from_company_name from_address to_gln to_company_name to_address)
+
+  defp normalize_parties(nil), do: nil
+
+  defp normalize_parties(%{} = parties) do
+    Map.new(@party_keys, fn key ->
+      value = Map.get(parties, key) || Map.get(parties, String.to_existing_atom(key))
+      {key, value |> to_string() |> String.trim()}
+    end)
+  end
+
+  defp validate_parties(nil), do: :ok
+
+  defp validate_parties(%{"from_gln" => from, "to_gln" => to}) do
+    cond do
+      not gln?(from) or not gln?(to) -> {:error, :invalid_gln}
+      from == to -> {:error, :same_party}
+      true -> :ok
+    end
+  end
+
+  # 13 digits with a valid GS1 mod-10 check digit.
+  defp gln?(value), do: Regex.match?(~r/^\d{13}$/, value) and check_digit_ok?(value)
+
+  defp check_digit_ok?(value) do
+    digits = value |> String.graphemes() |> Enum.map(&String.to_integer/1)
+    {body, [check]} = Enum.split(digits, 12)
+
+    sum =
+      body
+      |> Enum.reverse()
+      |> Enum.with_index()
+      |> Enum.reduce(0, fn {d, i}, acc -> acc + d * if(rem(i, 2) == 0, do: 3, else: 1) end)
+
+    rem(10 - rem(sum, 10), 10) == check
+  end
+
+  defp reserve(scope, source_id, serials, reason, parties) do
     Repo.transaction(fn ->
       source = lock_source(scope.organization_id, source_id)
       pending = pending_for(source.id)
@@ -72,7 +118,8 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
             request_key: Ecto.UUID.generate(),
             serials: chosen,
             children: children,
-            reason: reason
+            reason: reason,
+            parties: parties
           })
       end
     end)
@@ -90,7 +137,9 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
         contents!(source, operation.serials)
         {unpack, prefix} = events!(operation, source)
 
-        params = %{"sscc" => source.code, "serials" => operation.serials}
+        params =
+          %{"sscc" => source.code, "serials" => operation.serials}
+          |> put_gs1_parties(operation.parties)
 
         result =
           MemberApi.unpack_shipper_sscc(params,
@@ -104,6 +153,15 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
         end
       end
     end)
+  end
+
+  defp put_gs1_parties(params, nil), do: params
+
+  defp put_gs1_parties(params, parties) do
+    Map.merge(params, %{
+      "from" => %{"gln" => parties["from_gln"]},
+      "to" => %{"gln" => parties["to_gln"]}
+    })
   end
 
   defp pending_for(source_id) do
@@ -230,7 +288,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
     remaining =
       Enum.uniq((source.packed_serials || []) ++ Enum.map(rows, & &1.serial)) -- operation.serials
 
-    destination = persist_destination!(source, code, operation.serials, now)
+    destination = persist_destination!(source, code, operation.serials, operation.parties, now)
 
     Repo.update_all(
       from(s in Serial,
@@ -260,7 +318,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
     destination
   end
 
-  defp persist_destination!(source, code, serials, now) do
+  defp persist_destination!(source, code, serials, parties, now) do
     case Repo.get_by(ShipperSscc, organization_id: source.organization_id, code: code) do
       %ShipperSscc{} = existing ->
         existing
@@ -298,12 +356,33 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
             completed_at: now,
             trackiq_status: "pending"
           })
+          |> Map.merge(party_attrs(parties))
 
         %ShipperSscc{organization_id: source.organization_id}
         |> ShipperSscc.changeset(attrs)
         |> Repo.insert!()
     end
   end
+
+  defp party_attrs(nil), do: %{}
+
+  defp party_attrs(parties) do
+    %{
+      from_gln: parties["from_gln"],
+      from_company_name: blank_to_nil(parties["from_company_name"]),
+      from_address: blank_to_nil(parties["from_address"]),
+      to_gln: parties["to_gln"],
+      to_company_name: blank_to_nil(parties["to_company_name"]),
+      to_address: blank_to_nil(parties["to_address"]),
+      to_city: nil,
+      to_country: nil,
+      to_contact_name: nil,
+      to_contact_phone: nil
+    }
+  end
+
+  defp blank_to_nil(""), do: nil
+  defp blank_to_nil(value), do: value
 
   defp link_batches!(source, destination) do
     batch_ids =
@@ -347,7 +426,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
         case Epcis.Event.packing(%{
                event_id: Ecto.UUID.generate(),
                org_prefix: prefix,
-               biz_location_gln: source.from_gln,
+               biz_location_gln: destination.from_gln,
                parent_sscc: destination.code,
                children: children(operation),
                event_time: DateTime.add(now, 1, :second)

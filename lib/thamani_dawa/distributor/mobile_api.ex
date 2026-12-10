@@ -21,12 +21,12 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   }
 
   alias ThamaniDawa.GoodsReceipts
+  alias ThamaniDawa.GoodsReceipts.SsccContents, as: GoodsReceiptsSsccContents
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.GS1Encoder
   alias ThamaniDawa.Gtin
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Shipment, as: ManufacturerShipment
-  alias ThamaniDawa.Manufacturing.ShipperSscc, as: ManufacturerShipperSscc
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
@@ -75,39 +75,9 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     )
 
     result =
-      with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
-           %Site{id: site_id} <- site!(mobile_user),
-           {:ok, shipper} <- lookup_sscc_for_receipt(mobile_user, sscc),
-           :ok <- ensure_addressed_here(shipper, mobile_user),
-           {:ok, items} <- sealed_items(shipper, site_id),
-           {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
-        origin = receipt_origin(shipper, sscc)
-
-        Logger.warning(
-          "[receive-line] record.posting user=#{mobile_user.id} sscc=#{sscc} items=#{length(items)} origin_gln=#{origin && origin.gln}"
-        )
-
-        case GoodsReceipts.receive_delivery(
-               mobile_user.organization_id,
-               actor_id,
-               items,
-               posting_key,
-               origin
-             ) do
-          {:ok, receipt} ->
-            MobileInboundResolve.forget(mobile_user.id, sscc)
-
-            {:ok,
-             %{
-               receipt_id: receipt.id,
-               number: receipt.number,
-               sscc: sscc,
-               received_at: DateTime.to_iso8601(receipt.received_at)
-             }}
-
-          error ->
-            error
-        end
+      case platform_contents(sscc) do
+        {:ok, contents} -> receive_platform_unit(mobile_user, sscc, contents)
+        :none -> receive_flat_sscc(mobile_user, sscc, posting_key)
       end
 
     case result do
@@ -123,6 +93,70 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
 
     result
+  end
+
+  # Pallets and shippers built in Thamani are received with their full
+  # pallet -> shippers -> serials tree, so they can be shipped on whole or
+  # split into shippers later.
+  defp platform_contents(sscc) do
+    case GoodsReceiptsSsccContents.resolve(sscc) do
+      {:ok, %{source: :platform} = contents} -> {:ok, contents}
+      _ -> :none
+    end
+  end
+
+  defp receive_platform_unit(mobile_user, sscc, contents) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
+         %Site{} = site <- site!(mobile_user),
+         {:ok, scope} <- receive_scope(mobile_user),
+         {:ok, receipt} <- GoodsReceipts.receive_sscc(scope, site, contents, contents.origin) do
+      MobileInboundResolve.forget(mobile_user.id, sscc)
+
+      {:ok,
+       %{
+         receipt_id: receipt.id,
+         number: receipt.number,
+         sscc: sscc,
+         received_at: DateTime.to_iso8601(receipt.received_at)
+       }}
+    end
+  end
+
+  defp receive_flat_sscc(mobile_user, sscc, posting_key) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
+         %Site{id: site_id} <- site!(mobile_user),
+         {:ok, shipper} <- lookup_sscc_for_receipt(mobile_user, sscc),
+         :ok <- ensure_addressed_here(shipper, mobile_user),
+         {:ok, items} <- sealed_items(shipper, site_id),
+         {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
+      origin = receipt_origin(shipper, sscc)
+
+      Logger.warning(
+        "[receive-line] record.posting user=#{mobile_user.id} sscc=#{sscc} items=#{length(items)} origin_gln=#{origin && origin.gln}"
+      )
+
+      case GoodsReceipts.receive_delivery(
+             mobile_user.organization_id,
+             actor_id,
+             items,
+             posting_key,
+             origin
+           ) do
+        {:ok, receipt} ->
+          MobileInboundResolve.forget(mobile_user.id, sscc)
+
+          {:ok,
+           %{
+             receipt_id: receipt.id,
+             number: receipt.number,
+             sscc: sscc,
+             received_at: DateTime.to_iso8601(receipt.received_at)
+           }}
+
+        error ->
+          error
+      end
+    end
   end
 
   def list_shipments(%MobileUser{} = mobile_user, opts) do
@@ -575,7 +609,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       platform_party(platform, :destination)
   end
 
-  defp platform_party(%ManufacturerShipperSscc{} = shipper, :origin) do
+  defp platform_party(%{from_gln: _} = shipper, :origin) do
     %{
       gln: shipper.from_gln,
       company: shipper.from_company_name,
@@ -583,7 +617,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     }
   end
 
-  defp platform_party(%ManufacturerShipperSscc{} = shipper, :destination) do
+  defp platform_party(%{to_gln: _} = shipper, :destination) do
     %{
       gln: shipper.to_gln,
       company: shipper.to_company_name,
@@ -629,7 +663,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp receipt_origin(shipper, sscc), do: Inbound.origin(shipper, sscc)
 
-  defp manufacturer_platform_shipper(sscc), do: Inbound.platform_shipper(sscc)
+  defp manufacturer_platform_shipper(sscc), do: Inbound.platform_unit(sscc)
 
   defp local_sscc_stock(organization_id, site_id, sscc) do
     items =

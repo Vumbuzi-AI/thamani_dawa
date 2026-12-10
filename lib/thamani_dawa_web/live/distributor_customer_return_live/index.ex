@@ -1019,9 +1019,9 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         class="rounded-xl bg-thamani-canvas px-3 py-2.5"
       >
         <p :if={@customer_return.shipment} class="text-sm text-thamani-pewter">
-          Shipment
+          Order
           <span class="font-medium tracking-tight text-thamani-forest tabular-nums">
-            {@customer_return.shipment.reference}
+            {@customer_return.shipment.order_number || @customer_return.shipment.reference}
           </span>
         </p>
         <ul
@@ -1067,7 +1067,8 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
           class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-thamani-canvas px-3 py-3"
         >
           <p class="text-sm text-thamani-pewter">
-            Everything on {@customer_return.shipment.reference} came back:
+            Everything on {@customer_return.shipment.order_number ||
+              @customer_return.shipment.reference} came back:
             <span class="font-medium text-thamani-forest tabular-nums">
               {length(pending_shipment_lines(@customer_return))} pack(s)
             </span>
@@ -1391,7 +1392,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
                   >
                     {@customer_return.shipment.order_number || @customer_return.shipment.reference}
                   </.link>
-                  <span :if={@customer_return.shipment} class="td-sub td-s12">{@customer_return.shipment.reference}</span>
+
                   <span :if={!@customer_return.shipment}>—</span>
                 </dd>
               </div>
@@ -1518,7 +1519,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               class="mb-3 rounded-lg bg-thamani-canvas px-3 py-2 text-sm"
             >
               <p class="font-semibold text-thamani-forest">
-                {@selected_shipment.order_number} · {@selected_shipment.reference}
+                {@selected_shipment.order_number || @selected_shipment.reference}
               </p>
               <p class="text-thamani-pewter">
                 Customer {@selected_shipment.destination_company || @selected_shipment.destination_gln}

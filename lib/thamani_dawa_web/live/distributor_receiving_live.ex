@@ -2869,7 +2869,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                 id={"incoming-shipment-#{shipment.id}"}
               >
                 <td>
-                  <span class="td-mono">{shipment.reference}</span>
+                  <span class="td-mono">{shipment.order_number || shipment.reference}</span>
                   <span class="td-hint">{shipment.order_number || "No order"}</span>
                 </td>
 

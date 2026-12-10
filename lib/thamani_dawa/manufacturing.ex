@@ -141,6 +141,15 @@ defmodule ThamaniDawa.Manufacturing do
     ShipperRepack.run(scope, source_id, serials, reason)
   end
 
+  @doc """
+  Moves every serial in a minted shipper into a new SSCC with a new origin
+  and destination GLN. The old shipper stays on record, empty. `parties`
+  holds `from_gln` and `to_gln` (plus optional company names and addresses).
+  """
+  def relocate_shipper(%Scope{} = scope, source_id, parties, reason) do
+    ShipperRepack.run(scope, source_id, [], reason, parties: parties)
+  end
+
   @doc false
   def add_batch_to_sscc(%Scope{} = scope, organization_id, sscc_id, batch_id)
       when scope.organization_id == organization_id do
@@ -4482,6 +4491,7 @@ defmodule ThamaniDawa.Manufacturing do
       to_gln: s.to_gln,
       count_of_trade_items: s.count_of_trade_items,
       status: s.status,
+      manufacturer_pallet_id: s.manufacturer_pallet_id,
       packed_at: s.packed_at,
       completed_at: s.completed_at,
       inserted_at: s.inserted_at
@@ -7147,6 +7157,126 @@ defmodule ThamaniDawa.Manufacturing do
         }
     )
   end
+
+  @doc """
+  One page of the batches this organization has issued serials for, with
+  serial and packed counts per batch.
+
+  Options: `:page`, `:per_page`, `:search` (product name, GTIN or batch
+  number), `:expiry` (`"expired"`, `"expiring"` within 90 days, or `"valid"`),
+  `:packing` (`"unpacked"`, `"partial"`, `"packed"`) and `:sort` (`"newest"`,
+  `"oldest"`, `"serials"`, `"expiry"`).
+  """
+  def page_serialised_batches(organization_id, opts \\ []) do
+    per_page = Keyword.get(opts, :per_page, 20)
+    requested = max(Keyword.get(opts, :page, 1), 1)
+    today = Keyword.get(opts, :today, Date.utc_today())
+
+    counts =
+      from s in Serial,
+        where: s.organization_id == ^organization_id,
+        group_by: s.manufacturer_batch_id,
+        select: %{
+          batch_id: s.manufacturer_batch_id,
+          issued: count(s.id),
+          packed: filter(count(s.id), not is_nil(s.manufacturer_shipper_sscc_id)),
+          last_issued_at: max(s.inserted_at)
+        }
+
+    query =
+      from(b in Batch,
+        join: p in assoc(b, :product),
+        join: c in subquery(counts),
+        on: c.batch_id == b.id,
+        as: :counts,
+        where: b.organization_id == ^organization_id
+      )
+      |> filter_serialised_search(Keyword.get(opts, :search, ""))
+      |> filter_serialised_expiry(Keyword.get(opts, :expiry, ""), today)
+      |> filter_serialised_packing(Keyword.get(opts, :packing, ""))
+
+    total = Repo.aggregate(query, :count)
+    total_pages = max(ceil(total / per_page), 1)
+    page = min(requested, total_pages)
+
+    entries =
+      query
+      |> sort_serialised_batches(Keyword.get(opts, :sort, "newest"))
+      |> limit(^per_page)
+      |> offset(^((page - 1) * per_page))
+      |> select([b, p, c], %{
+        batch_id: b.id,
+        batch_no: b.batch_no,
+        production_date: b.production_date,
+        expiry_date: b.expiry_date,
+        status: b.status,
+        product_id: p.id,
+        product_name: p.name,
+        gtin: p.gtin,
+        serials: c.issued,
+        packed: c.packed,
+        last_issued_at: c.last_issued_at
+      })
+      |> Repo.all()
+
+    %{
+      entries: entries,
+      page_number: page,
+      page_size: per_page,
+      total_entries: total,
+      total_pages: total_pages
+    }
+  end
+
+  defp filter_serialised_search(query, search) do
+    case String.trim(search || "") do
+      "" ->
+        query
+
+      term ->
+        like = "%" <> String.replace(term, ~w(\\ % _), &("\\" <> &1)) <> "%"
+
+        where(
+          query,
+          [b, p],
+          ilike(b.batch_no, ^like) or ilike(p.name, ^like) or ilike(p.gtin, ^like)
+        )
+    end
+  end
+
+  defp filter_serialised_expiry(query, "expired", today),
+    do: where(query, [b], b.expiry_date < ^today)
+
+  defp filter_serialised_expiry(query, "expiring", today),
+    do: where(query, [b], b.expiry_date >= ^today and b.expiry_date <= ^Date.add(today, 90))
+
+  defp filter_serialised_expiry(query, "valid", today),
+    do: where(query, [b], is_nil(b.expiry_date) or b.expiry_date >= ^today)
+
+  defp filter_serialised_expiry(query, _expiry, _today), do: query
+
+  defp filter_serialised_packing(query, "unpacked"),
+    do: where(query, [counts: c], c.packed == 0)
+
+  defp filter_serialised_packing(query, "partial"),
+    do: where(query, [counts: c], c.packed > 0 and c.packed < c.issued)
+
+  defp filter_serialised_packing(query, "packed"),
+    do: where(query, [counts: c], c.packed == c.issued)
+
+  defp filter_serialised_packing(query, _packing), do: query
+
+  defp sort_serialised_batches(query, "oldest"),
+    do: order_by(query, [b, counts: c], asc: c.last_issued_at, asc: b.id)
+
+  defp sort_serialised_batches(query, "serials"),
+    do: order_by(query, [b, counts: c], desc: c.issued, desc: b.id)
+
+  defp sort_serialised_batches(query, "expiry"),
+    do: order_by(query, [b], asc_nulls_last: b.expiry_date, desc: b.id)
+
+  defp sort_serialised_batches(query, _newest),
+    do: order_by(query, [b, counts: c], desc: c.last_issued_at, desc: b.id)
 
   defp fill_serial_counts(jobs, organization_id) do
     counts = serial_progress_counts(organization_id, Enum.map(jobs, & &1.batch_id))

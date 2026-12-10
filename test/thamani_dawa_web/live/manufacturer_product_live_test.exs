@@ -1448,7 +1448,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(prepare, "#prepare-shipment-parties-to", "Afya Test Org")
     assert has_element?(prepare, "#prepare-shipper-quantity", "3")
     assert has_element?(prepare, "#prepare-batch-shippers-count", "0 of 1 created")
-    assert has_element?(prepare, "#change-registry-shipper-setup", "Change setup")
+    assert has_element?(prepare, "#change-registry-shipper-setup", "Edit shipment details")
     assert Manufacturing.get_batch!(organization.id, batch.id).packs_per_shipper == 3
     assert Manufacturing.get_batch!(organization.id, batch.id).to_gln == "0614141000784"
 
@@ -1600,6 +1600,23 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(reloaded, "#batch-shipper-panel[hidden]")
     refute has_element?(reloaded, "#batch-shippers-empty")
     assert has_element?(reloaded, "#batch-shipper-#{shipper.id}", shipper.code)
+
+    assert has_element?(
+             reloaded,
+             "#batch-shipper-view-#{shipper.id}[href^='/manufacturer/aggregations/ssccs/#{shipper.id}'][href*='return_to=']"
+           )
+
+    refute has_element?(reloaded, "#batch-shipper-ship-#{shipper.id}")
+
+    ThamaniDawa.Repo.update!(Ecto.Changeset.change(shipper, status: "completed"))
+    {:ok, shippable, _} = live(conn, path <> "&section=shippers")
+    await_gs1(shippable)
+
+    assert has_element?(
+             shippable,
+             "#batch-shipper-ship-#{shipper.id}[href*='shipper_id=#{shipper.id}'][href*='return_to=']"
+           )
+
     reloaded |> element("#serial-batch-tab-details") |> render_click()
     refute has_element?(reloaded, "#serial-batch-details-panel[hidden]")
     assert has_element?(reloaded, "#batch-shipper-panel[hidden]")

@@ -22,10 +22,11 @@ defmodule ThamaniDawa.Distributor.Inventory do
   `:near` (expiring within #{@near_days} days) or `:low` (the product's
   total on hand is below its reorder level).
   """
-  def list(organization_id, site_id, filter \\ :all) do
+  def list(organization_id, site_id, filter \\ :all, received \\ :any) do
     organization_id
     |> base_query(site_id)
     |> apply_filter(organization_id, site_id, filter)
+    |> received_within(received)
     |> Repo.all()
     |> with_packing()
   end
@@ -85,6 +86,8 @@ defmodule ThamaniDawa.Distributor.Inventory do
         where: :distribution in s.activities,
         left_join: r in GoodsReceipt,
         on: r.id == b.goods_receipt_id,
+        left_join: u in LogisticUnit,
+        on: u.id == b.logistic_unit_id,
         where: b.organization_id == ^organization_id,
         where: b.status == :active and b.remaining_quantity > 0,
         where: not is_nil(b.received_at),
@@ -95,6 +98,9 @@ defmodule ThamaniDawa.Distributor.Inventory do
           batch_no: b.batch_no,
           expiry_date: b.expiry_date,
           units: b.remaining_quantity,
+          received_at: b.received_at,
+          sscc: coalesce(u.sscc, coalesce(b.sscc, r.sscc)),
+          sscc_kind: fragment("COALESCE(?::text, ?::text)", u.kind, r.sscc_kind),
           needs_review: coalesce(r.needs_review, false)
         }
 
@@ -126,6 +132,32 @@ defmodule ThamaniDawa.Distributor.Inventory do
   end
 
   defp apply_filter(query, _organization_id, _site_id, _filter), do: query
+
+  @doc "Received-date windows for the Received filter, in days back from today."
+  def received_windows, do: [today: 0, week: 7, month: 30, quarter: 90]
+
+  defp received_within(query, window) do
+    case Keyword.fetch(received_windows(), window) do
+      {:ok, days} ->
+        since =
+          BusinessDate.today()
+          |> Date.add(-days)
+          |> DateTime.new!(~T[00:00:00], "Etc/UTC")
+          # midnight East Africa Time
+          |> DateTime.add(-3 * 3600, :second)
+
+        where(query, [batch: b], b.received_at >= ^since)
+
+      :error ->
+        query
+    end
+  end
+
+  @doc "How a batch came in: `{:sscc, kind}` when received against an SSCC, else `:serials`."
+  def receipt_mode(%{sscc: sscc, sscc_kind: kind}) when is_binary(sscc) and sscc != "",
+    do: {:sscc, kind}
+
+  def receipt_mode(_row), do: :serials
 
   defp filter_site(query, nil), do: query
   defp filter_site(query, site_id), do: where(query, [batch: b], b.site_id == ^site_id)

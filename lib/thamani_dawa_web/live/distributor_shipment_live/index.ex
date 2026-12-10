@@ -399,7 +399,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                         <:badge>
                           <.order_badge status={shipment.status} shipped_at={shipment.shipped_at} />
                         </:badge>
-                        <:row label="Shipment">{shipment.reference}</:row>
+                        <:row label="Order">{shipment.order_number || shipment.reference}</:row>
                         <:row label="Status">{status_long(shipment)}</:row>
                         <:row label="Shippers / units">
                           {length(shipment.shippers)} / {unit_count(shipment)}
@@ -421,9 +421,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                       </.td_peek>
                     </:peek>
                   </.td_pid>
-                  <span class="td-sub td-s12">
-                    {shipment.reference}
-                    <.td_badge :if={shipment.is_return} tone="neutral" label="Return" />
+                  <span :if={shipment.is_return} class="td-sub td-s12">
+                    <.td_badge tone="neutral" label="Return" />
                   </span>
                 </td>
                 <td class="td-shipment-customer">
@@ -495,7 +494,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
       <:row label="Last shipment">
         {if @summary && @summary.last_shipment,
           do:
-            "#{@summary.last_shipment.reference}, #{TimeFormat.date(@summary.last_shipment.approved_at)}",
+            "#{@summary.last_shipment.order_number || @summary.last_shipment.reference}, #{TimeFormat.date(@summary.last_shipment.approved_at)}",
           else: "None yet"}
       </:row>
       <:row :if={@customer && @customer.contact_phone} label="Contact">
