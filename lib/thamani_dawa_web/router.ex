@@ -808,12 +808,5 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/scan-test", ScanTestLive, :index
     end
-
-    scope "/dev" do
-      pipe_through :browser
-
-      live_dashboard "/dashboard", metrics: ThamaniDawaWeb.Telemetry
-      forward "/mailbox", Plug.Swoosh.MailboxPreview
-    end
   end
 end
