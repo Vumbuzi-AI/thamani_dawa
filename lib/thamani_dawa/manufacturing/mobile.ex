@@ -507,9 +507,6 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       serials == [] ->
         {:error, :empty_box}
 
-      shipper_over_capacity?(box, serials) ->
-        {:error, :shipper_full}
-
       box.idempotency_key not in [nil, key] ->
         {:error, :idempotency_conflict}
 
@@ -1090,24 +1087,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       end
   end
 
-  defp ensure_shipper_room(box) do
-    if over_capacity?(box, length(box.scans) + 1), do: {:error, :shipper_full}, else: :ok
-  end
-
-  defp shipper_over_capacity?(box, serials) do
-    over_capacity?(box, length(serials))
-  end
-
-  defp over_capacity?(box, count) do
-    case box.batch.packs_per_shipper do
-      n when is_integer(n) and n > 0 -> count > n
-      _ -> false
-    end
-  end
-
   defp insert_new_claim(organization_id, box, serial, source) do
-    with :ok <- ensure_unpacked(organization_id, box, serial),
-         :ok <- ensure_shipper_room(box) do
+    with :ok <- ensure_unpacked(organization_id, box, serial) do
       insert_claim(box, serial, source)
     end
   end

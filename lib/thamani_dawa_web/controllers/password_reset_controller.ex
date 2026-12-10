@@ -5,7 +5,7 @@ defmodule ThamaniDawaWeb.PasswordResetController do
 
   import Phoenix.Component, only: [to_form: 2]
 
-  plug :put_layout, html: {ThamaniDawaWeb.Layouts, :root}
+  plug :put_layout, html: false
 
   def new(conn, _params), do: render_request(conn, %{"email" => ""})
 

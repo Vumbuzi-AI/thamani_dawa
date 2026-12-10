@@ -46,17 +46,22 @@ import {LabelSvgDownload, DownloadAllLabelsSvg} from "./hooks/label_svg_download
 bindTdTips()
 
 // Controller pages and LiveViews share the same password field component.
-document.addEventListener("click", event => {
-  const button = event.target.closest?.("[data-password-toggle]")
-  if (!button) return
-  const input = button.closest(".td-password-control")?.querySelector("input")
-  if (!input) return
-  const visible = input.type === "password"
-  input.type = visible ? "text" : "password"
-  button.textContent = visible ? "Hide" : "Show"
-  button.setAttribute("aria-pressed", String(visible))
-  button.setAttribute("aria-label", `${visible ? "Hide" : "Show"} ${input.closest(".td-field")?.querySelector("label")?.textContent?.trim() || "password"}`)
-})
+if (!window.__tdPasswordToggleBound) {
+  window.__tdPasswordToggleBound = true
+  document.addEventListener("click", event => {
+    const button = event.target.closest?.("[data-password-toggle]")
+    if (!button) return
+    const input = button.closest(".td-password-control")?.querySelector("input")
+    if (!input) return
+    event.preventDefault()
+    const visible = input.type === "password"
+    input.type = visible ? "text" : "password"
+    button.classList.toggle("is-visible", visible)
+    button.setAttribute("aria-pressed", String(visible))
+    const label = input.closest(".td-field")?.querySelector("label")?.textContent?.trim() || "password"
+    button.setAttribute("aria-label", `${visible ? "Hide" : "Show"} ${label}`)
+  })
+}
 
 // Older in-page links used this fragment and could make Firefox scroll the
 // fixed application shell itself on reload. The current button scrolls the
@@ -95,7 +100,9 @@ window.addEventListener("td:copy", ({target}) => {
   if (value == null || !navigator.clipboard) return
   navigator.clipboard.writeText(value).then(() => {
     target.classList.add("is-copied")
-    setTimeout(() => target.classList.remove("is-copied"), 1200)
+    const ms = Number(target.dataset.copiedFor) || 1200
+    clearTimeout(target._tdCopyTimer)
+    target._tdCopyTimer = setTimeout(() => target.classList.remove("is-copied"), ms)
   }, () => {})
 })
 

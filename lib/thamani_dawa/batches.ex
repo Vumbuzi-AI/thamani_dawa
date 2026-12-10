@@ -1321,16 +1321,64 @@ defmodule ThamaniDawa.Batches do
 
   defp transition_status(%Batch{} = batch, new_status, build_event) do
     Repo.transaction(fn ->
-      update_result =
-        batch
-        |> Batch.status_changeset(new_status)
-        |> Repo.audited_update()
+      case lock_status_peer(batch, new_status) do
+        %Batch{} = target ->
+          absorb_into_existing_status!(batch, target, build_event)
 
-      finish_status_transition(update_result, build_event)
+        nil ->
+          case Repo.audited_update(Batch.status_changeset(batch, new_status)) do
+            {:ok, updated} -> finish_status_transition(updated, build_event)
+            {:error, reason} -> Repo.rollback(reason)
+          end
+      end
     end)
   end
 
-  defp finish_status_transition({:ok, updated}, build_event) do
+  # One row per org+product+site+batch_no+status. A later receipt that
+  # damages more of the same lot cannot become a second :damaged row, so
+  # those serials join the row that already holds this lot as damaged.
+  # Look up the existing row before flipping status — an UPDATE that hits
+  # the unique index aborts the Postgres transaction.
+  defp absorb_into_existing_status!(%Batch{} = source, %Batch{} = target, build_event) do
+    added = source.quantity || 0
+    added_remaining = source.remaining_quantity || 0
+
+    merged =
+      target
+      |> Ecto.Changeset.change(
+        quantity: target.quantity + added,
+        remaining_quantity: target.remaining_quantity + added_remaining,
+        serials: Enum.uniq((target.serials || []) ++ (source.serials || []))
+      )
+      |> Repo.audited_update!()
+
+    finish_status_transition(
+      %{merged | quantity: added, remaining_quantity: added_remaining},
+      build_event
+    )
+
+    case Repo.audited_delete(source) do
+      {:ok, _} -> merged
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp lock_status_peer(%Batch{} = source, new_status)
+       when is_integer(source.product_id) and is_integer(source.site_id) and
+              is_binary(source.batch_no) do
+    Repo.one(
+      from b in Batch,
+        where:
+          b.organization_id == ^source.organization_id and b.product_id == ^source.product_id and
+            b.site_id == ^source.site_id and b.batch_no == ^source.batch_no and
+            b.status == ^new_status and b.id != ^source.id,
+        lock: "FOR UPDATE"
+    )
+  end
+
+  defp lock_status_peer(_source, _new_status), do: nil
+
+  defp finish_status_transition(updated, build_event) do
     case build_event.(updated) do
       {:ok, _event} -> updated
       {:error, reason} -> Repo.rollback(reason)
@@ -1338,9 +1386,11 @@ defmodule ThamaniDawa.Batches do
     end
   end
 
-  defp finish_status_transition({:error, reason}, _build_event), do: Repo.rollback(reason)
-
-  @doc "Marks a batch damaged (§4.4.1). May start from `:active` or `:quarantined`."
+  @doc """
+  Marks a batch damaged (§4.4.1). May start from `:active` or `:quarantined`.
+  A second damage report for the same lot at the same site folds into the
+  existing damaged row so the unique lot+status index is kept.
+  """
   def mark_damaged(%Batch{} = batch, reference, _user)
       when is_binary(reference) and reference != "" do
     transition_status(

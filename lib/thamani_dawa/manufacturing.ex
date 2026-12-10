@@ -14,6 +14,7 @@ defmodule ThamaniDawa.Manufacturing do
   import Ecto.Query, warn: false
 
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.AuditLog
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.BusinessDate
@@ -4849,7 +4850,8 @@ defmodule ThamaniDawa.Manufacturing do
           not exists(
             from gr in GoodsReceipt,
               where: gr.manufacturer_shipment_id == parent_as(:incoming).id
-          )
+          ),
+        where: s.id not in subquery(ThamaniDawa.GoodsReceipts.scanned_shipment_ids(organization_id))
 
     query =
       if is_nil(site_id) do
@@ -5864,7 +5866,7 @@ defmodule ThamaniDawa.Manufacturing do
     changeset =
       %Shipment{
         organization_id: organization_id,
-        created_by_id: user.id,
+        created_by_id: actor_user_id(user),
         reference: shipment_reference(),
         status: "draft"
       }
@@ -5872,6 +5874,9 @@ defmodule ThamaniDawa.Manufacturing do
 
     resolve_shipment_parties(changeset, organization_id)
   end
+
+  defp actor_user_id(%User{id: id}), do: id
+  defp actor_user_id(_user), do: nil
 
   defp resolve_dispatch_units(organization_id, selections, exclude_shipment_id) do
     result =
@@ -6156,7 +6161,7 @@ defmodule ThamaniDawa.Manufacturing do
       shipment =
         Repo.one!(from s in Shipment, where: s.id == ^shipment.id, lock: "FOR UPDATE")
 
-      approve_locked_shipment(shipment, user.id, DateTime.utc_now(:second))
+      approve_locked_shipment(shipment, actor_user_id(user), DateTime.utc_now(:second))
     else
       %Ecto.Changeset{} = changeset -> Repo.rollback(changeset)
       {:error, reason} -> Repo.rollback(reason)

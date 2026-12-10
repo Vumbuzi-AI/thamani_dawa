@@ -9,6 +9,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
   import ThamaniDawa.OrganizationsFixtures
 
   alias ThamaniDawa.Authorization.UserOrgRole
+  alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Distributor.Shipment, as: LegacyShipment
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Epcis.Urn
@@ -616,6 +617,61 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     receipt_view |> element("#receipt-tab-activity") |> render_click()
     assert has_element?(receipt_view, "#receipt-epcis")
+  end
+
+  test "a consignment received by scanning its pallet leaves the incoming list", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer, :distributor])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+
+    manufacturer =
+      manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+
+    receiver =
+      distributor_user_fixture(%{organization_id: organization.id, site_id: destination.id})
+
+    shipper = pallet_ready_shipper_fixture(organization.id)
+    pallet = pallet_from_shippers_fixture(organization.id, manufacturer, [shipper], "PO-SCANNED")
+
+    shipment =
+      create_draft(
+        organization,
+        manufacturer,
+        origin,
+        destination,
+        [{:pallet, pallet.id}],
+        "PO-SCANNED"
+      )
+
+    {:ok, _approved} =
+      Manufacturing.approve_shipment(organization.id, manufacturer, shipment.id)
+
+    {:ok, waiting, _html} =
+      live(log_in_user(conn, receiver), ~p"/distributor/receiving?tab=incoming")
+
+    assert has_element?(waiting, "#incoming-#{shipment.id}")
+
+    Repo.insert!(%LogisticUnit{
+      organization_id: organization.id,
+      site_id: destination.id,
+      sscc: pallet.code,
+      kind: :pallet,
+      source: :inbound
+    })
+
+    {:ok, view, _html} =
+      live(log_in_user(conn, receiver), ~p"/distributor/receiving?tab=incoming")
+
+    refute has_element?(view, "#incoming-#{shipment.id}")
+    assert has_element?(view, "#incoming-empty")
+
+    assert {:error, {:live_redirect, %{to: "/distributor/receiving?tab=incoming"}}} =
+             live(
+               log_in_user(conn, receiver),
+               ~p"/distributor/receiving/incoming/#{shipment.id}"
+             )
   end
 
   defp receipt_id(organization_id, shipment_id) do

@@ -52,7 +52,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   attr :rest, :global,
     include:
-      ~w(href navigate patch method download name value disabled type id form title onclick target rel phx-click phx-value-id phx-value-index phx-value-product_id phx-value-amount phx-value-tier phx-value-from phx-value-to phx-value-mode phx-value-step phx-value-status phx-disable-with phx-submit phx-target phx-hook aria-pressed data-print-target data-print-container data-label-size data-print-mode data-download-container data-role data-sscc data-gs1-text data-quantity data-gtin data-batch data-production data-expiry data-material-description data-order-number data-from-company data-from-address data-to-company data-to-address data-to-po-box)
+      ~w(href navigate patch method download name value disabled type id form title onclick target rel phx-click phx-value-id phx-value-index phx-value-product_id phx-value-amount phx-value-tier phx-value-from phx-value-to phx-value-mode phx-value-step phx-value-status phx-disable-with phx-submit phx-target phx-hook aria-pressed aria-haspopup aria-expanded aria-controls data-print-target data-print-container data-label-size data-print-mode data-download-container data-role data-sscc data-gs1-text data-quantity data-gtin data-batch data-production data-expiry data-material-description data-order-number data-from-company data-from-address data-to-company data-to-address data-to-po-box)
 
   slot :icon
   slot :inner_block
@@ -428,7 +428,12 @@ defmodule ThamaniDawaWeb.TDComponents do
           aria-label={"Show #{@label || "password"}"}
           aria-pressed="false"
         >
-          Show
+          <span class="td-password-icon is-show">
+            <.td_icon name="eye" />
+          </span>
+          <span class="td-password-icon is-hide">
+            <.td_icon name="eye-slash" />
+          </span>
         </button>
       </div>
       <span :if={@hint} class="td-field-hint">{@hint}</span>
@@ -2400,27 +2405,102 @@ defmodule ThamaniDawaWeb.TDComponents do
             el.style.left = `${rect.left + 48}px`;
             el.hidden = false;
           };
+          const readNavGroups = () => {
+            try {
+              const raw = localStorage.getItem("sidebar-nav-groups");
+              const parsed = raw ? JSON.parse(raw) : {};
+              return parsed && typeof parsed === "object" ? parsed : {};
+            } catch (_error) {
+              return {};
+            }
+          };
+          const writeNavGroups = (state) => {
+            try {
+              localStorage.setItem("sidebar-nav-groups", JSON.stringify(state));
+            } catch (_error) {}
+          };
+          // Distributor starts closed. Every other group starts open.
+          // A stored false means the person closed that group.
+          const navGroupCollapsed = (label, state) => {
+            if (Object.prototype.hasOwnProperty.call(state, label)) return state[label] === false;
+            return label === "Distributor";
+          };
+          const applyNavGroups = () => {
+            const railCollapsed = this.el.classList.contains("is-collapsed");
+            const state = readNavGroups();
+            this.el.querySelectorAll(".td-nav-group[data-nav-group]").forEach((group) => {
+              const label = group.getAttribute("data-nav-group");
+              const collapsed = !railCollapsed && navGroupCollapsed(label, state);
+              group.classList.toggle("is-collapsed", collapsed);
+              group.querySelector(".td-nav-group-toggle")?.setAttribute("aria-expanded", String(!collapsed));
+            });
+          };
+          this.applyNavGroups = applyNavGroups;
+          const storesPop = () => document.getElementById("sidebar-app-stores");
+          const getApp = () => document.getElementById("sidebar-get-app");
+          this.storesPop = storesPop();
+          if (this.storesPop) document.body.appendChild(this.storesPop);
+          const overStores = (node) => {
+            if (!node || !node.closest) return false;
+            return Boolean(node.closest("#sidebar-app-offer, #sidebar-app-stores"));
+          };
+          const placeStores = () => {
+            const panel = this.storesPop;
+            const side = sidebar();
+            const trigger = getApp();
+            if (!panel || panel.hidden || !side || !trigger) return;
+            const sideRect = side.getBoundingClientRect();
+            const btnRect = trigger.getBoundingClientRect();
+            panel.style.left = `${Math.round(sideRect.right + 8)}px`;
+            const top = Math.min(btnRect.top, window.innerHeight - panel.offsetHeight - 12);
+            panel.style.top = `${Math.round(Math.max(12, top))}px`;
+          };
+          const showStores = () => {
+            clearTimeout(this.storesHideTimer);
+            if (this.el.classList.contains("is-collapsed")) return;
+            const panel = this.storesPop;
+            const trigger = getApp();
+            if (!panel || !trigger) return;
+            panel.hidden = false;
+            trigger.setAttribute("aria-expanded", "true");
+            placeStores();
+          };
+          const hideStores = () => {
+            this.storesPop && (this.storesPop.hidden = true);
+            getApp()?.setAttribute("aria-expanded", "false");
+          };
+          const hideStoresSoon = () => {
+            clearTimeout(this.storesHideTimer);
+            this.storesHideTimer = setTimeout(hideStores, 160);
+          };
+          this.showStores = showStores;
+          this.hideStores = hideStores;
+          this.hideStoresSoon = hideStoresSoon;
+          this.placeStores = placeStores;
+          this.overStores = overStores;
           const apply = () => {
             const collapsed = localStorage.getItem("sidebar-collapsed") === "true";
             this.el.classList.toggle("is-collapsed", collapsed);
             sidebar()?.classList.toggle("sidebar-collapsed", collapsed);
             toggle()?.setAttribute("aria-expanded", String(!collapsed));
             toggle()?.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
-            if (collapsed) {
-              document.getElementById("distributor-nav-items")?.classList.remove("hidden");
-            } else {
-              hideTip();
-            }
+            if (!collapsed) hideTip();
+            else hideStores();
+            applyNavGroups();
           };
           apply();
           this.onClick = (event) => {
-            const distributorToggle = event.target.closest("#distributor-nav-toggle");
-            if (distributorToggle) {
+            const groupToggle = event.target.closest(".td-nav-group-toggle");
+            if (groupToggle) {
               if (this.el.classList.contains("is-collapsed")) return;
-              const items = document.getElementById("distributor-nav-items");
-              const expanded = items?.classList.toggle("hidden") === false;
-              distributorToggle.setAttribute("aria-expanded", String(expanded));
-              document.getElementById("distributor-nav-group")?.classList.toggle("is-expanded", expanded);
+              event.preventDefault();
+              const group = groupToggle.closest(".td-nav-group");
+              const label = group?.getAttribute("data-nav-group");
+              if (!group || !label) return;
+              const state = readNavGroups();
+              state[label] = group.classList.contains("is-collapsed");
+              writeNavGroups(state);
+              applyNavGroups();
               return;
             }
             if (event.target.closest("#sidebar-toggle")) {
@@ -2448,38 +2528,73 @@ defmodule ThamaniDawaWeb.TDComponents do
             }
           };
           this.onOver = (event) => {
+            if (this.overStores?.(event.target)) this.showStores?.();
             const el = event.target.closest("#sidebar-aside [data-tooltip]");
             if (el) showTip(el);
           };
           this.onOut = (event) => {
+            if (this.overStores?.(event.target) && !this.overStores?.(event.relatedTarget)) {
+              this.hideStoresSoon?.();
+            }
             const el = event.target.closest("#sidebar-aside [data-tooltip]");
             if (!el) return;
             if (event.relatedTarget && el.contains(event.relatedTarget)) return;
             hideTip();
           };
           this.onFocusIn = (event) => {
+            if (this.overStores?.(event.target)) this.showStores?.();
             const el = event.target.closest("#sidebar-aside [data-tooltip]");
             if (el) showTip(el);
           };
-          this.onFocusOut = () => hideTip();
+          this.onFocusOut = (event) => {
+            if (this.overStores?.(event.target) && !this.overStores?.(event.relatedTarget)) {
+              this.hideStoresSoon?.();
+            }
+            hideTip();
+          };
+          this.onStoresScroll = () => {
+            if (this.storesPop && !this.storesPop.hidden) this.placeStores?.();
+          };
+          this.onStoresKey = (event) => {
+            if (event.key === "Escape") this.hideStores?.();
+          };
           this.hideTip = hideTip;
           document.addEventListener("click", this.onClick);
           this.el.addEventListener("mouseover", this.onOver);
           this.el.addEventListener("mouseout", this.onOut);
           this.el.addEventListener("focusin", this.onFocusIn);
           this.el.addEventListener("focusout", this.onFocusOut);
+          this.storesPop?.addEventListener("mouseover", this.onOver);
+          this.storesPop?.addEventListener("mouseout", this.onOut);
+          this.storesPop?.addEventListener("focusin", this.onFocusIn);
+          this.storesPop?.addEventListener("focusout", this.onFocusOut);
+          window.addEventListener("keydown", this.onStoresKey);
+          window.addEventListener("scroll", this.onStoresScroll, true);
+          window.addEventListener("resize", this.onStoresScroll);
         },
         updated() {
           const collapsed = localStorage.getItem("sidebar-collapsed") === "true";
           this.el.classList.toggle("is-collapsed", collapsed);
           this.hideTip?.();
+          this.applyNavGroups?.();
+          const nested = document.querySelector("#sidebar-app-offer #sidebar-app-stores");
+          if (nested && nested !== this.storesPop) nested.remove();
         },
         destroyed() {
+          clearTimeout(this.storesHideTimer);
           document.removeEventListener("click", this.onClick);
           this.el.removeEventListener("mouseover", this.onOver);
           this.el.removeEventListener("mouseout", this.onOut);
           this.el.removeEventListener("focusin", this.onFocusIn);
           this.el.removeEventListener("focusout", this.onFocusOut);
+          this.storesPop?.removeEventListener("mouseover", this.onOver);
+          this.storesPop?.removeEventListener("mouseout", this.onOut);
+          this.storesPop?.removeEventListener("focusin", this.onFocusIn);
+          this.storesPop?.removeEventListener("focusout", this.onFocusOut);
+          window.removeEventListener("keydown", this.onStoresKey);
+          window.removeEventListener("scroll", this.onStoresScroll, true);
+          window.removeEventListener("resize", this.onStoresScroll);
+          this.storesPop?.remove();
           this.hideTip?.();
         }
       }

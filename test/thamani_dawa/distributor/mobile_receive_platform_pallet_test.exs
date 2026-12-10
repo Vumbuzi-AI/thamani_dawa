@@ -6,8 +6,10 @@ defmodule ThamaniDawa.Distributor.MobileReceivePlatformPalletTest do
   import ThamaniDawa.ManufacturerFixtures
 
   alias ThamaniDawa.Authorization.Catalog
+  alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Batches.StockSerial
+  alias ThamaniDawa.Epcis.OutboxEvent
   alias ThamaniDawa.Distributor.MobileApi
   alias ThamaniDawa.Distributor.Packing
   alias ThamaniDawa.Gln
@@ -101,6 +103,128 @@ defmodule ThamaniDawa.Distributor.MobileReceivePlatformPalletTest do
              Packing.received_units(shipment)
 
     assert code == ctx.pallet.code
+  end
+
+  test "a damaged serial on a pallet stays on the receipt and is reported to TNT", ctx do
+    assert {:ok, %{number: _}} =
+             MobileApi.receive_sealed_shipper(ctx.packer, ctx.pallet.code, Ecto.UUID.generate(), [
+               "A1"
+             ])
+
+    damaged =
+      Repo.all(
+        from b in Batch,
+          where: b.organization_id == ^ctx.organization.id and b.status == :damaged,
+          select: b.serials
+      )
+
+    assert damaged == [["A1"]]
+
+    active =
+      Repo.all(
+        from b in Batch,
+          where: b.organization_id == ^ctx.organization.id and b.status == :active,
+          select: b.serials
+      )
+      |> List.flatten()
+      |> Enum.sort()
+
+    assert active == ["A2", "B1", "B2", "B3"]
+
+    assert Repo.exists?(
+             from e in OutboxEvent,
+               where:
+                 e.organization_id == ^ctx.organization.id and e.event_type == "damaged" and
+                   e.source_type == "batch"
+           )
+
+    refute Repo.get_by(StockSerial, organization_id: ctx.organization.id, serial: "A1")
+
+    assert Repo.aggregate(
+             from(s in StockSerial, where: s.organization_id == ^ctx.organization.id and s.status == :in_stock),
+             :count
+           ) == 4
+  end
+
+  test "a later pallet can damage more of the same lot", ctx do
+    assert {:ok, _} =
+             MobileApi.receive_sealed_shipper(ctx.packer, ctx.pallet.code, Ecto.UUID.generate(), [
+               "A1"
+             ])
+
+    template = hd(ctx.shippers)
+
+    pallet =
+      Repo.insert!(%Pallet{
+        organization_id: template.organization_id,
+        code: sscc(),
+        status: "completed",
+        from_gln: Gln.generate!(),
+        from_company_name: "Factory",
+        from_address: "12 Industrial Road"
+      })
+
+    template.organization_id
+    |> pallet_ready_shipper_fixture()
+    |> Ecto.Changeset.change(
+      packed_serials: ["C1", "C2"],
+      manufacturer_pallet_id: pallet.id,
+      gtin: template.gtin,
+      batch: template.batch,
+      production_date: template.production_date,
+      expiry_date: template.expiry_date
+    )
+    |> Repo.update!()
+
+    assert {:ok, %{number: _}} =
+             MobileApi.receive_sealed_shipper(ctx.packer, pallet.code, Ecto.UUID.generate(), [
+               "C1"
+             ])
+
+    damaged =
+      Repo.all(
+        from b in Batch,
+          where: b.organization_id == ^ctx.organization.id and b.status == :damaged
+      )
+
+    assert length(damaged) == 1
+    assert Enum.sort(hd(damaged).serials) == ["A1", "C1"]
+    assert hd(damaged).quantity == 2
+
+    assert Repo.aggregate(
+             from(e in OutboxEvent,
+               where: e.organization_id == ^ctx.organization.id and e.event_type == "damaged"
+             ),
+             :count
+           ) == 2
+
+    refute Repo.get_by(StockSerial, organization_id: ctx.organization.id, serial: "C1")
+  end
+
+  test "scanning a received pallet does not offer it again", ctx do
+    assert {:ok, %{sscc: sscc, unit_count: 5}} =
+             MobileApi.resolve_inbound_sscc(ctx.packer, ctx.pallet.code)
+
+    assert sscc == ctx.pallet.code
+
+    assert {:ok, %{number: _}} =
+             MobileApi.receive_sealed_shipper(ctx.packer, ctx.pallet.code, Ecto.UUID.generate(), [
+               "A1"
+             ])
+
+    assert {:error, :already_received} =
+             MobileApi.resolve_inbound_sscc(ctx.packer, ctx.pallet.code)
+  end
+
+  test "an unknown damaged serial is refused before the pallet is received", ctx do
+    assert {:error, {:invalid, message}} =
+             MobileApi.receive_sealed_shipper(ctx.packer, ctx.pallet.code, Ecto.UUID.generate(), [
+               "NOPE"
+             ])
+
+    assert message =~ "NOPE"
+
+    refute Repo.get_by(LogisticUnit, organization_id: ctx.organization.id, sscc: ctx.pallet.code)
   end
 
   test "the repair migration rebuilds a pallet received the old flat way", ctx do

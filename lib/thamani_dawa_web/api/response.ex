@@ -237,6 +237,15 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:already_shipped),
     do: {422, "already_shipped", "This shipment has already shipped."}
 
+  defp reason_details(:shipper_expired),
+    do: {422, "shipper_expired", "A shipper on this pallet has expired."}
+
+  defp reason_details(:destination_unresolved),
+    do: {422, "destination_unresolved", "The destination could not be resolved."}
+
+  defp reason_details({:ineligible, _}),
+    do: {422, "ineligible", "This pallet cannot be shipped."}
+
   defp reason_details(:not_approved),
     do: {422, "not_approved", "Approve the shipment first."}
 

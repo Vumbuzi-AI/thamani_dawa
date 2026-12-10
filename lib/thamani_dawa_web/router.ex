@@ -334,10 +334,12 @@ defmodule ThamaniDawaWeb.Router do
     post "/pallets", ManufacturerPalletController, :open
     get "/pallets/current", ManufacturerPalletController, :current
     get "/pallets/destinations", ManufacturerPalletController, :destinations
+    get "/pallets/ready", ManufacturerPalletController, :ready
     get "/pallets/:id", ManufacturerPalletController, :show
     post "/pallets/:id/scans", ManufacturerPalletController, :scan
     post "/pallets/:id/mint", ManufacturerPalletController, :mint
     post "/pallets/:id/verify", ManufacturerPalletController, :verify
+    post "/pallets/:id/ship", ManufacturerPalletController, :ship
     delete "/pallets/:id", ManufacturerPalletController, :release
   end
 
@@ -809,6 +811,13 @@ defmodule ThamaniDawaWeb.Router do
       pipe_through :browser
 
       live "/scan-test", ScanTestLive, :index
+    end
+
+    scope "/dev" do
+      pipe_through :browser
+
+      live_dashboard "/dashboard", metrics: ThamaniDawaWeb.Telemetry
+      forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
   end
 end

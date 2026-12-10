@@ -1,9 +1,11 @@
 defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletController do
   use ThamaniDawaWeb, :controller
 
+  alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.{PalletLine, PalletPacking}
   alias ThamaniDawaWeb.Api.FallbackController
   alias ThamaniDawaWeb.Api.Response
+  alias ThamaniDawaWeb.Api.V1.Helpers
 
   action_fallback FallbackController
 
@@ -30,6 +32,16 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletController do
       {:ok, pallet} -> Response.data(conn, pallet)
       {:error, reason} -> {:error, reason}
     end
+  end
+
+  def ready(conn, _params) do
+    pallets =
+      org_id(conn)
+      |> Manufacturing.list_dispatchable_units()
+      |> Map.fetch!(:pallets)
+      |> Enum.map(&ready_pallet/1)
+
+    Response.data(conn, pallets)
   end
 
   def show(conn, %{"id" => id}) do
@@ -65,6 +77,82 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletController do
       {:ok, pallet} -> Response.data(conn, pallet)
       {:error, reason} -> {:error, reason}
     end
+  end
+
+  def ship(conn, %{"id" => id} = params) do
+    with {:ok, pallet_id} <- Helpers.parse_id(id),
+         {:ok, shipment} <-
+           Manufacturing.dispatch_unit(
+             org_id(conn),
+             nil,
+             {:pallet, pallet_id},
+             ship_attrs(params)
+           ) do
+      Response.data(conn, shipped_pallet(shipment))
+    end
+  end
+
+  defp ship_attrs(params) do
+    case params["order_number"] do
+      number when is_binary(number) ->
+        case String.trim(number) do
+          "" -> %{}
+          trimmed -> %{"order_number" => trimmed}
+        end
+
+      _other ->
+        %{}
+    end
+  end
+
+  defp ready_pallet(pallet) do
+    shippers = pallet.shipper_ssccs || []
+
+    %{
+      id: pallet.id,
+      sscc: pallet.code,
+      order_number: pallet.order_number,
+      shipper_count: length(shippers),
+      from_name: pallet.from_company_name,
+      from_gln: pallet.from_gln,
+      from_address: pallet.from_address,
+      to_name: pallet.to_company_name,
+      to_gln: pallet.to_gln,
+      to_address: pallet.to_address,
+      shippers: Enum.map(shippers, &ready_shipper/1)
+    }
+  end
+
+  defp ready_shipper(shipper) do
+    %{
+      sscc: shipper.code,
+      gtin: shipper.gtin,
+      batch: shipper.batch,
+      expiry_date: shipper.expiry_date
+    }
+  end
+
+  defp shipped_pallet(shipment) do
+    %{
+      id: shipment.id,
+      reference: shipment.reference,
+      status: shipment.status,
+      order_number: shipment.order_number,
+      sscc: shipment_sscc(shipment),
+      destination_company: shipment.destination_company,
+      destination_gln: shipment.destination_gln
+    }
+  end
+
+  defp shipment_sscc(shipment) do
+    shipment.shipper_ssccs
+    |> List.wrap()
+    |> Enum.find_value(fn shipper ->
+      case shipper.pallet do
+        %{code: code} when is_binary(code) and code != "" -> code
+        _other -> nil
+      end
+    end)
   end
 
   defp org_id(conn), do: conn.assigns.current_mobile_user.organization_id

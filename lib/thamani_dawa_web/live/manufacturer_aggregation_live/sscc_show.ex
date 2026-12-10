@@ -579,24 +579,28 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
         </:actions>
       </.td_page_header>
 
-      <section
-        id="shipper-sscc-summary"
-        class="mb-4 overflow-hidden rounded-2xl border border-emerald-950/10 bg-white shadow-sm"
-      >
-        <div class="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-[0.16em] text-thamani-pewter">
-              Shipper SSCC
-            </p>
-            <p
-              id="shipper-sscc-code"
-              class="mt-1 break-all font-mono text-lg font-semibold tracking-wide text-thamani-forest sm:text-xl"
+      <section id="shipper-sscc-summary" class="td-sscc-summary">
+        <div class="td-sscc-summary-id">
+          <p class="td-sec">Shipper SSCC</p>
+          <div class="td-sscc-code-row">
+            <p id="shipper-sscc-code">{@sscc.code}</p>
+            <button
+              type="button"
+              id="shipper-sscc-copy"
+              class="td-sscc-copy"
+              aria-label="Copy SSCC"
+              data-copy={@sscc.code}
+              data-copied-for="3000"
+              phx-click={JS.dispatch("td:copy")}
             >
-              {@sscc.code}
-            </p>
+              <span class="td-sscc-copy-icon" aria-hidden="true">
+                <.td_icon name="clipboard" />
+              </span>
+              <span class="td-sscc-copy-done">Copied</span>
+            </button>
           </div>
-          <span class="td-status-dot"><i></i> {String.replace(@sscc.status, "_", " ")}</span>
         </div>
+        <span class="td-status-dot"><i></i> {String.replace(@sscc.status, "_", " ")}</span>
       </section>
 
       <.td_route

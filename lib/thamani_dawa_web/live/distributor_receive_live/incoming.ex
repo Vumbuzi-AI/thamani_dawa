@@ -11,22 +11,38 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
     scope = socket.assigns.current_scope
 
     with {:ok, site} <- ReceivingSite.fetch(scope),
-         {shipment_id, ""} <- Integer.parse(id),
-         %{} = shipment <- find_incoming(scope, site, shipment_id) do
-      {:ok,
-       socket
-       |> assign(:page_title, "Incoming #{sscc_label(shipment)}")
-       |> assign(:sscc_label, sscc_label(shipment))
-       |> assign(:site, site)
-       |> assign(:shipment, shipment)
-       |> assign(:rows, rows(shipment))
-       |> assign(:confirming, false)}
+         {shipment_id, ""} <- Integer.parse(id) do
+      case find_incoming(scope, site, shipment_id) do
+        %{} = shipment ->
+          {:ok,
+           socket
+           |> assign(:page_title, "Incoming #{sscc_label(shipment)}")
+           |> assign(:sscc_label, sscc_label(shipment))
+           |> assign(:site, site)
+           |> assign(:shipment, shipment)
+           |> assign(:rows, rows(shipment))
+           |> assign(:confirming, false)}
+
+        nil ->
+          {:ok, leave(socket, unavailable_message(scope, shipment_id))}
+      end
     else
       _other ->
-        {:ok,
-         socket
-         |> put_flash(:error, "This shipment isn't waiting to be received here.")
-         |> push_navigate(to: ~p"/distributor/receiving?tab=incoming")}
+        {:ok, leave(socket, "This shipment isn't waiting to be received here.")}
+    end
+  end
+
+  defp leave(socket, message) do
+    socket
+    |> put_flash(:error, message)
+    |> push_navigate(to: ~p"/distributor/receiving?tab=incoming")
+  end
+
+  defp unavailable_message(scope, shipment_id) do
+    if GoodsReceipts.shipment_received_by_scan?(scope.organization_id, shipment_id) do
+      "This consignment was already received."
+    else
+      "This shipment isn't waiting to be received here."
     end
   end
 

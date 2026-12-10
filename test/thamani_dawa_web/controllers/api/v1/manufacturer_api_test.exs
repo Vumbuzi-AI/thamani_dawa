@@ -448,7 +448,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     assert Enum.any?(unowned, &(&1["gln"] == site.gln and &1["member_registered"] == false))
   end
 
-  test "a scan past packs per shipper is shipper_full", %{
+  test "a scan past packs per shipper is kept and can be saved", %{
     organization: organization,
     site: site,
     packer: packer,
@@ -479,12 +479,21 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{raw: first})
     |> json_response(201)
 
-    conn =
+    build_conn()
+    |> authed(token)
+    |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{raw: second})
+    |> json_response(201)
+
+    saved =
       build_conn()
       |> authed(token)
-      |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{raw: second})
+      |> put_req_header("idempotency-key", Ecto.UUID.generate())
+      |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/save")
+      |> json_response(200)
+      |> Map.fetch!("data")
 
-    assert json_response(conn, 422)["error"]["code"] == "shipper_full"
+    assert saved["status"] == "saved"
+    assert saved["count"] == 2
   end
 
   test "claims a serial, repeats on the same box, and rejects a second packer", %{
@@ -674,7 +683,9 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
                "gtin" => shipper.gtin,
                "batch" => shipper.batch,
                "expiry_date" => Date.to_iso8601(shipper.expiry_date),
-               "production_date" => Date.to_iso8601(shipper.production_date)
+               "production_date" => Date.to_iso8601(shipper.production_date),
+               "count" => 4,
+               "products" => [%{"name" => "Paracetamol 500mg", "count" => 4}]
              }
            ]
 
@@ -712,6 +723,21 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     assert current_after["data"]["id"] == id
     assert current_after["data"]["stage"] == "completed"
     assert current_after["data"]["sscc"] == sscc
+
+    pallet_id = String.to_integer(verified["data"]["pallet_id"])
+    shipped_at = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    Repo.get!(ThamaniDawa.Manufacturing.Pallet, pallet_id)
+    |> Ecto.Changeset.change(status: "in_transit", shipped_at: shipped_at)
+    |> Repo.update!()
+
+    cleared =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/current")
+      |> json_response(200)
+
+    assert cleared["data"] == nil
   end
 
   defp login(conn, username, pin) do

@@ -264,6 +264,10 @@ defmodule ThamaniDawa.Batches.Batch do
     batch
     |> change(status: new_status)
     |> validate_status_transition()
+    |> unique_constraint(:batch_no,
+      name: :batches_org_product_site_batch_no_status_index,
+      message: "this lot already exists in this status at this site"
+    )
   end
 
   defp validate_status_transition(changeset) do
