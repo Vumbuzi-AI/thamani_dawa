@@ -15,7 +15,10 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
   site; a blank `pick_batch` is split across batches first-expiry-first-out
   when the shipment is created.
 
-  `preview/2` validates every order without touching the database's GLN
+  In the `:simple` format only the shipment columns are read: one row per
+  shipment, no pick lines (pick columns, if present, are ignored).
+
+  `preview/3` validates every order without touching the database's GLN
   resolution; `import/5` creates each valid order as its own draft, skipping
   and reporting the ones that fail.
   """
@@ -35,8 +38,34 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
 
   def columns, do: @columns
 
-  @doc "A CSV template with a header and example rows for both destination kinds."
-  def template do
+  @doc "Columns for the given format: `:full` (with pick lines) or `:simple` (shipment only)."
+  def columns(:full), do: @columns
+  def columns(:simple), do: @shipment_columns
+
+  @doc "A CSV template for the given format (`:full`, the default, or `:simple`)."
+  def template(format \\ :full)
+
+  def template(:simple) do
+    rows = [
+      @shipment_columns,
+      ["PO-1001", "", "6164000000017", "", "", "", "", "", ""],
+      [
+        "PO-1002",
+        "",
+        "",
+        "Mwangaza Pharmacy",
+        "Moi Avenue, Shop 4",
+        "Nairobi",
+        "KE",
+        "Jane Wanjiku",
+        "+254700000000"
+      ]
+    ]
+
+    rows |> __MODULE__.Parser.dump_to_iodata() |> IO.iodata_to_binary()
+  end
+
+  def template(:full) do
     rows = [
       @columns,
       [
@@ -86,7 +115,8 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
   params for `Distributor.create_shipment/5`, and `errors` is a list of
   messages (empty means it can be imported).
   """
-  def preview(content, default_origin_gln) when is_binary(content) do
+  def preview(content, default_origin_gln, format \\ :full)
+      when is_binary(content) and format in [:full, :simple] do
     with {:ok, [header | rows]} <- parse(content),
          {:ok, index} <- header_index(header) do
       rows =
@@ -97,7 +127,7 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
       cond do
         rows == [] -> {:error, :empty_file}
         length(rows) > @max_rows -> {:error, :too_many_rows}
-        true -> {:ok, build_orders(rows, index, default_origin_gln)}
+        true -> {:ok, build_orders(rows, index, default_origin_gln, columns(format))}
       end
     end
   end
@@ -126,10 +156,10 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
       else: {:error, :missing_order_number_column}
   end
 
-  defp build_orders(rows, index, default_origin_gln) do
+  defp build_orders(rows, index, default_origin_gln, columns) do
     {orders, order_numbers} =
       Enum.reduce(rows, {%{}, []}, fn {row, line}, {orders, keys} ->
-        values = Map.new(@columns, &{&1, cell(row, index, &1)})
+        values = Map.new(columns, &{&1, cell(row, index, &1)})
         key = values["order_number"] || "(row #{line})"
 
         case orders do

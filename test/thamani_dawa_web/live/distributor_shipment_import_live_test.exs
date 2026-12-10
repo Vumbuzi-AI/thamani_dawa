@@ -17,6 +17,40 @@ defmodule ThamaniDawaWeb.DistributorShipmentImportLiveTest do
     assert response(conn, 200) == ShipmentImport.template()
   end
 
+  test "downloads the simple template", %{conn: conn} do
+    conn = get(conn, ~p"/distributor/shipments/import/template?format=simple")
+    assert response(conn, 200) == ShipmentImport.template(:simple)
+  end
+
+  test "simple format ignores pick columns and creates drafts without pick lists", %{conn: conn} do
+    destination = destination_fixture(nil)
+
+    content =
+      Enum.join(
+        [
+          Enum.join(ShipmentImport.columns(:simple) ++ ["pick_gtin"], ","),
+          "PO-SIMPLE-1,,#{destination.gln},,,,,,,06199999999999"
+        ],
+        "\n"
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/shipments/import")
+    view |> element("#shipment-import-format-simple") |> render_click()
+
+    file =
+      file_input(view, "#shipment-import-form", :csv_file, [
+        %{name: "orders.csv", content: content, type: "text/csv"}
+      ])
+
+    render_upload(file, "orders.csv")
+    view |> form("#shipment-import-form") |> render_submit()
+    assert has_element?(view, "#import-order-0")
+
+    view |> element("#shipment-import-confirm") |> render_click()
+    assert has_element?(view, "#import-created-count", "1")
+    refute has_element?(view, "#import-failures")
+  end
+
   test "uploads a CSV, previews orders, and creates drafts", %{conn: conn} do
     destination = destination_fixture(nil)
 
@@ -31,6 +65,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentImportLiveTest do
       )
 
     {:ok, view, _html} = live(conn, ~p"/distributor/shipments/import")
+    view |> element("#shipment-import-format-full") |> render_click()
 
     file =
       file_input(view, "#shipment-import-form", :csv_file, [

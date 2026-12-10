@@ -3,13 +3,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentImportTemplateController do
 
   alias ThamaniDawa.Distributor.ShipmentImport
 
-  def show(conn, _params) do
+  def show(conn, params) do
+    {format, filename} =
+      case params["format"] do
+        "simple" -> {:simple, "shipment-import-simple-template.csv"}
+        _ -> {:full, "shipment-import-template.csv"}
+      end
+
     conn
     |> put_resp_content_type("text/csv")
     |> put_resp_header(
       "content-disposition",
-      ~s(attachment; filename="shipment-import-template.csv")
+      ~s(attachment; filename="#{filename}")
     )
-    |> send_resp(200, ShipmentImport.template())
+    |> send_resp(200, ShipmentImport.template(format))
   end
 end

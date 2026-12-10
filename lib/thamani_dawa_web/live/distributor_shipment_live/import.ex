@@ -14,6 +14,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
      socket
      |> assign(:page_title, "Import shipments")
      |> assign(:step, :upload)
+     |> assign(:format, :simple)
      |> assign(:orders, [])
      |> assign(:result, nil)
      |> assign(:upload_error, nil)
@@ -21,6 +22,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
   end
 
   def handle_event("validate", _params, socket), do: {:noreply, socket}
+
+  def handle_event("set_format", %{"format" => format}, socket)
+      when format in ["simple", "full"] do
+    {:noreply, assign(socket, format: String.to_existing_atom(format), upload_error: nil)}
+  end
 
   def handle_event("cancel-upload", %{"ref" => ref}, socket) do
     {:noreply, cancel_upload(socket, :csv_file, ref)}
@@ -34,7 +40,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
         {:noreply, assign(socket, :upload_error, "Choose a CSV file first.")}
 
       [content | _] ->
-        case ShipmentImport.preview(content, default_origin_gln(socket.assigns.current_scope)) do
+        case ShipmentImport.preview(
+               content,
+               default_origin_gln(socket.assigns.current_scope),
+               socket.assigns.format
+             ) do
           {:ok, orders} ->
             {:noreply, assign(socket, orders: orders, step: :preview, upload_error: nil)}
 
@@ -85,7 +95,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
     >
       <.td_detail_page
         title="Import shipments"
-        subtitle="Create many draft shipments at once from a CSV, with optional pick lists."
+        subtitle="Create many draft shipments at once from a CSV, with or without pick lists."
         back={~p"/distributor/shipments"}
       >
         <:body>
@@ -94,6 +104,37 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
               :if={@step == :upload}
               class="overflow-hidden rounded-2xl border border-thamani-stone bg-td-surface"
             >
+              <div
+                id="shipment-import-format"
+                role="tablist"
+                aria-label="File format"
+                class="flex flex-wrap gap-2 border-b border-thamani-stone px-5 pt-5 pb-4 sm:px-6"
+              >
+                <button
+                  :for={
+                    {value, label, hint} <- [
+                      {:simple, "Simple", "One row per shipment, no pick lists"},
+                      {:full, "With pick lists", "One row per pick line"}
+                    ]
+                  }
+                  type="button"
+                  id={"shipment-import-format-#{value}"}
+                  role="tab"
+                  aria-selected={to_string(@format == value)}
+                  phx-click="set_format"
+                  phx-value-format={value}
+                  class={[
+                    "rounded-xl border px-4 py-2 text-left transition",
+                    if(@format == value,
+                      do: "border-thamani-forest bg-td-accent-tint",
+                      else: "border-thamani-stone hover:border-thamani-forest/40"
+                    )
+                  ]}
+                >
+                  <span class="block text-sm font-semibold text-thamani-ink">{label}</span>
+                  <span class="block text-xs text-thamani-pewter">{hint}</span>
+                </button>
+              </div>
               <div class="grid gap-6 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
                 <form
                   id="shipment-import-form"
@@ -142,7 +183,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
 
                 <aside class="space-y-3 rounded-xl bg-thamani-canvas p-4 text-xs leading-5 text-thamani-pewter">
                   <h2 class="text-sm font-semibold text-thamani-ink">How the file works</h2>
-                  <ul class="list-disc space-y-1 pl-4">
+                  <ul :if={@format == :simple} class="list-disc space-y-1 pl-4">
+                    <li>
+                      One row per shipment, keyed by <code>order_number</code>. Shipments are
+                      created as drafts with no pick list; your team packs them as usual.
+                    </li>
+                    <li>
+                      Destination: a <code>destination_gln</code>,
+                      <em>or</em> <code>destination_company</code>, <code>destination_address</code>
+                      and <code>destination_city</code>.
+                    </li>
+                    <li><code>origin_gln</code> is optional and defaults to your current site.</li>
+                  </ul>
+                  <ul :if={@format == :full} class="list-disc space-y-1 pl-4">
                     <li>
                       One row per pick line. Rows with the same <code>order_number</code>
                       become one shipment.
@@ -161,7 +214,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                   </ul>
                   <a
                     id="shipment-import-template"
-                    href={~p"/distributor/shipments/import/template"}
+                    href={~p"/distributor/shipments/import/template?#{[format: @format]}"}
                     class="inline-flex items-center gap-1.5 font-semibold text-thamani-forest hover:underline"
                   >
                     <.icon name="hero-arrow-down-tray" class="size-4" /> Download template
@@ -198,7 +251,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                     <tr>
                       <th class="px-4 py-2">Order</th>
                       <th class="px-4 py-2">Destination</th>
-                      <th class="px-4 py-2">Pick lines</th>
+                      <th :if={@format == :full} class="px-4 py-2">Pick lines</th>
                       <th class="px-4 py-2">Status</th>
                     </tr>
                   </thead>
@@ -215,7 +268,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                         </p>
                       </td>
                       <td class="px-4 py-3 text-thamani-ink">{order.destination}</td>
-                      <td class="px-4 py-3 tabular-nums">{order.pick_count}</td>
+                      <td :if={@format == :full} class="px-4 py-3 tabular-nums">
+                        {order.pick_count}
+                      </td>
                       <td class="px-4 py-3">
                         <span
                           :if={order.errors == []}
