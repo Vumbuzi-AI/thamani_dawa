@@ -2283,6 +2283,60 @@ defmodule ThamaniDawa.Distributor do
     end
   end
 
+  @doc """
+  Puts more shippers of a held draft onto one of its new pallets. Only
+  shippers (new or received) not already on a pallet can be added. Errors:
+  `:no_shippers` and `:invalid_shipper`.
+  """
+  def add_to_pallet(%MobileUser{} = mobile_user, pallet_id, shipper_ids)
+      when is_list(shipper_ids) do
+    with {:ok, pallet} <- fetch_mobile_shipper(mobile_user, pallet_id),
+         :ok <- ensure_kind(pallet, "new_pallet") do
+      edit_draft(mobile_user, pallet.shipment_id, &put_on_pallet!(&1, pallet, shipper_ids))
+    end
+  end
+
+  defp put_on_pallet!(shipment, pallet, shipper_ids) do
+    ids = shipper_ids |> Enum.map(&to_id/1) |> Enum.uniq()
+    if ids == [] or Enum.any?(ids, &is_nil/1), do: Repo.rollback(:no_shippers)
+
+    {count, _} =
+      Repo.update_all(
+        from(sh in Shipper,
+          where: sh.shipment_id == ^shipment.id and sh.id in ^ids,
+          where: sh.kind in ["new_shipper", "existing_shipper"],
+          where: is_nil(sh.parent_shipper_id)
+        ),
+        set: [parent_shipper_id: pallet.id, updated_at: now()]
+      )
+
+    if count != length(ids), do: Repo.rollback(:invalid_shipper)
+    Repo.preload(pallet, :children, force: true)
+  end
+
+  @doc """
+  Takes one shipper off its new pallet; it stays in the shipment. A pallet
+  left empty is removed. Errors: `:invalid_shipper`.
+  """
+  def remove_from_pallet(%MobileUser{} = mobile_user, shipper_id) do
+    with {:ok, shipper} <- fetch_mobile_shipper(mobile_user, shipper_id) do
+      edit_draft(mobile_user, shipper.shipment_id, &take_off_pallet!(&1, shipper))
+    end
+  end
+
+  defp take_off_pallet!(_shipment, %Shipper{parent_shipper_id: nil}),
+    do: Repo.rollback(:invalid_shipper)
+
+  defp take_off_pallet!(shipment, shipper) do
+    shipper =
+      shipper
+      |> Ecto.Changeset.change(parent_shipper_id: nil)
+      |> Repo.audited_update!()
+
+    prune_empty!(shipment)
+    shipper
+  end
+
   defp ensure_kind(%Shipper{kind: kind}, kind), do: :ok
   defp ensure_kind(_shipper, _kind), do: {:error, :invalid_shipper}
 

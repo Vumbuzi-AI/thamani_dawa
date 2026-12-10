@@ -308,7 +308,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                   >
                     {shipment.order_number}
                   </.link>
-                  <span class="text-thamani-pewter">· {shipment.reference}</span>
                 </li>
               </ul>
               <div :if={@result.failed != []} id="import-failures" class="td-ban is-danger">

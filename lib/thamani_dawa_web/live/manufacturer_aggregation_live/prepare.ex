@@ -1517,14 +1517,26 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           subtitle={"#{@product.name} · Batch #{@batch.batch_no} · select serials or scan to create shippers."}
         />
 
-        <.td_route
-          id="prepare-shipment-parties"
-          compact={false}
-          from_name={@from_company_name}
-          from_gln={@from_gln}
-          to_name={@to_company_name}
-          to_gln={@to_gln}
-        />
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <.td_route
+            id="prepare-shipment-parties"
+            class="min-w-0 flex-1"
+            compact={false}
+            from_name={@from_company_name}
+            from_gln={@from_gln}
+            to_name={@to_company_name}
+            to_gln={@to_gln}
+          />
+          <button
+            :if={not @completed? and not destination_missing?(assigns)}
+            id="change-registry-shipper-setup"
+            type="button"
+            class="td-btn is-secondary shrink-0 self-start sm:mr-4 sm:self-center"
+            phx-click="open_registry_setup"
+          >
+            <.td_icon name="pencil-simple" class="size-4" /> Edit shipment details
+          </button>
+        </div>
 
         <div
           :if={@local_batch? and not @completed? and destination_missing?(assigns)}
@@ -1604,15 +1616,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             <div id="prepare-shipper-quantity" class="td-kv">
               <span class="td-kv-label">Units per shipper</span>
               <span class="td-kv-value">{@packs_per_shipper || "Not set"}</span>
-              <button
-                :if={not @completed?}
-                id="change-registry-shipper-setup"
-                type="button"
-                class="td-link mt-1 text-left text-xs"
-                phx-click="open_registry_setup"
-              >
-                Change setup
-              </button>
             </div>
             <div id="prepare-batch-packed" class="td-kv">
               <span class="td-kv-label">Packed</span>
@@ -2110,8 +2113,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           :if={@setup_open? and not @completed?}
           id="registry-shipper-setup-modal"
           show
-          title="Set up shipper packing"
-          subtitle="Choose where these shippers are going and how many serials each shipper contains."
+          title={if(@packs_per_shipper, do: "Edit shipment details", else: "Set up shipper packing")}
+          subtitle="Destination (ship-to GLN or address) and how many serials go in each shipper."
           on_cancel={JS.push("close_registry_setup")}
         >
           <:body>
@@ -2181,7 +2184,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               type="submit"
               form="registry-shipper-setup-form"
               variant="primary"
-              label="Save and start packing"
+              label={if(@packs_per_shipper, do: "Save changes", else: "Save and start packing")}
             />
           </:footer>
         </.td_modal>

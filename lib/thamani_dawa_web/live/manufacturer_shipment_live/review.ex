@@ -93,13 +93,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
         <header class="td-idh">
           <div class="td-idh-text">
             <h1 class="td-idh-title"><span>Packing list</span></h1>
-            <p class="td-idh-sub">{@shipment.reference} · Order {@shipment.order_number}</p>
+            <p class="td-idh-sub">Order {@shipment.order_number}</p>
           </div>
         </header>
         <div class="td-pad td-stack">
           <div class="td-card">
             <dl class="td-kv-grid is-pad is-4">
-              <.td_key_value label="Shipment" value={@shipment.reference} mono />
+              <.td_key_value label="Order" value={@shipment.order_number || @shipment.reference} mono />
               <.td_key_value label="Order" value={@shipment.order_number} />
               <.td_key_value label="From" value={@shipment.origin_company || "—"} />
               <.td_key_value label="To" value={@shipment.destination_company || "—"} />
@@ -147,7 +147,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
       current_scope={@current_scope}
       current_path={~p"/manufacturer/shipments"}
       crumb_parent="Shipments"
-      crumb={@shipment.reference}
+      crumb={@shipment.order_number || @shipment.reference}
     >
       <:tools>
         <.td_badge tone="neutral" label="Legacy" />
@@ -163,7 +163,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
         <header class="td-idh">
           <div class="td-idh-text">
             <h1 class="td-idh-title">
-              <span>{@shipment.reference}</span>
+              <span>{@shipment.order_number || @shipment.reference}</span>
               <.td_badge tone={status_tone(@shipment.status)} label={status_label(@shipment.status)} />
             </h1>
             <p class="td-idh-sub">{header_sub(@shipment, @unit_count)}</p>
@@ -198,7 +198,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
 
           <div class="td-card">
             <dl class="td-kv-grid is-pad is-4">
-              <.td_key_value label="Shipment" value={@shipment.reference} mono />
+              <.td_key_value label="Order" value={@shipment.order_number || @shipment.reference} mono />
               <.td_key_value label="Order" value={@shipment.order_number} />
               <.td_key_value label="Shippers" value={length(@shipment.shippers)} />
               <.td_key_value label="Units" value={@unit_count} />

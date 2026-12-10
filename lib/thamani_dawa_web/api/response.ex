@@ -234,6 +234,14 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:unknown_shipper),
     do: {422, "unknown_shipper", "No shipper with that label was found."}
 
+  defp reason_details(:no_shippers),
+    do: {422, "no_shippers", "Pick the shippers to put on the pallet first."}
+
+  defp reason_details(:invalid_shipper),
+    do:
+      {422, "invalid_shipper",
+       "That shipper can't go on this pallet. It may already be on one, or not be in this shipment."}
+
   defp reason_details(:no_shippers_captured),
     do: {422, "no_shippers_captured", "Scan at least one shipper before continuing."}
 

@@ -47,6 +47,9 @@ defmodule ThamaniDawa.Distributor.ShipmentJson do
     %{
       id: shipper.id,
       sequence: shipper.sequence,
+      kind: shipper.kind,
+      is_pallet: Shipper.pallet?(shipper),
+      parent_shipper_id: shipper.parent_shipper_id,
       name: shipper.name,
       material_description: shipper.material_description,
       sscc: shipper.sscc,

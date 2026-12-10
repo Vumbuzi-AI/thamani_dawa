@@ -24,6 +24,10 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
          scan_item: :dist_shipment_prepare,
          delete_item: :dist_shipment_prepare,
          move_item: :dist_shipment_prepare,
+         create_pallet: :dist_shipment_prepare,
+         add_to_pallet: :dist_shipment_prepare,
+         unwrap_pallet: :dist_shipment_prepare,
+         remove_from_pallet: :dist_shipment_prepare,
          resolve_stock: :dist_shipment_prepare,
          import_stock_sscc: :dist_shipment_prepare,
          submit: :dist_shipment_dispatch,
@@ -123,6 +127,47 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
       {:error, reason} -> {:error, reason}
     end
   end
+
+  @doc "Wraps loose shippers onto a new pallet: `shipper_ids`, optional `name`, `material_description`."
+  def create_pallet(conn, %{"id" => id} = params) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, ids} <- shipper_ids(params),
+         {:ok, pallet} <- Distributor.wrap_in_pallet(mobile_user(conn), shipment_id, ids, params),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, %{shipment: shipment, pallet: ShipmentJson.shipper(pallet)}, 201)
+    end
+  end
+
+  @doc "Puts more loose shippers onto an existing new pallet."
+  def add_to_pallet(conn, %{"pallet_id" => pallet_id} = params) do
+    with {:ok, ids} <- shipper_ids(params),
+         {:ok, _pallet} <- Distributor.add_to_pallet(mobile_user(conn), pallet_id, ids),
+         {:ok, shipment_id} <- shipper_shipment_id(pallet_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    end
+  end
+
+  @doc "Takes a new pallet apart; its shippers stay in the shipment."
+  def unwrap_pallet(conn, %{"pallet_id" => pallet_id}) do
+    with {:ok, shipment_id} <- shipper_shipment_id(pallet_id),
+         {:ok, _} <- Distributor.unwrap_pallet(mobile_user(conn), pallet_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    end
+  end
+
+  @doc "Takes one shipper off its pallet."
+  def remove_from_pallet(conn, %{"shipper_id" => shipper_id}) do
+    with {:ok, shipment_id} <- shipper_shipment_id(shipper_id),
+         {:ok, _} <- Distributor.remove_from_pallet(mobile_user(conn), shipper_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
+    end
+  end
+
+  defp shipper_ids(%{"shipper_ids" => [_ | _] = ids}), do: {:ok, ids}
+  defp shipper_ids(_params), do: {:error, :no_shippers}
 
   def scan_item(conn, %{"shipper_id" => shipper_id} = params) do
     with {:ok, _} <- Distributor.scan_item(mobile_user(conn), shipper_id, params),

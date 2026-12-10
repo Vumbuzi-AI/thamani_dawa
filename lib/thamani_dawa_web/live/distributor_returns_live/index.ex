@@ -50,7 +50,7 @@ defmodule ThamaniDawaWeb.DistributorReturnsLive.Index do
     %{
       dom_id: "return-supplier-#{shipment.id}",
       direction: "supplier",
-      reference: shipment.reference,
+      reference: shipment.order_number || shipment.reference,
       party: shipment.destination_company || shipment.destination_gln,
       reason: humanize(shipment.return_reason),
       status: humanize(shipment.status),

@@ -128,7 +128,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentDocumentLiveTest do
              Distributor.approve_shipment(distributor.organization_id, distributor, shipment.id)
 
     {:ok, shippers, _html} = live(conn, ~p"/distributor/shipments/#{approved.id}")
-    assert has_element?(shippers, "#shipment-labels-panel[hidden]")
     refute has_element?(shippers, "#approve-distributor-shipment")
     refute has_element?(shippers, "#reject-distributor-shipment")
     refute has_element?(shippers, "#export-distributor-shipment")
@@ -152,6 +151,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentDocumentLiveTest do
     assert has_element?(view, "#distributor-sscc-labels .printable-sscc-label")
     assert has_element?(view, "#print-pallet-label-#{pallet.id}")
     assert has_element?(view, "#print-distributor-label-#{alpha.id}")
+
+    {:ok, rows, _html} =
+      live(conn, ~p"/distributor/shipments/#{approved.id}?#{%{section: "shippers"}}")
+
+    refute has_element?(rows, "#shipper-row-dm-#{alpha.id}")
+    rows |> element("#view-label-#{alpha.id}") |> render_click()
+    assert has_element?(rows, "#view-sscc-label-modal #view-sscc-label-content-#{alpha.id}")
+    assert has_element?(rows, "#view-label-print")
+    rows |> element("#view-label-close") |> render_click()
+    refute has_element?(rows, "#view-sscc-label-modal")
+
+    rows |> element("#view-label-#{pallet.id}") |> render_click()
+    assert has_element?(rows, "#view-pallet-label-content-#{pallet.id}")
 
     shippers |> element("#packing-list") |> render_click()
     assert has_element?(shippers, "#shipment-document-modal", "Packing list")

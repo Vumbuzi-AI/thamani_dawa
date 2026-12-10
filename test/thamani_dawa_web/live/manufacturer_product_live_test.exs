@@ -1448,7 +1448,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(prepare, "#prepare-shipment-parties-to", "Afya Test Org")
     assert has_element?(prepare, "#prepare-shipper-quantity", "3")
     assert has_element?(prepare, "#prepare-batch-shippers-count", "0 of 1 created")
-    assert has_element?(prepare, "#change-registry-shipper-setup", "Change setup")
+    assert has_element?(prepare, "#change-registry-shipper-setup", "Edit shipment details")
     assert Manufacturing.get_batch!(organization.id, batch.id).packs_per_shipper == 3
     assert Manufacturing.get_batch!(organization.id, batch.id).to_gln == "0614141000784"
 

@@ -307,6 +307,10 @@ defmodule ThamaniDawaWeb.Router do
     post "/shippers/:shipper_id/scans", DistributorShipmentController, :scan_item
     delete "/items/:item_id", DistributorShipmentController, :delete_item
     post "/items/:item_id/move", DistributorShipmentController, :move_item
+    post "/shipments/:id/pallets", DistributorShipmentController, :create_pallet
+    post "/pallets/:pallet_id/shippers", DistributorShipmentController, :add_to_pallet
+    delete "/pallets/:pallet_id", DistributorShipmentController, :unwrap_pallet
+    delete "/shippers/:shipper_id/pallet", DistributorShipmentController, :remove_from_pallet
   end
 
   scope "/api/v1/manufacturer", ThamaniDawaWeb.Api.V1, as: :api_v1_manufacturer do

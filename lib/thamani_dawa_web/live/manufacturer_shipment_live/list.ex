@@ -32,6 +32,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
      socket
      |> assign(:page_title, "Shipments")
      |> assign(:dispatching, nil)
+     |> assign(:dispatch_mode, :dispatch)
      |> assign(:dispatch_form, nil)
      |> assign(:dispatch_party, nil)
      |> assign(:dispatch_address?, false)
@@ -82,7 +83,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
 
   def handle_event("dispatch", _params, socket), do: {:noreply, socket}
 
-  def handle_event("open_dispatch", %{"id" => id}, socket) do
+  def handle_event("open_dispatch", %{"id" => id} = params, socket) do
+    mode = if params["mode"] == "view", do: :view, else: :dispatch
+
     case Enum.find(socket.assigns.awaiting_rows, &(&1.id == id)) do
       nil ->
         {:noreply,
@@ -94,11 +97,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
         {:noreply,
          socket
          |> assign(:dispatching, row)
+         |> assign(:dispatch_mode, mode)
          |> assign(:dispatch_form, form)
          |> assign(:dispatch_party, nil)
          |> assign(:dispatch_address?, false)}
     end
   end
+
+  def handle_event("start_dispatch", _params, socket),
+    do: {:noreply, assign(socket, :dispatch_mode, :dispatch)}
 
   def handle_event("toggle_address_destination", _params, socket) do
     {:noreply,
@@ -938,13 +945,21 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
             {date_time(row.at)}
           </:col>
           <:col :let={{_id, row}} label="">
-            <.td_button
-              id={"dispatch-#{row.id}"}
-              label="Dispatch"
-              glyph="truck"
-              phx-click="open_dispatch"
-              phx-value-id={row.id}
-            />
+            <div class="flex items-center justify-end gap-2">
+              <.td_button
+                id={"view-#{row.id}"}
+                variant="secondary"
+                label={"View #{String.downcase(kind_label(row.kind))}#{if(row.kind == :batch, do: "", else: " SSCC")}"}
+                phx-click={JS.push("open_dispatch", value: %{id: row.id, mode: "view"})}
+              />
+              <.td_button
+                id={"dispatch-#{row.id}"}
+                label="Dispatch"
+                glyph="truck"
+                phx-click="open_dispatch"
+                phx-value-id={row.id}
+              />
+            </div>
           </:col>
           <:empty>
             <.td_empty
@@ -984,15 +999,14 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               {shipment.destination_gln}
             </div>
           </:col>
-          <:col :let={{_id, shipment}} label="Shipment">
+          <:col :let={{_id, shipment}} label="Order">
             <.link
               id={"pending-shipment-#{shipment.id}-link"}
               navigate={shipment.path}
               class="td-table-link td-mono"
             >
-              {shipment.reference}
+              {shipment.order_number || shipment.reference}
             </.link>
-            <div :if={shipment.order_number} class="td-hint">{shipment.order_number}</div>
           </:col>
           <:col :let={{_id, shipment}} label="Pallet SSCCs">
             <.sscc_chips codes={shipment.pallet_codes} />
@@ -1010,7 +1024,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               phx-value-id={shipment.db_id}
               phx-disable-with="Dispatching…"
               disabled={shipment.shipper_codes == []}
-              data-confirm={"Dispatch #{shipment.reference}? The stock leaves the plant and the shipping event is sent to TNT."}
+              data-confirm={"Dispatch order #{shipment.order_number || shipment.reference}? The stock leaves the plant and the shipping event is sent to TNT."}
             />
           </:col>
           <:empty>
@@ -1057,7 +1071,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
         id="dispatch-modal"
         show
         width={520}
-        title={"Dispatch #{String.downcase(kind_label(@dispatching.kind))}"}
+        title={
+          if(@dispatch_mode == :view,
+            do:
+              "#{kind_label(@dispatching.kind)}#{if(@dispatching.kind == :batch, do: "", else: " SSCC")}",
+            else: "Dispatch #{String.downcase(kind_label(@dispatching.kind))}"
+          )
+        }
         subtitle={@dispatching.label}
         on_cancel={JS.push("close_dispatch")}
       >
@@ -1102,7 +1122,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               </div>
             </dl>
             <div
-              :if={@dispatching.destination == %{}}
+              :if={@dispatching.destination == %{} and @dispatch_mode == :dispatch}
               id="dispatch-destination-picker"
               class="flex flex-col gap-2"
             >
@@ -1168,12 +1188,12 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               <div><.td_badge label={@dispatching.order_number} /></div>
             </div>
             <.td_input
-              :if={!@dispatching.order_number}
+              :if={!@dispatching.order_number and @dispatch_mode == :dispatch}
               field={@dispatch_form[:order_number]}
               label="Order number"
               hint="Required when the destination is outside your organization."
             />
-            <div class="td-hint">
+            <div :if={@dispatch_mode == :dispatch} class="td-hint">
               {@dispatching.units} units · {contents_label(@dispatching)}.
               Dispatching creates the shipment, marks {dispatch_scope(@dispatching)} shipped and sends the shipping event to TNT.
             </div>
@@ -1183,10 +1203,18 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
           <.td_button
             id="dispatch-cancel"
             variant="secondary"
-            label="Cancel"
+            label={if(@dispatch_mode == :view, do: "Close", else: "Cancel")}
             phx-click="close_dispatch"
           />
           <.td_button
+            :if={@dispatch_mode == :view}
+            id="dispatch-start"
+            label="Dispatch"
+            glyph="truck"
+            phx-click="start_dispatch"
+          />
+          <.td_button
+            :if={@dispatch_mode == :dispatch}
             id="dispatch-confirm"
             label="Dispatch"
             glyph="truck"
