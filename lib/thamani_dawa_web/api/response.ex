@@ -135,6 +135,24 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:empty_box),
     do: {422, "empty_box", "Scan at least one serial before saving."}
 
+  defp reason_details(:already_received),
+    do: {409, "already_received", "This SSCC, or something in it, was already received."}
+
+  defp reason_details(:origin_required),
+    do: {422, "origin_required", "We couldn't tell who sent this SSCC."}
+
+  defp reason_details(:expired_stock),
+    do: {422, "expired_stock", "This SSCC holds expired stock and can't be received."}
+
+  defp reason_details(:duplicate_sscc),
+    do: {422, "duplicate_sscc", "The same SSCC appears more than once."}
+
+  defp reason_details(:empty_delivery),
+    do: {422, "empty_delivery", "This SSCC holds no stock to receive."}
+
+  defp reason_details({:wrong_destination, _gln}),
+    do: {422, "wrong_destination", "This SSCC is addressed to a different site."}
+
   defp reason_details(:empty_pallet),
     do: {422, "empty_pallet", "Add at least one shipper before saving."}
 
