@@ -396,7 +396,13 @@ defmodule ThamaniDawa.Distributor do
             distinct: s.destination_gln,
             order_by: [asc: s.destination_gln, desc: s.approved_at, desc: s.id],
             select:
-              {s.destination_gln, %{id: s.id, reference: s.reference, approved_at: s.approved_at}}
+              {s.destination_gln,
+               %{
+                 id: s.id,
+                 order_number: s.order_number,
+                 reference: s.reference,
+                 approved_at: s.approved_at
+               }}
         )
 
       last_shipments = Map.new(shipment_rows)
