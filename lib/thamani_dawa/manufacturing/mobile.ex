@@ -1150,7 +1150,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
   defp box_payload(%PackBox{status: "saved"} = box) do
     shipper = box.shipper_sscc
-    product = box.batch.product
+    batch = box.batch
+    product = batch.product
 
     %{
       id: box.id,
@@ -1158,13 +1159,17 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       sscc: shipper && shipper.code,
       count: (shipper && shipper.count_of_trade_items) || length(box.scans),
       product_name: product.name,
-      gtin: product.gtin,
-      batch_no: box.batch.batch_no,
-      expiry_date: expiry(box.batch.expiry_date),
-      from_gln: box.from_gln,
-      from_name: box.from_name,
-      to_gln: box.to_gln,
-      to_name: box.to_name
+      gtin: label_text(shipper && shipper.gtin) || product.gtin,
+      batch_no: label_text(shipper && shipper.batch) || batch.batch_no,
+      expiry_date: expiry((shipper && shipper.expiry_date) || batch.expiry_date),
+      production_date: expiry((shipper && shipper.production_date) || batch.production_date),
+      order_number: label_text(shipper && shipper.order_number) || label_text(batch.order_number),
+      from_gln: label_text(shipper && shipper.from_gln) || label_text(box.from_gln),
+      from_name: label_text(shipper && shipper.from_company_name) || label_text(box.from_name),
+      from_address: label_text(shipper && shipper.from_address) || label_text(batch.from_address),
+      to_gln: label_text(shipper && shipper.to_gln) || label_text(box.to_gln),
+      to_name: label_text(shipper && shipper.to_company_name) || label_text(box.to_name),
+      to_address: label_text(shipper && shipper.to_address) || label_text(batch.to_address)
     }
   end
 
@@ -1259,6 +1264,15 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
   defp expiry(%Date{} = date), do: Date.to_iso8601(date)
   defp expiry(_), do: nil
+
+  defp label_text(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp label_text(_value), do: nil
 
   defp parse_int(id) when is_integer(id), do: {:ok, id}
 

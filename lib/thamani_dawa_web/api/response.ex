@@ -245,6 +245,18 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:duplicate_scan),
     do: {422, "duplicate_scan", "That item has already been scanned."}
 
+  defp reason_details(:line_required),
+    do: {422, "line_required", "Choose the product line you are packing before scanning."}
+
+  defp reason_details(:wrong_line),
+    do: {422, "wrong_line", "That pack is not the product selected for this line."}
+
+  defp reason_details(:line_full),
+    do: {422, "line_full", "That line already has every pack it needs."}
+
+  defp reason_details(:shipper_incomplete),
+    do: {422, "shipper_incomplete", "Finish every line on this shipper before printing the slip."}
+
   defp reason_details(:invalid_product_identifier),
     do: {422, "invalid_product_identifier", "That product code is not valid for this batch."}
 

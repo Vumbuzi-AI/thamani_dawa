@@ -16,7 +16,9 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
          show: :dist_view,
          labels: :dist_view,
          pick_list: :dist_view,
+         packing_slip: :dist_view,
          select: :dist_shipment_prepare,
+         prepare_packing: :dist_shipment_prepare,
          release: :dist_shipment_prepare,
          create_shipper: :dist_shipment_prepare,
          update_shipper: :dist_shipment_prepare,
@@ -68,6 +70,16 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
     with {:ok, shipment_id} <- parse_id(id),
          {:ok, check} <- MobileApi.shipment_pick_list(mobile_user(conn), shipment_id) do
       Response.data(conn, check)
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def prepare_packing(conn, %{"id" => id}) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, _} <- Distributor.prepare_planned_shippers(mobile_user(conn), shipment_id),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(conn, shipment)
     else
       {:error, reason} -> {:error, reason}
     end
@@ -128,7 +140,20 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
     with {:ok, _} <- Distributor.scan_item(mobile_user(conn), shipper_id, params),
          {:ok, shipment_id} <- shipper_shipment_id(shipper_id),
          {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
-      Response.data(conn, shipment, 201)
+      Response.data(
+        conn,
+        ShipmentJson.with_active_line(shipment, shipper_id, params["line"]),
+        201
+      )
+    else
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def packing_slip(conn, %{"shipper_id" => shipper_id}) do
+    with {:ok, id} <- parse_id(shipper_id),
+         {:ok, slip} <- MobileApi.packing_slip(mobile_user(conn), id) do
+      Response.data(conn, slip)
     else
       {:error, reason} -> {:error, reason}
     end

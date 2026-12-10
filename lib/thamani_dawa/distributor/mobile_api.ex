@@ -16,7 +16,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     MobileInboundResolve,
     MobileUser,
     Shipment,
-    ShipmentJson
+    ShipmentJson,
+    Shipper
   }
 
   alias ThamaniDawa.GoodsReceipts
@@ -160,6 +161,40 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     with {:ok, shipment} <- Distributor.get_shipment_for_mobile_user(mobile_user, id) do
       {:ok, ShipmentJson.pick_list(shipment)}
     end
+  end
+
+  @doc """
+  Contents slip for one shipper. Refuses while any pick line for that
+  shipper's sequence is still short or over. Does not mint an SSCC.
+  """
+  def packing_slip(%MobileUser{} = mobile_user, shipper_id) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_view),
+         %Shipper{} = shipper <- owned_shipper(mobile_user, shipper_id),
+         {:ok, shipment} <-
+           Distributor.get_shipment_for_mobile_user(mobile_user, shipper.shipment_id) do
+      shipper = Enum.find(shipment.shippers, &(&1.id == shipper.id)) || shipper
+      lines = lines_for(shipment, shipper.sequence)
+
+      if Enum.any?(lines, &(&1.status != "complete")) do
+        {:error, :shipper_incomplete}
+      else
+        {:ok, ShipmentJson.packing_slip(shipment, shipper, lines)}
+      end
+    else
+      nil -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp owned_shipper(%MobileUser{} = mobile_user, shipper_id) do
+    Repo.get_by(Shipper, id: shipper_id, organization_id: mobile_user.organization_id)
+  end
+
+  defp lines_for(shipment, sequence) do
+    shipment
+    |> Distributor.pick_list_check()
+    |> Map.get(:lines, [])
+    |> Enum.filter(&(&1.shipper_number == sequence))
   end
 
   def shipment_labels(%MobileUser{} = mobile_user, id) do
@@ -368,7 +403,13 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       Enum.reduce_while(items, {:ok, shipper}, fn item, {:ok, current} ->
         # Rely on the server's GS1 parse; extra client fields can trigger :parsed_mismatch
         # when the DataMatrix omits dates.
-        attrs = %{"raw_data_matrix" => item[:raw_data_matrix] || item["raw_data_matrix"]}
+        attrs = %{
+          "raw_data_matrix" => item[:raw_data_matrix] || item["raw_data_matrix"],
+          "line" => %{
+            "gtin" => item[:gtin] || item["gtin"],
+            "batch" => item[:batch] || item["batch"]
+          }
+        }
 
         case Distributor.scan_item(mobile_user, current.id, attrs) do
           {:ok, _} -> {:cont, {:ok, current}}

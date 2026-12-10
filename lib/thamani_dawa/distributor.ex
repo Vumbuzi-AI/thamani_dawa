@@ -1363,6 +1363,41 @@ defmodule ThamaniDawa.Distributor do
     tap_broadcast(result, "released")
   end
 
+  @doc """
+  Creates one empty shipper for each pick-list `shipper_number` that does
+  not already have a row, with `sequence` equal to that number. Calling it
+  again changes nothing. Existing shippers are not renumbered.
+  """
+  def prepare_planned_shippers(%MobileUser{} = mobile_user, shipment_id) do
+    edit_draft(mobile_user, shipment_id, fn shipment ->
+      existing =
+        Repo.all(
+          from s in Shipper,
+            where: s.shipment_id == ^shipment.id,
+            select: s.sequence
+        )
+        |> MapSet.new()
+
+      (shipment.pick_list || [])
+      |> Enum.map(& &1.shipper_number)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.reject(&MapSet.member?(existing, &1))
+      |> Enum.each(fn number ->
+        Repo.audited_insert!(%Shipper{
+          organization_id: shipment.organization_id,
+          shipment_id: shipment.id,
+          sequence: number,
+          name: "Shipper #{number}",
+          kind: "new_shipper"
+        })
+      end)
+
+      shipment
+    end)
+  end
+
   @doc "Adds the next shipper (\"Shipper N\") to a held draft shipment."
   def create_shipper(%MobileUser{} = mobile_user, shipment_id, attrs) do
     edit_draft(mobile_user, shipment_id, fn shipment ->
@@ -2331,30 +2366,125 @@ defmodule ThamaniDawa.Distributor do
   the server's parse or the scan is rejected (`:parsed_mismatch`).
 
   Product details are resolved before the draft is locked (see
-  `ProductLookup`). The unit is then checked for duplicates in this
-  shipment and for serials committed to another submitted/approved
-  shipment, and stored with a `validation_status` against the
-  organization's received batches.
+  `ProductLookup`). When the shipper's sequence has pick-list lines,
+  `attrs["line"]` must name the line being packed (`gtin` and `batch`).
+  The scan is rejected unless it is that product and the line is still
+  short. The unit is then checked for duplicates in this shipment and for
+  serials committed to another submitted/approved shipment, and stored
+  with a `validation_status` against the organization's received batches.
   """
   def scan_item(%MobileUser{} = mobile_user, shipper_id, attrs) do
     with {:ok, shipper} <- fetch_mobile_shipper(mobile_user, shipper_id),
-         {:ok, parsed} <- parse_data_matrix(attrs["raw_data_matrix"]),
+         {:ok, parsed} <- parse_data_matrix(attrs["raw_data_matrix"] || attrs[:raw_data_matrix]),
          :ok <- compare_client_reading(parsed, attrs),
          {:ok, product} <- lookup_product(mobile_user.organization_id, parsed.gtin) do
       edit_draft(mobile_user, shipper.shipment_id, fn shipment ->
-        record_scan(mobile_user, shipment, shipper.id, parsed, product, attrs["raw_data_matrix"])
+        record_scan(mobile_user, shipment, shipper.id, parsed, product, attrs)
       end)
     end
   end
 
-  defp record_scan(mobile_user, shipment, shipper_id, parsed, product, raw_data_matrix) do
+  defp record_scan(mobile_user, shipment, shipper_id, parsed, product, attrs) do
     shipper = Repo.get_by(Shipper, id: shipper_id, shipment_id: shipment.id)
     if is_nil(shipper), do: Repo.rollback(:not_found)
     if shipper.kind != "new_shipper", do: Repo.rollback(:whole_unit)
 
+    ensure_planned_line!(shipment, shipper, parsed, attrs)
     ensure_not_scanned!(shipment, parsed)
     ensure_not_committed!(shipment, parsed)
-    insert_item!(mobile_user, shipment, shipper, parsed, product, raw_data_matrix)
+
+    insert_item!(
+      mobile_user,
+      shipment,
+      shipper,
+      parsed,
+      product,
+      attrs["raw_data_matrix"] || attrs[:raw_data_matrix]
+    )
+  end
+
+  defp ensure_planned_line!(shipment, shipper, parsed, attrs) do
+    lines =
+      (shipment.pick_list || [])
+      |> Enum.filter(&(&1.shipper_number == shipper.sequence))
+
+    if lines == [] do
+      :ok
+    else
+      case requested_line(attrs) do
+        nil ->
+          Repo.rollback(:line_required)
+
+        requested ->
+          case Enum.find(lines, &line_selected?(&1, requested)) do
+            nil ->
+              Repo.rollback(:wrong_line)
+
+            line ->
+              cond do
+                not scan_matches_line?(parsed, line) -> Repo.rollback(:wrong_line)
+                line_packed_count(shipper, line) >= line.quantity -> Repo.rollback(:line_full)
+                true -> :ok
+              end
+          end
+      end
+    end
+  end
+
+  defp requested_line(attrs) do
+    line = attrs["line"] || attrs[:line]
+
+    case line do
+      %{} = line ->
+        gtin = line["gtin"] || line[:gtin]
+
+        if gtin in [nil, ""] do
+          nil
+        else
+          %{gtin: to_string(gtin), batch: blank_line_batch(line["batch"] || line[:batch])}
+        end
+
+      _ ->
+        nil
+    end
+  end
+
+  defp blank_line_batch(value) when is_binary(value) do
+    case String.trim(value) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp blank_line_batch(value), do: value
+
+  defp line_selected?(line, requested) do
+    same_gtin?(line.gtin, requested.gtin) and
+      (is_nil(line.batch) or line.batch == requested.batch)
+  end
+
+  defp scan_matches_line?(parsed, line) do
+    same_gtin?(parsed.gtin, line.gtin) and
+      (is_nil(line.batch) or parsed.batch_no == line.batch)
+  end
+
+  defp same_gtin?(left, right) do
+    case {ThamaniDawa.Gtin.normalize(to_string(left || "")),
+          ThamaniDawa.Gtin.normalize(to_string(right || ""))} do
+      {{:ok, a}, {:ok, b}} -> a == b
+      _ -> to_string(left || "") == to_string(right || "")
+    end
+  end
+
+  defp line_packed_count(shipper, line) do
+    Repo.all(
+      from i in ShipmentItem,
+        where: i.shipper_id == ^shipper.id,
+        select: {i.gtin, i.batch}
+    )
+    |> Enum.count(fn {gtin, batch} ->
+      same_gtin?(gtin, line.gtin) and (is_nil(line.batch) or batch == line.batch)
+    end)
   end
 
   defp parse_data_matrix(raw) when is_binary(raw) and raw != "" do

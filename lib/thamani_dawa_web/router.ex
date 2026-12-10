@@ -294,6 +294,7 @@ defmodule ThamaniDawaWeb.Router do
     get "/shipments/:id", DistributorShipmentController, :show
     get "/shipments/:id/labels", DistributorShipmentController, :labels
     get "/shipments/:id/pick_list", DistributorShipmentController, :pick_list
+    post "/shipments/:id/packing/prepare", DistributorShipmentController, :prepare_packing
     post "/shipments/:id/select", DistributorShipmentController, :select
     post "/shipments/:id/release", DistributorShipmentController, :release
     post "/shipments/:id/submit", DistributorShipmentController, :submit
@@ -305,6 +306,7 @@ defmodule ThamaniDawaWeb.Router do
     patch "/shippers/:shipper_id", DistributorShipmentController, :update_shipper
     delete "/shippers/:shipper_id", DistributorShipmentController, :delete_shipper
     post "/shippers/:shipper_id/scans", DistributorShipmentController, :scan_item
+    get "/shippers/:shipper_id/packing-slip", DistributorShipmentController, :packing_slip
     delete "/items/:item_id", DistributorShipmentController, :delete_item
     post "/items/:item_id/move", DistributorShipmentController, :move_item
   end

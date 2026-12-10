@@ -667,11 +667,22 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
       |> json_response(200)
 
     assert scanned["data"]["shippers"] == [
-             %{"sscc" => shipper.code, "to_name" => "Warehouse", "to_gln" => shipper.to_gln}
+             %{
+               "sscc" => shipper.code,
+               "to_name" => "Warehouse",
+               "to_gln" => shipper.to_gln,
+               "gtin" => shipper.gtin,
+               "batch" => shipper.batch,
+               "expiry_date" => Date.to_iso8601(shipper.expiry_date),
+               "production_date" => Date.to_iso8601(shipper.production_date)
+             }
            ]
 
     assert scanned["data"]["to_name"] == "Warehouse"
     assert scanned["data"]["from_name"] == "Factory"
+    assert scanned["data"]["to_address"] == "8 Port Road, Mombasa"
+    assert scanned["data"]["from_address"] == "12 Industrial Road, Nairobi"
+    assert scanned["data"]["sscc"] == nil
 
     minted =
       build_conn()
@@ -691,6 +702,16 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
 
     assert verified["data"]["stage"] == "completed"
     assert verified["data"]["sscc"] == sscc
+
+    current_after =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/current")
+      |> json_response(200)
+
+    assert current_after["data"]["id"] == id
+    assert current_after["data"]["stage"] == "completed"
+    assert current_after["data"]["sscc"] == sscc
   end
 
   defp login(conn, username, pin) do

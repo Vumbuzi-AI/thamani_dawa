@@ -12,7 +12,7 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
   @open_stages ~w(scanning awaiting_sscc awaiting_label_verification needs_attention)
 
   def current(organization_id) do
-    case find_open(organization_id) do
+    case find_open(organization_id) || find_latest_completed(organization_id) do
       %AggregationSession{id: id} -> {:ok, payload(organization_id, id)}
       nil -> {:ok, nil}
     end
@@ -172,6 +172,17 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
     )
   end
 
+  defp find_latest_completed(organization_id) do
+    Repo.one(
+      from s in AggregationSession,
+        where:
+          s.organization_id == ^organization_id and s.session_type == "pallet" and
+            s.status == "completed",
+        order_by: [desc: s.id],
+        limit: 1
+    )
+  end
+
   defp payload(organization_id, id) do
     session = Operations.get_session(organization_id, id)
     pallet = session.pallet
@@ -180,14 +191,25 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
     %{
       id: to_string(session.id),
       stage: session.status,
-      sscc: pallet && pallet.code,
+      sscc: sscc_code(pallet, session),
       from_name: field(party, :from_company_name),
       from_gln: field(party, :from_gln),
+      from_address: field(party, :from_address),
       to_name: field(party, :to_company_name),
       to_gln: field(party, :to_gln),
-      order_number: order_number(session),
+      to_address: field(party, :to_address),
+      order_number: pallet_order(pallet) || order_number(session),
       shippers: shipper_rows(session)
     }
+  end
+
+  defp pallet_order(nil), do: nil
+
+  defp pallet_order(pallet) do
+    case pallet.order_number do
+      number when is_binary(number) and number != "" -> number
+      _ -> nil
+    end
   end
 
   defp order_number(session) do
@@ -207,7 +229,17 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
     Enum.flat_map(session.items, fn item ->
       case item.shipper_sscc do
         %{code: code} = shipper when is_binary(code) ->
-          [%{sscc: code, to_name: shipper.to_company_name, to_gln: shipper.to_gln}]
+          [
+            %{
+              sscc: code,
+              to_name: shipper.to_company_name,
+              to_gln: shipper.to_gln,
+              gtin: shipper.gtin,
+              batch: shipper.batch,
+              expiry_date: iso_date(shipper.expiry_date),
+              production_date: iso_date(shipper.production_date)
+            }
+          ]
 
         _ ->
           []
@@ -222,8 +254,17 @@ defmodule ThamaniDawa.Manufacturing.PalletLine do
   defp note({:error, reason}), do: "failed #{inspect(reason)}"
   defp note(other), do: "failed #{inspect(other)}"
 
+  defp sscc_code(%{code: code}, _session) when is_binary(code) and code != "", do: code
+
+  defp sscc_code(_pallet, %{allocated_sscc: code}) when is_binary(code) and code != "", do: code
+
+  defp sscc_code(_pallet, _session), do: nil
+
   defp field(nil, _key), do: nil
   defp field(party, key), do: Map.get(party, key)
+
+  defp iso_date(%Date{} = date), do: Date.to_iso8601(date)
+  defp iso_date(_), do: nil
 
   defp parse_id(id) when is_integer(id), do: {:ok, id}
 

@@ -4,7 +4,15 @@ defmodule ThamaniDawa.Distributor.PickListTest do
   import ThamaniDawa.DistributorFixtures
 
   alias ThamaniDawa.Distributor
-  alias ThamaniDawa.Distributor.{PickLine, Shipment, ShipmentItem, Shipper}
+
+  alias ThamaniDawa.Distributor.{
+    MobileApi,
+    PickLine,
+    Shipment,
+    ShipmentItem,
+    ShipmentJson,
+    Shipper
+  }
 
   @gtin_a "06161234567890"
   @gtin_b "06169999999990"
@@ -265,5 +273,163 @@ defmodule ThamaniDawa.Distributor.PickListTest do
 
       assert :pick_list_mismatch in problems
     end
+
+    test "prepare opens planned shippers by number and does not renumber", ctx do
+      {:ok, shipment} =
+        save(ctx, [
+          %{
+            "gtin" => ctx.product.gtin,
+            "batch" => "LATE",
+            "quantity" => "1",
+            "shipper_number" => "1"
+          },
+          %{
+            "gtin" => ctx.product.gtin,
+            "batch" => "EARLY",
+            "quantity" => "1",
+            "shipper_number" => "2"
+          }
+        ])
+
+      mobile = claim(ctx, shipment)
+      {:ok, existing} = Distributor.create_shipper(mobile, shipment.id, %{name: "Already open"})
+
+      assert {:ok, _} = Distributor.prepare_planned_shippers(mobile, shipment.id)
+      assert {:ok, _} = Distributor.prepare_planned_shippers(mobile, shipment.id)
+
+      rows =
+        Repo.all(from s in Shipper, where: s.shipment_id == ^shipment.id, order_by: s.sequence)
+
+      assert Enum.map(rows, & &1.sequence) == [1, 2]
+      assert hd(rows).id == existing.id
+      assert hd(rows).name == "Already open"
+      assert List.last(rows).name == "Shipper 2"
+
+      {:ok, json} = MobileApi.get_shipment(mobile, shipment.id)
+      shipper_two = Enum.find(json.shippers, &(&1.sequence == 2))
+
+      assert [%{batch: "EARLY", quantity: 1, packed: 0, remaining: 1, status: "short"}] =
+               shipper_two.lines
+    end
+
+    test "prepare can open shipper 2 when shipper 1 does not exist yet", ctx do
+      {:ok, shipment} =
+        save(ctx, [
+          %{
+            "gtin" => ctx.product.gtin,
+            "batch" => "EARLY",
+            "quantity" => "1",
+            "shipper_number" => "2"
+          }
+        ])
+
+      mobile = claim(ctx, shipment)
+      assert {:ok, _} = Distributor.prepare_planned_shippers(mobile, shipment.id)
+
+      assert [%Shipper{sequence: 2}] =
+               Repo.all(from s in Shipper, where: s.shipment_id == ^shipment.id)
+    end
+
+    test "scans are locked to the selected line, and a shipper without a plan stays open", ctx do
+      other =
+        ThamaniDawa.ProductsFixtures.product_fixture(%{organization_id: ctx.organization.id})
+
+      other_unit =
+        received_unit_fixture(ctx.organization.id, ctx.warehouse.id, ctx.user.id, %{
+          product: other,
+          batch_no: "LOTG"
+        })
+
+      extra = %{ctx.early | serial: "EXTRA#{System.unique_integer([:positive])}"}
+
+      {:ok, shipment} =
+        save(ctx, [
+          %{
+            "gtin" => ctx.product.gtin,
+            "batch" => "EARLY",
+            "quantity" => "1",
+            "shipper_number" => "1"
+          },
+          %{
+            "gtin" => other.gtin,
+            "batch" => "LOTG",
+            "quantity" => "1",
+            "shipper_number" => "1"
+          }
+        ])
+
+      mobile = claim(ctx, shipment)
+      {:ok, _} = Distributor.prepare_planned_shippers(mobile, shipment.id)
+      shipper = Repo.get_by!(Shipper, shipment_id: shipment.id, sequence: 1)
+      early_line = %{"gtin" => ctx.product.gtin, "batch" => "EARLY"}
+
+      assert {:error, :line_required} =
+               Distributor.scan_item(mobile, shipper.id, %{
+                 "raw_data_matrix" => data_matrix_for(ctx.early)
+               })
+
+      assert {:error, :wrong_line} =
+               Distributor.scan_item(mobile, shipper.id, %{
+                 "raw_data_matrix" => data_matrix_for(other_unit),
+                 "line" => early_line
+               })
+
+      assert {:ok, _} =
+               Distributor.scan_item(mobile, shipper.id, %{
+                 "raw_data_matrix" => data_matrix_for(ctx.early),
+                 "line" => early_line
+               })
+
+      assert {:error, :line_full} =
+               Distributor.scan_item(mobile, shipper.id, %{
+                 "raw_data_matrix" => data_matrix_for(extra),
+                 "line" => early_line
+               })
+
+      assert {:error, :shipper_incomplete} = MobileApi.packing_slip(mobile, shipper.id)
+
+      assert {:ok, _} =
+               Distributor.scan_item(mobile, shipper.id, %{
+                 "raw_data_matrix" => data_matrix_for(other_unit),
+                 "line" => %{"gtin" => other.gtin, "batch" => "LOTG"}
+               })
+
+      {:ok, json} = MobileApi.get_shipment(mobile, shipment.id)
+
+      refute Map.has_key?(json, :shipper_complete)
+
+      scanned =
+        ShipmentJson.with_active_line(json, shipper.id, %{"gtin" => other.gtin, "batch" => "LOTG"})
+
+      assert scanned.active_line.status == "complete"
+      assert scanned.active_line.packed == 1
+      assert scanned.shipper_complete
+
+      assert {:ok, slip} = MobileApi.packing_slip(mobile, shipper.id)
+      assert slip.sscc == nil
+      assert slip.mixed
+      assert slip.note =~ "approved"
+      assert slip.unit_count == 2
+      assert Enum.map(slip.lines, & &1.packed) == [1, 1]
+
+      plain = shipment_fixture(ctx.organization.id, ctx.user, %{warehouse: ctx.warehouse})
+      packer = claim(ctx, plain)
+      {:ok, loose} = Distributor.create_shipper(packer, plain.id, %{})
+
+      assert {:ok, _} =
+               Distributor.scan_item(packer, loose.id, %{
+                 "raw_data_matrix" => data_matrix_for(extra)
+               })
+    end
+  end
+
+  defp claim(ctx, shipment) do
+    caps =
+      [:dist_view, :dist_shipment_prepare, :dist_shipment_dispatch]
+      |> Enum.map(&ThamaniDawa.Authorization.Catalog.key_string/1)
+
+    mobile = mobile_user_fixture(ctx.organization.id, %{"capabilities" => caps})
+    {:ok, _} = Distributor.select_shipment(mobile, shipment.id)
+    mobile
   end
 end
