@@ -25,9 +25,9 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Components do
     ~H"""
     <span class={[
       "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold",
-      @status == :uploaded && "bg-emerald-50 text-emerald-800",
-      @status == :changes && "bg-amber-50 text-amber-800",
-      @status == :draft && "bg-slate-100 text-slate-700"
+      @status == :uploaded && "bg-td-success-tint text-td-success",
+      @status == :changes && "bg-td-warning-tint text-td-warning",
+      @status == :draft && "bg-td-neutral-tint text-td-ink"
     ]}>
       <.icon :if={@status == :uploaded} name="hero-check-circle-mini" class="size-3.5" />
       {status_label(@status)}
@@ -46,17 +46,17 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Components do
     <.link
       id={"upload-shipper-#{@shipper.id}"}
       navigate={~p"/distributor/data-upload/shippers/#{@shipper.id}"}
-      class="group flex items-center gap-4 px-6 py-4 transition hover:bg-slate-50"
+      class="group flex items-center gap-4 px-6 py-4 transition hover:bg-td-hover"
     >
       <.icon
         name="hero-chevron-right"
-        class="size-4 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-slate-700"
+        class="size-4 text-td-ink-3 transition group-hover:translate-x-0.5 group-hover:text-td-ink"
       />
       <div class="min-w-0 flex-1">
-        <p class="text-sm text-slate-500">
-          Shipper SSCC: <span class="font-bold text-slate-950">{@shipper.sscc}</span>
+        <p class="text-sm text-td-ink-2">
+          Shipper SSCC: <span class="font-bold text-td-ink">{@shipper.sscc}</span>
         </p>
-        <p class="mt-0.5 text-xs text-slate-500">
+        <p class="mt-0.5 text-xs text-td-ink-2">
           {gtin_count(@shipper)} GTIN{if gtin_count(@shipper) != 1, do: "s"} · {length(@shipper.lines)} batch{if length(
                                                                                                                    @shipper.lines
                                                                                                                  ) !=
@@ -79,18 +79,18 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Components do
   def parties(assigns) do
     ~H"""
     <dl class="grid gap-4 text-sm sm:grid-cols-2">
-      <div :for={{side, title} <- [{"from", "From"}, {"to", "To"}]} class="rounded-xl bg-slate-50 p-4">
-        <dt class="text-xs font-bold uppercase tracking-wider text-slate-500">{title}</dt>
-        <dd class="mt-1 font-semibold text-slate-950">
+      <div :for={{side, title} <- [{"from", "From"}, {"to", "To"}]} class="rounded-xl bg-td-wash p-4">
+        <dt class="text-xs font-bold uppercase tracking-wider text-td-ink-2">{title}</dt>
+        <dd class="mt-1 font-semibold text-td-ink">
           {Map.get(@record, String.to_existing_atom(side <> "_company_name"))}
         </dd>
-        <dd class="text-slate-600">
+        <dd class="text-td-ink-2">
           GLN {Map.get(@record, String.to_existing_atom(side <> "_gln"))}
         </dd>
-        <dd class="text-slate-600">
+        <dd class="text-td-ink-2">
           {Map.get(@record, String.to_existing_atom(side <> "_address"))}
         </dd>
-        <dd :if={Map.get(@record, String.to_existing_atom(side <> "_po_box"))} class="text-slate-600">
+        <dd :if={Map.get(@record, String.to_existing_atom(side <> "_po_box"))} class="text-td-ink-2">
           P.O. Box {Map.get(@record, String.to_existing_atom(side <> "_po_box"))}
         </dd>
       </div>
@@ -116,8 +116,19 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Components do
   defp detail_messages(%{"errors" => errors}) when is_list(errors),
     do: Enum.map(errors, &to_string/1)
 
+  defp detail_messages(%{"errors" => errors}) when is_map(errors) do
+    Enum.map(errors, fn {field, message} ->
+      "#{error_field(field)}: #{message |> List.wrap() |> Enum.map_join(", ", &to_string/1)}."
+    end)
+  end
+
   defp detail_messages(%{"gtins" => gtins}) when is_list(gtins),
     do: for(%{"message" => m} = g <- gtins, is_binary(m), do: "#{g["gtin"]}: #{m}")
 
   defp detail_messages(_body), do: []
+
+  defp error_field("code"), do: "SSCC"
+
+  defp error_field(field),
+    do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
 end

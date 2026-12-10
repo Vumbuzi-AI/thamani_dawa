@@ -91,6 +91,7 @@ defmodule ThamaniDawa.Batches.Batch do
       :quantity
     ])
     |> ThamaniDawa.Gtin.validate_gtin()
+    |> validate_entered_batch_no()
     |> validate_expiry_date()
     |> validate_number(:quantity, greater_than_or_equal_to: 0)
     |> validate_number(:remaining_quantity, greater_than_or_equal_to: 0)
@@ -141,6 +142,7 @@ defmodule ThamaniDawa.Batches.Batch do
       :quantity
     ])
     |> ThamaniDawa.Gtin.validate_gtin()
+    |> validate_entered_batch_no()
     |> validate_expiry_date()
     |> validate_number(:quantity, greater_than_or_equal_to: 0)
     |> validate_number(:remaining_quantity, greater_than_or_equal_to: 0)
@@ -152,6 +154,16 @@ defmodule ThamaniDawa.Batches.Batch do
       name: :batches_org_product_batch_no_undispatched_index,
       message: "already recorded as org stock for this product"
     )
+  end
+
+  # Derived rows (mini-SSCC splits, repeat dispatches) carry a system suffix on
+  # a parent batch number that was already checked when it was entered.
+  defp validate_entered_batch_no(changeset) do
+    if get_field(changeset, :source_batch_id) do
+      changeset
+    else
+      ThamaniDawa.GS1.BatchNumber.validate(changeset, :batch_no)
+    end
   end
 
   defp validate_expiry_date(changeset) do
@@ -252,6 +264,10 @@ defmodule ThamaniDawa.Batches.Batch do
     batch
     |> change(status: new_status)
     |> validate_status_transition()
+    |> unique_constraint(:batch_no,
+      name: :batches_org_product_site_batch_no_status_index,
+      message: "this lot already exists in this status at this site"
+    )
   end
 
   defp validate_status_transition(changeset) do

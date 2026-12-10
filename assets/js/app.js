@@ -34,7 +34,7 @@ import {ProductTour} from "./hooks/product_tour"
 import {FlashAutoDismiss} from "./hooks/flash_auto_dismiss"
 import {QuickSaleReceiptPrint} from "./hooks/quick_sale_receipt_print"
 import {ConditionalBatchField} from "./hooks/conditional_batch_field"
-import {LabelPrint, PrintAllLabels, PrintShipperSet} from "./hooks/label_print"
+import {LabelPrint, PrintAllLabels, PrintShipperSet, ScanLabelPrint} from "./hooks/label_print"
 import {TdPeek} from "./hooks/td_peek"
 import {TdChartTip} from "./hooks/td_chart_tip"
 import {bindTdTips, hideTip} from "./hooks/td_tip"
@@ -46,17 +46,22 @@ import {LabelSvgDownload, DownloadAllLabelsSvg} from "./hooks/label_svg_download
 bindTdTips()
 
 // Controller pages and LiveViews share the same password field component.
-document.addEventListener("click", event => {
-  const button = event.target.closest?.("[data-password-toggle]")
-  if (!button) return
-  const input = button.closest(".td-password-control")?.querySelector("input")
-  if (!input) return
-  const visible = input.type === "password"
-  input.type = visible ? "text" : "password"
-  button.textContent = visible ? "Hide" : "Show"
-  button.setAttribute("aria-pressed", String(visible))
-  button.setAttribute("aria-label", `${visible ? "Hide" : "Show"} ${input.closest(".td-field")?.querySelector("label")?.textContent?.trim() || "password"}`)
-})
+if (!window.__tdPasswordToggleBound) {
+  window.__tdPasswordToggleBound = true
+  document.addEventListener("click", event => {
+    const button = event.target.closest?.("[data-password-toggle]")
+    if (!button) return
+    const input = button.closest(".td-password-control")?.querySelector("input")
+    if (!input) return
+    event.preventDefault()
+    const visible = input.type === "password"
+    input.type = visible ? "text" : "password"
+    button.classList.toggle("is-visible", visible)
+    button.setAttribute("aria-pressed", String(visible))
+    const label = input.closest(".td-field")?.querySelector("label")?.textContent?.trim() || "password"
+    button.setAttribute("aria-label", `${visible ? "Hide" : "Show"} ${label}`)
+  })
+}
 
 // Older in-page links used this fragment and could make Firefox scroll the
 // fixed application shell itself on reload. The current button scrolls the
@@ -74,7 +79,7 @@ const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: {_csrf_token: csrfToken},
-  hooks: {...colocatedHooks, GoogleMaps, Chart, DataMatrix, SerialLabelsSvg, ScanCapture, ScanField, ProductTour, FlashAutoDismiss, QuickSaleReceiptPrint, ConditionalBatchField, LabelPrint, PrintAllLabels, PrintShipperSet, LabelSvgDownload, DownloadAllLabelsSvg, TdPeek, TdChartTip, TdSelect, TdMenuSearch, ProductSearchFeedback},
+  hooks: {...colocatedHooks, GoogleMaps, Chart, DataMatrix, SerialLabelsSvg, ScanCapture, ScanField, ProductTour, FlashAutoDismiss, QuickSaleReceiptPrint, ConditionalBatchField, LabelPrint, PrintAllLabels, PrintShipperSet, ScanLabelPrint, LabelSvgDownload, DownloadAllLabelsSvg, TdPeek, TdChartTip, TdSelect, TdMenuSearch, ProductSearchFeedback},
 })
 
 // Show progress bar on live navigation and form submits
@@ -95,16 +100,27 @@ window.addEventListener("td:copy", ({target}) => {
   if (value == null || !navigator.clipboard) return
   navigator.clipboard.writeText(value).then(() => {
     target.classList.add("is-copied")
-    setTimeout(() => target.classList.remove("is-copied"), 1200)
+    const ms = Number(target.dataset.copiedFor) || 1200
+    clearTimeout(target._tdCopyTimer)
+    target._tdCopyTimer = setTimeout(() => target.classList.remove("is-copied"), ms)
   }, () => {})
 })
 
 window.addEventListener("phx:scroll-into-view", ({detail: {id}}) => {
-  const target = document.getElementById(id)
-  const scrollContainer = target?.closest(".td-ct")
-  if (!target || !scrollContainer) return
+  window.setTimeout(() => scrollToTarget(id), 50)
+})
 
+function scrollToTarget(id) {
+  const target = document.getElementById(id)
+  if (!target) return
+  const scrollContainer = target.closest(".td-ct")
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+  if (!scrollContainer) {
+    target.scrollIntoView({block: "start", behavior: reducedMotion ? "auto" : "smooth"})
+    return
+  }
+
   const top = target.getBoundingClientRect().top -
     scrollContainer.getBoundingClientRect().top +
     scrollContainer.scrollTop - 16
@@ -114,7 +130,7 @@ window.addEventListener("phx:scroll-into-view", ({detail: {id}}) => {
   void target.offsetWidth
   target.classList.add("is-scroll-target")
   window.setTimeout(() => target.classList.remove("is-scroll-target"), 2400)
-})
+}
 
 // connect if there are any LiveViews on the page
 liveSocket.connect()

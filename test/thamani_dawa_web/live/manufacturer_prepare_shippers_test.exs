@@ -44,11 +44,16 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     %{conn: log_in_user(conn, admin), batch: batch, product: product}
   end
 
-  test "serials and shippers sit on separate tabs and serials are paged", %{
+  test "serials, shippers and pallets sit on separate tabs and serials are paged", %{
     conn: conn,
     batch: batch
   } do
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
+
+    assert has_element?(view, "#prepare-tab-scan.is-active")
+    assert has_element?(view, "#scan-station")
+
+    view |> element("#prepare-tab-serials") |> render_click()
 
     assert has_element?(view, "#prepare-tab-serials.is-active")
     assert has_element?(view, "#serial-row-PREP001")
@@ -73,6 +78,12 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     assert has_element?(view, "#prepare-tab-shippers.is-active")
     assert has_element?(view, "#serial-shipper-selection.hidden")
     refute has_element?(view, "#prepare-shipper-labels.hidden")
+
+    view |> element("#prepare-tab-pallets") |> render_click()
+
+    assert has_element?(view, "#prepare-tab-pallets.is-active")
+    assert has_element?(view, "#prepare-pallets-empty")
+    refute has_element?(view, "#prepare-pallets.hidden")
   end
 
   test "clicking a serial row opens its label preview", %{
@@ -99,7 +110,7 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     refute has_element?(view, "#serial-preview-modal")
   end
 
-  test "created shippers include a compact SSCC DataMatrix preview", %{
+  test "created shippers are listed by SSCC without an on-screen DataMatrix", %{
     conn: conn,
     batch: batch,
     product: product
@@ -121,9 +132,16 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
 
     view |> element("#prepare-tab-shippers") |> render_click()
 
+    assert has_element?(view, "#prepared-shippers-table td", "106141410007817643")
+    refute has_element?(view, "#prepared-shippers-table canvas")
+
+    view |> element("#prepare-tab-pallets") |> render_click()
+
+    assert has_element?(view, "#aggregate-all-shippers-into-pallet", "Aggregate all 1 shippers")
+
     assert has_element?(
              view,
-             "#prepared-shippers-table canvas[phx-hook='DataMatrix'][data-barcode]"
+             "#aggregate-all-shippers-into-pallet[href*='all=1'][href*='q=#{batch.batch_no}']"
            )
   end
 end

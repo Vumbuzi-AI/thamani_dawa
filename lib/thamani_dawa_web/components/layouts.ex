@@ -476,6 +476,7 @@ defmodule ThamaniDawaWeb.Layouts do
       |> assign(:current_picker_option, current_picker_option(scope, site_picker_options))
       |> assign(:account_context, account_context(scope))
       |> assign(:org_settings_path, org_settings_path(scope, assigns.base_path))
+      |> assign(:app_promo, app_promo(assigns.base_path))
 
     ~H"""
     <.td_app_shell
@@ -575,52 +576,99 @@ defmodule ThamaniDawaWeb.Layouts do
             id="sidebar-scroll"
             class="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
           >
-            <nav class="td-nav">
+            <nav id="sidebar-nav" class="td-nav">
               <%= for {group_label, items} <- @nav_groups do %>
                 <div
-                  :if={group_label && group_label != "Distributor"}
-                  class="sidebar-group-label nav-label td-nav-group-label"
+                  :if={group_label}
+                  id={if(group_label == "Distributor", do: "distributor-nav-group")}
+                  class={["td-nav-group", group_label == "Distributor" && "is-collapsed"]}
+                  data-nav-group={group_label}
                 >
-                  {group_label}
-                </div>
-                <div :if={group_label == "Distributor"} id="distributor-nav-group">
                   <button
-                    id="distributor-nav-toggle"
                     type="button"
-                    aria-controls="distributor-nav-items"
-                    aria-expanded="false"
+                    id={nav_group_toggle_id(group_label)}
                     class="sidebar-group-label nav-label td-nav-group-label td-nav-group-toggle"
+                    aria-expanded={to_string(group_label != "Distributor")}
+                    aria-controls={nav_group_items_id(group_label)}
                   >
-                    Distributor <.td_icon name="caret-down" class="td-nav-group-caret" />
+                    <span class="td-nav-group-name">{group_label}</span>
+                    <.td_icon name="caret-down" class="td-nav-group-caret" />
                   </button>
-                </div>
-                <div
-                  id={if(group_label == "Distributor", do: "distributor-nav-items")}
-                  class={["td-nav", group_label == "Distributor" && "hidden"]}
-                >
-                  <%= for {label, icon, path} <- items do %>
-                    <% active = nav_active?(path, @current_path, @base_path) %>
-                    <.td_nav_item
-                      label={label}
-                      icon={icon}
-                      active={active}
-                      count={Map.get(@nav_badges, path, 0)}
-                      label_id={"nav-label-#{path}"}
-                      navigate={nav_target(path, @nav_badges)}
-                      data-tour-target={path}
-                      data-tooltip={label}
+                  <div id={nav_group_items_id(group_label)} class="td-nav">
+                    <.nav_group_links
+                      items={items}
+                      current_path={@current_path}
+                      base_path={@base_path}
+                      nav_badges={@nav_badges}
                     />
-                  <% end %>
+                  </div>
+                </div>
+                <div :if={is_nil(group_label)} class="td-nav">
+                  <.nav_group_links
+                    items={items}
+                    current_path={@current_path}
+                    base_path={@base_path}
+                    nav_badges={@nav_badges}
+                  />
                 </div>
               <% end %>
             </nav>
           </div>
         </div>
 
-        <%!-- Sidebar bottom (SHELL-ACCOUNT, Doop cgzlu47zzw): just the
-             account chip. Its upward menu holds the theme, the product tour
-             and log out; the old Dark mode and Product tour rows are gone. --%>
+        <%!-- Sidebar bottom: the app promo stays above the account chip.
+             The chip menu holds settings, the product tour and log out. --%>
         <div id="sidebar-footer" class="td-sd-foot">
+          <section :if={@app_promo} id="sidebar-app-promo" class="td-app-promo">
+            <div class="td-app-promo-copy">
+              <h2>Get the new Thamani Dawa app</h2>
+              <p>{@app_promo.description}</p>
+            </div>
+            <div class="td-app-promo-spread" aria-hidden="true">
+              <.app_promo_phone class="is-left" src={@app_promo.left} />
+              <.app_promo_phone class="is-right" src={@app_promo.right} />
+              <.app_promo_phone class="is-center" src={@app_promo.center} />
+            </div>
+            <%!-- Play Store listing is not live yet. Both badges open the App Store until it is. --%>
+            <div id="sidebar-app-offer" class="td-app-promo-offer">
+              <.td_button
+                id="sidebar-get-app"
+                type="button"
+                variant="primary"
+                size="lg"
+                label="Get the app"
+                aria-haspopup="true"
+                aria-expanded="false"
+                aria-controls="sidebar-app-stores"
+              />
+              <div
+                id="sidebar-app-stores"
+                class="td-app-promo-pop"
+                role="group"
+                aria-label="Get Thamani Dawa"
+                hidden
+              >
+                <a
+                  id="sidebar-app-store"
+                  class="td-app-promo-store"
+                  href="https://apps.apple.com/us/app/thamani-dawa/id6839343279"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <img src={~p"/images/app-promo/app-store.svg"} alt="Download on the App Store" />
+                </a>
+                <a
+                  id="sidebar-play-store"
+                  class="td-app-promo-store"
+                  href="https://apps.apple.com/us/app/thamani-dawa/id6839343279"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <img src={~p"/images/app-promo/google-play.png"} alt="Get it on Google Play" />
+                </a>
+              </div>
+            </div>
+          </section>
           <.td_account_chip
             name={@current_scope.user.name}
             role={account_role_label(@current_scope, @section_label)}
@@ -669,16 +717,6 @@ defmodule ThamaniDawaWeb.Layouts do
                 label="Product tour"
                 icon="signpost"
                 navigate={product_tour_path(@base_path)}
-              />
-              <.td_menu_item
-                id="account-mobile-app"
-                role="menuitem"
-                label="Get the mobile app"
-                icon="device-mobile"
-                phx-click={
-                  JS.hide(to: "#sidebar-account-dropdown")
-                  |> ThamaniDawaWeb.CoreComponents.show_modal("mobile-app-modal")
-                }
               />
               <button
                 type="button"
@@ -789,35 +827,84 @@ defmodule ThamaniDawaWeb.Layouts do
           />
         </:footer>
       </.td_modal>
-      <.td_modal
-        id="mobile-app-modal"
-        title="Get the mobile app"
-        subtitle="For the team that packs and scans shipments."
-        on_cancel={ThamaniDawaWeb.CoreComponents.hide_modal("mobile-app-modal")}
-      >
-        <:body>
-          <div class="td-mobile-app">
-            <.td_icon name="qr-code" class="size-10" />
-            <div>
-              <p class="td-mobile-app-tt">Scan with the phone camera</p>
-              <p class="td-note">
-                Opens the Thamani Dawa app listing. Mobile users sign in with the PIN you set for them.
-              </p>
-            </div>
-          </div>
-        </:body>
-        <:footer>
-          <.td_button
-            type="button"
-            variant="primary"
-            label="Done"
-            phx-click={ThamaniDawaWeb.CoreComponents.hide_modal("mobile-app-modal")}
-          />
-        </:footer>
-      </.td_modal>
     </div>
     """
   end
+
+  attr :class, :string, required: true
+  attr :src, :string, required: true
+
+  # Screen sits inside the iPhone chassis. The GUI is a 4× render so the
+  # interface stays sharp at this size (Doop TD App Spread).
+  defp app_promo_phone(assigns) do
+    ~H"""
+    <div class={["td-app-phone", @class]}>
+      <div class="td-app-phone-glass">
+        <img alt="" src={@src} />
+      </div>
+      <img class="td-app-phone-chassis" alt="" src={~p"/images/app-promo/iphone-chassis.png"} />
+    </div>
+    """
+  end
+
+  attr :items, :list, required: true
+  attr :current_path, :string, required: true
+  attr :base_path, :string, required: true
+  attr :nav_badges, :map, required: true
+
+  defp nav_group_links(assigns) do
+    ~H"""
+    <%= for {label, icon, path} <- @items do %>
+      <% active = nav_active?(path, @current_path, @base_path) %>
+      <.td_nav_item
+        label={label}
+        icon={icon}
+        active={active}
+        count={Map.get(@nav_badges, path, 0)}
+        label_id={"nav-label-#{path}"}
+        navigate={nav_target(path, @nav_badges)}
+        data-tour-target={path}
+        data-tooltip={label}
+      />
+    <% end %>
+    """
+  end
+
+  # Distributor starts closed so a combined site can hide that whole panel.
+  # Every other labelled group starts open. The browser remembers each choice.
+  defp nav_group_toggle_id("Distributor"), do: "distributor-nav-toggle"
+  defp nav_group_toggle_id(label), do: "nav-group-toggle-#{nav_group_dom_id(label)}"
+
+  defp nav_group_items_id("Distributor"), do: "distributor-nav-items"
+  defp nav_group_items_id(label), do: "nav-group-items-#{nav_group_dom_id(label)}"
+
+  defp nav_group_dom_id(label) do
+    label
+    |> String.downcase()
+    |> String.replace(~r/[^a-z0-9]+/, "-")
+    |> String.trim("-")
+  end
+
+  # Play Store is not listed yet, so both badges use the App Store URL.
+  defp app_promo("/manufacturer") do
+    %{
+      description: "Pack shippers and print labels from the line.",
+      left: ~p"/images/app-promo/manufacturer-left.png",
+      center: ~p"/images/app-promo/manufacturer-center.png",
+      right: ~p"/images/app-promo/manufacturer-right.png"
+    }
+  end
+
+  defp app_promo("/distributor") do
+    %{
+      description: "Receive deliveries and ship orders from the DC.",
+      left: ~p"/images/app-promo/distributor-left.png",
+      center: ~p"/images/app-promo/distributor-center.png",
+      right: ~p"/images/app-promo/distributor-right.png"
+    }
+  end
+
+  defp app_promo(_base_path), do: nil
 
   # ------------------------------------------------------------------
   # Unified sidebar content. One nav, derived from context: the current
@@ -1053,6 +1140,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Production",
        [
          {"Products", "package", ~p"/manufacturer/products"},
+         {"Batches", "barcode", ~p"/manufacturer/batches"},
          {"Aggregation", "squares-plus", ~p"/manufacturer/aggregations"}
        ]},
       {"Logistics",

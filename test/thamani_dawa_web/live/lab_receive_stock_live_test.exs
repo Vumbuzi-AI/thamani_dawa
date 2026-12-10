@@ -44,13 +44,13 @@ defmodule ThamaniDawaWeb.LabReceiveStockLiveTest do
           organization_id: org_id,
           site_id: lab_site.id,
           product_id: product.id,
-          batch_no: "LAB-PENDING-001",
+          batch_no: "LABPENDING001",
           pending: true
         })
 
       {:ok, _lv, html} = live(log_in_user(conn, lab_tech), ~p"/lab/receive-stock")
 
-      assert html =~ "LAB-PENDING-001"
+      assert html =~ "LABPENDING001"
     end
 
     test "Receive link opens modal, approving receipt marks batch active", %{
@@ -66,7 +66,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLiveTest do
           organization_id: org_id,
           site_id: lab_site.id,
           product_id: product.id,
-          batch_no: "LAB-PENDING-002",
+          batch_no: "LABPENDING002",
           pending: true
         })
 
@@ -75,7 +75,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLiveTest do
 
       html = render(lv)
       assert html =~ "Receive batch"
-      assert html =~ "LAB-PENDING-002"
+      assert html =~ "LABPENDING002"
       assert html =~ "Lab Reagent X"
 
       lv
@@ -104,7 +104,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLiveTest do
           organization_id: org_id,
           site_id: lab_site.id,
           product_id: product.id,
-          batch_no: "LAB-ADMIN-PENDING",
+          batch_no: "LABADMINPENDING",
           pending: true
         })
 
@@ -113,14 +113,14 @@ defmodule ThamaniDawaWeb.LabReceiveStockLiveTest do
           organization_id: org_id,
           site_id: pharmacy_site.id,
           product_id: product.id,
-          batch_no: "PHARM-ADMIN-PENDING",
+          batch_no: "PHARMADMINPENDING",
           pending: true
         })
 
       {:ok, _lv, html} = live(log_in_user(conn, admin), ~p"/lab/receive-stock")
 
-      assert html =~ "LAB-ADMIN-PENDING"
-      refute html =~ "PHARM-ADMIN-PENDING"
+      assert html =~ "LABADMINPENDING"
+      refute html =~ "PHARMADMINPENDING"
     end
 
     test "pending table shows serial, manufacture date, and supplier when present", %{
@@ -137,7 +137,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLiveTest do
           organization_id: org_id,
           site_id: lab_site.id,
           product_id: product.id,
-          batch_no: "LAB-TRACE-001",
+          batch_no: "LABTRACE001",
           serial: "SN-99887",
           manufacture_date: ~D[2026-02-01],
           supplier_id: supplier.id,
@@ -163,7 +163,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLiveTest do
         organization_id: org_id,
         site_id: lab_site.id,
         product_id: product.id,
-        batch_no: "LAB-BARE-001",
+        batch_no: "LABBARE001",
         pending: true
       })
 
@@ -185,7 +185,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLiveTest do
           organization_id: org_id,
           site_id: lab_site.id,
           product_id: product.id,
-          batch_no: "LAB-PANEL-SERIAL",
+          batch_no: "LABPANELSERIAL",
           serial: "SN-PANEL-1",
           pending: true
         })

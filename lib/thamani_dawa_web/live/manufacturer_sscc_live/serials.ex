@@ -563,13 +563,16 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
                   </td>
                   <td>{index}</td>
                   <td>
-                    <canvas
-                      id={"sscc-dm-#{dom_key(serial)}"}
-                      phx-hook="DataMatrix"
-                      phx-update="ignore"
-                      data-gs1-text={unit_gs1_text(serial)}
-                      class="td-serial-dm"
-                    ></canvas>
+                    <div class="flex items-center gap-3">
+                      <canvas
+                        id={"sscc-dm-#{dom_key(serial)}"}
+                        phx-hook="DataMatrix"
+                        phx-update="ignore"
+                        data-gs1-text={unit_gs1_text(serial)}
+                        class="td-serial-dm"
+                      ></canvas>
+                      <.gs1_hri text={unit_gs1_text(serial)} class="is-compact" />
+                    </div>
                   </td>
                   <td class="font-mono">{serial.serial}</td>
                   <td class="font-mono">{serial.batch}</td>

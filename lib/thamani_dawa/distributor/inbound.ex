@@ -14,6 +14,7 @@ defmodule ThamaniDawa.Distributor.Inbound do
 
   alias ThamaniDawa.Accounts.{Scope, User}
   alias ThamaniDawa.{Distributor, Organizations, Repo}
+  alias ThamaniDawa.Manufacturing.Pallet, as: ManufacturerPallet
   alias ThamaniDawa.Manufacturing.ShipperSscc, as: ManufacturerShipperSscc
 
   @doc "Resolves an SSCC through GS1 with the organization's member key."
@@ -77,8 +78,8 @@ defmodule ThamaniDawa.Distributor.Inbound do
         }
 
       true ->
-        case platform_shipper(sscc) do
-          %ManufacturerShipperSscc{from_gln: gln} = platform when is_binary(gln) and gln != "" ->
+        case platform_unit(sscc) do
+          %{from_gln: gln} = platform when is_binary(gln) and gln != "" ->
             %{gln: gln, company: platform.from_company_name, address: platform.from_address}
 
           _ ->
@@ -94,8 +95,8 @@ defmodule ThamaniDawa.Distributor.Inbound do
         gln
 
       _ ->
-        case platform_shipper(shipper.sscc) do
-          %ManufacturerShipperSscc{to_gln: gln} -> gln
+        case platform_unit(shipper.sscc) do
+          %{to_gln: gln} -> gln
           _ -> nil
         end
     end
@@ -105,6 +106,45 @@ defmodule ThamaniDawa.Distributor.Inbound do
     do: Repo.one(from s in ManufacturerShipperSscc, where: s.code == ^sscc, limit: 1)
 
   def platform_shipper(_sscc), do: nil
+
+  @doc """
+  The Thamani-built shipper or pallet with this SSCC, as a map of its from/to
+  parties. A pallet missing its own party details borrows them from the
+  shippers on it.
+  """
+  def platform_unit(sscc) do
+    platform_shipper(sscc) || platform_pallet(sscc)
+  end
+
+  defp platform_pallet(sscc) when is_binary(sscc) do
+    case Repo.one(
+           from p in ManufacturerPallet,
+             where: p.code == ^sscc,
+             limit: 1,
+             preload: [:shipper_ssccs]
+         ) do
+      nil ->
+        nil
+
+      pallet ->
+        first = Enum.find(pallet.shipper_ssccs, &present?(&1.from_gln))
+
+        %{
+          from_gln: pick(pallet.from_gln, first && first.from_gln),
+          from_company_name: pick(pallet.from_company_name, first && first.from_company_name),
+          from_address: pick(pallet.from_address, first && first.from_address),
+          to_gln: pick(pallet.to_gln, first && first.to_gln),
+          to_company_name:
+            pick(Map.get(pallet, :to_company_name), first && first.to_company_name),
+          to_address: pick(Map.get(pallet, :to_address), first && first.to_address)
+        }
+    end
+  end
+
+  defp platform_pallet(_sscc), do: nil
+
+  defp pick(value, fallback), do: if(present?(value), do: value, else: fallback)
+  defp present?(value), do: is_binary(value) and String.trim(value) != ""
 
   @doc """
   The user goods receipts are recorded against when no person is at the

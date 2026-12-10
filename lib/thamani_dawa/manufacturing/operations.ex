@@ -2349,18 +2349,47 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       select: true
   end
 
+  @doc """
+  Batches the mobile packer can work on, newest first: prepared or
+  aggregating serialized batches that still have loose serials (available
+  and not in a shipper) or an open shipper session. Each batch gets a
+  virtual `:loose_count`.
+  """
   def list_active_batches(organization_id) do
     serialized = serialized_exists()
 
-    Repo.all(
-      from b in Batch,
-        as: :batch,
+    loose =
+      from s in Serial,
         where:
-          b.organization_id == ^organization_id and b.status in ["prepared", "aggregating"] and
-            exists(serialized),
-        preload: :product,
-        order_by: [asc: b.inserted_at]
+          s.manufacturer_batch_id == parent_as(:batch).id and s.status == "available" and
+            is_nil(s.manufacturer_shipper_sscc_id),
+        select: count(s.id)
+
+    open_session =
+      from a in AggregationSession,
+        where:
+          a.manufacturer_batch_id == parent_as(:batch).id and a.session_type == "shipper" and
+            a.status not in ["completed", "cancelled"],
+        select: true
+
+    from(b in Batch,
+      as: :batch,
+      where:
+        b.organization_id == ^organization_id and b.status in ["prepared", "aggregating"] and
+          exists(serialized),
+      select: {b, subquery(loose)},
+      order_by: [desc: b.inserted_at, desc: b.id]
     )
+    |> Repo.all()
+    |> Enum.filter(fn {b, loose_count} ->
+      loose_count > 0 or open_shipper_session?(b.id, open_session)
+    end)
+    |> Enum.map(fn {b, loose_count} -> %{b | loose_count: loose_count} end)
+    |> Repo.preload(:product)
+  end
+
+  defp open_shipper_session?(batch_id, open_session) do
+    Repo.exists?(from(b in Batch, as: :batch, where: b.id == ^batch_id and exists(open_session)))
   end
 
   @doc """
@@ -2426,7 +2455,9 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       as: :batch,
       where:
         b.organization_id == ^organization_id and
-          b.shipper_preparation_method == "during_packing" and
+          (b.shipper_preparation_method == "during_packing" or
+             (is_nil(b.shipper_preparation_method) and
+                not coalesce(b.shipper_labels_requested, false))) and
           exists(serialized)
   end
 

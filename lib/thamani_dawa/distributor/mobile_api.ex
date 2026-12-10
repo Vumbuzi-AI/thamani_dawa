@@ -16,16 +16,17 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     MobileInboundResolve,
     MobileUser,
     Shipment,
-    ShipmentJson
+    ShipmentJson,
+    Shipper
   }
 
   alias ThamaniDawa.GoodsReceipts
+  alias ThamaniDawa.GoodsReceipts.SsccContents, as: GoodsReceiptsSsccContents
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.GS1Encoder
   alias ThamaniDawa.Gtin
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Shipment, as: ManufacturerShipment
-  alias ThamaniDawa.Manufacturing.ShipperSscc, as: ManufacturerShipperSscc
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
@@ -43,7 +44,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   def resolve_inbound_sscc(%MobileUser{} = mobile_user, sscc) when is_binary(sscc) do
     with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
-         {:ok, shipper} <- lookup_sscc(sscc, mobile_user.organization_id) do
+         {:ok, shipper} <- inbound_source(sscc, mobile_user.organization_id) do
       MobileInboundResolve.put(mobile_user.id, sscc, shipper)
       {:ok, inbound_shipper_json(shipper, mobile_user)}
     end
@@ -68,45 +69,18 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
-  def receive_sealed_shipper(%MobileUser{} = mobile_user, sscc, posting_key) do
+  def receive_sealed_shipper(%MobileUser{} = mobile_user, sscc, posting_key, damaged_serials \\ [])
+      when is_list(damaged_serials) do
     Logger.warning(
       "[receive-line] record.start user=#{mobile_user.id} org=#{mobile_user.organization_id} sscc=#{sscc}"
     )
 
+    damaged = normalize_serials(damaged_serials)
+
     result =
-      with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
-           %Site{id: site_id} <- site!(mobile_user),
-           {:ok, shipper} <- lookup_sscc_for_receipt(mobile_user, sscc),
-           :ok <- ensure_addressed_here(shipper, mobile_user),
-           {:ok, items} <- sealed_items(shipper, site_id),
-           {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
-        origin = receipt_origin(shipper, sscc)
-
-        Logger.warning(
-          "[receive-line] record.posting user=#{mobile_user.id} sscc=#{sscc} items=#{length(items)} origin_gln=#{origin && origin.gln}"
-        )
-
-        case GoodsReceipts.receive_delivery(
-               mobile_user.organization_id,
-               actor_id,
-               items,
-               posting_key,
-               origin
-             ) do
-          {:ok, receipt} ->
-            MobileInboundResolve.forget(mobile_user.id, sscc)
-
-            {:ok,
-             %{
-               receipt_id: receipt.id,
-               number: receipt.number,
-               sscc: sscc,
-               received_at: DateTime.to_iso8601(receipt.received_at)
-             }}
-
-          error ->
-            error
-        end
+      case platform_contents(sscc) do
+        {:ok, contents} -> receive_platform_unit(mobile_user, sscc, contents, damaged)
+        :none -> receive_flat_sscc(mobile_user, sscc, posting_key, damaged)
       end
 
     case result do
@@ -122,6 +96,75 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
 
     result
+  end
+
+  # Pallets and shippers built in Thamani are received with their full
+  # pallet -> shippers -> serials tree, so they can be shipped on whole or
+  # split into shippers later.
+  defp platform_contents(sscc) do
+    case GoodsReceiptsSsccContents.resolve(sscc) do
+      {:ok, %{source: :platform} = contents} -> {:ok, contents}
+      _ -> :none
+    end
+  end
+
+  defp receive_platform_unit(mobile_user, sscc, contents, damaged_serials) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
+         %Site{} = site <- site!(mobile_user),
+         {:ok, scope} <- receive_scope(mobile_user),
+         {:ok, receipt} <-
+           GoodsReceipts.receive_sscc(scope, site, contents, contents.origin, damaged_serials) do
+      MobileInboundResolve.forget(mobile_user.id, sscc)
+
+      {:ok,
+       %{
+         receipt_id: receipt.id,
+         number: receipt.number,
+         sscc: sscc,
+         received_at: DateTime.to_iso8601(receipt.received_at)
+       }}
+    end
+  end
+
+  defp receive_flat_sscc(mobile_user, sscc, posting_key, damaged_serials) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_receive),
+         %Site{id: site_id} <- site!(mobile_user),
+         {:ok, shipper} <- lookup_sscc_for_receipt(mobile_user, sscc),
+         :ok <- ensure_addressed_here(shipper, mobile_user),
+         {:ok, items} <- sealed_items(shipper, site_id),
+         {:ok, items} <- apply_damage(items, damaged_serials),
+         {:ok, actor_id} <- receipt_actor_id(mobile_user.organization_id) do
+      origin = receipt_origin(shipper, sscc)
+
+      Logger.warning(
+        "[receive-line] record.posting user=#{mobile_user.id} sscc=#{sscc} items=#{length(items)} origin_gln=#{origin && origin.gln}"
+      )
+
+      damage_opts = if damaged_serials == [], do: %{}, else: %{declare_damage: true}
+
+      case GoodsReceipts.receive_delivery(
+             mobile_user.organization_id,
+             actor_id,
+             items,
+             posting_key,
+             origin,
+             damage_opts
+           ) do
+        {:ok, receipt} ->
+          MobileInboundResolve.forget(mobile_user.id, sscc)
+
+          {:ok,
+           %{
+             receipt_id: receipt.id,
+             number: receipt.number,
+             sscc: sscc,
+             received_at: DateTime.to_iso8601(receipt.received_at)
+           }}
+
+        error ->
+          error
+      end
+    end
   end
 
   def list_shipments(%MobileUser{} = mobile_user, opts) do
@@ -153,6 +196,47 @@ defmodule ThamaniDawa.Distributor.MobileApi do
          {:ok, shipment} <- Distributor.get_shipment_for_mobile_user(mobile_user, id) do
       {:ok, ShipmentJson.shipment(shipment)}
     end
+  end
+
+  @doc "The shipment's pick list checked against what is packed so far."
+  def shipment_pick_list(%MobileUser{} = mobile_user, id) do
+    with {:ok, shipment} <- Distributor.get_shipment_for_mobile_user(mobile_user, id) do
+      {:ok, ShipmentJson.pick_list(shipment)}
+    end
+  end
+
+  @doc """
+  Contents slip for one shipper. Refuses while any pick line for that
+  shipper's sequence is still short or over. Does not mint an SSCC.
+  """
+  def packing_slip(%MobileUser{} = mobile_user, shipper_id) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_view),
+         %Shipper{} = shipper <- owned_shipper(mobile_user, shipper_id),
+         {:ok, shipment} <-
+           Distributor.get_shipment_for_mobile_user(mobile_user, shipper.shipment_id) do
+      shipper = Enum.find(shipment.shippers, &(&1.id == shipper.id)) || shipper
+      lines = lines_for(shipment, shipper.sequence)
+
+      if Enum.any?(lines, &(&1.status != "complete")) do
+        {:error, :shipper_incomplete}
+      else
+        {:ok, ShipmentJson.packing_slip(shipment, shipper, lines)}
+      end
+    else
+      nil -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp owned_shipper(%MobileUser{} = mobile_user, shipper_id) do
+    Repo.get_by(Shipper, id: shipper_id, organization_id: mobile_user.organization_id)
+  end
+
+  defp lines_for(shipment, sequence) do
+    shipment
+    |> Distributor.pick_list_check()
+    |> Map.get(:lines, [])
+    |> Enum.filter(&(&1.shipper_number == sequence))
   end
 
   def shipment_labels(%MobileUser{} = mobile_user, id) do
@@ -361,7 +445,13 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       Enum.reduce_while(items, {:ok, shipper}, fn item, {:ok, current} ->
         # Rely on the server's GS1 parse; extra client fields can trigger :parsed_mismatch
         # when the DataMatrix omits dates.
-        attrs = %{"raw_data_matrix" => item[:raw_data_matrix] || item["raw_data_matrix"]}
+        attrs = %{
+          "raw_data_matrix" => item[:raw_data_matrix] || item["raw_data_matrix"],
+          "line" => %{
+            "gtin" => item[:gtin] || item["gtin"],
+            "batch" => item[:batch] || item["batch"]
+          }
+        }
 
         case Distributor.scan_item(mobile_user, current.id, attrs) do
           {:ok, _} -> {:cont, {:ok, current}}
@@ -472,9 +562,137 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       destination: inbound_destination_json(shipper, platform),
       destination_mismatch: destination_mismatch,
       sealed: shipper.items == [] && not is_nil(shipper.unit_count),
+      kind: kind_json(shipper),
       items: Enum.map(shipper.items || [], &inbound_item_json/1),
       contents_unavailable: shipper.items == [] && is_nil(shipper.unit_count)
     }
+  end
+
+  defp kind_json(%{kind: kind}) when kind in [:pallet, :case, "pallet", "case"], do: to_string(kind)
+  defp kind_json(_shipper), do: nil
+
+  # A pallet or shipper packed on Thamani is read from the local tree, so the
+  # phone shows the serials that will actually be received. GS1 contents for
+  # the same SSCC are often a flat list of zero-padded placeholders. A unit
+  # already on a receipt is refused here, or a rescan looks like a new delivery.
+  defp inbound_source(sscc, organization_id) do
+    case GoodsReceiptsSsccContents.resolve(sscc) do
+      {:ok, %{source: :platform} = contents} ->
+        platform_inbound(sscc, organization_id, contents)
+
+      _other ->
+        open_lookup(sscc, organization_id)
+    end
+  end
+
+  defp platform_inbound(sscc, organization_id, contents) do
+    if GoodsReceipts.already_received?(organization_id, contents) do
+      {:error, :already_received}
+    else
+      if GoodsReceiptsSsccContents.unit_count(contents) > 0 do
+        {:ok, preview_shipper(contents)}
+      else
+        open_lookup(sscc, organization_id)
+      end
+    end
+  end
+
+  defp open_lookup(sscc, organization_id) do
+    with {:ok, shipper} <- lookup_sscc(sscc, organization_id),
+         :ok <- reject_received_sscc(organization_id, sscc) do
+      {:ok, shipper}
+    end
+  end
+
+  defp reject_received_sscc(organization_id, sscc) do
+    if GoodsReceipts.already_received?(organization_id, %{sscc: sscc, cases: [], lines: []}),
+      do: {:error, :already_received},
+      else: :ok
+  end
+
+  defp preview_shipper(contents) do
+    items =
+      contents
+      |> GoodsReceiptsSsccContents.all_lines()
+      |> Enum.flat_map(fn line ->
+        Enum.map(line.serials, fn serial ->
+          %{
+            gtin: line.gtin,
+            batch: line.batch_no,
+            serial: serial,
+            production_date: line.production_date,
+            expiry_date: line.expiry_date,
+            product_name: line.product_name
+          }
+        end)
+      end)
+
+    names = items |> Enum.map(& &1.product_name) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    gtins = items |> Enum.map(& &1.gtin) |> Enum.uniq()
+    batches = items |> Enum.map(& &1.batch) |> Enum.uniq()
+
+    %{
+      sscc: contents.sscc,
+      kind: contents.kind,
+      items: items,
+      shipment: nil,
+      gtin: if(length(gtins) == 1, do: hd(gtins), else: nil),
+      batch: if(length(batches) == 1, do: hd(batches), else: nil),
+      production_date: shared_value(items, :production_date),
+      expiry_date: shared_value(items, :expiry_date),
+      product_name: if(length(names) == 1, do: hd(names), else: nil),
+      unit_count: length(items)
+    }
+  end
+
+  defp shared_value(items, key) do
+    values = items |> Enum.map(&Map.get(&1, key)) |> Enum.uniq()
+    if length(items) > 0 and length(values) == 1, do: hd(values), else: nil
+  end
+
+  defp normalize_serials(serials) do
+    serials
+    |> Enum.flat_map(fn
+      serial when is_binary(serial) ->
+        case String.trim(serial) do
+          "" -> []
+          trimmed -> [trimmed]
+        end
+
+      _other ->
+        []
+    end)
+    |> Enum.uniq()
+  end
+
+  defp apply_damage(items, []), do: {:ok, items}
+
+  defp apply_damage(items, damaged) do
+    wanted = MapSet.new(damaged)
+
+    known =
+      items
+      |> Enum.map(&(&1.attrs["serial"] || &1.attrs[:serial]))
+      |> Enum.filter(&(is_binary(&1) and &1 != ""))
+      |> MapSet.new()
+
+    cond do
+      MapSet.size(known) == 0 ->
+        {:error, {:invalid, "This SSCC has no serials to mark damaged."}}
+
+      missing = Enum.find(damaged, &(not MapSet.member?(known, &1))) ->
+        {:error, {:invalid, "#{missing} is not in this SSCC."}}
+
+      true ->
+        {:ok,
+         Enum.map(items, fn item ->
+           serial = item.attrs["serial"] || item.attrs[:serial]
+
+           if MapSet.member?(wanted, serial),
+             do: %{item | attrs: Map.put(item.attrs, "status", "quarantined")},
+             else: item
+         end)}
+    end
   end
 
   defp inbound_item_json(item) do
@@ -527,7 +745,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       platform_party(platform, :destination)
   end
 
-  defp platform_party(%ManufacturerShipperSscc{} = shipper, :origin) do
+  defp platform_party(%{from_gln: _} = shipper, :origin) do
     %{
       gln: shipper.from_gln,
       company: shipper.from_company_name,
@@ -535,7 +753,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     }
   end
 
-  defp platform_party(%ManufacturerShipperSscc{} = shipper, :destination) do
+  defp platform_party(%{to_gln: _} = shipper, :destination) do
     %{
       gln: shipper.to_gln,
       company: shipper.to_company_name,
@@ -581,7 +799,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp receipt_origin(shipper, sscc), do: Inbound.origin(shipper, sscc)
 
-  defp manufacturer_platform_shipper(sscc), do: Inbound.platform_shipper(sscc)
+  defp manufacturer_platform_shipper(sscc), do: Inbound.platform_unit(sscc)
 
   defp local_sscc_stock(organization_id, site_id, sscc) do
     items =
@@ -670,7 +888,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
         from b in Batch,
           where:
             b.organization_id == ^organization_id and b.site_id == ^site_id and
-              b.gtin == ^parsed.gtin and
+              b.gtin == ^parsed.gtin and b.status == :active and
               (b.serial == ^parsed.serial or ^parsed.serial in b.serials) and
               b.remaining_quantity > 0,
           preload: [:product],

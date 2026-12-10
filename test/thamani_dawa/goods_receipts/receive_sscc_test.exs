@@ -83,7 +83,7 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
           "name" => "Amoxil",
           "batches" => [
             %{
-              "batch" => "LOT-G",
+              "batch" => "LOTG",
               "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 400)),
               "serials" => [%{"serial" => "S1"}, %{"serial" => "S2"}]
             }
@@ -95,7 +95,7 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
       assert contents.kind == :unit
       assert contents.source == :gs1
       assert contents.cases == []
-      assert [%{batch_no: "LOT-G", serials: ["S1", "S2"]}] = contents.lines
+      assert [%{batch_no: "LOTG", serials: ["S1", "S2"]}] = contents.lines
     end
 
     test "reads a GS1 pallet's shippers, then each shipper's serials" do
@@ -280,7 +280,7 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
 
       entry = %{
         product_id: product.id,
-        batch_no: "MAN-1",
+        batch_no: "MAN1",
         expiry_date: Date.add(Date.utc_today(), 300),
         sscc: sscc(),
         serials: ["M1", "M2", ""]
@@ -304,7 +304,7 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
     end
 
     test "requires a catalogue product", ctx do
-      entry = %{batch_no: "MAN-1", expiry_date: Date.add(Date.utc_today(), 300), quantity: 5}
+      entry = %{batch_no: "MAN1", expiry_date: Date.add(Date.utc_today(), 300), quantity: 5}
 
       assert {:error, :product_required} =
                GoodsReceipts.receive_manual(ctx.scope, ctx.site, entry, ctx.origin)

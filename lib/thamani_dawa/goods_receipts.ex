@@ -18,7 +18,10 @@ defmodule ThamaniDawa.GoodsReceipts do
   alias ThamaniDawa.GoodsReceipts.ReceivingDraftAttachment
   alias ThamaniDawa.GoodsReceipts.SsccContents
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Pallet
   alias ThamaniDawa.Manufacturing.Shipment
+  alias ThamaniDawa.Manufacturing.ShipmentItem
+  alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Products
   alias ThamaniDawa.Products.Product
@@ -335,18 +338,49 @@ defmodule ThamaniDawa.GoodsReceipts do
     end
   end
 
-  defp received_by_scan?(organization_id, shipment) do
-    ssccs =
-      Enum.uniq(
-        Consignment.shipped_ssccs(shipment) ++ Enum.map(shipment.items, & &1.shipper_sscc.code)
-      )
+  @doc """
+  Shipment ids whose pallet or shipper SSCC is already in stock for this
+  organization, because it was received by scanning the label. The incoming
+  list uses this so those shipments are not offered again.
+  """
+  def scanned_shipment_ids(organization_id) do
+    from item in ShipmentItem,
+      join: shipper in ShipperSscc,
+      as: :received_shipper,
+      on: shipper.id == item.manufacturer_shipper_sscc_id,
+      left_join: pallet in Pallet,
+      as: :received_pallet,
+      on: pallet.id == shipper.manufacturer_pallet_id,
+      where:
+        exists(
+          from u in LogisticUnit,
+            where:
+              u.organization_id == ^organization_id and
+                (u.sscc == parent_as(:received_shipper).code or
+                   u.sscc == parent_as(:received_pallet).code)
+        ) or
+          exists(
+            from b in Batch,
+              where:
+                b.organization_id == ^organization_id and
+                  (b.sscc == parent_as(:received_shipper).code or
+                     b.sscc == parent_as(:received_pallet).code)
+          ),
+      select: item.manufacturer_shipment_id
+  end
 
+  def shipment_received_by_scan?(organization_id, shipment_id) when is_integer(shipment_id) do
     Repo.exists?(
-      from u in LogisticUnit, where: u.organization_id == ^organization_id and u.sscc in ^ssccs
-    ) or
-      Repo.exists?(
-        from b in Batch, where: b.organization_id == ^organization_id and b.sscc in ^ssccs
+      where(
+        scanned_shipment_ids(organization_id),
+        [item],
+        item.manufacturer_shipment_id == ^shipment_id
       )
+    )
+  end
+
+  defp received_by_scan?(organization_id, shipment) do
+    shipment_received_by_scan?(organization_id, shipment.id)
   end
 
   defp insert_consignment_receipt!(%Scope{organization_id: organization_id} = scope, shipment) do
@@ -374,7 +408,8 @@ defmodule ThamaniDawa.GoodsReceipts do
          %Scope{organization_id: organization_id} = scope,
          site,
          receipt,
-         line
+         line,
+         status \\ :active
        ) do
     product = consignment_product!(organization_id, line.gtin)
 
@@ -383,17 +418,17 @@ defmodule ThamaniDawa.GoodsReceipts do
         from b in Batch,
           where:
             b.organization_id == ^organization_id and b.product_id == ^product.id and
-              b.site_id == ^site.id and b.batch_no == ^line.batch_no and b.status == :active,
+              b.site_id == ^site.id and b.batch_no == ^line.batch_no and b.status == ^status,
           lock: "FOR UPDATE"
       )
 
     case existing do
-      nil -> create_consignment_batch!(scope, site, receipt, product, line)
+      nil -> create_consignment_batch!(scope, site, receipt, product, line, status)
       batch -> add_to_batch!(scope, batch, line)
     end
   end
 
-  defp create_consignment_batch!(scope, site, receipt, product, line) do
+  defp create_consignment_batch!(scope, site, receipt, product, line, status \\ :active) do
     attrs = %{
       "product_id" => product.id,
       "site_id" => site.id,
@@ -404,7 +439,8 @@ defmodule ThamaniDawa.GoodsReceipts do
       "quantity" => line.quantity,
       "serials" => line.serials,
       "sscc" => line.sscc,
-      "goods_receipt_id" => receipt.id
+      "goods_receipt_id" => receipt.id,
+      "status" => Atom.to_string(status)
     }
 
     with {:ok, batch} <- Batches.create_batch(scope.organization_id, attrs),
@@ -568,28 +604,42 @@ defmodule ThamaniDawa.GoodsReceipts do
   `ThamaniDawa.Distributor.GlnLookup.resolve_party/1`. The scanned unit and
   its shippers are kept as logistic units under their original SSCCs, every
   serial gets a `StockSerial` row, and the receiving event is queued. All or
-  nothing. No damage or shortage is recorded: what the SSCC holds is received.
+  nothing.
+
+  `damaged_serials` are serials inside this delivery. They are posted on
+  their own quarantined batch and then marked damaged, which queues the TNT
+  decommissioning event. The rest stay sellable. An unknown serial is refused
+  before anything is posted.
   """
-  def receive_sscc(%Scope{} = scope, %Site{} = site, contents, origin) when is_map(contents),
-    do: receive_ssccs(scope, site, [contents], origin)
+  def receive_sscc(scope, site, contents, origin, damaged_serials \\ [])
+
+  def receive_sscc(%Scope{} = scope, %Site{} = site, contents, origin, damaged_serials)
+      when is_map(contents) and is_list(damaged_serials),
+      do: receive_ssccs(scope, site, [contents], origin, damaged_serials)
 
   @doc """
   Receives several scanned pallets or shippers from one sender as a single
   goods receipt, like `receive_sscc/4`. One receiving event lists every
   scanned SSCC. All or nothing.
   """
-  def receive_ssccs(%Scope{} = scope, %Site{} = site, [_ | _] = deliveries, origin) do
+  def receive_ssccs(scope, site, deliveries, origin, damaged_serials \\ [])
+
+  def receive_ssccs(%Scope{} = scope, %Site{} = site, [_ | _] = deliveries, origin, damaged_serials)
+      when is_list(damaged_serials) do
+    damaged = damaged_serials |> Enum.map(&to_string/1) |> MapSet.new()
+
     with :ok <- Authorization.authorize(scope, :dist_receive),
          :ok <- ensure_site(scope, site),
          :ok <- ensure_origin(origin),
-         :ok <- ensure_addressed_here(deliveries, site) do
-      fn -> post_ssccs!(scope, site, deliveries, origin) end
+         :ok <- ensure_addressed_here(deliveries, site),
+         :ok <- ensure_known_damage(deliveries, damaged) do
+      fn -> post_ssccs!(scope, site, deliveries, origin, damaged) end
       |> Repo.transaction()
       |> notify(scope.organization_id)
     end
   end
 
-  def receive_ssccs(_scope, _site, [], _origin), do: {:error, :empty_delivery}
+  def receive_ssccs(_scope, _site, [], _origin, _damaged_serials), do: {:error, :empty_delivery}
 
   @doc """
   True unless the sender addressed this scanned unit to a GLN other than the
@@ -701,7 +751,7 @@ defmodule ThamaniDawa.GoodsReceipts do
   defp ensure_origin(%{gln: gln}) when is_binary(gln) and gln != "", do: :ok
   defp ensure_origin(_origin), do: {:error, :origin_required}
 
-  defp post_ssccs!(%Scope{organization_id: organization_id} = scope, site, deliveries, origin) do
+  defp post_ssccs!(%Scope{organization_id: organization_id} = scope, site, deliveries, origin, damaged) do
     ssccs = Enum.flat_map(deliveries, &[&1.sscc | Enum.map(&1.cases, fn c -> c.sscc end)])
     lines = Enum.flat_map(deliveries, &SsccContents.all_lines/1)
 
@@ -715,7 +765,8 @@ defmodule ThamaniDawa.GoodsReceipts do
     receipt =
       insert_receipt!(scope, origin, false, %{sscc: first.sscc, sscc_kind: top_kind(first)})
 
-    Enum.each(deliveries, &post_unit!(scope, site, receipt, &1))
+    Enum.each(deliveries, &post_unit!(scope, site, receipt, &1, damaged))
+    if MapSet.size(damaged) > 0, do: declare_receiving_damage!(receipt)
 
     record_receipt_event!(receipt, site, Enum.map(deliveries, & &1.sscc))
   end
@@ -723,14 +774,68 @@ defmodule ThamaniDawa.GoodsReceipts do
   defp top_kind(%{kind: :pallet}), do: :pallet
   defp top_kind(_contents), do: :case
 
-  defp post_unit!(%Scope{organization_id: organization_id} = scope, site, receipt, contents) do
+  defp post_unit!(%Scope{organization_id: organization_id} = scope, site, receipt, contents, damaged) do
     top_id = ensure_unit!(organization_id, site, receipt, contents.sscc, top_kind(contents), nil)
 
-    Enum.each(contents.lines, &post_line!(scope, site, receipt, top_id, &1, contents.sscc))
+    Enum.each(contents.lines, &post_lines!(scope, site, receipt, top_id, &1, contents.sscc, damaged))
 
     Enum.each(contents.cases, fn %{sscc: sscc, lines: case_lines} ->
       case_id = ensure_unit!(organization_id, site, receipt, sscc, :case, top_id)
-      Enum.each(case_lines, &post_line!(scope, site, receipt, case_id, &1, sscc))
+      Enum.each(case_lines, &post_lines!(scope, site, receipt, case_id, &1, sscc, damaged))
+    end)
+  end
+
+  defp post_lines!(scope, site, receipt, unit_id, line, sscc, damaged) do
+    serials = line.serials || []
+
+    if serials == [] or MapSet.size(damaged) == 0 do
+      post_line!(scope, site, receipt, unit_id, line, sscc)
+    else
+      {bad, good} = Enum.split_with(serials, &MapSet.member?(damaged, &1))
+      if good != [], do: post_line!(scope, site, receipt, unit_id, %{line | serials: good}, sscc)
+
+      if bad != [],
+        do: post_line!(scope, site, receipt, unit_id, %{line | serials: bad}, sscc, :quarantined)
+    end
+  end
+
+  defp ensure_known_damage(deliveries, %MapSet{} = damaged) do
+    if MapSet.size(damaged) == 0 do
+      :ok
+    else
+      known =
+        deliveries
+        |> Enum.flat_map(&SsccContents.all_lines/1)
+        |> Enum.flat_map(& &1.serials)
+        |> MapSet.new()
+
+      case Enum.find(damaged, &(not MapSet.member?(known, &1))) do
+        nil -> :ok
+        serial -> {:error, {:invalid, "#{serial} is not in this SSCC."}}
+      end
+    end
+  end
+
+  # Quarantined lines on this receipt are the ones the receiver marked
+  # damaged. `Batches.mark_damaged/3` moves each batch to `:damaged` and
+  # queues the TNT decommissioning event. Must run inside the receipt
+  # transaction: a failed report rolls the receipt back.
+  defp declare_receiving_damage!(%GoodsReceipt{} = receipt) do
+    batches =
+      Repo.all(
+        from b in Batch,
+          where: b.goods_receipt_id == ^receipt.id and b.status == :quarantined
+      )
+
+    Enum.each(batches, fn batch ->
+      case Batches.mark_damaged(
+             batch,
+             "Flagged damaged at receiving — #{receipt.number}",
+             nil
+           ) do
+        {:ok, _} -> :ok
+        {:error, reason} -> Repo.rollback(reason)
+      end
     end)
   end
 
@@ -847,7 +952,7 @@ defmodule ThamaniDawa.GoodsReceipts do
     Repo.get_by!(LogisticUnit, organization_id: organization_id, sscc: sscc).id
   end
 
-  defp post_line!(scope, site, receipt, unit_id, line, sscc) do
+  defp post_line!(scope, site, receipt, unit_id, line, sscc, status \\ :active) do
     quantity = if line.serials == [], do: Map.get(line, :quantity, 0), else: length(line.serials)
     if quantity <= 0, do: Repo.rollback(:empty_delivery)
 
@@ -863,11 +968,14 @@ defmodule ThamaniDawa.GoodsReceipts do
 
     batch =
       case Map.get(line, :product_id) do
-        nil -> post_consignment_line!(scope, site, receipt, posting)
+        nil -> post_consignment_line!(scope, site, receipt, posting, status)
         product_id -> post_product_line!(scope, site, receipt, product_id, posting)
       end
 
-    put_stock_serials!(scope.organization_id, site, receipt, batch, unit_id, line)
+    # Damaged serials stay on the receipt batch. They are not stock, so a
+    # later pack or scan cannot treat them as sellable.
+    if status == :active, do: put_stock_serials!(scope.organization_id, site, receipt, batch, unit_id, line)
+    batch
   end
 
   defp post_product_line!(scope, site, receipt, product_id, line) do
@@ -1092,6 +1200,7 @@ defmodule ThamaniDawa.GoodsReceipts do
       {:ok, receipt} ->
         units = create_logistic_units!(organization_id, receipt.id, items)
         Enum.each(items, &post_item!(organization_id, user_id, receipt.id, &1, units))
+        if return_opts[:declare_damage], do: declare_receiving_damage!(receipt)
 
         case ThamaniDawa.Epcis.record_goods_receipt(receipt) do
           {:ok, _events} -> preload_receipt(receipt)

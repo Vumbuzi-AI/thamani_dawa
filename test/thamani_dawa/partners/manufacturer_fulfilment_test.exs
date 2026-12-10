@@ -23,9 +23,9 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilmentTest do
       })
 
     params = %{
-      "external_batch_id" => "LOT-01",
+      "external_batch_id" => "LOT01",
       "ship_from_gln" => site.gln,
-      "lot" => "LOT-01",
+      "lot" => "LOT01",
       "gtin" => product.gtin,
       "quantity" => 4,
       "production_date" => "2026-01-05",

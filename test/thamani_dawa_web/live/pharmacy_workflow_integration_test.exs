@@ -29,7 +29,7 @@ defmodule ThamaniDawaWeb.PharmacyWorkflowIntegrationTest do
         site_id: site.id,
         product_id: product.id,
         gtin: gtin,
-        batch_no: "LOT-E2E-1",
+        batch_no: "LOTE2E1",
         quantity: 50,
         pending: true
       })

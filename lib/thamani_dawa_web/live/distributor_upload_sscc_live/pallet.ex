@@ -66,22 +66,22 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Pallet do
         </.td_page_header>
 
         <div class="space-y-6 p-4 sm:p-6 lg:p-8">
-          <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <section class="rounded-2xl border border-td-hairline bg-td-surface p-6 shadow-sm">
             <.parties record={@pallet} />
           </section>
 
-          <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="border-b border-slate-200 px-6 py-4">
-              <h2 class="font-bold text-slate-950">
+          <section class="overflow-hidden rounded-2xl border border-td-hairline bg-td-surface shadow-sm">
+            <div class="border-b border-td-hairline px-6 py-4">
+              <h2 class="font-bold text-td-ink">
                 {length(@pallet.shippers)} shipper SSCC{if length(@pallet.shippers) != 1, do: "s"}
               </h2>
-              <p class="text-sm text-slate-500">
+              <p class="text-sm text-td-ink-2">
                 GS1 records the pallet when its first shipper is uploaded.
               </p>
             </div>
-            <div id="pallet-shippers" class="divide-y divide-slate-100">
+            <div id="pallet-shippers" class="divide-y divide-td-hairline">
               <.shipper_row :for={shipper <- @pallet.shippers} shipper={shipper} />
-              <p :if={@pallet.shippers == []} class="px-6 py-10 text-center text-sm text-slate-500">
+              <p :if={@pallet.shippers == []} class="px-6 py-10 text-center text-sm text-td-ink-2">
                 No shipper SSCCs on this pallet yet.
               </p>
             </div>

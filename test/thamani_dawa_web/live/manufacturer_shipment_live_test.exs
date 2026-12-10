@@ -9,6 +9,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
   import ThamaniDawa.OrganizationsFixtures
 
   alias ThamaniDawa.Authorization.UserOrgRole
+  alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Distributor.Shipment, as: LegacyShipment
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Epcis.Urn
@@ -212,7 +213,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     destination = warehouse_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
     product = manufacturer_product_fixture(organization.id)
-    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOTA"})
     shipper = linked_shipper(organization, batch)
     pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-PALLET")
 
@@ -280,7 +281,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     origin = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
     product = manufacturer_product_fixture(organization.id)
-    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
+    batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOTA"})
     shipper = linked_shipper(organization, batch)
     pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-SCAN")
 
@@ -292,7 +293,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     assert has_element?(view, "#consignment-scan-notice", pallet.code)
     assert has_element?(view, "#consignment-selected", pallet.code)
-    assert has_element?(view, "#consignment-summary", "LOT-A")
+    assert has_element?(view, "#consignment-summary", "LOTA")
     assert has_element?(view, "#consignment-selection", "1 pallets · 0 shippers")
   end
 
@@ -324,8 +325,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
 
     product = manufacturer_product_fixture(organization.id)
-    batch_a = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-A"})
-    batch_b = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOT-B"})
+    batch_a = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOTA"})
+    batch_b = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "LOTB"})
 
     a1 = linked_shipper(organization, batch_a)
     a2 = linked_shipper(organization, batch_a)
@@ -581,7 +582,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     {:ok, _approved} =
       Manufacturing.approve_shipment(organization.id, manufacturer, shipment.id)
 
-    assert has_element?(view, "#incoming-#{shipment.id}", shipment.reference)
+    assert has_element?(view, "#incoming-ssccs-#{shipment.id}", shipper.code)
+    refute has_element?(view, "#incoming-#{shipment.id}", shipment.reference)
     assert has_element?(view, "#tab-incoming", "1")
 
     {:ok, detail, _html} =
@@ -605,16 +607,71 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
         ~p"/distributor/receiving/#{receipt_id(organization.id, shipment.id)}"
       )
 
-    assert has_element?(receipt_view, "#goods-receipt-items", "LOT-A")
+    assert has_element?(receipt_view, "#goods-receipt-items", "LOTA")
     assert has_element?(receipt_view, "#receipt-total-ssccs", "1")
     assert has_element?(receipt_view, "#receipt-source-shipment", shipment.reference)
     refute has_element?(receipt_view, "#goods-receipt-items", "No case label")
 
     receipt_view |> element("#goods-receipt-print") |> render_click()
-    assert has_element?(receipt_view, "#grn-lines", "LOT-A")
+    assert has_element?(receipt_view, "#grn-lines", "LOTA")
 
     receipt_view |> element("#receipt-tab-activity") |> render_click()
     assert has_element?(receipt_view, "#receipt-epcis")
+  end
+
+  test "a consignment received by scanning its pallet leaves the incoming list", %{conn: conn} do
+    MemberApiStub.reset()
+
+    organization = portal_organization_fixture([:manufacturer, :distributor])
+    origin = manufacturing_site_fixture(organization.id)
+    destination = warehouse_fixture(organization.id)
+
+    manufacturer =
+      manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
+
+    receiver =
+      distributor_user_fixture(%{organization_id: organization.id, site_id: destination.id})
+
+    shipper = pallet_ready_shipper_fixture(organization.id)
+    pallet = pallet_from_shippers_fixture(organization.id, manufacturer, [shipper], "PO-SCANNED")
+
+    shipment =
+      create_draft(
+        organization,
+        manufacturer,
+        origin,
+        destination,
+        [{:pallet, pallet.id}],
+        "PO-SCANNED"
+      )
+
+    {:ok, _approved} =
+      Manufacturing.approve_shipment(organization.id, manufacturer, shipment.id)
+
+    {:ok, waiting, _html} =
+      live(log_in_user(conn, receiver), ~p"/distributor/receiving?tab=incoming")
+
+    assert has_element?(waiting, "#incoming-#{shipment.id}")
+
+    Repo.insert!(%LogisticUnit{
+      organization_id: organization.id,
+      site_id: destination.id,
+      sscc: pallet.code,
+      kind: :pallet,
+      source: :inbound
+    })
+
+    {:ok, view, _html} =
+      live(log_in_user(conn, receiver), ~p"/distributor/receiving?tab=incoming")
+
+    refute has_element?(view, "#incoming-#{shipment.id}")
+    assert has_element?(view, "#incoming-empty")
+
+    assert {:error, {:live_redirect, %{to: "/distributor/receiving?tab=incoming"}}} =
+             live(
+               log_in_user(conn, receiver),
+               ~p"/distributor/receiving/incoming/#{shipment.id}"
+             )
   end
 
   defp receipt_id(organization_id, shipment_id) do

@@ -416,6 +416,8 @@ defmodule ThamaniDawaWeb.Router do
     get "/shipments/search", DistributorShipmentController, :search
     get "/shipments/:id", DistributorShipmentController, :show
     get "/shipments/:id/labels", DistributorShipmentController, :labels
+    get "/shipments/:id/pick_list", DistributorShipmentController, :pick_list
+    post "/shipments/:id/packing/prepare", DistributorShipmentController, :prepare_packing
     post "/shipments/:id/select", DistributorShipmentController, :select
     post "/shipments/:id/release", DistributorShipmentController, :release
     post "/shipments/:id/submit", DistributorShipmentController, :submit
@@ -427,8 +429,14 @@ defmodule ThamaniDawaWeb.Router do
     patch "/shippers/:shipper_id", DistributorShipmentController, :update_shipper
     delete "/shippers/:shipper_id", DistributorShipmentController, :delete_shipper
     post "/shippers/:shipper_id/scans", DistributorShipmentController, :scan_item
+    get "/shippers/:shipper_id/packing-slip", DistributorShipmentController, :packing_slip
     delete "/items/:item_id", DistributorShipmentController, :delete_item
     post "/items/:item_id/move", DistributorShipmentController, :move_item
+    post "/shipments/:id/pallets", DistributorShipmentController, :create_pallet
+    post "/shipments/:id/ palletise", DistributorShipmentController, :palletise
+    post "/pallets/:pallet_id/shippers", DistributorShipmentController, :add_to_pallet
+    delete "/pallets/:pallet_id", DistributorShipmentController, :unwrap_pallet
+    delete "/shippers/:shipper_id/pallet", DistributorShipmentController, :remove_from_pallet
   end
 
   scope "/api/v1/manufacturer", ThamaniDawaWeb.Api.V1, as: :api_v1_manufacturer do
@@ -449,10 +457,12 @@ defmodule ThamaniDawaWeb.Router do
     post "/pallets", ManufacturerPalletController, :open
     get "/pallets/current", ManufacturerPalletController, :current
     get "/pallets/destinations", ManufacturerPalletController, :destinations
+    get "/pallets/ready", ManufacturerPalletController, :ready
     get "/pallets/:id", ManufacturerPalletController, :show
     post "/pallets/:id/scans", ManufacturerPalletController, :scan
     post "/pallets/:id/mint", ManufacturerPalletController, :mint
     post "/pallets/:id/verify", ManufacturerPalletController, :verify
+    post "/pallets/:id/ship", ManufacturerPalletController, :ship
     delete "/pallets/:id", ManufacturerPalletController, :release
   end
 
@@ -710,6 +720,7 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/distributor/shipments", DistributorShipmentLive.Index, :index
       live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
+      live "/distributor/shipments/import", DistributorShipmentLive.Import, :import
       live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
       live "/distributor/shipments/:id/pack", DistributorShipmentLive.Pack, :pack
       live "/distributor/shipments/:id/break-bulk", DistributorShipmentLive.BreakBulk, :break_bulk
@@ -802,6 +813,7 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/products/:id", ManufacturerProductLive.Show, :show
 
       live "/manufacturer/inventory", ManufacturerInventoryLive, :index
+      live "/manufacturer/batches", ManufacturerBatchLive.Index, :index
       live "/manufacturer/batches/:id", ManufacturerBatchLive.Show, :show
       live "/manufacturer/batches/:id/pack", ManufacturerBatchLive.Pack, :show
       live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
@@ -882,6 +894,10 @@ defmodule ThamaniDawaWeb.Router do
   scope "/", ThamaniDawaWeb do
     pipe_through [:browser, :require_distributor_user]
 
+    get "/distributor/shipments/import/template",
+        DistributorShipmentImportTemplateController,
+        :show
+
     get "/distributor/shipments/:id/export", DistributorShipmentExportController, :show
   end
 
@@ -913,6 +929,12 @@ defmodule ThamaniDawaWeb.Router do
     # you can use Plug.BasicAuth to set up some basic authentication
     # as long as you are also using SSL (which you should anyway).
     import Phoenix.LiveDashboard.Router
+
+    scope "/", ThamaniDawaWeb do
+      pipe_through :browser
+
+      live "/scan-test", ScanTestLive, :index
+    end
 
     scope "/dev" do
       pipe_through :browser

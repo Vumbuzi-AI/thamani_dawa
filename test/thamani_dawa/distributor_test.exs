@@ -425,7 +425,7 @@ defmodule ThamaniDawa.DistributorTest do
           "name" => "Amoxicillin",
           "batches" => [
             %{
-              "batch" => "LOT-1",
+              "batch" => "LOT1",
               "production_date" => "2026-01-15",
               "expiry_date" => "2027-06-01",
               "serials" => [%{"serial" => "SN-1"}, %{"serial" => "SN-2"}]
@@ -437,7 +437,7 @@ defmodule ThamaniDawa.DistributorTest do
       assert {:ok, shipper} = Distributor.lookup_shipper_by_sscc(sscc)
       assert Enum.map(shipper.items, & &1.serial) == ["SN-1", "SN-2"]
       assert hd(shipper.items).gtin == "06141411234567"
-      assert hd(shipper.items).batch == "LOT-1"
+      assert hd(shipper.items).batch == "LOT1"
       assert hd(shipper.items).expiry_date == ~D[2027-06-01]
       assert {:error, :not_found} = Distributor.lookup_shipper_by_sscc("000000000000000000")
     end
@@ -519,11 +519,12 @@ defmodule ThamaniDawa.DistributorTest do
   end
 
   describe "mobile users" do
-    test "create_mobile_user/2 emails a PIN and stores only its hash", ctx do
+    test "create_mobile_user/2 stores a PIN hash and a viewable encrypted PIN", ctx do
       mobile_user = mobile_user_fixture(ctx.organization.id)
+      reloaded = Distributor.get_mobile_user!(ctx.organization.id, mobile_user.id)
 
-      assert mobile_user.pin_hash
-      refute Map.has_key?(mobile_user, :pin)
+      assert reloaded.pin =~ ~r/^\d{4}$/
+      assert Bcrypt.verify_pass(reloaded.pin, reloaded.pin_hash)
     end
 
     test "deactivating revokes app access", ctx do

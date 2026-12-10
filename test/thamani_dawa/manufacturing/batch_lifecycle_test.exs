@@ -455,7 +455,7 @@ defmodule ThamaniDawa.Manufacturing.BatchLifecycleTest do
   test "lifecycle covers generating, ready to pack, packing, completed and attention", ctx do
     %{batch: batch, operation: operation} =
       prepare_generation(ctx.product, %{
-        "batch_no" => "GEN-#{System.unique_integer([:positive])}",
+        "batch_no" => "GEN#{System.unique_integer([:positive])}",
         "pack_quantity" => "4",
         "packs_per_shipper" => "2"
       })

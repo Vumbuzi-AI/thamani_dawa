@@ -56,6 +56,20 @@ defmodule ThamaniDawa.Epcis.EventTest do
     assert {:error, :empty_event} = Event.receiving(receiving_args(%{ssccs: []}))
   end
 
+  test "receiving loose returned units reports each pack as its SGTIN" do
+    assert {:ok, event} =
+             Event.receiving(
+               receiving_args(%{
+                 ssccs: [],
+                 disposition: "returned",
+                 sgtins: [%{gtin: "00614141107346", serial: "SN1"}]
+               })
+             )
+
+    assert ["urn:epc:id:sgtin:" <> _] = event["epcList"]
+    assert event["disposition"] == "returned"
+  end
+
   test "receiving with a missing supplier GLN names the field" do
     assert {:error, {:source_party_gln, :missing}} =
              Event.receiving(receiving_args(%{source_party_gln: nil}))
@@ -303,14 +317,14 @@ defmodule ThamaniDawa.Epcis.EventTest do
       event_time: @event_time,
       org_prefix: "6164005",
       biz_location_gln: @gln,
-      lot_number: "LOT-1001",
+      lot_number: "LOT1001",
       item_expiration_date: ~D[2028-11-30],
       epcs: [%{gtin: "6164005056517", serial: "1001"}]
     }
 
     assert {:ok, event} = Event.commission(args)
     assert event["epcList"] == ["urn:epc:id:sgtin:6164005.005651.1001"]
-    assert event["ilmd"] == %{"lotNumber" => "LOT-1001", "itemExpirationDate" => "2028-11-30"}
+    assert event["ilmd"] == %{"lotNumber" => "LOT1001", "itemExpirationDate" => "2028-11-30"}
   end
 
   test "damaged builds a manufacturer inspection ObjectEvent with declared SGTINs" do

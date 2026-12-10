@@ -27,9 +27,11 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLiveTest do
           from_gln: "0614141000784",
           from_company_name: "Origin Ltd",
           from_address: "Nairobi",
+          from_po_box: "P.O. Box 1",
           to_gln: "0614141000456",
           to_company_name: "Destination Ltd",
-          to_address: "Mombasa"
+          to_address: "Mombasa",
+          to_po_box: "P.O. Box 2"
         }
       )
       |> render_submit()
@@ -68,10 +70,11 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLiveTest do
     refute has_element?(shipper_view, "#upload-serials-error")
 
     shipper_view |> element("#upload-shipper-to-gs1") |> render_click()
-    _ = render_async(shipper_view)
+    {path, _flash} = assert_redirect(shipper_view)
+    assert path =~ ~r"^/distributor/data-upload/pallets/\d+$"
 
-    assert has_element?(shipper_view, "#upload-shipper-to-gs1[disabled]")
-    refute has_element?(shipper_view, "#upload-shipper-error")
+    {:ok, uploaded_view, _html} = live(conn, path)
+    refute has_element?(uploaded_view, "#upload-shipper-error")
 
     {:ok, index, _html} = live(conn, ~p"/distributor/data-upload")
     assert has_element?(index, "#upload-pallets")

@@ -283,3 +283,20 @@ export const PrintShipperSet = {
     this.el.removeEventListener("click", this.handleClick)
   },
 }
+
+export const ScanLabelPrint = {
+  mounted() {
+    this.handleEvent("print_scan_label", ({selector, size}) => {
+      requestAnimationFrame(async () => {
+        const div = document.querySelector(selector)
+        if (!div) return
+
+        try {
+          await printLabelDivs([div], size || "100mm auto")
+        } catch (error) {
+          console.error("Could not print shipper label", error)
+        }
+      })
+    })
+  },
+}

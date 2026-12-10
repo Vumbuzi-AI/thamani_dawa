@@ -64,6 +64,46 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationControllerTest do
         assert Map.has_key?(payload, field), "missing batch field #{field}"
       end
     end
+
+    test "reports loose_count and created_at, and hides batches with no loose serials",
+         %{conn: conn} do
+      ctx = serialized_batch_context(conn)
+
+      loose =
+        Repo.aggregate(
+          from(s in Serial,
+            where:
+              s.manufacturer_batch_id == ^ctx.batch.id and s.status == "available" and
+                is_nil(s.manufacturer_shipper_sscc_id)
+          ),
+          :count
+        )
+
+      assert loose > 0
+
+      payload =
+        ctx.conn
+        |> get(~p"/api/v1/manufacturer/aggregation/batches")
+        |> json_response(200)
+        |> get_in(["data", "batches"])
+        |> Enum.find(&(&1["id"] == ctx.batch.id))
+
+      assert payload["loose_count"] == loose
+      assert is_binary(payload["created_at"])
+
+      Repo.update_all(from(s in Serial, where: s.manufacturer_batch_id == ^ctx.batch.id),
+        set: [status: "written_off"]
+      )
+
+      ids =
+        ctx.conn
+        |> get(~p"/api/v1/manufacturer/aggregation/batches")
+        |> json_response(200)
+        |> get_in(["data", "batches"])
+        |> Enum.map(& &1["id"])
+
+      refute ctx.batch.id in ids
+    end
   end
 
   describe "POST /api/v1/manufacturer/aggregation/batches/:batch_id/prepare" do
@@ -431,7 +471,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerAggregationControllerTest do
     site = Sites.get_site!(user.organization_id, user.current_site_id)
     product = manufacturer_product_fixture(user.organization_id)
     order? = Keyword.get(opts, :order?, false)
-    batch_no = "TEST-BATCH-#{System.unique_integer([:positive])}"
+    batch_no = "TESTBATCH#{System.unique_integer([:positive])}"
     production_date = Date.utc_today()
     expiry_date = Date.add(production_date, 365)
 

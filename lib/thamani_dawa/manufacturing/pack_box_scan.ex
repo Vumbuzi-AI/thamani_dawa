@@ -9,6 +9,7 @@ defmodule ThamaniDawa.Manufacturing.PackBoxScan do
   schema "manufacturer_pack_box_scans" do
     field :serial, :string
     field :claimed_at, :utc_datetime
+    field :source, :string, default: "scan"
 
     belongs_to :box, ThamaniDawa.Manufacturing.PackBox, foreign_key: :box_id, type: :binary_id
     belongs_to :organization, ThamaniDawa.Organizations.Organization
@@ -25,6 +26,7 @@ defmodule ThamaniDawa.Manufacturing.PackBoxScan do
       value when is_binary(value) -> String.trim(value)
       value -> value
     end)
+    |> validate_inclusion(:source, ~w(scan manual))
     |> validate_required([
       :serial,
       :claimed_at,

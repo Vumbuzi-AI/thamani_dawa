@@ -45,7 +45,7 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
           organization_id: organization.id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "AT-THIS-SITE",
+          batch_no: "ATTHISSITE",
           expiry_date: Date.add(Date.utc_today(), 10)
         })
 
@@ -54,7 +54,7 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
           organization_id: organization.id,
           site_id: other_site.id,
           product_id: product.id,
-          batch_no: "AT-OTHER-SITE",
+          batch_no: "ATOTHERSITE",
           expiry_date: Date.add(Date.utc_today(), 10)
         })
 
@@ -69,8 +69,8 @@ defmodule ThamaniDawaWeb.SiteLive.ShowTest do
 
       {:ok, _lv, html} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}")
 
-      assert html =~ "AT-THIS-SITE"
-      refute html =~ "AT-OTHER-SITE"
+      assert html =~ "ATTHISSITE"
+      refute html =~ "ATOTHERSITE"
       assert html =~ "#{prescription.total_amount}"
       refute html =~ "tabs-boxed"
 

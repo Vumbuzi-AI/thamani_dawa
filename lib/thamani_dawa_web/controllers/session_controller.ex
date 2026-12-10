@@ -12,7 +12,10 @@ defmodule ThamaniDawaWeb.SessionController do
   import Phoenix.Component, only: [to_form: 2]
   import ThamaniDawaWeb.UserAuth, only: [log_in_user: 3, log_out_user: 1]
 
-  plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :root}] when action in [:new, :create]
+  # The browser pipeline already applies the root document. A second root
+  # layout nested a full page inside the body and loaded app.js twice, so the
+  # password toggle flipped on and straight back off.
+  plug :put_layout, [html: false] when action in [:new, :create]
 
   def new(conn, _params) do
     if Phoenix.Flash.get(conn.assigns.flash, :invite_accepted) do

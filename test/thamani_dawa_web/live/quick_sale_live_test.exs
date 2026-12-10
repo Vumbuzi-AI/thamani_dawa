@@ -250,7 +250,7 @@ defmodule ThamaniDawaWeb.QuickSaleLiveTest do
         organization_id: organization.id,
         site_id: site.id,
         product_id: product.id,
-        batch_no: "LOT-FEFO-1",
+        batch_no: "LOTFEFO1",
         quantity: 20
       })
 
@@ -259,7 +259,7 @@ defmodule ThamaniDawaWeb.QuickSaleLiveTest do
       lv |> element("#quick-add-#{product.id}") |> render_click()
 
       assert has_element?(lv, "#quick-add-#{product.id}", product.gtin)
-      assert has_element?(lv, "#cart-line-#{product.id}", "LOT-FEFO-1")
+      assert has_element?(lv, "#cart-line-#{product.id}", "LOTFEFO1")
     end
 
     test "a shortfall discovered at checkout clamps the cart and blocks payment instead of failing after it",

@@ -5,6 +5,14 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
   alias ThamaniDawaWeb.TimeFormat
 
   @filters %{"near" => :near, "low" => :low}
+  @received %{"today" => :today, "week" => :week, "month" => :month, "quarter" => :quarter}
+  @received_options [
+    {"Any time", ""},
+    {"Today", "today"},
+    {"Last 7 days", "week"},
+    {"Last 30 days", "month"},
+    {"Last 90 days", "quarter"}
+  ]
   @page_size 15
 
   def mount(_params, _session, socket) do
@@ -21,8 +29,9 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
 
   def handle_params(params, _url, socket) do
     filter = Map.get(@filters, params["filter"], :all)
+    received = Map.get(@received, params["received"], :any)
     scope = socket.assigns.current_scope
-    rows = Inventory.list(scope.organization_id, scope.current_site_id, filter)
+    rows = Inventory.list(scope.organization_id, scope.current_site_id, filter, received)
     total = length(rows)
     pages = max(ceil(total / @page_size), 1)
     page = params |> page_number() |> min(pages)
@@ -31,6 +40,8 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
     {:noreply,
      socket
      |> assign(:filter, filter)
+     |> assign(:received, received)
+     |> assign(:received_options, @received_options)
      |> assign(:rows_empty?, rows == [])
      |> assign(:pagination, %{
        from: if(total == 0, do: 0, else: (page - 1) * @page_size + 1),
@@ -49,9 +60,25 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
     end
   end
 
-  defp pagination_path(:all), do: ~p"/distributor/inventory"
-  defp pagination_path(:near), do: ~p"/distributor/inventory?filter=near"
-  defp pagination_path(:low), do: ~p"/distributor/inventory?filter=low"
+  def handle_event("filter_received", %{"received" => received}, socket) do
+    {:noreply, push_patch(socket, to: inventory_path(socket.assigns.filter, received))}
+  end
+
+  defp received_param(:any), do: ""
+  defp received_param(received), do: Atom.to_string(received)
+
+  defp inventory_path(filter, received) do
+    query =
+      [filter: if(filter == :all, do: nil, else: filter), received: received]
+      |> Enum.reject(fn {_k, v} -> v in [nil, ""] end)
+
+    ~p"/distributor/inventory?#{query}"
+  end
+
+  defp receipt_label({:sscc, :pallet}), do: "Pallet SSCC"
+  defp receipt_label({:sscc, :case}), do: "Case SSCC"
+  defp receipt_label({:sscc, _}), do: "SSCC"
+  defp receipt_label(:serials), do: "Individual serials"
 
   def render(assigns) do
     ~H"""
@@ -70,29 +97,39 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
             label="All stock"
             count={@counts.all}
             active={@filter == :all}
-            patch={~p"/distributor/inventory"}
+            patch={inventory_path(:all, received_param(@received))}
           />
           <.td_tab
             id="inventory-near"
             label={"Expiring in #{Inventory.near_days()} days"}
             count={@counts.near}
             active={@filter == :near}
-            patch={~p"/distributor/inventory?filter=near"}
+            patch={inventory_path(:near, received_param(@received))}
           />
           <.td_tab
             id="inventory-low"
             label="Below reorder"
             count={@counts.low}
             active={@filter == :low}
-            patch={~p"/distributor/inventory?filter=low"}
+            patch={inventory_path(:low, received_param(@received))}
           />
         </nav>
+
+        <form id="inventory-received-filter" phx-change="filter_received" class="td-pad mt-4 max-w-xs">
+          <.td_select
+            id="inventory-received"
+            name="received"
+            label="Received"
+            value={received_param(@received)}
+            options={@received_options}
+          />
+        </form>
 
         <div :if={@rows_empty?} id="inventory-empty" class="td-pad td-empty-wrap">
           <div class="td-card td-empty-card">
             <p class="td-empty-title">Nothing here</p>
             <p class="td-note">
-              {if @filter == :all,
+              {if @filter == :all and @received == :any,
                 do: "Stock you receive appears here by batch.",
                 else: "No batches match this filter."}
             </p>
@@ -112,6 +149,20 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
             <:col :let={{_id, row}} label="Expiry">
               <span class="text-thamani-pewter">{TimeFormat.date(row.expiry_date)}</span>
             </:col>
+            <:col :let={{_id, row}} label="Received">
+              <span class="text-thamani-pewter">{TimeFormat.datetime(row.received_at)}</span>
+            </:col>
+            <:col :let={{_id, row}} label="Received as">
+              <%= case Inventory.receipt_mode(row) do %>
+                <% {:sscc, _} = mode -> %>
+                  <div class="flex flex-col">
+                    <span class="text-xs text-thamani-pewter">{receipt_label(mode)}</span>
+                    <span class="font-mono text-sm">{row.sscc}</span>
+                  </div>
+                <% mode -> %>
+                  <span class="text-thamani-pewter">{receipt_label(mode)}</span>
+              <% end %>
+            </:col>
             <:col :let={{_id, row}} label="Qty">
               {row.units} {if row.units == 1, do: "unit", else: "units"}
             </:col>
@@ -127,7 +178,7 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
             total={@pagination.total}
             current={@pagination.current}
             pages={@pagination.pages}
-            path={pagination_path(@filter)}
+            path={inventory_path(@filter, received_param(@received))}
             patch
             noun="batches"
           />

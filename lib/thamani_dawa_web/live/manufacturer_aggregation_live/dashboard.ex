@@ -82,8 +82,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
     |> Enum.reject(&(batch_progress(&1) == :packed))
     |> Enum.filter(fn row ->
       query == "" or
-        String.contains?(String.downcase(row.batch.batch_no || ""), query) or
-        String.contains?(String.downcase(row.product.name || ""), query)
+        Enum.any?(
+          [row.batch.batch_no, row.product.name, row.product.description, row.product.gtin],
+          &String.contains?(String.downcase(&1 || ""), query)
+        )
     end)
   end
 

@@ -139,7 +139,7 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
            gln: gln,
            company: Licence.name(licence),
            address: Licence.address(licence),
-           po_box: nil,
+           po_box: Licence.po_box(licence),
            site_id: nil
          }}
 

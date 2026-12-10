@@ -21,7 +21,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchPackLiveTest do
 
     batch =
       manufacturer_batch_fixture(organization.id, product.id, %{
-        batch_no: "BATCH-1",
+        batch_no: "BATCH1",
         from_gln: site.gln,
         pack_quantity: 4,
         packs_per_shipper: 2

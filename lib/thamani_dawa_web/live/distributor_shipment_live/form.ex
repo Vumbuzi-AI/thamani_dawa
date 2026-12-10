@@ -81,10 +81,214 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
   end
 
   defp assign_form(socket, shipment, title) do
+    shipment = %{shipment | split_mode: initial_split(shipment)}
+
     socket
     |> assign(:shipment, shipment)
     |> assign(:page_title, title)
-    |> assign(:form, to_form(Distributor.change_shipment(shipment), as: :shipment))
+    |> assign(:has_saved_split?, Enum.any?(shipment.pick_list, & &1.shipper_number))
+    |> assign(:manual_batches, MapSet.new())
+    |> assign(
+      :form,
+      to_form(Distributor.change_shipment(shipment), as: :shipment)
+    )
+    |> assign_pick_stock()
+    |> assign_pick_plan()
+  end
+
+  defp rebuild_form(socket, params) do
+    changeset =
+      socket.assigns.shipment
+      |> Distributor.change_shipment(put_locked_origin(socket, params))
+      |> Map.put(:action, :validate)
+
+    socket
+    |> assign(:form, to_form(changeset, as: :shipment))
+    |> assign_pick_plan()
+  end
+
+  defp initial_split(shipment) do
+    if Enum.any?(shipment.pick_list, & &1.shipper_number), do: "keep", else: "none"
+  end
+
+  defp assign_pick_plan(socket) do
+    changeset = socket.assigns.form.source
+    lines = Ecto.Changeset.get_field(changeset, :pick_list) || []
+
+    plan =
+      Distributor.plan_pick_list(
+        socket.assigns.pick_stock,
+        lines,
+        Ecto.Changeset.get_field(changeset, :split_mode),
+        Ecto.Changeset.get_field(changeset, :split_value)
+      )
+
+    assign(socket, :pick_plan, plan)
+  end
+
+  defp manual_batch?(manual, line),
+    do: MapSet.member?(manual, line.index) or line[:batch].value not in [nil, ""]
+
+  defp split_modes(has_saved_split?) do
+    [
+      has_saved_split? &&
+        {"keep", "Keep current split", "As saved last time.", "hero-bookmark"},
+      {"none", "Packer decides", "No plan. Only totals are checked.", "hero-hand-raised"},
+      {"per_shipper", "Units per shipper", "Fill each shipper up to a size.", "hero-cube"},
+      {"shippers", "Number of shippers", "Spread evenly across N shippers.", "hero-squares-2x2"}
+    ]
+    |> Enum.filter(& &1)
+  end
+
+  defp plan_product_count(plan),
+    do:
+      plan.lines
+      |> Enum.filter(&(&1.allocation != []))
+      |> Enum.map(& &1.product_name)
+      |> Enum.uniq()
+      |> length()
+
+  defp split_summary([only]), do: "1 shipper of #{only.units} units"
+
+  defp split_summary(shippers) do
+    last = List.last(shippers)
+    first = hd(shippers)
+    count = length(shippers)
+
+    if last.units == first.units,
+      do: "#{count} shippers of #{first.units} units",
+      else: "#{count} shippers, last one has #{last.units} units"
+  end
+
+  defp expiry_label(nil), do: "no expiry"
+  defp expiry_label(date), do: "exp " <> Calendar.strftime(date, "%d %b %Y")
+
+  # Stock at the chosen origin, reloaded only when the origin changes.
+  defp assign_pick_stock(socket) do
+    origin = socket.assigns.form[:origin_gln].value
+
+    if Map.get(socket.assigns, :pick_stock_origin) == origin and
+         Map.has_key?(socket.assigns, :pick_stock) do
+      socket
+    else
+      stock =
+        if is_binary(origin) and origin != "",
+          do:
+            Distributor.pick_stock(
+              socket.assigns.current_scope.organization_id,
+              origin,
+              socket.assigns.shipment.id
+            ),
+          else: []
+
+      assign(socket, pick_stock: stock, pick_stock_origin: origin)
+    end
+  end
+
+  defp product_options(stock, current_gtin) do
+    today = Date.utc_today()
+
+    options =
+      stock
+      |> Enum.group_by(&{&1.gtin, &1.product_name})
+      |> Enum.map(fn {{gtin, name}, rows} ->
+        in_date =
+          rows
+          |> Enum.reject(&(&1.expiry_date && Date.compare(&1.expiry_date, today) == :lt))
+          |> Enum.map(& &1.packs)
+          |> Enum.sum()
+
+        {"#{name} · #{gtin} (#{in_date} available)", gtin}
+      end)
+      |> Enum.sort()
+
+    if current_gtin in [nil, ""] or Enum.any?(options, &(elem(&1, 1) == current_gtin)),
+      do: options,
+      else: [{"#{current_gtin} (no stock at this site)", current_gtin} | options]
+  end
+
+  defp batch_options(stock, gtin, current_batch) do
+    today = Date.utc_today()
+
+    options =
+      stock
+      |> Enum.filter(&(&1.gtin == gtin))
+      |> Enum.reject(&(&1.expiry_date && Date.compare(&1.expiry_date, today) == :lt))
+      |> Enum.sort_by(&{Date.to_iso8601(&1.expiry_date || ~D[9999-12-31]), &1.batch_no})
+      |> Enum.map(fn row ->
+        expiry =
+          if row.expiry_date,
+            do: "exp " <> Calendar.strftime(row.expiry_date, "%d %b %Y"),
+            else: "no expiry"
+
+        {"#{row.batch_no} · #{expiry} · #{row.packs} available", row.batch_no}
+      end)
+
+    options =
+      if current_batch in [nil, ""] or Enum.any?(options, &(elem(&1, 1) == current_batch)),
+        do: options,
+        else: [{"#{current_batch} (not available)", current_batch} | options]
+
+    [{"FEFO: earliest expiry first", ""} | options]
+  end
+
+  def handle_event("set_split_mode", %{"mode" => mode}, socket) do
+    params = socket.assigns.form.params || %{}
+    total = socket.assigns.pick_plan.total
+
+    default =
+      case mode do
+        "per_shipper" -> min(max(total, 1), 20)
+        "shippers" -> 2
+        _ -> nil
+      end
+
+    value = if params["split_mode"] == mode, do: params["split_value"], else: default
+
+    {:noreply,
+     rebuild_form(socket, Map.merge(params, %{"split_mode" => mode, "split_value" => value}))}
+  end
+
+  def handle_event("step_split_value", %{"delta" => delta}, socket) do
+    params = socket.assigns.form.params || %{}
+
+    current =
+      case Integer.parse(to_string(params["split_value"] || "")) do
+        {n, _} -> n
+        :error -> 1
+      end
+
+    next = max(current + String.to_integer(delta), 1)
+    {:noreply, rebuild_form(socket, Map.put(params, "split_value", next))}
+  end
+
+  def handle_event("toggle_manual_batch", %{"index" => index}, socket) do
+    index = String.to_integer(index)
+    params = socket.assigns.form.params || %{}
+    manual? = MapSet.member?(socket.assigns.manual_batches, index)
+
+    params =
+      if manual?,
+        do:
+          put_in(params, [Access.key("pick_list", %{}), Access.key("#{index}", %{}), "batch"], ""),
+        else: params
+
+    changeset =
+      socket.assigns.shipment
+      |> Distributor.change_shipment(put_locked_origin(socket, params))
+      |> Map.put(:action, :validate)
+
+    {:noreply,
+     socket
+     |> assign(
+       :manual_batches,
+       if(manual?,
+         do: MapSet.delete(socket.assigns.manual_batches, index),
+         else: MapSet.put(socket.assigns.manual_batches, index)
+       )
+     )
+     |> assign(:form, to_form(changeset, as: :shipment))
+     |> assign_pick_plan()}
   end
 
   def handle_event("validate", %{"shipment" => attrs}, socket) do
@@ -93,7 +297,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
       |> Distributor.change_shipment(put_locked_origin(socket, attrs))
       |> Map.put(:action, :validate)
 
-    {:noreply, assign(socket, :form, to_form(changeset, as: :shipment))}
+    {:noreply,
+     socket
+     |> assign(:form, to_form(changeset, as: :shipment))
+     |> assign_pick_stock()
+     |> assign_pick_plan()}
   end
 
   def handle_event("toggle_address_destination", _params, socket) do
@@ -347,6 +555,350 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                     />
                     <p :if={@address_mode?} class="td-note" id="address-destination-note">
                       PPB needs a destination GLN, so the shipping event is recorded as blocked.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="p-5 sm:p-6" id="pick-list-section">
+                  <div class="mb-5 flex items-start gap-3">
+                    <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">
+                      3
+                    </span>
+                    <div>
+                      <h2 class="text-sm font-semibold text-thamani-ink">
+                        Items <span class="font-normal text-thamani-pewter">(optional)</span>
+                      </h2>
+                      <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
+                        Add what's going out. Batches are picked first-expiry-first-out from stock at the origin site.
+                        When set, the shipment can't be submitted until what's packed matches.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div class="space-y-3 pl-0 sm:pl-10">
+                    <.inputs_for :let={line} field={@form[:pick_list]}>
+                      <% plan = Enum.at(@pick_plan.lines, line.index) %>
+                      <% manual? = manual_batch?(@manual_batches, line) %>
+                      <div
+                        id={"pick-line-#{line.index}"}
+                        class="rounded-xl border border-thamani-stone bg-td-surface p-3 transition-colors hover:border-thamani-forest/30"
+                      >
+                        <input type="hidden" name="shipment[pick_list_sort][]" value={line.index} />
+                        <input
+                          type="hidden"
+                          name={line[:product_name].name}
+                          value={line[:product_name].value}
+                        />
+                        <input
+                          type="hidden"
+                          name={line[:shipper_number].name}
+                          value={line[:shipper_number].value}
+                        />
+                        <input :if={!manual?} type="hidden" name={line[:batch].name} value="" />
+                        <div class="grid grid-cols-[minmax(0,1fr)_7rem_2.25rem] items-start gap-3">
+                          <.input
+                            field={line[:gtin]}
+                            type="select"
+                            prompt="Choose a product"
+                            options={product_options(@pick_stock, line[:gtin].value)}
+                            aria-label="Product"
+                          />
+                          <.input
+                            field={line[:quantity]}
+                            type="number"
+                            min="1"
+                            placeholder="Units"
+                            aria-label="Units"
+                          />
+                          <button
+                            type="button"
+                            name="shipment[pick_list_drop][]"
+                            value={line.index}
+                            phx-click={JS.dispatch("change")}
+                            id={"remove-pick-line-#{line.index}"}
+                            class="mt-1 grid size-9 place-items-center rounded-lg text-thamani-pewter transition hover:bg-red-50 hover:text-red-600"
+                            aria-label="Remove item"
+                          >
+                            <.icon name="hero-trash" class="size-4" />
+                          </button>
+                        </div>
+
+                        <div
+                          :if={line[:gtin].value not in [nil, ""]}
+                          class="mt-2 flex flex-wrap items-center gap-2 text-xs"
+                          id={"pick-line-#{line.index}-plan"}
+                        >
+                          <%= cond do %>
+                            <% manual? -> %>
+                              <div class="min-w-[16rem] flex-1 [&>div]:mb-0">
+                                <.input
+                                  field={line[:batch]}
+                                  type="select"
+                                  prompt="Choose a batch"
+                                  options={
+                                    batch_options(@pick_stock, line[:gtin].value, line[:batch].value)
+                                  }
+                                  aria-label="Batch"
+                                />
+                              </div>
+                            <% plan && plan.error -> %>
+                              <span class="inline-flex items-center gap-1 font-medium text-red-600">
+                                <.icon name="hero-exclamation-triangle" class="size-3.5" /> {plan.error}
+                              </span>
+                            <% plan && plan.allocation != [] -> %>
+                              <span class="font-semibold uppercase tracking-wide text-thamani-pewter">
+                                FEFO
+                              </span>
+                              <span
+                                :for={part <- plan.allocation}
+                                class="inline-flex items-center gap-1.5 rounded-full bg-td-accent-tint px-2.5 py-1 text-thamani-forest"
+                              >
+                                <span class="font-mono font-medium">{part.batch_no}</span>
+                                <span class="text-thamani-pewter">{expiry_label(part.expiry_date)}</span>
+                                <span class="font-semibold tabular-nums">× {part.quantity}</span>
+                              </span>
+                            <% true -> %>
+                              <span class="text-thamani-pewter">
+                                Enter units to see which batches are picked.
+                              </span>
+                          <% end %>
+                          <span :if={(manual? and plan) && plan.error} class="w-full text-red-600">
+                            {plan.error}
+                          </span>
+                          <button
+                            type="button"
+                            id={"pick-line-#{line.index}-batch-toggle"}
+                            phx-click="toggle_manual_batch"
+                            phx-value-index={line.index}
+                            class="ml-auto font-medium text-thamani-forest underline decoration-thamani-forest/30 underline-offset-2 hover:decoration-thamani-forest"
+                          >
+                            {if manual?, do: "Use FEFO instead", else: "Choose batch"}
+                          </button>
+                        </div>
+                      </div>
+                    </.inputs_for>
+
+                    <p
+                      :if={@pick_stock == []}
+                      id="pick-list-no-stock"
+                      class="rounded-lg bg-thamani-canvas px-3 py-2 text-xs text-thamani-pewter"
+                    >
+                      No stock at the selected origin yet. Choose the origin first, or receive stock there.
+                    </p>
+                    <input type="hidden" name="shipment[pick_list_drop][]" />
+                    <button
+                      type="button"
+                      name="shipment[pick_list_sort][]"
+                      value="new"
+                      phx-click={JS.dispatch("change")}
+                      id="add-pick-line"
+                      class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-thamani-stone px-3 py-2 text-sm font-medium text-thamani-forest transition hover:border-thamani-forest/40 hover:bg-td-accent-tint"
+                    >
+                      <.icon name="hero-plus" class="size-4" /> Add item
+                    </button>
+                  </div>
+                </div>
+
+                <div :if={@pick_plan.total > 0} class="p-5 sm:p-6" id="shipper-split-section">
+                  <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+                    <div class="flex items-start gap-3">
+                      <span class="grid size-7 shrink-0 place-items-center rounded-full bg-td-accent-tint text-xs font-semibold text-thamani-forest">
+                        4
+                      </span>
+                      <div>
+                        <h2 class="text-sm font-semibold text-thamani-ink">Split into shippers</h2>
+                        <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
+                          Decide how the packer boxes these units.
+                        </p>
+                      </div>
+                    </div>
+                    <div
+                      id="pick-total"
+                      class="flex items-baseline gap-1.5 rounded-xl bg-thamani-canvas px-3 py-2"
+                    >
+                      <span class="text-xl font-semibold tabular-nums text-thamani-ink">
+                        {@pick_plan.total}
+                      </span>
+                      <span class="text-xs text-thamani-pewter">
+                        units · {plan_product_count(@pick_plan)} {if plan_product_count(@pick_plan) ==
+                                                                       1,
+                                                                     do: "product",
+                                                                     else: "products"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div class="space-y-5 pl-0 sm:pl-10">
+                    <input
+                      type="hidden"
+                      name="shipment[split_mode]"
+                      value={@form[:split_mode].value}
+                    />
+                    <div
+                      class="grid gap-3 sm:grid-cols-3"
+                      id="split-modes"
+                      role="radiogroup"
+                      aria-label="How to split into shippers"
+                    >
+                      <button
+                        :for={{mode, title, hint, icon} <- split_modes(@has_saved_split?)}
+                        type="button"
+                        role="radio"
+                        aria-checked={to_string(@form[:split_mode].value == mode)}
+                        id={"split-mode-#{mode}"}
+                        phx-click="set_split_mode"
+                        phx-value-mode={mode}
+                        class={[
+                          "group relative flex items-start gap-3 rounded-xl border p-4 text-left transition duration-200",
+                          if(@form[:split_mode].value == mode,
+                            do: "border-thamani-forest bg-td-accent-tint shadow-sm",
+                            else:
+                              "border-thamani-stone bg-td-surface hover:-translate-y-0.5 hover:border-thamani-forest/40 hover:shadow-sm"
+                          )
+                        ]}
+                      >
+                        <span class={[
+                          "grid size-9 shrink-0 place-items-center rounded-lg transition",
+                          if(@form[:split_mode].value == mode,
+                            do: "bg-thamani-forest text-white",
+                            else: "bg-thamani-canvas text-thamani-forest"
+                          )
+                        ]}>
+                          <.icon name={icon} class="size-5" />
+                        </span>
+                        <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span class="block text-sm font-semibold text-thamani-ink">{title}</span>
+                          <span class="block text-xs leading-5 text-thamani-pewter">{hint}</span>
+                        </span>
+                        <span class={[
+                          "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border-2 transition",
+                          if(@form[:split_mode].value == mode,
+                            do: "border-thamani-forest",
+                            else: "border-thamani-stone"
+                          )
+                        ]}>
+                          <span
+                            :if={@form[:split_mode].value == mode}
+                            class="size-1.5 rounded-full bg-thamani-forest"
+                          ></span>
+                        </span>
+                      </button>
+                    </div>
+
+                    <div
+                      :if={@form[:split_mode].value in ["per_shipper", "shippers"]}
+                      id="split-size"
+                      class="flex flex-wrap items-center gap-3 rounded-xl border border-thamani-stone bg-thamani-canvas p-3"
+                    >
+                      <span class="text-sm text-thamani-ink">
+                        {if @form[:split_mode].value == "per_shipper",
+                          do: "Each shipper holds",
+                          else: "Spread across"}
+                      </span>
+                      <div class="flex items-center overflow-hidden rounded-lg border border-thamani-stone bg-td-surface">
+                        <button
+                          type="button"
+                          id="split-value-down"
+                          phx-click="step_split_value"
+                          phx-value-delta="-1"
+                          class="grid size-9 place-items-center text-thamani-pewter transition hover:bg-thamani-canvas hover:text-thamani-ink"
+                          aria-label="Decrease"
+                        >
+                          <.icon name="hero-minus" class="size-4" />
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          id="shipment-split-value"
+                          name="shipment[split_value]"
+                          value={@form[:split_value].value}
+                          phx-debounce="300"
+                          class="h-9 w-20 border-x border-thamani-stone bg-transparent text-center text-sm font-semibold tabular-nums text-thamani-ink focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          id="split-value-up"
+                          phx-click="step_split_value"
+                          phx-value-delta="1"
+                          class="grid size-9 place-items-center text-thamani-pewter transition hover:bg-thamani-canvas hover:text-thamani-ink"
+                          aria-label="Increase"
+                        >
+                          <.icon name="hero-plus" class="size-4" />
+                        </button>
+                      </div>
+                      <span class="text-sm text-thamani-ink">
+                        {if @form[:split_mode].value == "per_shipper", do: "units", else: "shippers"}
+                      </span>
+                      <span
+                        :if={@pick_plan.shippers != []}
+                        id="split-summary"
+                        class="ml-auto inline-flex items-center gap-1.5 text-sm text-thamani-pewter"
+                      >
+                        <.icon name="hero-arrow-right" class="size-4" />
+                        {split_summary(@pick_plan.shippers)}
+                      </span>
+                      <span
+                        :for={msg <- Keyword.get_values(@form.errors, :split_value)}
+                        class="w-full text-xs text-red-600"
+                      >
+                        {elem(msg, 0)}
+                      </span>
+                    </div>
+
+                    <div
+                      :if={@pick_plan.shippers != []}
+                      id="shipper-preview"
+                      class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+                    >
+                      <% capacity = @pick_plan.shippers |> Enum.map(& &1.units) |> Enum.max() %>
+                      <article
+                        :for={shipper <- @pick_plan.shippers}
+                        id={"shipper-preview-#{shipper.number}"}
+                        class="flex flex-col gap-3 rounded-xl border border-thamani-stone bg-td-surface p-4 transition hover:border-thamani-forest/30 hover:shadow-sm"
+                      >
+                        <header class="flex items-center justify-between gap-2">
+                          <span class="inline-flex items-center gap-2 text-sm font-semibold text-thamani-ink">
+                            <span class="grid size-7 place-items-center rounded-lg bg-td-accent-tint text-thamani-forest">
+                              <.icon name="hero-cube" class="size-4" />
+                            </span>
+                            Shipper {shipper.number}
+                          </span>
+                          <span class="text-sm font-semibold tabular-nums text-thamani-ink">
+                            {shipper.units}
+                            <span class="text-xs font-normal text-thamani-pewter">units</span>
+                          </span>
+                        </header>
+                        <div class="h-1.5 overflow-hidden rounded-full bg-thamani-canvas">
+                          <div
+                            class="h-full rounded-full bg-thamani-forest transition-all duration-500"
+                            style={"width: #{round(shipper.units * 100 / max(capacity, 1))}%"}
+                          >
+                          </div>
+                        </div>
+                        <ul class="space-y-1.5 text-xs">
+                          <li
+                            :for={item <- shipper.items}
+                            class="flex items-center justify-between gap-2"
+                          >
+                            <span class="min-w-0 truncate text-thamani-ink">
+                              {item.product_name}
+                              <span class="ml-1 rounded bg-thamani-canvas px-1.5 py-0.5 font-mono text-[11px] text-thamani-pewter">
+                                {item.batch_no}
+                              </span>
+                            </span>
+                            <span class="shrink-0 font-semibold tabular-nums">× {item.quantity}</span>
+                          </li>
+                        </ul>
+                      </article>
+                    </div>
+
+                    <p
+                      :if={@form[:split_mode].value == "none"}
+                      id="split-none-note"
+                      class="flex items-center gap-2 text-xs text-thamani-pewter"
+                    >
+                      <.icon name="hero-information-circle" class="size-4" />
+                      The packer can use as many shippers as they like; only the totals are checked.
                     </p>
                   </div>
                 </div>

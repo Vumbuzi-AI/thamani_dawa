@@ -58,7 +58,8 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
            MobileApi.receive_sealed_shipper(
              mobile_user(conn),
              sscc,
-             params["posting_key"] || Ecto.UUID.generate()
+             params["posting_key"] || Ecto.UUID.generate(),
+             damaged_serials(params["damaged_serials"])
            ) do
       Logger.warning("[receive-line] http.record.ok sscc=#{sscc} receipt=#{receipt.number}")
       Response.data(conn, receipt)
@@ -70,6 +71,23 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
   end
 
   defp mobile_user(conn), do: conn.assigns.current_mobile_user
+
+  defp damaged_serials(list) when is_list(list) do
+    list
+    |> Enum.flat_map(fn
+      serial when is_binary(serial) ->
+        case String.trim(serial) do
+          "" -> []
+          trimmed -> [trimmed]
+        end
+
+      _other ->
+        []
+    end)
+    |> Enum.uniq()
+  end
+
+  defp damaged_serials(_other), do: []
 
   defp parse_id(id) when is_integer(id), do: {:ok, id}
 

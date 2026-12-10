@@ -135,6 +135,24 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:empty_box),
     do: {422, "empty_box", "Scan at least one serial before saving."}
 
+  defp reason_details(:already_received),
+    do: {409, "already_received", "This SSCC, or something in it, was already received."}
+
+  defp reason_details(:origin_required),
+    do: {422, "origin_required", "We couldn't tell who sent this SSCC."}
+
+  defp reason_details(:expired_stock),
+    do: {422, "expired_stock", "This SSCC holds expired stock and can't be received."}
+
+  defp reason_details(:duplicate_sscc),
+    do: {422, "duplicate_sscc", "The same SSCC appears more than once."}
+
+  defp reason_details(:empty_delivery),
+    do: {422, "empty_delivery", "This SSCC holds no stock to receive."}
+
+  defp reason_details({:wrong_destination, _gln}),
+    do: {422, "wrong_destination", "This SSCC is addressed to a different site."}
+
   defp reason_details(:empty_pallet),
     do: {422, "empty_pallet", "Add at least one shipper before saving."}
 
@@ -216,6 +234,29 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:unknown_shipper),
     do: {422, "unknown_shipper", "No shipper with that label was found."}
 
+  defp reason_details(:already_shipped),
+    do: {422, "already_shipped", "This shipment has already shipped."}
+
+  defp reason_details(:shipper_expired),
+    do: {422, "shipper_expired", "A shipper on this pallet has expired."}
+
+  defp reason_details(:destination_unresolved),
+    do: {422, "destination_unresolved", "The destination could not be resolved."}
+
+  defp reason_details({:ineligible, _}),
+    do: {422, "ineligible", "This pallet cannot be shipped."}
+
+  defp reason_details(:not_approved),
+    do: {422, "not_approved", "Approve the shipment first."}
+
+  defp reason_details(:no_shippers),
+    do: {422, "no_shippers", "Pick the shippers to put on the pallet first."}
+
+  defp reason_details(:invalid_shipper),
+    do:
+      {422, "invalid_shipper",
+       "That shipper can't go on this pallet. It may already be on one, or not be in this shipment."}
+
   defp reason_details(:no_shippers_captured),
     do: {422, "no_shippers_captured", "Scan at least one shipper before continuing."}
 
@@ -244,6 +285,18 @@ defmodule ThamaniDawaWeb.Api.Response do
 
   defp reason_details(:duplicate_scan),
     do: {422, "duplicate_scan", "That item has already been scanned."}
+
+  defp reason_details(:line_required),
+    do: {422, "line_required", "Choose the product line you are packing before scanning."}
+
+  defp reason_details(:wrong_line),
+    do: {422, "wrong_line", "That pack is not the product selected for this line."}
+
+  defp reason_details(:line_full),
+    do: {422, "line_full", "That line already has every pack it needs."}
+
+  defp reason_details(:shipper_incomplete),
+    do: {422, "shipper_incomplete", "Finish every line on this shipper before printing the slip."}
 
   defp reason_details(:invalid_product_identifier),
     do: {422, "invalid_product_identifier", "That product code is not valid for this batch."}

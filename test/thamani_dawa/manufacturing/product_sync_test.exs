@@ -106,7 +106,7 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
 
     assert {:error, :inactive_product} =
              Operations.prepare_generation(organization.id, product.id, %{
-               "batch_no" => "B-INACTIVE",
+               "batch_no" => "BINACTIVE",
                "quantity" => "10"
              })
   end

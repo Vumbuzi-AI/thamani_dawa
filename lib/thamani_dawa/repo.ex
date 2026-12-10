@@ -138,6 +138,12 @@ defmodule ThamaniDawa.Repo do
   defp sanitize_value(value) when is_atom(value), do: Atom.to_string(value)
   defp sanitize_value(value) when is_list(value), do: Enum.map(value, &sanitize_value/1)
 
+  defp sanitize_value(%{__struct__: _} = value) do
+    if function_exported?(value.__struct__, :__schema__, 1),
+      do: sanitize_state(value),
+      else: inspect(value)
+  end
+
   defp sanitize_value(value) when is_map(value),
     do: Map.new(value, fn {key, nested} -> {to_string(key), sanitize_value(nested)} end)
 

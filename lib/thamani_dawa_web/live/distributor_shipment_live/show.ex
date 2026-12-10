@@ -46,7 +46,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
      |> assign(:expanded, MapSet.new())
      |> assign(:approving?, false)
      |> assign(:doc, nil)
+     |> assign(:viewing_label, nil)
+     |> assign(:pallet_pick, MapSet.new())
+     |> assign(:palletising?, false)
      |> assign(:approval_confirming?, false)
+     |> assign(:ship_confirming?, false)
      |> assign(:serial_shortage?, false)
      |> assign(:rejecting?, false)
      |> assign(:prompt_save_customer, false)
@@ -76,12 +80,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       {"activity", "Activity", length(assigns.shipment.events)}
     ]
 
-    if label_count > 0, do: [labels | rest], else: rest ++ [labels]
+    tabs = if label_count > 0, do: [labels | rest], else: rest ++ [labels]
+
+    if assigns.pick_check.has_pick_list,
+      do: [{"packing", "Packing list", length(assigns.pick_check.lines)} | tabs],
+      else: tabs
   end
 
   def handle_params(params, _url, socket) do
     section =
-      if params["section"] in ~w(shippers units route activity labels),
+      if params["section"] in ~w(packing shippers units route activity labels),
         do: params["section"],
         else: socket.assigns |> shipment_tabs() |> hd() |> elem(0)
 
@@ -141,7 +149,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     do: "Return #{shipment.order_number || shipment.reference}"
 
   defp title_for(shipment, true), do: "Order #{shipment.order_number}"
-  defp title_for(shipment, false), do: "Shipment #{shipment.reference}"
+  defp title_for(shipment, false), do: "Order #{shipment.order_number || shipment.reference}"
 
   defp return_reason_label(nil), do: "no reason"
 
@@ -170,12 +178,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     )
     |> assign(:warnings, Reports.shipment_warnings(shipment))
     |> assign(:item_groups, Reports.item_groups(shipment))
+    |> assign(:pick_check, Distributor.pick_list_check(shipment))
     |> assign(:labels, Reports.shipper_labels(shipment))
     |> assign(:pallet_labels, Reports.pallet_labels(shipment))
     |> assign(:unit_count, shipment.shippers |> Enum.map(&length(&1.items)) |> Enum.sum())
     |> assign(:shipper_count, shipper_count)
     |> assign(:new_sscc_count, Enum.count(shipment.shippers, &Shipper.needs_new_sscc?/1))
     |> assign(:doc, if(shipment.status == "approved", do: socket.assigns.doc))
+    |> then(fn socket ->
+      case socket.assigns.viewing_label do
+        {_kind, %{id: id}} -> assign(socket, :viewing_label, find_label(socket.assigns, id))
+        _ -> socket
+      end
+    end)
     |> assign_allowance()
   end
 
@@ -220,6 +235,55 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def handle_event("open_delivery_note", _params, socket), do: open_doc(socket, :delivery_note)
 
   def handle_event("close_doc", _params, socket), do: {:noreply, assign(socket, :doc, nil)}
+
+  def handle_event("toggle_pallet_pick", %{"id" => id}, socket) do
+    id = String.to_integer(id)
+    pick = socket.assigns.pallet_pick
+
+    pick = if MapSet.member?(pick, id), do: MapSet.delete(pick, id), else: MapSet.put(pick, id)
+    {:noreply, assign(socket, :pallet_pick, pick)}
+  end
+
+  def handle_event("clear_pallet_pick", _params, socket),
+    do: {:noreply, assign(socket, :pallet_pick, MapSet.new())}
+
+  def handle_event("palletise", _params, %{assigns: %{palletising?: true}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event("palletise", _params, socket) do
+    %{current_scope: scope, shipment: shipment, pallet_pick: pick} = socket.assigns
+
+    case Distributor.palletise_approved(
+           scope,
+           scope.organization_id,
+           scope.user,
+           shipment.id,
+           MapSet.to_list(pick)
+         ) do
+      {:ok, %{pallet: pallet, reissued: reissued}} ->
+        note =
+          if reissued == [],
+            do: "",
+            else:
+              " GS1 reissued #{count_phrase(length(reissued), "shipper SSCC")}, so print those shipper labels again."
+
+        {:noreply,
+         socket
+         |> assign(:pallet_pick, MapSet.new())
+         |> load(shipment.id)
+         |> put_flash(:info, "Pallet SSCC #{pallet.sscc} issued.#{note}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, palletise_error(reason))}
+    end
+  end
+
+  def handle_event("view_label", %{"id" => id}, socket) do
+    {:noreply, assign(socket, :viewing_label, find_label(socket.assigns, id))}
+  end
+
+  def handle_event("close_label", _params, socket),
+    do: {:noreply, assign(socket, :viewing_label, nil)}
 
   def handle_event("confirm_print", _params, socket) do
     {:noreply, push_event(socket, "td:print", %{url: nil})}
@@ -341,6 +405,46 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
      start_async(socket, :approve_shipment, fn ->
        Distributor.approve_shipment(scope, scope.organization_id, scope.user, shipment.id)
      end)}
+  end
+
+  def handle_event("open_ship", _params, socket) do
+    if LiveAuthorization.can?(socket, :dist_shipment_dispatch),
+      do: {:noreply, assign(socket, :ship_confirming?, true)},
+      else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("close_ship", _params, socket),
+    do: {:noreply, assign(socket, :ship_confirming?, false)}
+
+  def handle_event("ship", _params, socket) do
+    %{current_scope: scope, shipment: shipment} = socket.assigns
+    socket = assign(socket, :ship_confirming?, false)
+
+    case Distributor.ship_shipment(scope, scope.organization_id, scope.user, shipment.id) do
+      {:ok, shipment} ->
+        {:noreply,
+         socket
+         |> load(shipment.id)
+         |> put_flash(
+           :info,
+           "Marked as shipped. The shipping event is #{shipping_event_status(socket.assigns.epcis_automatic?)} PPB."
+         )}
+
+      {:error, :already_shipped} ->
+        {:noreply,
+         socket |> put_flash(:info, "This shipment is already shipped.") |> load(shipment.id)}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, reason} ->
+        Logger.warning("Distributor ship-out #{shipment.id} failed: #{inspect(reason)}")
+
+        {:noreply,
+         socket
+         |> put_flash(:error, "Shipment could not be marked as shipped.")
+         |> load(shipment.id)}
+    end
   end
 
   def handle_event("open_reject", _params, %{assigns: %{approving?: true}} = socket),
@@ -637,12 +741,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
   defp shipment_badge(assigns) do
     {tone, label} =
-      case assigns.status do
-        "draft" -> {"neutral", "Draft"}
-        "submitted" -> {"warning", "Submitted"}
-        "approved" -> {"success", "Approved"}
-        "rejected" -> {"danger", "Rejected"}
-        other -> {"neutral", Phoenix.Naming.humanize(other)}
+      case {assigns.status, assigns[:shipped_at]} do
+        {"draft", _} -> {"neutral", "Draft"}
+        {"submitted", _} -> {"warning", "Submitted"}
+        {"approved", nil} -> {"info", "Awaiting ship-out"}
+        {"approved", _} -> {"success", "Shipped"}
+        {"rejected", _} -> {"danger", "Rejected"}
+        {other, _} -> {"neutral", Phoenix.Naming.humanize(other)}
       end
 
     assigns = assign(assigns, tone: tone, label: label)
@@ -652,21 +757,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     """
   end
 
+  defp header_sub(%{status: "approved", shipped_at: %DateTime{}} = s),
+    do:
+      "Order #{s.order_number} · Shipped by #{user_name(s.shipped_by)} on #{date_time(s.shipped_at)} EAT"
+
   defp header_sub(%{status: "approved"} = s),
     do:
       "Order #{s.order_number} · Approved by #{user_name(s.approved_by)} on #{date_time(s.approved_at)} EAT"
 
   defp header_sub(%{status: "rejected"} = s),
     do:
-      "Shipment #{s.reference} · Rejected by #{user_name(s.rejected_by)} on #{date_time(s.rejected_at)} EAT"
+      "Order #{s.order_number || s.reference} · Rejected by #{user_name(s.rejected_by)} on #{date_time(s.rejected_at)} EAT"
 
   defp header_sub(%{status: "submitted"} = s),
     do:
-      "Shipment #{s.reference} · Submitted by #{submitter(s)} on #{date_time(s.submitted_at)} EAT"
+      "Order #{s.order_number || s.reference} · Submitted by #{submitter(s)} on #{date_time(s.submitted_at)} EAT"
 
   defp header_sub(s),
     do:
-      "Shipment #{s.reference} · Created by #{user_name(s.created_by)} on #{date_time(s.inserted_at)} EAT"
+      "Order #{s.order_number || s.reference} · Created by #{user_name(s.created_by)} on #{date_time(s.inserted_at)} EAT"
 
   defp submitter(%{submitted_by: %{name: name}}) when is_binary(name), do: name
 
@@ -810,6 +919,45 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     |> Enum.filter(fn {_ai, value} -> value not in [nil, false, ""] end)
   end
 
+  defp palletise_error(:no_shippers), do: "Tick the shippers to put on the pallet first."
+
+  defp palletise_error(:invalid_shipper),
+    do: "Only shippers with an SSCC that are not already on a pallet can be palletised."
+
+  defp palletise_error(:already_shipped), do: "This shipment has already shipped."
+  defp palletise_error(:not_approved), do: "Approve the shipment first."
+  defp palletise_error({:billing, _}), do: "Not enough SSCC allowance left for a pallet SSCC."
+
+  defp palletise_error({:gs1, {:invalid, message}}) when is_binary(message),
+    do: "GS1 would not issue the pallet SSCC: #{message}"
+
+  defp palletise_error({:gs1, reason}),
+    do: "GS1 would not issue the pallet SSCC (#{gs1_reason(reason)}). Try again."
+
+  defp palletise_error(_reason), do: "The pallet could not be created."
+
+  defp can_palletise?(%{status: "approved", shipped_at: nil}), do: true
+  defp can_palletise?(_shipment), do: false
+
+  defp palletisable?(shipper),
+    do:
+      shipper.kind in ["new_shipper", "existing_shipper"] and is_nil(shipper.parent_shipper_id) and
+        shipper.sscc != nil
+
+  defp find_label(assigns, id) do
+    id = to_string(id)
+
+    Enum.find_value(assigns.pallet_labels, fn label ->
+      if to_string(label.id) == id, do: {:pallet, label}
+    end) ||
+      Enum.find_value(assigns.labels, fn label ->
+        if to_string(label.id) == id, do: {:shipper, label}
+      end)
+  end
+
+  defp label_viewable?(assigns, shipper),
+    do: shipper.sscc != nil and find_label(assigns, shipper.id) != nil
+
   defp label_gs1_text(label) do
     label |> label_ai_pairs() |> Enum.map_join(fn {ai, value} -> "(#{ai})#{value}" end)
   end
@@ -936,11 +1084,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp present_ai(value), do: value
 
   attr :label, :map, required: true
+  attr :id_prefix, :string, default: "sscc"
 
   defp shipper_sheet(assigns) do
     ~H"""
     <div
-      id={"sscc-label-content-#{@label.id}"}
+      id={"#{@id_prefix}-label-content-#{@label.id}"}
       class="printable-sscc-label box-border flex h-[6in] w-[4in] flex-col overflow-hidden border-2 border-black bg-white text-black"
       style="font-family: Arial, Helvetica, sans-serif"
     >
@@ -994,7 +1143,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         <div class="mt-auto border-t-2 border-black pt-3">
           <div class="flex items-start gap-3">
             <canvas
-              id={"sscc-barcode-#{@label.id}"}
+              id={"#{@id_prefix}-barcode-#{@label.id}"}
               phx-hook="DataMatrix"
               phx-update="ignore"
               data-gs1-text={label_gs1_text(@label)}
@@ -1063,9 +1212,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp event_label("released"), do: "Released on the mobile app"
   defp event_label("submitted"), do: "Submitted for approval"
   defp event_label("approved"), do: "Approved · SSCCs issued"
+  defp event_label("shipped"), do: "Shipped out · reported to PPB"
   defp event_label("rejected"), do: "Rejected"
   defp event_label("reopened"), do: "Reopened as a draft"
   defp event_label("item_removed"), do: "Unit removed"
+  defp event_label("palletised"), do: "Palletised · pallet SSCC issued"
   defp event_label(event), do: Phoenix.Naming.humanize(event)
 
   defp actor(%{user: %{name: name}}), do: name
@@ -1089,7 +1240,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       current_scope={@current_scope}
       current_path={@nav_path}
       crumb_parent={@crumb_parent}
-      crumb={if @order?, do: @shipment.order_number, else: @shipment.reference}
+      crumb={@shipment.order_number || @shipment.reference}
     >
       <div class="no-print td-recipe td-list-page td-detail-page" id="distributor-shipment-detail">
         <.td_back_link id="shipment-back" to={@return_to} label={@back_label} />
@@ -1097,7 +1248,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <div class="td-idh-text">
             <h1 class="td-idh-title">
               <span>{title_for(@shipment, @order?)}</span>
-              <.shipment_badge status={@shipment.status} />
+              <.shipment_badge status={@shipment.status} shipped_at={@shipment.shipped_at} />
               <.td_badge
                 :if={@shipment.is_return}
                 tone="neutral"
@@ -1151,6 +1302,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               phx-click="open_delivery_note"
             />
             <.td_button
+              :if={Shipment.awaiting_ship_out?(@shipment)}
+              id="ship-distributor-shipment"
+              variant="primary"
+              glyph="truck"
+              label="Mark as shipped"
+              phx-click="open_ship"
+            />
+            <.td_button
               :if={@shipment.status == "submitted"}
               id="reject-distributor-shipment"
               variant="danger"
@@ -1191,7 +1350,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <div :if={@approving?} id="approving-banner" class="td-ban is-info" role="status">
             <.td_icon name="spinner-gap" class="size-4 animate-spin" />
             <span>
-              Issuing SSCCs with GS1 Kenya and recording the dispatch. This can take a few seconds per unit; keep this page open.
+              Issuing SSCCs with GS1 Kenya. This can take a few seconds per unit; keep this page open.
             </span>
           </div>
 
@@ -1210,12 +1369,27 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             </span>
           </div>
 
-          <div :if={@shipment.status == "approved"} id="approved-banner" class="td-ban is-success">
+          <div
+            :if={Shipment.awaiting_ship_out?(@shipment)}
+            id="awaiting-ship-banner"
+            class="td-ban is-info"
+          >
+            <.td_icon name="truck" />
+            <span>
+              {count_phrase(@new_sscc_count, "new SSCC")} issued. Print the labels and the delivery note,
+              then mark it as shipped once it leaves {@shipment.origin_company || "the site"}. Nothing
+              is reported to PPB until then.
+            </span>
+          </div>
+
+          <div
+            :if={@shipment.status == "approved" and @shipment.shipped_at}
+            id="approved-banner"
+            class="td-ban is-success"
+          >
             <.td_icon name="check-circle" />
             <span>
-              {count_phrase(@new_sscc_count, "new SSCC")} issued and the shipping event is {shipping_event_status(
-                @epcis_automatic?
-              )} TNT. Print the labels, then the delivery note for the driver.
+              Shipped out. The shipping event is {shipping_event_status(@epcis_automatic?)} PPB.
             </span>
           </div>
 
@@ -1259,6 +1433,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               label="Add customer"
               phx-click="open_save_customer"
             />
+          </div>
+
+          <div
+            :if={@pick_check.has_pick_list}
+            id="shipment-packing-panel"
+            hidden={@section != "packing"}
+            class={["space-y-4", @section != "packing" && "hidden"]}
+          >
+            <.pick_list_progress id="shipment-pick-list" check={@pick_check} />
+            <.packing_plan id="shipment-packing-plan" check={@pick_check} />
           </div>
 
           <div
@@ -1333,7 +1517,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                     if @order?,
                       do:
                         "#{unit_breakdown(@shipment)} · #{count_phrase(@unit_count, "unit")} packed",
-                      else: "Hover an SSCC to preview it. Labels print in this order."
+                      else: "Hover an SSCC to preview it, or open its label to print it."
                   }
                 />
                 <.td_empty
@@ -1345,6 +1529,36 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   "Open order #{@shipment.order_number} in the mobile app and scan a shipper. Packed shippers will appear here."
                 }
                 />
+                <div
+                  :if={can_palletise?(@shipment) and @shipment.shippers != []}
+                  id="palletise-bar"
+                  class="flex flex-wrap items-center gap-2 border-b border-td-hairline px-4 py-3"
+                >
+                  <%= if MapSet.size(@pallet_pick) == 0 do %>
+                    <span class="td-note">
+                      Tick shippers to put them on a pallet. GS1 issues the pallet its own SSCC.
+                    </span>
+                  <% else %>
+                    <span class="td-note">
+                      {count_phrase(MapSet.size(@pallet_pick), "shipper")} selected
+                    </span>
+                    <.td_button
+                      id="palletise-clear"
+                      type="button"
+                      label="Clear"
+                      phx-click="clear_pallet_pick"
+                    />
+                    <.td_button
+                      id="palletise-submit"
+                      type="button"
+                      variant="primary"
+                      glyph="stack"
+                      label="Put on new pallet"
+                      phx-click="palletise"
+                      phx-disable-with="Issuing pallet SSCC…"
+                    />
+                  <% end %>
+                </div>
                 <table
                   :if={@shipment.shippers != []}
                   class="td-rows is-tight"
@@ -1352,6 +1566,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                 >
                   <thead>
                     <tr>
+                      <th :if={can_palletise?(@shipment)} class="w-10"></th>
                       <th>{if @order?, do: "Shipper", else: "SSCC"}</th>
 
                       <th>Product</th>
@@ -1361,6 +1576,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                       <th class="is-num">Units</th>
 
                       <th>Expiry</th>
+
+                      <th :if={not @order?}>SSCC label</th>
                     </tr>
                   </thead>
 
@@ -1370,6 +1587,18 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                       id={"shipper-row-#{shipper.id}"}
                       class={[shipper.kind == "new_pallet" && "bg-td-wash"]}
                     >
+                      <td :if={can_palletise?(@shipment)}>
+                        <input
+                          :if={palletisable?(shipper)}
+                          id={"pallet-pick-#{shipper.id}"}
+                          type="checkbox"
+                          class="size-4 cursor-pointer accent-thamani-forest"
+                          checked={MapSet.member?(@pallet_pick, shipper.id)}
+                          phx-click="toggle_pallet_pick"
+                          phx-value-id={shipper.id}
+                          aria-label={"Put #{shipper.sscc} on a pallet"}
+                        />
+                      </td>
                       <td class={[nested? && "pl-8"]}>
                         <span :if={nested?} class="td-note">↳</span>
                         <%= if shipper.sscc do %>
@@ -1388,7 +1617,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
                                 <:row label="Expiry">{short_date(shipper_expiry(shipper))}</:row>
 
-                                <:row label="Shipment">{@shipment.reference}</:row>
+                                <:row label="Order">
+                                  {@shipment.order_number || @shipment.reference}
+                                </:row>
 
                                 <:row label="Units">{tree_units(@shipment, shipper)}</:row>
 
@@ -1422,6 +1653,18 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
                         <td>{short_date(shipper_expiry(shipper))}</td>
                       <% end %>
+
+                      <td :if={not @order?} id={"shipper-gs1-#{shipper.id}"}>
+                        <.td_button
+                          :if={label_viewable?(assigns, shipper)}
+                          id={"view-label-#{shipper.id}"}
+                          type="button"
+                          glyph="printer"
+                          label="View & print"
+                          phx-click="view_label"
+                          phx-value-id={shipper.id}
+                        />
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -1637,9 +1880,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                       class="size-16 shrink-0"
                     ></canvas>
                     <div class="min-w-0 flex-1 pr-6 text-xs">
-                      <p class="truncate font-mono text-sm text-thamani-ink">{item.serial}</p>
+                      <.gs1_hri id={"unit-hri-#{item.id}"} text={gs1_text(item)} class="is-compact" />
 
-                      <p class="text-thamani-pewter">
+                      <p class="mt-1 text-thamani-pewter">
                         {(item.scanned_by && item.scanned_by.name) || "—"} · {date_time(
                           item.scanned_at
                         )}
@@ -1668,123 +1911,177 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             </article>
           </section>
         </div>
-      </div>
-
-      <div
-        id="shipment-labels-panel"
-        hidden={@section != "labels"}
-        class={[@section != "labels" && "hidden"]}
-      >
-        <div class="td-pad td-stack">
-          <div
-            :if={@labels == [] and @pallet_labels == []}
-            class="no-print"
-            id="shipment-labels-empty"
-          >
-            <.td_empty
-              title="No SSCC labels yet"
-              hint="Labels appear once the shipment is approved and its SSCCs are issued."
-            />
-          </div>
-
-          <div
-            :if={@labels != [] or @pallet_labels != []}
-            id="distributor-sscc-labels"
-            class="td-stack"
-          >
-            <div class="no-print td-card">
-              <.td_card_header
-                title="Labels"
-                subtitle={labels_subtitle(@pallet_labels, @labels)}
-              >
-                <:actions>
-                  <.td_button
-                    id="print-distributor-labels"
-                    type="button"
-                    glyph="printer"
-                    label="Print labels"
-                    phx-hook="PrintAllLabels"
-                    data-print-container="#distributor-sscc-labels"
-                    data-print-target=".printable-sscc-label"
-                  />
-                  <.td_button
-                    id="download-all-distributor-labels-svg"
-                    type="button"
-                    glyph="download-simple"
-                    label="Download all as SVG"
-                    phx-hook="DownloadAllLabelsSvg"
-                    data-download-container="#distributor-sscc-labels"
-                  />
-                </:actions>
-              </.td_card_header>
+        <div
+          id="shipment-labels-panel"
+          hidden={@section != "labels"}
+          class={[@section != "labels" && "hidden"]}
+        >
+          <div class="td-pad td-stack">
+            <div
+              :if={@labels == [] and @pallet_labels == []}
+              class="no-print"
+              id="shipment-labels-empty"
+            >
+              <.td_empty
+                title="No SSCC labels yet"
+                hint="Labels appear once the shipment is approved and its SSCCs are issued."
+              />
             </div>
 
-            <div class="printable-sscc-labels td-stack">
-              <section :if={@pallet_labels != []} id="distributor-pallet-labels" class="td-stack">
-                <h2 class="td-sec no-print">Pallet labels</h2>
-                <article
-                  :for={label <- @pallet_labels}
-                  id={"pallet-label-card-#{label.id}"}
-                  class="td-card"
+            <div
+              :if={@labels != [] or @pallet_labels != []}
+              id="distributor-sscc-labels"
+              class="td-stack"
+            >
+              <div class="no-print td-card">
+                <.td_card_header
+                  title="Labels"
+                  subtitle={labels_subtitle(@pallet_labels, @labels)}
                 >
-                  <div class="no-print">
-                    <.td_card_header
-                      title={label.name || "Pallet"}
-                      subtitle={"SSCC #{label.sscc} · #{pallet_inside(label)}"}
-                    >
-                      <:actions>
-                        <.td_button
-                          id={"print-pallet-label-#{label.id}"}
-                          type="button"
-                          glyph="printer"
-                          label="Print"
-                          phx-hook="LabelPrint"
-                          data-print-target={pallet_print_target(label)}
-                          data-label-size={label.shippers != [] && "100mm auto"}
-                        />
-                        <.svg_download
-                          id={"download-svg-pallet-label-#{label.id}"}
-                          fields={download_fields(label)}
-                        />
-                      </:actions>
-                    </.td_card_header>
-                  </div>
-                  <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
-                    <div class="no-print min-w-0">
-                      <%= if label.shippers != [] do %>
-                        <p class="text-sm font-medium text-thamani-forest">Shippers on this pallet</p>
-                        <p class="td-note mt-1">
-                          {pallet_inside(label)}. Each shipper has its own label below.
-                        </p>
-                        <ul
-                          id={"pallet-contents-#{label.id}"}
-                          class="mt-3 divide-y divide-td-hairline overflow-hidden rounded-xl border border-td-hairline"
-                        >
-                          <li
-                            :for={shipper <- label.shippers}
-                            id={"pallet-shipper-#{shipper.id}"}
-                            class="flex items-center justify-between gap-3 px-3 py-2.5"
+                  <:actions>
+                    <.td_button
+                      id="print-distributor-labels"
+                      type="button"
+                      glyph="printer"
+                      label="Print labels"
+                      phx-hook="PrintAllLabels"
+                      data-print-container="#distributor-sscc-labels"
+                      data-print-target=".printable-sscc-label"
+                    />
+                    <.td_button
+                      id="download-all-distributor-labels-svg"
+                      type="button"
+                      glyph="download-simple"
+                      label="Download all as SVG"
+                      phx-hook="DownloadAllLabelsSvg"
+                      data-download-container="#distributor-sscc-labels"
+                    />
+                  </:actions>
+                </.td_card_header>
+              </div>
+
+              <div class="printable-sscc-labels td-stack">
+                <section :if={@pallet_labels != []} id="distributor-pallet-labels" class="td-stack">
+                  <h2 class="td-sec no-print">Pallet labels</h2>
+                  <article
+                    :for={label <- @pallet_labels}
+                    id={"pallet-label-card-#{label.id}"}
+                    class="td-card"
+                  >
+                    <div class="no-print">
+                      <.td_card_header
+                        title={label.name || "Pallet"}
+                        subtitle={"SSCC #{label.sscc} · #{pallet_inside(label)}"}
+                      >
+                        <:actions>
+                          <.td_button
+                            id={"print-pallet-label-#{label.id}"}
+                            type="button"
+                            glyph="printer"
+                            label="Print"
+                            phx-hook="LabelPrint"
+                            data-print-target={pallet_print_target(label)}
+                            data-label-size={label.shippers != [] && "100mm auto"}
+                          />
+                          <.svg_download
+                            id={"download-svg-pallet-label-#{label.id}"}
+                            fields={download_fields(label)}
+                          />
+                        </:actions>
+                      </.td_card_header>
+                    </div>
+                    <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                      <div class="no-print min-w-0">
+                        <%= if label.shippers != [] do %>
+                          <p class="text-sm font-medium text-thamani-forest">
+                            Shippers on this pallet
+                          </p>
+                          <p class="td-note mt-1">
+                            {pallet_inside(label)}. Each shipper has its own label below.
+                          </p>
+                          <ul
+                            id={"pallet-contents-#{label.id}"}
+                            class="mt-3 divide-y divide-td-hairline overflow-hidden rounded-xl border border-td-hairline"
                           >
-                            <span class="min-w-0">
-                              <span class="block truncate font-medium text-thamani-forest">
-                                {shipper.name}
+                            <li
+                              :for={shipper <- label.shippers}
+                              id={"pallet-shipper-#{shipper.id}"}
+                              class="flex items-center justify-between gap-3 px-3 py-2.5"
+                            >
+                              <span class="min-w-0">
+                                <span class="block truncate font-medium text-thamani-forest">
+                                  {shipper.name}
+                                </span>
+                                <span class="td-mono block truncate text-xs text-thamani-pewter">
+                                  {shipper.sscc}
+                                </span>
                               </span>
-                              <span class="td-mono block truncate text-xs text-thamani-pewter">
-                                {shipper.sscc}
+                              <span class="shrink-0 text-sm tabular-nums text-thamani-ink">
+                                {count_phrase(shipper.unit_count, "unit")}
                               </span>
-                            </span>
-                            <span class="shrink-0 text-sm tabular-nums text-thamani-ink">
-                              {count_phrase(shipper.unit_count, "unit")}
-                            </span>
-                          </li>
-                        </ul>
-                      <% else %>
-                        <p class="text-sm font-medium text-thamani-forest">Units in this pallet</p>
-                        <p class="td-note mt-1">{pallet_inside(label)}</p>
-                        <ul
-                          id={"pallet-serials-#{label.id}"}
-                          class="mt-3 flex flex-wrap gap-1.5"
-                        >
+                            </li>
+                          </ul>
+                        <% else %>
+                          <p class="text-sm font-medium text-thamani-forest">Units in this pallet</p>
+                          <p class="td-note mt-1">{pallet_inside(label)}</p>
+                          <ul
+                            id={"pallet-serials-#{label.id}"}
+                            class="mt-3 flex flex-wrap gap-1.5"
+                          >
+                            <li
+                              :for={serial <- label.serials}
+                              class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
+                            >
+                              {serial}
+                            </li>
+                          </ul>
+                        <% end %>
+                      </div>
+                      <div class="flex justify-center">
+                        <PalletLabel.sheet
+                          :if={label.shippers != []}
+                          pallet={pallet_sheet(label)}
+                          id_prefix="dist-pallet-label"
+                        />
+                        <.shipper_sheet :if={label.shippers == []} label={label} />
+                      </div>
+                    </div>
+                  </article>
+                </section>
+
+                <section :if={@labels != []} id="distributor-shipper-labels" class="td-stack">
+                  <h2 class="td-sec no-print">Shipper labels</h2>
+                  <article
+                    :for={label <- @labels}
+                    id={"sscc-label-#{label.id}"}
+                    class="td-card"
+                  >
+                    <div class="no-print">
+                      <.td_card_header
+                        title={label.name || "Shipper"}
+                        subtitle={"SSCC #{label.sscc} · #{count_phrase(label.unit_count, "unit")}"}
+                      >
+                        <:actions>
+                          <.td_button
+                            id={"print-distributor-label-#{label.id}"}
+                            type="button"
+                            glyph="printer"
+                            label="Print"
+                            phx-hook="LabelPrint"
+                            data-print-target={"#sscc-label-content-#{label.id}"}
+                          />
+                          <.svg_download
+                            id={"download-svg-distributor-label-#{label.id}"}
+                            fields={download_fields(label)}
+                          />
+                        </:actions>
+                      </.td_card_header>
+                    </div>
+                    <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                      <div class="no-print min-w-0">
+                        <p class="text-sm font-medium text-thamani-forest">Serials in this shipper</p>
+                        <p class="td-note mt-1">{count_phrase(length(label.serials), "unit")}</p>
+                        <ul id={"label-serials-#{label.id}"} class="mt-3 flex flex-wrap gap-1.5">
                           <li
                             :for={serial <- label.serials}
                             class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
@@ -1792,71 +2089,59 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                             {serial}
                           </li>
                         </ul>
-                      <% end %>
+                      </div>
+                      <div class="flex justify-center">
+                        <.shipper_sheet label={label} />
+                      </div>
                     </div>
-                    <div class="flex justify-center">
-                      <PalletLabel.sheet
-                        :if={label.shippers != []}
-                        pallet={pallet_sheet(label)}
-                        id_prefix="dist-pallet-label"
-                      />
-                      <.shipper_sheet :if={label.shippers == []} label={label} />
-                    </div>
-                  </div>
-                </article>
-              </section>
-
-              <section :if={@labels != []} id="distributor-shipper-labels" class="td-stack">
-                <h2 class="td-sec no-print">Shipper labels</h2>
-                <article
-                  :for={label <- @labels}
-                  id={"sscc-label-#{label.id}"}
-                  class="td-card"
-                >
-                  <div class="no-print">
-                    <.td_card_header
-                      title={label.name || "Shipper"}
-                      subtitle={"SSCC #{label.sscc} · #{count_phrase(label.unit_count, "unit")}"}
-                    >
-                      <:actions>
-                        <.td_button
-                          id={"print-distributor-label-#{label.id}"}
-                          type="button"
-                          glyph="printer"
-                          label="Print"
-                          phx-hook="LabelPrint"
-                          data-print-target={"#sscc-label-content-#{label.id}"}
-                        />
-                        <.svg_download
-                          id={"download-svg-distributor-label-#{label.id}"}
-                          fields={download_fields(label)}
-                        />
-                      </:actions>
-                    </.td_card_header>
-                  </div>
-                  <div class="grid items-start gap-6 p-4 lg:grid-cols-[minmax(0,1fr)_auto]">
-                    <div class="no-print min-w-0">
-                      <p class="text-sm font-medium text-thamani-forest">Serials in this shipper</p>
-                      <p class="td-note mt-1">{count_phrase(length(label.serials), "unit")}</p>
-                      <ul id={"label-serials-#{label.id}"} class="mt-3 flex flex-wrap gap-1.5">
-                        <li
-                          :for={serial <- label.serials}
-                          class="td-mono rounded-md border border-td-hairline bg-td-wash px-2 py-1 text-xs"
-                        >
-                          {serial}
-                        </li>
-                      </ul>
-                    </div>
-                    <div class="flex justify-center">
-                      <.shipper_sheet label={label} />
-                    </div>
-                  </div>
-                </article>
-              </section>
+                  </article>
+                </section>
+              </div>
             </div>
           </div>
         </div>
       </div>
+
+      <.modal
+        :if={@viewing_label}
+        id="view-sscc-label-modal"
+        show
+        size="wide"
+        title={"SSCC #{elem(@viewing_label, 1).sscc}"}
+        subtitle={elem(@viewing_label, 1).name}
+        on_cancel={JS.push("close_label")}
+      >
+        <% {kind, label} = @viewing_label %>
+        <div class="flex justify-center overflow-x-auto py-2">
+          <%= if kind == :pallet and label.shippers != [] do %>
+            <PalletLabel.sheet pallet={pallet_sheet(label)} id_prefix="view-pallet-label" />
+          <% else %>
+            <.shipper_sheet label={label} id_prefix="view-sscc" />
+          <% end %>
+        </div>
+        <div class="mt-4 flex justify-end gap-2">
+          <.td_button
+            id="view-label-close"
+            type="button"
+            label="Close"
+            phx-click="close_label"
+          />
+          <.td_button
+            id="view-label-print"
+            type="button"
+            variant="primary"
+            glyph="printer"
+            label="Print"
+            phx-hook="LabelPrint"
+            data-print-target={
+              if kind == :pallet and label.shippers != [],
+                do: "#view-pallet-label-content-#{label.id}",
+                else: "#view-sscc-label-content-#{label.id}"
+            }
+            data-label-size={(kind == :pallet and label.shippers != []) && "100mm auto"}
+          />
+        </div>
+      </.modal>
 
       <.modal
         :if={@editing?}
@@ -2093,7 +2378,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
         <p :if={not @serial_shortage?} class="td-note">
           SSCCs can't be withdrawn once issued. The stock is taken out of {@shipment.origin_company ||
-            "the ship-from site"} and a shipping event is {shipping_event_status(@epcis_automatic?)} TNT.
+            "the ship-from site"}. Events go to PPB when you mark it as shipped.
         </p>
 
         <:footer>
@@ -2120,6 +2405,40 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             phx-click="approve"
             phx-disable-with="Approving…"
             disabled={@approving? or is_nil(@balance)}
+          />
+        </:footer>
+      </.modal>
+
+      <.modal
+        :if={@ship_confirming?}
+        id="distributor-ship-modal"
+        show
+        title={"Mark #{@shipment.reference} as shipped?"}
+        subtitle="Confirm the goods have left the warehouse."
+        on_cancel={JS.push("close_ship")}
+      >
+        <dl class="td-kv-grid is-2">
+          <div class="td-kv">
+            <dt class="td-kv-label">Customer</dt>
+            <dd class="td-kv-value">{@shipment.destination_company || "—"}</dd>
+          </div>
+          <div class="td-kv">
+            <dt class="td-kv-label">Units</dt>
+            <dd class="td-kv-value">{@unit_count}</dd>
+          </div>
+        </dl>
+        <p class="td-note">
+          The packing and shipping events are {shipping_event_status(@epcis_automatic?)} PPB. This can't be undone.
+        </p>
+        <:footer>
+          <.td_button id="cancel-ship-shipment" type="button" label="Cancel" phx-click="close_ship" />
+          <.td_button
+            id="confirm-ship-shipment"
+            variant="primary"
+            glyph="truck"
+            label="Mark as shipped"
+            phx-click="ship"
+            phx-disable-with="Shipping…"
           />
         </:footer>
       </.modal>

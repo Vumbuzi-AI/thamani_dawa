@@ -64,7 +64,7 @@ defmodule ThamaniDawaWeb.DistributorReturnsLive.New do
          socket
          |> put_flash(
            :info,
-           "Return #{shipment.reference} created. A mobile user at the warehouse can pack it now."
+           "Return #{shipment.order_number || shipment.reference} created. A mobile user at the warehouse can pack it now."
          )
          |> push_navigate(to: ~p"/distributor/shipments/#{shipment.id}")}
 

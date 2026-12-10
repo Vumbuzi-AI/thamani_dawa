@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   alias ThamaniDawa.Products
   alias ThamaniDawa.Repo
   alias ThamaniDawaWeb.LiveAuthorization
+  alias ThamaniDawaWeb.SerialLabelComponents
 
   def mount(%{"id" => id}, _session, socket) do
     batch = load_batch(socket, id)
@@ -19,6 +20,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
      |> assign(:split_size, 1)
      |> assign(:split_cartons, [])
      |> assign(:minted_mini_ssccs, [])
+     |> assign(:preview_serial, nil)
      |> assign_case_lines(batch)
      |> load_trail(batch)}
   end
@@ -30,8 +32,29 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
     {:noreply, assign(socket, :section, section)}
   end
 
+  defp label_product(batch), do: %{name: product_name(batch.product), gtin: batch.gtin || ""}
+
+  defp label_batch(batch),
+    do: %{
+      batch_no: batch.batch_no,
+      production_date: batch.manufacture_date,
+      expiry_date: batch.expiry_date
+    }
+
+  defp serial_gs1_text(batch, serial),
+    do:
+      SerialLabelComponents.gs1_text(label_product(batch), label_batch(batch), %{serial: serial})
+
   defp section_path(batch, section),
     do: ~p"/distributor/batches/#{batch.id}?#{[section: section]}"
+
+  def handle_event("preview_serial", %{"serial" => serial}, socket) do
+    preview = if serial in socket.assigns.batch.serials, do: serial
+    {:noreply, assign(socket, :preview_serial, preview)}
+  end
+
+  def handle_event("close_serial_preview", _params, socket),
+    do: {:noreply, assign(socket, :preview_serial, nil)}
 
   def handle_event("open_split", _params, socket) do
     remaining = socket.assigns.batch.remaining_quantity
@@ -846,17 +869,58 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                 <thead>
                   <tr>
                     <th scope="col">Serial</th>
+                    <th scope="col">GS1 element string</th>
+                    <th scope="col"></th>
                   </tr>
                 </thead>
 
                 <tbody>
-                  <tr :for={serial <- @batch.serials}>
+                  <tr
+                    :for={serial <- @batch.serials}
+                    id={"batch-serial-#{SerialLabelComponents.dom_key(serial)}"}
+                  >
                     <td class="font-mono break-all">{serial}</td>
+                    <td class="font-mono break-all text-thamani-subtle">
+                      {serial_gs1_text(@batch, serial)}
+                    </td>
+                    <td class="td-row-actions">
+                      <.td_button
+                        id={"view-serial-#{SerialLabelComponents.dom_key(serial)}"}
+                        label="DataMatrix"
+                        phx-click="preview_serial"
+                        phx-value-serial={serial}
+                      />
+                    </td>
                   </tr>
                 </tbody>
               </table>
             </div>
           </section>
+
+          <.td_drawer
+            :if={@preview_serial}
+            id="serial-preview-drawer"
+            title={"Serial #{@preview_serial}"}
+            subtitle={"#{product_name(@batch.product)} · Batch #{@batch.batch_no}"}
+            on_close="close_serial_preview"
+          >
+            <div id="serial-preview-label" class="td-serial-preview">
+              <SerialLabelComponents.serial_label
+                id={"serial-preview-label-#{SerialLabelComponents.dom_key(@preview_serial)}"}
+                product={label_product(@batch)}
+                batch={label_batch(@batch)}
+                serial={%{serial: @preview_serial}}
+              />
+            </div>
+            <div class="td-kv-list">
+              <div class="td-kv">
+                <span class="td-kv-label">GS1 element string</span>
+                <span id="serial-preview-gs1" class="td-kv-value is-mono break-all">
+                  {serial_gs1_text(@batch, @preview_serial)}
+                </span>
+              </div>
+            </div>
+          </.td_drawer>
 
           <div
             id="distributor-batch-trail-panel"

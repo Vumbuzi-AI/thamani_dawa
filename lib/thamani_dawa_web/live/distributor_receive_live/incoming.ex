@@ -11,21 +11,38 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
     scope = socket.assigns.current_scope
 
     with {:ok, site} <- ReceivingSite.fetch(scope),
-         {shipment_id, ""} <- Integer.parse(id),
-         %{} = shipment <- find_incoming(scope, site, shipment_id) do
-      {:ok,
-       socket
-       |> assign(:page_title, "Incoming #{shipment.reference}")
-       |> assign(:site, site)
-       |> assign(:shipment, shipment)
-       |> assign(:rows, rows(shipment))
-       |> assign(:confirming, false)}
+         {shipment_id, ""} <- Integer.parse(id) do
+      case find_incoming(scope, site, shipment_id) do
+        %{} = shipment ->
+          {:ok,
+           socket
+           |> assign(:page_title, "Incoming #{sscc_label(shipment)}")
+           |> assign(:sscc_label, sscc_label(shipment))
+           |> assign(:site, site)
+           |> assign(:shipment, shipment)
+           |> assign(:rows, rows(shipment))
+           |> assign(:confirming, false)}
+
+        nil ->
+          {:ok, leave(socket, unavailable_message(scope, shipment_id))}
+      end
     else
       _other ->
-        {:ok,
-         socket
-         |> put_flash(:error, "This shipment isn't waiting to be received here.")
-         |> push_navigate(to: ~p"/distributor/receiving?tab=incoming")}
+        {:ok, leave(socket, "This shipment isn't waiting to be received here.")}
+    end
+  end
+
+  defp leave(socket, message) do
+    socket
+    |> put_flash(:error, message)
+    |> push_navigate(to: ~p"/distributor/receiving?tab=incoming")
+  end
+
+  defp unavailable_message(scope, shipment_id) do
+    if GoodsReceipts.shipment_received_by_scan?(scope.organization_id, shipment_id) do
+      "This consignment was already received."
+    else
+      "This shipment isn't waiting to be received here."
     end
   end
 
@@ -71,9 +88,26 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
         products: sscc.batches |> Enum.map(&(&1.product && &1.product.name)) |> joined(),
         batches: sscc.batches |> Enum.map(& &1.batch_no) |> joined(sscc.batch),
         expiry: expiry(sscc),
-        units: units(sscc)
+        units: units(sscc),
+        gtin: sscc.gtin,
+        serials: serial_codes(sscc)
       }
     end)
+  end
+
+  defp sscc_label(shipment) do
+    case shipment.items |> Enum.map(& &1.shipper_sscc) |> Enum.reject(&is_nil/1) do
+      [] -> "SSCC"
+      [only] -> only.code
+      [first | rest] -> "#{first.code} +#{length(rest)}"
+    end
+  end
+
+  defp serial_codes(sscc) do
+    case sscc.serials do
+      [_ | _] = serials -> Enum.map(serials, & &1.serial)
+      _other -> sscc.packed_serials || []
+    end
   end
 
   defp joined(values, fallback \\ nil) do
@@ -125,11 +159,11 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
       back={~p"/distributor/receiving?tab=incoming"}
       back_label="Incoming"
       crumb_parent="Receive"
-      crumb={@shipment.reference}
+      crumb={@sscc_label}
     >
       <section class="td-recipe" id="incoming-shipment-page">
         <.td_page_header
-          title={"Shipment #{@shipment.reference}"}
+          title={"SSCC #{@sscc_label}"}
           subtitle="Check the contents against what arrived, then receive it into stock."
         >
           <:actions>
@@ -174,14 +208,48 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
                 </tr>
               </thead>
               <tbody>
-                <tr :for={row <- @rows} id={"incoming-sscc-#{row.id}"}>
-                  <td><span class="td-mono">{row.code}</span></td>
-                  <td>{row.products}</td>
-                  <td><span class="td-mono">{row.batches}</span></td>
-                  <td>{row.expiry}</td>
-                  <td><span class="td-mono">{row.pallet || "—"}</span></td>
-                  <td class="is-num">{row.units}</td>
-                </tr>
+                <%= for row <- @rows do %>
+                  <tr id={"incoming-sscc-#{row.id}"}>
+                    <td>
+                      <button
+                        id={"toggle-sscc-#{row.id}"}
+                        type="button"
+                        class="td-table-link td-mono"
+                        aria-controls={"incoming-sscc-details-#{row.id}"}
+                        phx-click={JS.toggle(to: "#incoming-sscc-details-#{row.id}")}
+                      >
+                        {row.code}
+                      </button>
+                    </td>
+                    <td>{row.products}</td>
+                    <td><span class="td-mono">{row.batches}</span></td>
+                    <td>{row.expiry}</td>
+                    <td><span class="td-mono">{row.pallet || "—"}</span></td>
+                    <td class="is-num">{row.units}</td>
+                  </tr>
+                  <tr id={"incoming-sscc-details-#{row.id}"} class="hidden">
+                    <td colspan="6">
+                      <div class="td-kv-grid is-4">
+                        <.td_key_value label="SSCC" value={row.code} mono />
+                        <.td_key_value label="GTIN" value={row.gtin || "—"} mono />
+                        <.td_key_value label="Batch" value={row.batches} mono />
+                        <.td_key_value label="Expiry" value={row.expiry} />
+                      </div>
+                      <p :if={row.serials == []} class="td-note mt-3">
+                        No unit serials recorded for this SSCC.
+                      </p>
+                      <div :if={row.serials != []} class="mt-3">
+                        <p class="td-k">Serials ({length(row.serials)})</p>
+                        <div
+                          id={"incoming-sscc-serials-#{row.id}"}
+                          class="mt-1 flex flex-wrap gap-x-4 gap-y-1"
+                        >
+                          <span :for={serial <- row.serials} class="td-mono">{serial}</span>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                <% end %>
               </tbody>
             </table>
           </div>
@@ -191,7 +259,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
         :if={@confirming}
         id="receive-confirm-modal"
         show
-        title={"Receive #{@shipment.reference}?"}
+        title={"Receive #{@sscc_label}?"}
         on_cancel={JS.push("cancel_receive")}
       >
         <:body>

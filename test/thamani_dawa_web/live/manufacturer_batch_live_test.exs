@@ -21,7 +21,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
 
     batch =
       manufacturer_batch_fixture(organization.id, product.id, %{
-        batch_no: "BATCH-1",
+        batch_no: "BATCH1",
         from_gln: site.gln,
         pack_quantity: 2,
         packs_per_shipper: 2
@@ -44,7 +44,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
   } do
     conn = log_in_operator(conn, organization, nil)
     complete_operation(organization, product, batch)
-    create_serials(organization, product, batch, [{"BATCH-S1", "available"}])
+    create_serials(organization, product, batch, [{"BATCHS1", "available"}])
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
 
@@ -104,25 +104,25 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     complete_operation(organization, product, batch)
 
     create_serials(organization, product, batch, [
-      {"BATCH-A1", "available"},
-      {"BATCH-D9", "damaged"}
+      {"BATCHA1", "available"},
+      {"BATCHD9", "damaged"}
     ])
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
 
-    assert has_element?(view, "#batch-serial-rows tr", "BATCH-A1")
-    assert has_element?(view, "#batch-serial-rows tr", "BATCH-D9")
+    assert has_element?(view, "#batch-serial-rows tr", "BATCHA1")
+    assert has_element?(view, "#batch-serial-rows tr", "BATCHD9")
     assert has_element?(view, "#batch-serial-filter-damaged")
     refute has_element?(view, "#batch-serial-filter-unused")
 
     view |> element("#batch-serial-filter-not_packed") |> render_click()
-    assert has_element?(view, "#batch-serial-rows tr", "BATCH-A1")
-    refute has_element?(view, "#batch-serial-rows tr", "BATCH-D9")
+    assert has_element?(view, "#batch-serial-rows tr", "BATCHA1")
+    refute has_element?(view, "#batch-serial-rows tr", "BATCHD9")
 
     view |> element("#batch-serial-filter-all") |> render_click()
     view |> element("#batch-serial-search") |> render_change(%{"search" => "d9"})
-    assert has_element?(view, "#batch-serial-rows tr", "BATCH-D9")
-    refute has_element?(view, "#batch-serial-rows tr", "BATCH-A1")
+    assert has_element?(view, "#batch-serial-rows tr", "BATCHD9")
+    refute has_element?(view, "#batch-serial-rows tr", "BATCHA1")
   end
 
   test "clicking a serial opens its label preview in a drawer", %{
@@ -133,15 +133,15 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
   } do
     conn = log_in_operator(conn, organization, nil)
     complete_operation(organization, product, batch)
-    create_serials(organization, product, batch, [{"BATCH-P1", "available"}])
-    serial = Repo.get_by!(Serial, serial: "BATCH-P1", manufacturer_batch_id: batch.id)
+    create_serials(organization, product, batch, [{"BATCHP1", "available"}])
+    serial = Repo.get_by!(Serial, serial: "BATCHP1", manufacturer_batch_id: batch.id)
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=serials")
 
     view |> element("#preview-serial-#{serial.id}") |> render_click()
 
     assert has_element?(view, "#serial-preview-drawer")
-    assert has_element?(view, "#serial-preview-label-#{serial.id}", "SN BATCH-P1")
+    assert has_element?(view, "#serial-preview-label-#{serial.id}", "SN BATCHP1")
     assert has_element?(view, "#serial-preview-shipper", "Not packed")
 
     view |> element("#serial-preview-drawer-close") |> render_click()
@@ -195,8 +195,8 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     complete_operation(organization, product, batch)
 
     create_serials(organization, product, batch, [
-      {"BATCH-D1", "damaged"},
-      {"BATCH-U1", "unused"}
+      {"BATCHD1", "damaged"},
+      {"BATCHU1", "unused"}
     ])
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
@@ -221,7 +221,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
   } do
     conn = log_in_admin(conn, organization, nil)
     complete_operation(organization, product, batch)
-    create_serials(organization, product, batch, [{"BATCH-P1", "damaged"}])
+    create_serials(organization, product, batch, [{"BATCHP1", "damaged"}])
     _shipper = completed_shipper(organization, product, batch)
     batch = enable_print_now(batch, 1)
 
@@ -255,12 +255,12 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
   } do
     conn = log_in_admin(conn, organization, nil)
     complete_operation(organization, product, batch)
-    create_serials(organization, product, batch, [{"BATCH-D2", "damaged"}])
+    create_serials(organization, product, batch, [{"BATCHD2", "damaged"}])
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
 
     view |> element("#batch-primary-action") |> render_click()
-    create_serials(organization, product, batch, [{"BATCH-LATE", "available"}])
+    create_serials(organization, product, batch, [{"BATCHLATE", "available"}])
 
     view |> element("#batch-complete-confirm") |> render_click()
 
@@ -277,7 +277,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
   } do
     conn = log_in_operator(conn, organization, nil)
     complete_operation(organization, product, batch)
-    create_serials(organization, product, batch, [{"BATCH-D3", "damaged"}])
+    create_serials(organization, product, batch, [{"BATCHD3", "damaged"}])
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
 
@@ -360,6 +360,28 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
              "damaged"
   end
 
+  test "packs selected serials by opening the shipper builder with them ticked", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    create_serials(organization, product, batch, [{"PACK-1", "available"}])
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+    render_hook(view, "review_outstanding", %{})
+
+    serial = Repo.get_by!(Serial, organization_id: organization.id, serial: "PACK-1")
+    view |> element("#select-serial-#{serial.id}") |> render_click()
+
+    assert {:error, {:live_redirect, %{to: to}}} =
+             view |> element("#batch-pack-selected") |> render_click()
+
+    assert to =~ "/manufacturer/aggregations/batches/#{batch.id}/prepare"
+    assert URI.decode_query(URI.parse(to).query)["serials"] == "PACK-1"
+  end
+
   test "serials sealed from the GS1 service show on the batch page", %{
     conn: conn,
     organization: organization,
@@ -375,7 +397,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
         gtin: product.gtin,
         batch: batch.batch_no,
         count_of_trade_items: 2,
-        packed_serials: ["EXT-1", "EXT-2"],
+        packed_serials: ["EXT1", "EXT2"],
         status: "completed"
       })
 
@@ -383,7 +405,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
 
     refute has_element?(view, "#batch-step-serials.is-current")
 
-    for code <- ["EXT-1", "EXT-2"] do
+    for code <- ["EXT1", "EXT2"] do
       serial = Repo.get_by!(Serial, organization_id: organization.id, serial: code)
       assert serial.manufacturer_batch_id == batch.id
       assert serial.manufacturer_shipper_sscc_id == shipper.id

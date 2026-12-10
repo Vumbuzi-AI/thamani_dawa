@@ -211,12 +211,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
   defp order_badge(assigns) do
     {tone, label} =
-      case assigns.status do
-        "draft" -> {"neutral", "Draft"}
-        "submitted" -> {"warning", "Submitted"}
-        "approved" -> {"success", "Approved"}
-        "rejected" -> {"danger", "Rejected"}
-        other -> {"neutral", Phoenix.Naming.humanize(other)}
+      case {assigns.status, assigns[:shipped_at]} do
+        {"draft", _} -> {"neutral", "Draft"}
+        {"submitted", _} -> {"warning", "Submitted"}
+        {"approved", nil} -> {"info", "Awaiting ship-out"}
+        {"approved", _} -> {"success", "Shipped"}
+        {"rejected", _} -> {"danger", "Rejected"}
+        {other, _} -> {"neutral", Phoenix.Naming.humanize(other)}
       end
 
     assigns = assign(assigns, tone: tone, label: label)
@@ -226,11 +227,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
     """
   end
 
-  defp status_long("draft"), do: "Draft"
-  defp status_long("submitted"), do: "Submitted for approval"
-  defp status_long("rejected"), do: "Rejected"
-  defp status_long("approved"), do: "Approved"
-  defp status_long(other), do: other
+  defp status_long(%{status: "draft"}), do: "Draft"
+  defp status_long(%{status: "submitted"}), do: "Submitted for approval"
+  defp status_long(%{status: "rejected"}), do: "Rejected"
+  defp status_long(%{status: "approved", shipped_at: nil}), do: "Approved, awaiting ship-out"
+  defp status_long(%{status: "approved"}), do: "Shipped"
+  defp status_long(%{status: other}), do: other
 
   defp customer_for(customers, gln), do: Enum.find(customers, &(&1.gln == gln))
 
@@ -257,6 +259,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
           subtitle="Your mobile team packs drafts; approving one issues any new SSCCs and sends it."
         >
           <:actions>
+            <.td_button
+              id="import-distributor-shipments"
+              label="Import CSV"
+              glyph="arrow-up-tray"
+              navigate={~p"/distributor/shipments/import"}
+            />
             <.td_button
               id="new-distributor-shipment"
               variant="primary"
@@ -388,9 +396,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                           )
                         }
                       >
-                        <:badge><.order_badge status={shipment.status} /></:badge>
-                        <:row label="Shipment">{shipment.reference}</:row>
-                        <:row label="Status">{status_long(shipment.status)}</:row>
+                        <:badge>
+                          <.order_badge status={shipment.status} shipped_at={shipment.shipped_at} />
+                        </:badge>
+                        <:row label="Order">{shipment.order_number || shipment.reference}</:row>
+                        <:row label="Status">{status_long(shipment)}</:row>
                         <:row label="Shippers / units">
                           {length(shipment.shippers)} / {unit_count(shipment)}
                         </:row>
@@ -411,9 +421,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                       </.td_peek>
                     </:peek>
                   </.td_pid>
-                  <span class="td-sub td-s12">
-                    {shipment.reference}
-                    <.td_badge :if={shipment.is_return} tone="neutral" label="Return" />
+                  <span :if={shipment.is_return} class="td-sub td-s12">
+                    <.td_badge tone="neutral" label="Return" />
                   </span>
                 </td>
                 <td class="td-shipment-customer">
@@ -438,7 +447,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                     {shipment.destination_address}
                   </span>
                 </td>
-                <td><.order_badge status={shipment.status} /></td>
+                <td><.order_badge status={shipment.status} shipped_at={shipment.shipped_at} /></td>
                 <td class="is-num">{length(shipment.shippers)} / {unit_count(shipment)}</td>
                 <td>
                   <.td_person_cell
@@ -485,7 +494,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
       <:row label="Last shipment">
         {if @summary && @summary.last_shipment,
           do:
-            "#{@summary.last_shipment.reference}, #{TimeFormat.date(@summary.last_shipment.approved_at)}",
+            "#{@summary.last_shipment.order_number || @summary.last_shipment.reference}, #{TimeFormat.date(@summary.last_shipment.approved_at)}",
           else: "None yet"}
       </:row>
       <:row :if={@customer && @customer.contact_phone} label="Contact">

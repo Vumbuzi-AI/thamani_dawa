@@ -9,9 +9,11 @@ defmodule ThamaniDawa.Distributor.UploadContainersTest do
     "from_gln" => "0614141000784",
     "from_company_name" => "Origin Ltd",
     "from_address" => "Nairobi",
+    "from_po_box" => "P.O. Box 1",
     "to_gln" => "0614141000456",
     "to_company_name" => "Destination Ltd",
-    "to_address" => "Mombasa"
+    "to_address" => "Mombasa",
+    "to_po_box" => "P.O. Box 2"
   }
 
   setup do
@@ -65,7 +67,7 @@ defmodule ThamaniDawa.Distributor.UploadContainersTest do
     {:ok, line} =
       UploadContainers.add_line(shipper, %{
         "gtin" => "06160000000000",
-        "batch" => "B-1",
+        "batch" => "B1",
         "production_date" => "2026-01-01",
         "expiry_date" => "2028-01-01"
       })

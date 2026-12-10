@@ -99,6 +99,27 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
     |> stream(:receipts, result.entries, reset: true)
   end
 
+  defp ssccs(shipment) do
+    shipment.items
+    |> Enum.map(& &1.shipper_sscc)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.map(& &1.code)
+  end
+
+  defp batches(shipment) do
+    shipment.items
+    |> Enum.map(& &1.shipper_sscc)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.flat_map(&sscc_batches/1)
+    |> Enum.uniq_by(&elem(&1, 0))
+  end
+
+  defp sscc_batches(%{batches: [_ | _] = batches}),
+    do: Enum.map(batches, &{&1.batch_no, &1.product && &1.product.name})
+
+  defp sscc_batches(%{batch: batch}) when is_binary(batch), do: [{batch, nil}]
+  defp sscc_batches(_sscc), do: []
+
   defp units(receipt), do: receipt.items |> Enum.map(& &1.quantity) |> Enum.sum()
 
   defp method(%{manufacturer_shipment_id: id}) when not is_nil(id), do: "Own-site consignment"
@@ -144,7 +165,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
             label="Receipts"
             count={@all_count}
             active={@tab == "all"}
-            patch={~p"/distributor/receiving"}
+            patch={~p"/distributor/receiving?tab=all"}
           />
           <.td_tab
             id="tab-incoming"
@@ -177,28 +198,34 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
             <table class="td-rows" id="incoming-table">
               <thead>
                 <tr>
-                  <th>Shipment</th>
+                  <th>SSCC</th>
                   <th>From</th>
-                  <th class="is-num">SSCCs</th>
+                  <th>Batches</th>
                   <th>Shipped (EAT)</th>
                   <th></th>
                 </tr>
               </thead>
               <tbody>
                 <tr :for={shipment <- @incoming} id={"incoming-#{shipment.id}"}>
-                  <td>
+                  <td id={"incoming-ssccs-#{shipment.id}"}>
                     <.link
+                      :for={code <- ssccs(shipment)}
                       navigate={~p"/distributor/receiving/incoming/#{shipment.id}"}
-                      class="td-mono"
+                      class="td-mono block"
                     >
-                      {shipment.reference}
+                      {code}
                     </.link>
                   </td>
                   <td>
                     {shipment.origin_company ||
                       (shipment.organization && shipment.organization.name)}
                   </td>
-                  <td class="is-num">{length(shipment.items)}</td>
+                  <td id={"incoming-batches-#{shipment.id}"}>
+                    <div :for={{batch_no, product} <- batches(shipment)}>
+                      <span class="td-mono">{batch_no}</span>
+                      <span :if={product} class="td-note">· {product}</span>
+                    </div>
+                  </td>
                   <td>{TimeFormat.datetime(shipment.shipped_at)}</td>
                   <td class="td-row-actions">
                     <.td_button

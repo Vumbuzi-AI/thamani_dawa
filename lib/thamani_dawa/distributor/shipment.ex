@@ -5,7 +5,7 @@ defmodule ThamaniDawa.Distributor.Shipment do
   organization's site on this platform, or any GS1-registered company. Its
   state machine is owned entirely by `ThamaniDawa.Distributor`:
 
-      draft --submit--> submitted --approve--> approved
+      draft --submit--> submitted --approve--> approved --ship--> approved + shipped_at
                             |
                          reject (+ reason)
                             v
@@ -15,9 +15,11 @@ defmodule ThamaniDawa.Distributor.Shipment do
   row when the shipment is saved, so it keeps its own copy even if the
   resolved site or registry record changes later.
 
-  There is no planned line-item / pick-list on the shipment. Packed contents
-  are the scanned `shippers`/`items`; stock depletes from those units at
-  approval.
+  An optional `pick_list` (`ThamaniDawa.Distributor.PickLine`) says what
+  should be packed: product, batch, quantity and optionally which shipper.
+  When present, submission and approval require the packed units to match
+  it. Packed contents are the scanned `shippers`/`items`; stock depletes
+  from those units at approval.
   """
 
   use Ecto.Schema
@@ -53,6 +55,16 @@ defmodule ThamaniDawa.Distributor.Shipment do
     field :rejection_reason, :string
     field :approval_started_at, :utc_datetime
     field :return_reason, :string
+    field :shipped_at, :utc_datetime
+    field :pending_unpack, {:array, :map}, default: []
+
+    embeds_many :pick_list, ThamaniDawa.Distributor.PickLine, on_replace: :delete
+
+    # How saving splits the pick list into shippers: "keep" (as entered),
+    # "none" (packer decides), "per_shipper" (`split_value` units each) or
+    # "shippers" (`split_value` shippers, evenly).
+    field :split_mode, :string, virtual: true, default: "keep"
+    field :split_value, :integer, virtual: true
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :partner_shipment, ThamaniDawa.Partners.Shipment, type: :binary_id
@@ -63,6 +75,7 @@ defmodule ThamaniDawa.Distributor.Shipment do
     belongs_to :created_by, ThamaniDawa.Accounts.User
     belongs_to :approved_by, ThamaniDawa.Accounts.User
     belongs_to :rejected_by, ThamaniDawa.Accounts.User
+    belongs_to :shipped_by, ThamaniDawa.Accounts.User
 
     belongs_to :assigned_to, ThamaniDawa.Distributor.MobileUser,
       foreign_key: :assigned_mobile_user_id
@@ -78,6 +91,10 @@ defmodule ThamaniDawa.Distributor.Shipment do
   end
 
   def statuses, do: @statuses
+
+  @doc "Approved and waiting to be marked as shipped out."
+  def awaiting_ship_out?(%__MODULE__{status: "approved", shipped_at: nil}), do: true
+  def awaiting_ship_out?(%__MODULE__{}), do: false
 
   @return_reasons ~w(expired near_expiry damaged recall wrong_item overstock other)
 
@@ -98,8 +115,12 @@ defmodule ThamaniDawa.Distributor.Shipment do
       :destination_contact_name,
       :destination_contact_phone,
       :is_return,
-      :reference_shipment_id
+      :reference_shipment_id,
+      :split_mode,
+      :split_value
     ])
+    |> validate_inclusion(:split_mode, ~w(keep none per_shipper shippers))
+    |> validate_split_value()
     |> update_change(:order_number, &trim/1)
     |> update_change(:origin_gln, &trim/1)
     |> update_change(:destination_gln, &trim/1)
@@ -108,6 +129,21 @@ defmodule ThamaniDawa.Distributor.Shipment do
     |> validate_format(:origin_gln, ~r/^\d{13}$/, message: "must be a 13-digit GLN")
     |> validate_destination()
     |> validate_different_glns()
+    |> cast_embed(:pick_list,
+      with: &ThamaniDawa.Distributor.PickLine.changeset/2,
+      sort_param: :pick_list_sort,
+      drop_param: :pick_list_drop
+    )
+  end
+
+  defp validate_split_value(changeset) do
+    if get_field(changeset, :split_mode) in ["per_shipper", "shippers"] do
+      changeset
+      |> validate_required([:split_value], message: "Enter a number")
+      |> validate_number(:split_value, greater_than: 0, less_than_or_equal_to: 100_000)
+    else
+      changeset
+    end
   end
 
   @doc "True when the shipment goes to an address rather than a GLN."

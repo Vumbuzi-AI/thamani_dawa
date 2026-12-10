@@ -250,7 +250,7 @@ defmodule ThamaniDawa.Distributor.Packing do
       |> layout_batch(batch_no, expiry, batch_rows, units, taken)
       |> Map.put(:in_shipment, Map.get(packed, batch_id, 0))
     end)
-    |> Enum.sort_by(&{&1.expiry_date || ~D[9999-12-31], &1.batch_no})
+    |> Enum.sort_by(&{Date.to_iso8601(&1.expiry_date || ~D[9999-12-31]), &1.batch_no})
   end
 
   defp packed_by_batch(%Shipment{id: shipment_id}, product_id) do
@@ -371,6 +371,52 @@ defmodule ThamaniDawa.Distributor.Packing do
 
   defp in_unit(query, nil), do: where(query, [s], is_nil(s.logistic_unit_id))
   defp in_unit(query, unit_id), do: where(query, [s], s.logistic_unit_id == ^unit_id)
+
+  @doc """
+  Stock a pick list can draw on at `site_id`: active batches with remaining
+  quantity, one row per product batch, ordered by product then soonest
+  expiry (FEFO): `[%{product_id, gtin, product_name, batch_no, expiry_date, packs}]`.
+  `packs` is the batch's remaining quantity. `shipment_id` is accepted for
+  callers that edit an existing shipment; batch quantities only drop at
+  approval, so a draft's own packed units are still counted.
+  """
+  def pick_stock(organization_id, site_id, shipment_id \\ nil)
+
+  def pick_stock(_organization_id, nil, _shipment_id), do: []
+
+  def pick_stock(organization_id, site_id, _shipment_id) do
+    from(b in Batch,
+      join: p in assoc(b, :product),
+      where: b.organization_id == ^organization_id and b.site_id == ^site_id,
+      where: b.status == :active and b.remaining_quantity > 0,
+      select: %{
+        product_id: p.id,
+        gtin: p.gtin,
+        generic_name: p.generic_name,
+        brand_name: p.brand_name,
+        strength: p.strength,
+        batch_no: b.batch_no,
+        expiry_date: b.expiry_date,
+        packs: b.remaining_quantity
+      }
+    )
+    |> Repo.all()
+    |> Enum.group_by(&{&1.product_id, &1.batch_no})
+    |> Enum.map(fn {_key, [row | _] = rows} ->
+      name =
+        [row.brand_name || row.generic_name, row.strength]
+        |> Enum.reject(&(&1 in [nil, ""]))
+        |> Enum.join(" ")
+
+      row
+      |> Map.take([:product_id, :gtin, :batch_no, :expiry_date])
+      |> Map.put(:packs, rows |> Enum.map(& &1.packs) |> Enum.sum())
+      |> Map.put(:product_name, if(name == "", do: row.gtin, else: name))
+    end)
+    |> Enum.sort_by(
+      &{&1.product_name, &1.gtin, Date.to_iso8601(&1.expiry_date || ~D[9999-12-31]), &1.batch_no}
+    )
+  end
 
   defp free_serials_query(%Shipment{} = shipment) do
     from s in StockSerial,

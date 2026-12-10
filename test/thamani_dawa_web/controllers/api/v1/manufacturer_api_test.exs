@@ -448,7 +448,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     assert Enum.any?(unowned, &(&1["gln"] == site.gln and &1["member_registered"] == false))
   end
 
-  test "a shipper can hold more serials than packs per shipper", %{
+  test "a scan past packs per shipper is kept and can be saved", %{
     organization: organization,
     site: site,
     packer: packer,
@@ -484,13 +484,14 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/scans", %{raw: second})
     |> json_response(201)
 
-    conn =
+    saved =
       build_conn()
       |> authed(token)
       |> put_req_header("idempotency-key", Ecto.UUID.generate())
       |> post(~p"/api/v1/manufacturer/boxes/#{box_id}/save")
+      |> json_response(200)
+      |> Map.fetch!("data")
 
-    saved = json_response(conn, 200)["data"]
     assert saved["status"] == "saved"
     assert saved["count"] == 2
   end
@@ -675,11 +676,24 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
       |> json_response(200)
 
     assert scanned["data"]["shippers"] == [
-             %{"sscc" => shipper.code, "to_name" => "Warehouse", "to_gln" => shipper.to_gln}
+             %{
+               "sscc" => shipper.code,
+               "to_name" => "Warehouse",
+               "to_gln" => shipper.to_gln,
+               "gtin" => shipper.gtin,
+               "batch" => shipper.batch,
+               "expiry_date" => Date.to_iso8601(shipper.expiry_date),
+               "production_date" => Date.to_iso8601(shipper.production_date),
+               "count" => 4,
+               "products" => [%{"name" => "Paracetamol 500mg", "count" => 4}]
+             }
            ]
 
     assert scanned["data"]["to_name"] == "Warehouse"
     assert scanned["data"]["from_name"] == "Factory"
+    assert scanned["data"]["to_address"] == "8 Port Road, Mombasa"
+    assert scanned["data"]["from_address"] == "12 Industrial Road, Nairobi"
+    assert scanned["data"]["sscc"] == nil
 
     minted =
       build_conn()
@@ -699,6 +713,31 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
 
     assert verified["data"]["stage"] == "completed"
     assert verified["data"]["sscc"] == sscc
+
+    current_after =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/current")
+      |> json_response(200)
+
+    assert current_after["data"]["id"] == id
+    assert current_after["data"]["stage"] == "completed"
+    assert current_after["data"]["sscc"] == sscc
+
+    pallet_id = String.to_integer(verified["data"]["pallet_id"])
+    shipped_at = DateTime.utc_now() |> DateTime.truncate(:second)
+
+    Repo.get!(ThamaniDawa.Manufacturing.Pallet, pallet_id)
+    |> Ecto.Changeset.change(status: "in_transit", shipped_at: shipped_at)
+    |> Repo.update!()
+
+    cleared =
+      build_conn()
+      |> authed(token)
+      |> get(~p"/api/v1/manufacturer/pallets/current")
+      |> json_response(200)
+
+    assert cleared["data"] == nil
   end
 
   defp login(conn, username, pin) do

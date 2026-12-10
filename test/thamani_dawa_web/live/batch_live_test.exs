@@ -27,12 +27,12 @@ defmodule ThamaniDawaWeb.BatchLiveTest do
           organization_id: admin.organization_id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "TRACE-BATCH-1"
+          batch_no: "TRACEBATCH1"
         })
 
       {:ok, lv, html} = live(log_in_user(conn, admin), ~p"/org/batches/#{batch.id}")
 
-      assert html =~ "TRACE-BATCH-1"
+      assert html =~ "TRACEBATCH1"
       assert html =~ site.name
       assert html =~ "Print Data Matrix"
       assert has_element?(lv, "#batch-label-#{batch.id}.printable-batch-label")
@@ -64,7 +64,7 @@ defmodule ThamaniDawaWeb.BatchLiveTest do
           organization_id: admin.organization_id,
           site_id: site.id,
           product_id: product.id,
-          batch_no: "TRACE-BATCH-2",
+          batch_no: "TRACEBATCH2",
           quantity: 20,
           remaining_quantity: 20
         })

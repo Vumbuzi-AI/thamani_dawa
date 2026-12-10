@@ -214,8 +214,8 @@ defmodule ThamaniDawa.Manufacturing.PalletPackingTest do
     organization: organization,
     owner: owner
   } do
-    first = local_shipper(organization.id, batch: "LOT-A")
-    second = local_shipper(organization.id, batch: "LOT-B")
+    first = local_shipper(organization.id, batch: "LOTA")
+    second = local_shipper(organization.id, batch: "LOTB")
 
     {:ok, :created, box} = PalletPacking.open_pallet(organization.id, owner)
 
@@ -465,6 +465,49 @@ defmodule ThamaniDawa.Manufacturing.PalletPackingTest do
 
     assert {:error, :manufacturing_site_required} =
              PalletPacking.open_pallet(organization.id, {:user, user})
+  end
+
+  describe "build_pallet/5 and list_batch_pallet_candidates/4" do
+    test "lists a batch's free shippers and builds a pallet in one step", %{
+      organization: organization,
+      user: user,
+      owner: owner
+    } do
+      shipper = local_shipper(organization.id, batch: "BUILDLOT")
+      scope = ThamaniDawa.Authorization.scope_for_user(user)
+
+      assert [%{shippers: [listed]}] =
+               PalletPacking.list_batch_pallet_candidates(
+                 organization.id,
+                 owner,
+                 shipper.gtin,
+                 "BUILDLOT"
+               )
+
+      assert listed.id == shipper.id
+
+      assert {:ok, saved} =
+               PalletPacking.build_pallet(scope, organization.id, owner, [shipper.id], "PO-9")
+
+      assert String.match?(saved.sscc, ~r/^\d{18}$/)
+      assert Repo.get!(ShipperSscc, shipper.id).manufacturer_pallet_id
+      assert PalletPacking.list_drafts(organization.id, owner) == []
+
+      assert [] =
+               PalletPacking.list_batch_pallet_candidates(
+                 organization.id,
+                 owner,
+                 shipper.gtin,
+                 "BUILDLOT"
+               )
+    end
+
+    test "rejects an empty selection", %{organization: organization, user: user, owner: owner} do
+      scope = ThamaniDawa.Authorization.scope_for_user(user)
+
+      assert {:error, :empty_pallet} =
+               PalletPacking.build_pallet(scope, organization.id, owner, [], nil)
+    end
   end
 
   defp local_shipper(organization_id, opts \\ []) do

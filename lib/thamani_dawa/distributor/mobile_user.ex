@@ -1,8 +1,8 @@
 defmodule ThamaniDawa.Distributor.MobileUser do
   @moduledoc """
   A mobile scanning-app account belonging to a distributor organization. Not
-  a portal `User`: it signs in with a username and a 4-digit PIN that is only
-  ever emailed, never shown, and stored only as a bcrypt hash.
+  a portal `User`: it signs in with a username and a 4-digit PIN. Login verifies against a bcrypt
+  hash; an encrypted copy (`pin`, Cloak AES-GCM) lets portal admins view it.
   """
 
   use Ecto.Schema
@@ -18,6 +18,7 @@ defmodule ThamaniDawa.Distributor.MobileUser do
     field :email, :string
     field :phone, :string
     field :pin_hash, :string, redact: true
+    field :pin, ThamaniDawa.Encrypted.Binary, redact: true
     field :active, :boolean, default: true
     field :failed_attempts, :integer, default: 0
     field :locked_until, :utc_datetime
@@ -79,10 +80,11 @@ defmodule ThamaniDawa.Distributor.MobileUser do
   defp trim(value) when is_binary(value), do: String.trim(value)
   defp trim(value), do: value
 
-  @doc "Sets a new PIN hash (the plaintext PIN is never persisted)."
+  @doc "Sets a new PIN: its bcrypt hash for login and an encrypted copy for display."
   def pin_changeset(mobile_user, pin) when is_binary(pin) do
     change(mobile_user,
       pin_hash: Bcrypt.hash_pwd_salt(pin),
+      pin: pin,
       failed_attempts: 0,
       locked_until: nil
     )

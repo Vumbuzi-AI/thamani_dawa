@@ -49,7 +49,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
         shipper_id: shipper.id,
         raw_data_matrix: "raw",
         gtin: product.gtin,
-        batch: "LOT-RET",
+        batch: "LOTRET",
         serial: "SN-RET-1",
         expiry_date: Date.add(Date.utc_today(), 400),
         product_id: product.id,
@@ -98,6 +98,11 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
 
     assert has_element?(view, "#customer-return-summary", "PO-RETURN-1")
     refute has_element?(view, "#customer-returns")
+    assert has_element?(view, "#return-whole-shipment")
+    refute has_element?(view, "#return-pack-#{item.id}")
+
+    view |> element("#return-mode-serials") |> render_click()
+    assert has_element?(view, "#return-serials-form")
     assert has_element?(view, "#return-pack-#{item.id}")
     refute has_element?(view, "#add-return-item-form")
 
@@ -107,13 +112,21 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       "customer_return_id" => to_string(customer_return.id),
       "product_id" => to_string(product.id),
       "quantity" => "1",
-      "batch_no" => "LOT-OFF-MANIFEST",
+      "batch_no" => "LOTOFFMANIFEST",
       "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 100))
     })
 
     assert CustomerReturns.get_return!(org.id, customer_return.id).items == []
 
-    view |> element("#return-pack-#{item.id}") |> render_click()
+    view
+    |> form("#return-serials-form", %{serials: "SN-NOT-SHIPPED"})
+    |> render_submit()
+
+    assert CustomerReturns.get_return!(org.id, customer_return.id).items == []
+
+    view
+    |> form("#return-serials-form", %{serials: "SN-RET-1"})
+    |> render_submit()
 
     html = render(view)
     assert html =~ "SN-RET-1"
@@ -164,7 +177,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
           shipper_id: shipper.id,
           raw_data_matrix: "raw-#{n}",
           gtin: product.gtin,
-          batch: "LOT-RET-#{n}",
+          batch: "LOTRET#{n}",
           serial: "SN-RET-#{n}",
           expiry_date: Date.add(Date.utc_today(), 400),
           product_id: product.id,
@@ -195,8 +208,11 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
     {:ok, view, _html} = live(conn, to)
 
     assert has_element?(view, "#add-all-shipment-items")
+    view |> element("#return-mode-serials") |> render_click()
     assert has_element?(view, "#return-pack-#{item1.id}")
     assert has_element?(view, "#return-pack-#{item2.id}")
+
+    view |> element("#return-mode-whole") |> render_click()
 
     html =
       view
@@ -236,7 +252,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       CustomerReturns.add_item(customer_return, %{
         "product_id" => product.id,
         "quantity" => 1,
-        "batch_no" => "LOT-A",
+        "batch_no" => "LOTA",
         "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 100))
       })
 
@@ -244,7 +260,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
       CustomerReturns.add_item(customer_return, %{
         "product_id" => product.id,
         "quantity" => 1,
-        "batch_no" => "LOT-B",
+        "batch_no" => "LOTB",
         "expiry_date" => Date.to_iso8601(Date.add(Date.utc_today(), 100))
       })
 
@@ -274,7 +290,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLiveTest do
 
     {:ok, _item2} =
       customer_return.items
-      |> Enum.find(&(&1.batch_no == "LOT-B"))
+      |> Enum.find(&(&1.batch_no == "LOTB"))
       |> CustomerReturns.set_item_condition("damaged")
 
     {:ok, view, _html} = live(conn, ~p"/distributor/returns/customer/#{customer_return.id}")

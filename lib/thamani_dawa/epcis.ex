@@ -40,7 +40,7 @@ defmodule ThamaniDawa.Epcis do
   site among the return's items, sourced from the customer's GLN.
   """
   def record_customer_return(%ThamaniDawa.CustomerReturns.CustomerReturn{} = return) do
-    return = Repo.preload(return, [:customer, :site, items: []])
+    return = Repo.preload(return, [:customer, :site, items: [:product, :shipment_item]])
 
     with {:ok, prefix} <- org_prefix(return.organization_id),
          {:ok, gln} <- required_gln(location_gln(return.site, return.organization_id)) do
@@ -53,7 +53,8 @@ defmodule ThamaniDawa.Epcis do
         destination_party_gln: gln,
         disposition: "returned",
         grn_number: "CRET-#{return.id}",
-        ssccs: []
+        ssccs: [],
+        sgtins: returned_sgtins(return.items)
       }
 
       case Event.receiving(args) do
@@ -80,6 +81,22 @@ defmodule ThamaniDawa.Epcis do
       end
     end
   end
+
+  # Each serialised pack that came back is reported as its SGTIN; packs with
+  # no serial or GTIN can't be named in an epcList and are left out.
+  defp returned_sgtins(items) do
+    items
+    |> Enum.map(fn item ->
+      gtin =
+        (item.shipment_item && item.shipment_item.gtin) || (item.product && item.product.gtin)
+
+      %{gtin: gtin, serial: item.serial}
+    end)
+    |> Enum.filter(&(present?(&1.gtin) and present?(&1.serial)))
+    |> Enum.uniq()
+  end
+
+  defp present?(value), do: is_binary(value) and String.trim(value) != ""
 
   defp customer_return_block(:empty_event), do: :customer_return_loose
   defp customer_return_block({:source_party_gln, :missing}), do: :customer_no_gln
@@ -1176,6 +1193,17 @@ defmodule ThamaniDawa.Epcis do
     })
   end
 
+  defp enqueue_shipping(%Shipment{shipped_at: %DateTime{} = shipped_at} = shipment, prefix) do
+    latest_pack =
+      shipment.shippers
+      |> Enum.map(& &1.sscc_assigned_at)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.max(DateTime, fn -> shipped_at end)
+      |> DateTime.add(2)
+
+    enqueue_shipping_at(shipment, prefix, Enum.max([shipped_at, latest_pack], DateTime))
+  end
+
   defp enqueue_shipping(shipment, prefix) do
     occurred_at =
       shipment.shippers
@@ -1342,7 +1370,7 @@ defmodule ThamaniDawa.Epcis do
 
   defp blocked_reason(:customer_return_loose),
     do:
-      "Customer returns come back as loose units with no SSCC, so the receiving event can't be reported."
+      "None of the returned packs has a serial, so PPB can't be told which units came back. Add returned packs by serial to report the return."
 
   defp blocked_reason(:address_destination),
     do:

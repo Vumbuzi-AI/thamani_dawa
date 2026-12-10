@@ -51,7 +51,7 @@ defmodule ThamaniDawa.EpcisTest do
                GoodsReceipts.receive_delivery(
                  ctx.organization.id,
                  ctx.user.id,
-                 [delivery_item(ctx, "LOT-EPCIS-1", 20, sscc: "006141411234567890")],
+                 [delivery_item(ctx, "LOTEPCIS1", 20, sscc: "006141411234567890")],
                  Ecto.UUID.generate()
                )
 
@@ -75,7 +75,7 @@ defmodule ThamaniDawa.EpcisTest do
                GoodsReceipts.receive_delivery(
                  ctx.organization.id,
                  ctx.user.id,
-                 [delivery_item(ctx, "LOT-EPCIS-NOSSCC", 20)],
+                 [delivery_item(ctx, "LOTEPCISNOSSCC", 20)],
                  Ecto.UUID.generate()
                )
 
@@ -88,7 +88,7 @@ defmodule ThamaniDawa.EpcisTest do
                GoodsReceipts.receive_delivery(
                  ctx.organization.id,
                  ctx.user.id,
-                 [delivery_item(ctx, "LOT-EPCIS-3", 10, sscc: "006141411234567890")],
+                 [delivery_item(ctx, "LOTEPCIS3", 10, sscc: "006141411234567890")],
                  Ecto.UUID.generate()
                )
 
@@ -107,7 +107,7 @@ defmodule ThamaniDawa.EpcisTest do
         site_id: nil
       }
 
-      item = delivery_item(ctx, "LOT-ORIGIN-EPCIS", 6, sscc: "006141411234567890")
+      item = delivery_item(ctx, "LOTORIGINEPCIS", 6, sscc: "006141411234567890")
       item = update_in(item.attrs, &Map.delete(&1, "supplier_id"))
 
       assert {:ok, _receipt} =
@@ -128,7 +128,7 @@ defmodule ThamaniDawa.EpcisTest do
 
     test "replaying the posting key does not enqueue a second event", ctx do
       key = Ecto.UUID.generate()
-      items = [delivery_item(ctx, "LOT-EPCIS-2", 5, sscc: "006141411234567890")]
+      items = [delivery_item(ctx, "LOTEPCIS2", 5, sscc: "006141411234567890")]
 
       assert {:ok, _} =
                GoodsReceipts.receive_delivery(ctx.organization.id, ctx.user.id, items, key)
@@ -158,7 +158,7 @@ defmodule ThamaniDawa.EpcisTest do
                GoodsReceipts.receive_delivery(
                  organization.id,
                  user.id,
-                 [delivery_item(ctx, "LOT-NOPREFIX", 4)],
+                 [delivery_item(ctx, "LOTNOPREFIX", 4)],
                  Ecto.UUID.generate()
                )
 
@@ -186,9 +186,34 @@ defmodule ThamaniDawa.EpcisTest do
       %{organization: organization, user: user, shipment: shipment, batch: batch}
     end
 
-    test "approval enqueues packing then shipping in order", ctx do
+    test "approval alone reports nothing; shipping out records the events", ctx do
       assert {:ok, approved} =
                Distributor.approve_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+
+      assert approved.shipped_at == nil
+      assert Outbox.list_events(ctx.organization.id) == []
+
+      assert {:ok, shipped} =
+               Distributor.ship_shipment(ctx.organization.id, ctx.user, approved.id)
+
+      assert shipped.shipped_at
+      assert shipped.shipped_by_id == ctx.user.id
+      assert Outbox.list_events(ctx.organization.id) != []
+
+      assert {:error, :already_shipped} =
+               Distributor.ship_shipment(ctx.organization.id, ctx.user, approved.id)
+    end
+
+    test "shipping a shipment that is not approved is refused", ctx do
+      assert {:error, :not_approved} =
+               Distributor.ship_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+    end
+
+    test "approval then ship-out enqueues packing then shipping in order", ctx do
+      assert {:ok, approved} =
+               Distributor.approve_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+
+      assert {:ok, _} = Distributor.ship_shipment(ctx.organization.id, ctx.user, approved.id)
 
       events =
         ctx.organization.id
@@ -243,6 +268,9 @@ defmodule ThamaniDawa.EpcisTest do
       assert {:ok, _} =
                Distributor.approve_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
 
+      assert {:ok, _} =
+               Distributor.ship_shipment(ctx.organization.id, ctx.user, ctx.shipment.id)
+
       events = Outbox.pending_for_organization(ctx.organization.id)
       ids = Enum.map(events, & &1.payload["eventID"])
 
@@ -272,7 +300,7 @@ defmodule ThamaniDawa.EpcisTest do
     end
 
     test "confirming a dispatched batch at a pharmacy enqueues a facility receiving event", ctx do
-      {:ok, batch} = pending_batch(ctx, "LOT-F1", 20, sscc: "006141411234567890")
+      {:ok, batch} = pending_batch(ctx, "LOTF1", 20, sscc: "006141411234567890")
 
       assert {:ok, _received} = Batches.receive_batch(batch, ctx.user.id)
 
@@ -318,7 +346,7 @@ defmodule ThamaniDawa.EpcisTest do
                        supplier: ctx.supplier,
                        product: ctx.product
                      },
-                     "LOT-NOF1",
+                     "LOTNOF1",
                      8,
                      sscc: "006141411234567890"
                    )
@@ -342,7 +370,7 @@ defmodule ThamaniDawa.EpcisTest do
         })
 
       {:ok, batch} =
-        pending_batch(%{ctx | pharmacy: warehouse}, "LOT-LAB", 6)
+        pending_batch(%{ctx | pharmacy: warehouse}, "LOTLAB", 6)
 
       assert {:ok, _received} = Batches.receive_batch(batch, ctx.user.id)
 
@@ -354,7 +382,7 @@ defmodule ThamaniDawa.EpcisTest do
       |> Ecto.Changeset.change(%{gln: nil})
       |> Repo.update!()
 
-      {:ok, batch} = pending_batch(ctx, "LOT-NOGLN", 3)
+      {:ok, batch} = pending_batch(ctx, "LOTNOGLN", 3)
 
       assert {:ok, _received} = Batches.receive_batch(batch, ctx.user.id)
       assert Outbox.pending_for_organization(ctx.organization.id) == []
@@ -384,7 +412,7 @@ defmodule ThamaniDawa.EpcisTest do
             supplier: supplier,
             product: product
           },
-          "LOT-F2",
+          "LOTF2",
           20
         )
 
@@ -439,7 +467,7 @@ defmodule ThamaniDawa.EpcisTest do
       assert [%{"epcClass" => lgtin, "quantity" => 5, "uom" => "EA"}] =
                event.payload["quantityList"]
 
-      assert lgtin =~ "LOT-F2"
+      assert lgtin =~ "LOTF2"
     end
 
     test "dispensing a single serialized unit builds an epcList, not a quantityList", ctx do
@@ -449,7 +477,7 @@ defmodule ThamaniDawa.EpcisTest do
           site_id: ctx.batch.site_id,
           supplier_id: ctx.batch.supplier_id,
           gtin: ctx.product.gtin,
-          batch_no: "LOT-SERIAL",
+          batch_no: "LOTSERIAL",
           serial: "SER-0001",
           expiry_date: ~D[2027-01-01],
           quantity: 1
@@ -487,7 +515,7 @@ defmodule ThamaniDawa.EpcisTest do
           site_id: ctx.batch.site_id,
           supplier_id: ctx.batch.supplier_id,
           gtin: ctx.product.gtin,
-          batch_no: "LOT-MULTI-SERIAL",
+          batch_no: "LOTMULTISERIAL",
           serial: "SER-SHARED",
           expiry_date: ~D[2027-01-01],
           quantity: 3
@@ -558,7 +586,7 @@ defmodule ThamaniDawa.EpcisTest do
                    ManufacturerFixtures.manufacturer_batch_fixture(
                      ctx.organization.id,
                      ctx.product.id,
-                     %{batch_no: "LOT-ROLLBACK"}
+                     %{batch_no: "LOTROLLBACK"}
                    )
 
                  case Epcis.record_manufacturer_commission(
@@ -573,7 +601,7 @@ defmodule ThamaniDawa.EpcisTest do
                  end
                end)
 
-      assert Repo.get_by(Batch, organization_id: ctx.organization.id, batch_no: "LOT-ROLLBACK") ==
+      assert Repo.get_by(Batch, organization_id: ctx.organization.id, batch_no: "LOTROLLBACK") ==
                nil
 
       assert Outbox.list_events(ctx.organization.id) == []
@@ -582,7 +610,7 @@ defmodule ThamaniDawa.EpcisTest do
     test "a damage event uses declared_at and carries its batch id", ctx do
       batch =
         ManufacturerFixtures.manufacturer_batch_fixture(ctx.organization.id, ctx.product.id, %{
-          batch_no: "LOT-DAMAGE"
+          batch_no: "LOTDAMAGE"
         })
 
       declared_at = ~U[2026-11-20 09:15:00Z]
@@ -620,13 +648,13 @@ defmodule ThamaniDawa.EpcisTest do
     test "a shipper packing event carries its batch id", ctx do
       shipper =
         ManufacturerFixtures.pallet_ready_shipper_fixture(ctx.organization.id,
-          batch: "LOT-PACK-BATCH"
+          batch: "LOTPACKBATCH"
         )
 
       batch =
         Repo.get_by!(Batch,
           organization_id: ctx.organization.id,
-          batch_no: "LOT-PACK-BATCH"
+          batch_no: "LOTPACKBATCH"
         )
 
       assert {:ok, event} =
@@ -665,7 +693,7 @@ defmodule ThamaniDawa.EpcisTest do
                  [
                    delivery_item(
                      %{warehouse: warehouse, supplier: supplier, product: product},
-                     "LOT-VOID",
+                     "LOTVOID",
                      6,
                      sscc: "006141411234567890"
                    )
@@ -747,7 +775,7 @@ defmodule ThamaniDawa.EpcisTest do
                   SuppliersFixtures.supplier_fixture(%{organization_id: ctx.organization.id}),
                 product: ProductsFixtures.product_fixture(%{organization_id: ctx.organization.id})
               },
-              "LOT-PENDING",
+              "LOTPENDING",
               2,
               sscc: "006141411234567890"
             )
@@ -786,14 +814,14 @@ defmodule ThamaniDawa.EpcisTest do
                GoodsReceipts.receive_delivery(
                  ctx.organization.id,
                  ctx.user.id,
-                 [delivery_item(ctx, "LOT-CASE", 60, sscc: "006141411234567890")],
+                 [delivery_item(ctx, "LOTCASE", 60, sscc: "006141411234567890")],
                  Ecto.UUID.generate()
                )
 
       batch =
         ctx.organization.id
         |> Batches.list_batches()
-        |> Enum.find(&(&1.batch_no == "LOT-CASE"))
+        |> Enum.find(&(&1.batch_no == "LOTCASE"))
 
       assert batch.goods_receipt_id == receipt.id
 
@@ -864,7 +892,7 @@ defmodule ThamaniDawa.EpcisTest do
 
       batch =
         received_case(ctx, %{
-          "batch_no" => "LOT-SER",
+          "batch_no" => "LOTSER",
           "quantity" => 3,
           "remaining_quantity" => 3,
           "sscc" => "006141411234567890",
@@ -904,7 +932,7 @@ defmodule ThamaniDawa.EpcisTest do
 
       batch =
         received_case(ctx, %{
-          "batch_no" => "LOT-LOOSE",
+          "batch_no" => "LOTLOOSE",
           "quantity" => 30,
           "remaining_quantity" => 30,
           "sscc" => nil,
@@ -933,7 +961,7 @@ defmodule ThamaniDawa.EpcisTest do
 
       batch =
         received_case(ctx, %{
-          "batch_no" => "LOT-ROLLBACK",
+          "batch_no" => "LOTROLLBACK",
           "quantity" => 60,
           "remaining_quantity" => 60,
           "sscc" => "006141411234567890",
@@ -970,7 +998,7 @@ defmodule ThamaniDawa.EpcisTest do
 
       batch_a =
         received_case(ctx, %{
-          "batch_no" => "LOT-A",
+          "batch_no" => "LOTA",
           "quantity" => 30,
           "remaining_quantity" => 30,
           "sscc" => "006141411234567890",
@@ -981,7 +1009,7 @@ defmodule ThamaniDawa.EpcisTest do
         received_case(ctx, %{
           "product_id" => product_b.id,
           "gtin" => product_b.gtin,
-          "batch_no" => "LOT-B",
+          "batch_no" => "LOTB",
           "quantity" => 20,
           "remaining_quantity" => 20,
           "sscc" => "006141411234567890",

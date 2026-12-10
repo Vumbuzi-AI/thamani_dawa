@@ -155,7 +155,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
         <.td_back_link
           id="break-bulk-back"
           to={~p"/distributor/shipments/#{@shipment.id}/pack"}
-          label={"Back to Pack #{@shipment.reference}"}
+          label={"Back to Pack #{@shipment.order_number || @shipment.reference}"}
         />
         <.td_page_header title="Break bulk" subtitle="Scan single packs into a new shipper." />
 

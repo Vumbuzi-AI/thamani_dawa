@@ -34,6 +34,11 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
   defp dom_id(code), do: String.replace(code, ~r/[^A-Za-z0-9]/, "")
 
+  defp select_tab(view) do
+    view |> element("#pallet-tab-ready") |> render_click()
+    view
+  end
+
   defp choose(view, gln) do
     view |> element("button#pallet-destination-#{gln}") |> render_click()
   end
@@ -48,18 +53,20 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     conn: conn,
     organization: organization
   } do
-    a = shipper!(organization.id, "SHIP-A", batch: "LOT-A")
-    b = shipper!(organization.id, "SHIP-B", batch: "LOT-B")
-    _left = shipper!(organization.id, "SHIP-LEFT", batch: "LOT-A")
+    a = shipper!(organization.id, "SHIP-A", batch: "LOTA")
+    b = shipper!(organization.id, "SHIP-B", batch: "LOTB")
+    _left = shipper!(organization.id, "SHIP-LEFT", batch: "LOTA")
     other = shipper!(organization.id, "SHIP-C", to_gln: Gln.generate!())
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
 
+    select_tab(view)
+
     assert has_element?(view, "#pallet-back", "Back to Aggregation")
-    assert has_element?(view, "#pallet-parties-to", "Destination not selected")
+    assert has_element?(view, "#pallet-parties-to", "Set by the first shipper")
     assert has_element?(view, "#pallet-destination-#{a.to_gln}", "Warehouse")
     assert has_element?(view, "#pallet-destination-#{other.to_gln}")
-    refute has_element?(view, "#create-pallet-sscc")
+    assert has_element?(view, "#create-pallet-sscc[disabled]")
 
     choose(view, a.to_gln)
 
@@ -104,7 +111,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     {:ok, next, _html} = live(conn, path)
 
     assert has_element?(next, "#pallet-parties-to", "Warehouse")
-    assert has_element?(next, "#pallet-ready-count", "1")
+    assert has_element?(next, "#pallet-tab-ready", "1")
     assert has_element?(next, "#pallet-created-#{pallet.id}")
     assert has_element?(next, "#pallet-detail-#{pallet.id}", a.code)
     assert has_element?(next, "#pallet-preview-content-value-#{pallet.id}", "MIXED")
@@ -123,16 +130,20 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     conn: conn,
     organization: organization
   } do
-    a = shipper!(organization.id, "SHIP-ONE-A", batch: "LOT-ONE")
+    a = shipper!(organization.id, "SHIP-ONE-A", batch: "LOTONE")
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
     choose(view, a.to_gln)
     toggle(view, a)
     refute has_element?(view, "#pallet-builder-mixed")
 
     view |> form("#pallet-details-form") |> render_submit()
     [pallet] = Manufacturing.list_pallets(organization.id)
-    assert_redirect(view, ~p"/manufacturer/aggregations/pallets/#{pallet.id}")
+    {path, _flash} = assert_redirect(view)
+    assert path =~ "tab=pallets"
+    assert path =~ "pallet=#{pallet.id}"
 
     {:ok, show, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/#{pallet.id}")
     show |> element("#print-pallet-label") |> render_click()
@@ -151,12 +162,16 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     shipper = shipper!(organization.id, "SHIP-REMOUNT")
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
     draft_path = latest_draft_path()
     choose(view, shipper.to_gln)
     toggle(view, shipper)
     assert selected?(view, shipper)
 
     {:ok, remounted, _html} = live(conn, draft_path)
+
+    select_tab(remounted)
 
     assert selected?(remounted, shipper)
     assert has_element?(remounted, "#pallet-parties", shipper.to_gln)
@@ -170,6 +185,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     other = shipper!(organization.id, "SHIP-PICK-OTHER", to_gln: Gln.generate!())
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
     choose(view, shipper.to_gln)
     toggle(view, shipper)
     toggle(view, shipper)
@@ -180,7 +197,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
     view |> element("#pallet-change-destination") |> render_click()
 
-    assert has_element?(view, "#pallet-parties-to", "Destination not selected")
+    assert has_element?(view, "#pallet-parties-to", "Set by the first shipper")
     assert has_element?(view, "#pallet-destination-#{other.to_gln}")
   end
 
@@ -193,6 +210,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     other = shipper!(organization.id, "SHIP-UNWANTED")
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
     draft_path = latest_draft_path()
 
     view
@@ -210,6 +229,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
     {:ok, remounted, _html} = live(conn, draft_path)
 
+    select_tab(remounted)
+
     assert has_element?(remounted, "#pallet-parties", wanted_gln)
     refute has_element?(remounted, "#pallet-row-#{other.id}")
   end
@@ -218,14 +239,16 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     conn: conn,
     organization: organization
   } do
-    first = shipper!(organization.id, "SHIP-SCAN", batch: "LOT-FINDME")
+    first = shipper!(organization.id, "SHIP-SCAN", batch: "LOTFINDME")
     other = shipper!(organization.id, "SHIP-SCAN-OTHER", to_gln: Gln.generate!())
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
 
+    select_tab(view)
+
     assert has_element?(view, "#pallet-destination-search-form")
     refute has_element?(view, "#pallet-scan-form")
-    assert has_element?(view, "#pallet-destination-#{first.to_gln}-batches", "LOT-FINDME")
+    assert has_element?(view, "#pallet-destination-#{first.to_gln}-batches", "LOTFINDME")
 
     view
     |> form("#pallet-destination-search-form", %{"q" => "findme"})
@@ -261,10 +284,12 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     conn: conn,
     organization: organization
   } do
-    first = shipper!(organization.id, "SHIP-CLEAR-A", batch: "LOT-X")
-    second = shipper!(organization.id, "SHIP-CLEAR-B", batch: "LOT-X")
+    first = shipper!(organization.id, "SHIP-CLEAR-A", batch: "LOTX")
+    second = shipper!(organization.id, "SHIP-CLEAR-B", batch: "LOTX")
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
     choose(view, first.to_gln)
 
     view |> element("#pallet-select-all") |> render_click()
@@ -276,7 +301,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     refute selected?(view, second)
     assert has_element?(view, "#pallet-parties", first.to_gln)
 
-    group = "#pallet-group-check-#{dom_id(first.gtin <> "LOT-X")}"
+    group = "#pallet-group-check-#{dom_id(first.gtin <> "LOTX")}"
 
     view |> element(group) |> render_click()
     assert selected?(view, first)
@@ -294,6 +319,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     second = shipper!(organization.id, "SHIP-PO-B", order_number: "PO-OTHER")
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
     choose(view, first.to_gln)
     toggle(view, first)
     assert has_element?(view, ~s(input#pallet-order-number[value="PO-24109"]))
@@ -337,6 +364,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     })
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
     draft_path = latest_draft_path()
 
     assert has_element?(view, "#pallet-destination-#{other_dest.to_gln}")
@@ -386,7 +415,28 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
       )
 
     assert has_element?(view, "#pallet-back", "Back to shipper #{shipper.code}")
+    select_tab(view)
     assert selected?(view, shipper)
+  end
+
+  test "batch shortcut preselects every matching shipper for one pallet", %{
+    conn: conn,
+    organization: organization
+  } do
+    first = shipper!(organization.id, "SHIP-BATCH-A", batch: "LOTAUTO")
+    second = shipper!(organization.id, "SHIP-BATCH-B", batch: "LOTAUTO")
+    other = shipper!(organization.id, "SHIP-OTHER", batch: "LOTOTHER")
+
+    {:ok, view, _html} =
+      live(
+        conn,
+        ~p"/manufacturer/aggregations/pallets/new?#{[sscc: first.id, q: "LOTAUTO", tab: "ready", all: "1"]}"
+      )
+
+    assert selected?(view, first)
+    assert selected?(view, second)
+    refute selected?(view, other)
+    assert has_element?(view, "#pallet-builder-shippers", "2")
   end
 
   test "only lists and accepts shippers packed at the current site", %{
@@ -402,6 +452,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
       )
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
 
     assert has_element?(view, "#pallet-destination-#{local.to_gln}")
     refute has_element?(view, "#pallet-destination-#{elsewhere.to_gln}")
@@ -438,7 +490,6 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
 
     refute has_element?(dashboard, "#create-pallet")
     refute has_element?(dashboard, "#start-pallet-aggregation")
-    assert has_element?(dashboard, "#aggregation-pallets-site-hint")
   end
 
   test "an open builder is left once the user switches away from its site", %{
@@ -448,6 +499,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
   } do
     shipper = shipper!(organization.id, "SHIP-STALE")
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+    select_tab(view)
 
     user
     |> Ecto.Changeset.change(current_site_id: nil)
@@ -467,6 +519,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
           do: shipper!(organization.id, "SHIP-PAGE-#{index}", to_gln: Gln.generate!())
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
 
     assert has_element?(view, "#pallet-destination-pagination", "of 10 destinations")
 
@@ -496,6 +550,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     elsewhere = shipper!(organization.id, "SHIP-ELSE", batch: "otherlot", to_gln: Gln.generate!())
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
 
     view
     |> form("#pallet-destination-search-form", %{"q" => "yes"})
@@ -533,6 +589,8 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     |> Repo.update!()
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+
+    select_tab(view)
     choose(view, older.to_gln)
 
     html = render(view)
@@ -563,7 +621,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     conn: conn,
     organization: organization
   } do
-    shipper = shipper!(organization.id, "SHIP-NEW", batch: "LOT-NEW")
+    shipper = shipper!(organization.id, "SHIP-NEW", batch: "LOTNEW")
 
     {:ok, old} =
       manufacturer_pallet_fixture(organization.id, %{
@@ -574,6 +632,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
       })
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new?tab=pallets")
+    select_tab(view)
     choose(view, shipper.to_gln)
 
     view |> element("#pallet-tab-pallets, [phx-value-tab=pallets]") |> render_click()
@@ -584,10 +643,12 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
     conn: conn,
     organization: organization
   } do
-    wanted = shipper!(organization.id, "SHIP-WANT", batch: "LOT-WANTED")
-    other = shipper!(organization.id, "SHIP-OTHER", batch: "LOT-ELSE", to_gln: Gln.generate!())
+    wanted = shipper!(organization.id, "SHIP-WANT", batch: "LOTWANTED")
+    other = shipper!(organization.id, "SHIP-OTHER", batch: "LOTELSE", to_gln: Gln.generate!())
 
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new?q=LOT-WANTED")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new?q=LOTWANTED")
+
+    select_tab(view)
 
     assert has_element?(view, "#pallet-destination-#{wanted.to_gln}")
     refute has_element?(view, "#pallet-destination-#{other.to_gln}")

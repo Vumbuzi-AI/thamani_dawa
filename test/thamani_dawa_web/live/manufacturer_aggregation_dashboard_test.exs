@@ -67,7 +67,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     refute has_element?(view, "#aggregation-shippers-panel")
   end
 
-  test "shippers tab only lists batches prepared for or in aggregation", %{
+  test "shippers tab lists serialised batches that can still be packed", %{
     conn: conn,
     organization: organization
   } do
@@ -100,6 +100,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     end
 
     unprepared = create_batch.(%{status: "prepared"})
+
+    generated_with_shippers =
+      create_batch.(%{status: "prepared", shipper_labels_requested: true})
 
     ready = create_batch.(%{status: "prepared", shipper_preparation_method: "during_packing"})
 
@@ -171,7 +174,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationDashboardTest do
     refute has_element?(view, "#prepare-shippers-#{completed.id}")
     refute has_element?(view, "#aggregation-batch-#{packed.id}")
     refute has_element?(view, "#prepare-shippers-#{packed.id}")
-    refute has_element?(view, "#aggregation-batch-#{unprepared.id}")
+    assert has_element?(view, "#aggregation-batch-#{unprepared.id}", "Ready to pack")
+    refute has_element?(view, "#aggregation-batch-#{generated_with_shippers.id}")
     refute has_element?(view, "#aggregation-batches-empty")
   end
 

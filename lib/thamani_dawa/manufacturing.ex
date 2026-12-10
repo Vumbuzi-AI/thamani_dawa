@@ -14,6 +14,7 @@ defmodule ThamaniDawa.Manufacturing do
   import Ecto.Query, warn: false
 
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.AuditLog
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.BusinessDate
@@ -139,6 +140,15 @@ defmodule ThamaniDawa.Manufacturing do
   """
   def repack_shipper(%Scope{} = scope, source_id, serials, reason) do
     ShipperRepack.run(scope, source_id, serials, reason)
+  end
+
+  @doc """
+  Moves every serial in a minted shipper into a new SSCC with a new origin
+  and destination GLN. The old shipper stays on record, empty. `parties`
+  holds `from_gln` and `to_gln` (plus optional company names and addresses).
+  """
+  def relocate_shipper(%Scope{} = scope, source_id, parties, reason) do
+    ShipperRepack.run(scope, source_id, [], reason, parties: parties)
   end
 
   @doc false
@@ -2454,6 +2464,21 @@ defmodule ThamaniDawa.Manufacturing do
     end
   end
 
+  defp claimed_by_other_box?(organization_id, product_id, serials, pack_box_id) do
+    query =
+      from s in PackBoxScan,
+        join: b in PackBox,
+        on: b.id == s.box_id,
+        where:
+          s.organization_id == ^organization_id and s.manufacturer_product_id == ^product_id and
+            s.serial in ^serials and b.status == "draft"
+
+    query =
+      if pack_box_id, do: where(query, [s], s.box_id != ^pack_box_id), else: query
+
+    Repo.exists?(query)
+  end
+
   defp claimed_pack_serials(organization_id, gtin, batch_no) do
     Repo.all(
       from s in PackBoxScan,
@@ -2558,6 +2583,9 @@ defmodule ThamaniDawa.Manufacturing do
 
       unavailable_serials?(organization_id, serials) ->
         {:error, :serial_not_available}
+
+      claimed_by_other_box?(organization_id, product.id, serials, Keyword.get(opts, :pack_box_id)) ->
+        {:error, :serial_claimed}
 
       not Regex.match?(~r/^\d{13}$/, from_gln) ->
         {:error, {:invalid, "Choose the facility the shipper leaves from."}}
@@ -3004,6 +3032,62 @@ defmodule ThamaniDawa.Manufacturing do
     |> order_by([s], asc: s.serial)
     |> select([s], s.serial)
     |> Repo.all()
+  end
+
+  @doc """
+  Reads a scanned pack code for write-off on `batch`. Returns the serials that
+  can be declared and, for the rest, why not.
+  """
+  def check_declaration_scan(organization_id, %Batch{} = batch, %Product{} = product, raw) do
+    with {:ok, values} <- parse_declaration_scan(raw, product: product, batch: batch) do
+      rows =
+        Repo.all(
+          from s in Serial,
+            left_join: shipper in ShipperSscc,
+            on: shipper.id == s.manufacturer_shipper_sscc_id,
+            where:
+              s.organization_id == ^organization_id and
+                s.manufacturer_product_id == ^product.id and s.serial in ^values,
+            select: {s.serial, s, shipper.code}
+        )
+        |> Map.new(fn {serial, row, code} -> {serial, {row, code}} end)
+
+      claimed = draft_claimed_serials(organization_id, product.id, values)
+
+      {ok, issues} =
+        Enum.reduce(values, {[], []}, fn value, {ok, issues} ->
+          case scan_declaration_issue(Map.get(rows, value), batch, value in claimed) do
+            nil -> {[value | ok], issues}
+            reason -> {ok, [%{serial: value, reason: reason} | issues]}
+          end
+        end)
+
+      {:ok, Enum.reverse(ok), Enum.reverse(issues)}
+    end
+  end
+
+  defp scan_declaration_issue(nil, _batch, _claimed?), do: :unknown
+
+  defp scan_declaration_issue({serial, shipper_code}, batch, claimed?) do
+    cond do
+      serial.manufacturer_batch_id != batch.id -> :other_batch
+      serial.status != "available" -> {:already_declared, serial.status}
+      not is_nil(serial.manufacturer_shipper_sscc_id) -> {:in_shipper, shipper_code}
+      claimed? -> :being_packed
+      true -> nil
+    end
+  end
+
+  defp draft_claimed_serials(organization_id, product_id, values) do
+    Repo.all(
+      from s in PackBoxScan,
+        join: b in PackBox,
+        on: b.id == s.box_id,
+        where:
+          s.organization_id == ^organization_id and s.manufacturer_product_id == ^product_id and
+            s.serial in ^values and b.status == "draft",
+        select: s.serial
+    )
   end
 
   @doc "The given serial codes that are still unpacked and undeclared."
@@ -4408,6 +4492,7 @@ defmodule ThamaniDawa.Manufacturing do
       to_gln: s.to_gln,
       count_of_trade_items: s.count_of_trade_items,
       status: s.status,
+      manufacturer_pallet_id: s.manufacturer_pallet_id,
       packed_at: s.packed_at,
       completed_at: s.completed_at,
       inserted_at: s.inserted_at
@@ -4765,7 +4850,8 @@ defmodule ThamaniDawa.Manufacturing do
           not exists(
             from gr in GoodsReceipt,
               where: gr.manufacturer_shipment_id == parent_as(:incoming).id
-          )
+          ),
+        where: s.id not in subquery(ThamaniDawa.GoodsReceipts.scanned_shipment_ids(organization_id))
 
     query =
       if is_nil(site_id) do
@@ -5780,7 +5866,7 @@ defmodule ThamaniDawa.Manufacturing do
     changeset =
       %Shipment{
         organization_id: organization_id,
-        created_by_id: user.id,
+        created_by_id: actor_user_id(user),
         reference: shipment_reference(),
         status: "draft"
       }
@@ -5788,6 +5874,9 @@ defmodule ThamaniDawa.Manufacturing do
 
     resolve_shipment_parties(changeset, organization_id)
   end
+
+  defp actor_user_id(%User{id: id}), do: id
+  defp actor_user_id(_user), do: nil
 
   defp resolve_dispatch_units(organization_id, selections, exclude_shipment_id) do
     result =
@@ -6072,7 +6161,7 @@ defmodule ThamaniDawa.Manufacturing do
       shipment =
         Repo.one!(from s in Shipment, where: s.id == ^shipment.id, lock: "FOR UPDATE")
 
-      approve_locked_shipment(shipment, user.id, DateTime.utc_now(:second))
+      approve_locked_shipment(shipment, actor_user_id(user), DateTime.utc_now(:second))
     else
       %Ecto.Changeset{} = changeset -> Repo.rollback(changeset)
       {:error, reason} -> Repo.rollback(reason)
@@ -7073,6 +7162,126 @@ defmodule ThamaniDawa.Manufacturing do
         }
     )
   end
+
+  @doc """
+  One page of the batches this organization has issued serials for, with
+  serial and packed counts per batch.
+
+  Options: `:page`, `:per_page`, `:search` (product name, GTIN or batch
+  number), `:expiry` (`"expired"`, `"expiring"` within 90 days, or `"valid"`),
+  `:packing` (`"unpacked"`, `"partial"`, `"packed"`) and `:sort` (`"newest"`,
+  `"oldest"`, `"serials"`, `"expiry"`).
+  """
+  def page_serialised_batches(organization_id, opts \\ []) do
+    per_page = Keyword.get(opts, :per_page, 20)
+    requested = max(Keyword.get(opts, :page, 1), 1)
+    today = Keyword.get(opts, :today, Date.utc_today())
+
+    counts =
+      from s in Serial,
+        where: s.organization_id == ^organization_id,
+        group_by: s.manufacturer_batch_id,
+        select: %{
+          batch_id: s.manufacturer_batch_id,
+          issued: count(s.id),
+          packed: filter(count(s.id), not is_nil(s.manufacturer_shipper_sscc_id)),
+          last_issued_at: max(s.inserted_at)
+        }
+
+    query =
+      from(b in Batch,
+        join: p in assoc(b, :product),
+        join: c in subquery(counts),
+        on: c.batch_id == b.id,
+        as: :counts,
+        where: b.organization_id == ^organization_id
+      )
+      |> filter_serialised_search(Keyword.get(opts, :search, ""))
+      |> filter_serialised_expiry(Keyword.get(opts, :expiry, ""), today)
+      |> filter_serialised_packing(Keyword.get(opts, :packing, ""))
+
+    total = Repo.aggregate(query, :count)
+    total_pages = max(ceil(total / per_page), 1)
+    page = min(requested, total_pages)
+
+    entries =
+      query
+      |> sort_serialised_batches(Keyword.get(opts, :sort, "newest"))
+      |> limit(^per_page)
+      |> offset(^((page - 1) * per_page))
+      |> select([b, p, c], %{
+        batch_id: b.id,
+        batch_no: b.batch_no,
+        production_date: b.production_date,
+        expiry_date: b.expiry_date,
+        status: b.status,
+        product_id: p.id,
+        product_name: p.name,
+        gtin: p.gtin,
+        serials: c.issued,
+        packed: c.packed,
+        last_issued_at: c.last_issued_at
+      })
+      |> Repo.all()
+
+    %{
+      entries: entries,
+      page_number: page,
+      page_size: per_page,
+      total_entries: total,
+      total_pages: total_pages
+    }
+  end
+
+  defp filter_serialised_search(query, search) do
+    case String.trim(search || "") do
+      "" ->
+        query
+
+      term ->
+        like = "%" <> String.replace(term, ~w(\\ % _), &("\\" <> &1)) <> "%"
+
+        where(
+          query,
+          [b, p],
+          ilike(b.batch_no, ^like) or ilike(p.name, ^like) or ilike(p.gtin, ^like)
+        )
+    end
+  end
+
+  defp filter_serialised_expiry(query, "expired", today),
+    do: where(query, [b], b.expiry_date < ^today)
+
+  defp filter_serialised_expiry(query, "expiring", today),
+    do: where(query, [b], b.expiry_date >= ^today and b.expiry_date <= ^Date.add(today, 90))
+
+  defp filter_serialised_expiry(query, "valid", today),
+    do: where(query, [b], is_nil(b.expiry_date) or b.expiry_date >= ^today)
+
+  defp filter_serialised_expiry(query, _expiry, _today), do: query
+
+  defp filter_serialised_packing(query, "unpacked"),
+    do: where(query, [counts: c], c.packed == 0)
+
+  defp filter_serialised_packing(query, "partial"),
+    do: where(query, [counts: c], c.packed > 0 and c.packed < c.issued)
+
+  defp filter_serialised_packing(query, "packed"),
+    do: where(query, [counts: c], c.packed == c.issued)
+
+  defp filter_serialised_packing(query, _packing), do: query
+
+  defp sort_serialised_batches(query, "oldest"),
+    do: order_by(query, [b, counts: c], asc: c.last_issued_at, asc: b.id)
+
+  defp sort_serialised_batches(query, "serials"),
+    do: order_by(query, [b, counts: c], desc: c.issued, desc: b.id)
+
+  defp sort_serialised_batches(query, "expiry"),
+    do: order_by(query, [b], asc_nulls_last: b.expiry_date, desc: b.id)
+
+  defp sort_serialised_batches(query, _newest),
+    do: order_by(query, [b, counts: c], desc: c.last_issued_at, desc: b.id)
 
   defp fill_serial_counts(jobs, organization_id) do
     counts = serial_progress_counts(organization_id, Enum.map(jobs, & &1.batch_id))

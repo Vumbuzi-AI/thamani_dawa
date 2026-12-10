@@ -423,7 +423,7 @@ defmodule ThamaniDawa.WorkersCoverageTest do
     product = manufacturer_product_fixture(organization.id)
 
     attrs = %{
-      "batch_no" => "WORKERS-#{System.unique_integer([:positive])}",
+      "batch_no" => "WORKERS#{System.unique_integer([:positive])}",
       "production_date" => "2026-01-05",
       "expiry_date" => "2027-01-05",
       "pack_quantity" => "4",

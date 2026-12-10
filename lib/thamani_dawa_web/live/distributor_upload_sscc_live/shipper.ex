@@ -131,7 +131,8 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
     {:noreply,
      socket
      |> assign(shipper: shipper, uploading: false)
-     |> put_flash(:info, "Shipper SSCC #{shipper.sscc} uploaded to GS1.")}
+     |> put_flash(:info, "Shipper SSCC #{shipper.sscc} uploaded to GS1.")
+     |> push_navigate(to: back_path(shipper))}
   end
 
   def handle_async(:upload, {:ok, {:error, reason}}, socket) do
@@ -180,7 +181,7 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
               On pallet
               <.link
                 navigate={~p"/distributor/data-upload/pallets/#{@shipper.pallet.id}"}
-                class="font-semibold text-emerald-800 hover:underline"
+                class="font-semibold text-td-success hover:underline"
               >
                 {@shipper.pallet.sscc}
               </.link>
@@ -211,20 +212,20 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
             :if={@upload_error}
             id="upload-shipper-error"
             role="alert"
-            class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            class="rounded-xl border border-td-danger-line bg-td-danger-tint p-4 text-sm text-td-danger"
           >
             <p class="font-bold">GS1 did not accept the upload</p>
             <p class="mt-1">{@upload_error}</p>
           </div>
 
-          <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+          <section class="rounded-2xl border border-td-hairline bg-td-surface p-6 shadow-sm">
             <.parties record={@shipper.pallet || @shipper} />
           </section>
 
-          <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="border-b border-slate-200 px-6 py-4">
-              <h2 class="font-bold text-slate-950">GTINs and batches in this shipper</h2>
-              <p class="text-sm text-slate-500">
+          <section class="rounded-2xl border border-td-hairline bg-td-surface shadow-sm">
+            <div class="border-b border-td-hairline px-6 py-4">
+              <h2 class="font-bold text-td-ink">GTINs and batches in this shipper</h2>
+              <p class="text-sm text-td-ink-2">
                 Each GTIN and batch packed in the case, with production and expiry dates.
               </p>
             </div>
@@ -234,7 +235,7 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
               id="upload-shipper-lines"
               class="min-w-full text-left text-sm"
             >
-              <thead class="bg-slate-50 text-slate-600">
+              <thead class="bg-td-wash text-td-ink-2">
                 <tr>
                   <th class="px-6 py-3">GTIN</th>
                   <th class="px-6 py-3">Batch</th>
@@ -244,9 +245,9 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
                   <th class="px-6 py-3"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-100">
+              <tbody class="divide-y divide-td-hairline">
                 <tr :for={line <- @shipper.lines} id={"upload-line-#{line.id}"}>
-                  <td class="px-6 py-3 font-semibold text-slate-950">{line.gtin}</td>
+                  <td class="px-6 py-3 font-semibold text-td-ink">{line.gtin}</td>
                   <td class="px-6 py-3">{line.batch}</td>
                   <td class="px-6 py-3">{line.production_date}</td>
                   <td class="px-6 py-3">{line.expiry_date}</td>
@@ -254,7 +255,7 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
                     {length(line.serials)}
                     <span
                       :if={UploadContainers.pending_serials(line) != []}
-                      class="ml-1 text-xs font-semibold text-amber-700"
+                      class="ml-1 text-xs font-semibold text-td-warning"
                     >
                       ({length(UploadContainers.pending_serials(line))} to upload)
                     </span>
@@ -266,7 +267,7 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
                       type="button"
                       phx-click="delete-line"
                       phx-value-id={line.id}
-                      class="text-xs font-semibold text-red-700 transition hover:text-red-900"
+                      class="text-xs font-semibold text-td-danger transition hover:text-td-danger"
                     >
                       Remove
                     </button>
@@ -280,24 +281,30 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
               id="upload-line-form"
               phx-change="validate-line"
               phx-submit="add-line"
-              class="grid gap-4 border-t border-slate-200 bg-slate-50/60 p-6 md:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr_auto] xl:items-start"
+              class="grid gap-4 border-t border-td-hairline bg-td-wash p-6 md:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_1fr_auto] xl:items-start"
             >
               <.input field={@line_form[:gtin]} label="GTIN" inputmode="numeric" maxlength="14" />
               <.input field={@line_form[:batch]} label="Batch" />
               <.input field={@line_form[:production_date]} type="date" label="Production date" />
               <.input field={@line_form[:expiry_date]} type="date" label="Expiry date" />
               <div class="xl:pt-7">
-                <.td_button id="add-upload-line" type="submit" glyph="plus" label="Add GTIN" />
+                <.td_button
+                  id="add-upload-line"
+                  type="submit"
+                  glyph="check"
+                  label="Save GTIN and batch"
+                  phx-disable-with="Saving…"
+                />
               </div>
             </.form>
           </section>
 
           <section
             :if={@shipper.lines != []}
-            class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+            class="rounded-2xl border border-td-hairline bg-td-surface p-6 shadow-sm"
           >
-            <h2 class="font-bold text-slate-950">Add serials</h2>
-            <p class="text-sm text-slate-500">
+            <h2 class="font-bold text-td-ink">Add serials</h2>
+            <p class="text-sm text-td-ink-2">
               Paste one serial per line, or separate them with commas. GS1 records them as packed in this shipper.
             </p>
 
@@ -316,10 +323,16 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
                 />
               </div>
               <.input field={@serials_form[:serials]} type="textarea" label="Serials" rows="5" />
-              <p :if={@serials_error} id="upload-serials-error" class="text-sm text-red-700">
+              <p :if={@serials_error} id="upload-serials-error" class="text-sm text-td-danger">
                 {@serials_error}
               </p>
-              <.td_button id="add-upload-serials" type="submit" glyph="plus" label="Add serials" />
+              <.td_button
+                id="add-upload-serials"
+                type="submit"
+                glyph="check"
+                label="Save serials"
+                phx-disable-with="Saving…"
+              />
             </.form>
           </section>
         </div>
