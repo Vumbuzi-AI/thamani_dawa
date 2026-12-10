@@ -55,4 +55,27 @@ defmodule ThamaniDawaWeb.ManufacturerBatchPalletBuilderTest do
 
     assert has_element?(view, "#batch-pallet-error")
   end
+
+  test "expands a pallet to its shippers and prints the pallet label", %{
+    conn: conn,
+    batch: batch,
+    shipper: shipper
+  } do
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=pallets")
+    view |> element("#batch-pallets-build") |> render_click()
+    view |> form("#batch-pallet-form") |> render_submit()
+
+    pallet_id = Repo.get!(ShipperSscc, shipper.id).manufacturer_pallet_id
+
+    view |> element("#batch-pallet-#{pallet_id}") |> render_click()
+    assert has_element?(view, "#batch-pallet-shipper-row-#{shipper.id}", shipper.code)
+    assert has_element?(view, "#batch-pallet-shipper-open-#{shipper.id}")
+
+    view |> element("#batch-pallet-label-#{pallet_id}") |> render_click()
+    assert has_element?(view, "#pallet-label-modal")
+    assert has_element?(view, "#print-pallet-label-confirm")
+
+    view |> element("#batch-pallet-shipper-label-#{shipper.id}") |> render_click()
+    assert has_element?(view, "#batch-pallet-view-#{pallet_id}")
+  end
 end

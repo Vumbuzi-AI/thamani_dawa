@@ -49,6 +49,9 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:completion_blockers, [])
      |> assign(:selected_serials, MapSet.new())
      |> assign(:pallet_groups, nil)
+     |> assign(:open_pallet_id, nil)
+     |> assign(:open_serials_shipper_id, nil)
+     |> assign(:label_pallet, nil)
      |> assign(:pallet_selection, MapSet.new())
      |> assign_pallet_po("")
      |> assign(:pallet_error, nil)
@@ -494,8 +497,28 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   def handle_event("confirm_complete", _params, socket), do: {:noreply, socket}
 
+  def handle_event("toggle_pallet", %{"id" => id}, socket) do
+    id = parse_id(id)
+    open = if socket.assigns.open_pallet_id == id, do: nil, else: id
+    {:noreply, assign(socket, open_pallet_id: open, open_serials_shipper_id: nil)}
+  end
+
+  def handle_event("toggle_shipper_serials", %{"id" => id}, socket) do
+    id = parse_id(id)
+    open = if socket.assigns.open_serials_shipper_id == id, do: nil, else: id
+    {:noreply, assign(socket, :open_serials_shipper_id, open)}
+  end
+
+  def handle_event("open_pallet_label", %{"id" => id}, socket) do
+    id = parse_id(id)
+    {:noreply, assign(socket, :label_pallet, Enum.find(socket.assigns.pallets, &(&1.id == id)))}
+  end
+
+  def handle_event("close_pallet_label", _params, socket),
+    do: {:noreply, assign(socket, :label_pallet, nil)}
+
   def handle_event("open_shipper_label", %{"id" => id}, socket) do
-    with {shipper_id, ""} <- Integer.parse(id),
+    with {shipper_id, ""} <- Integer.parse(to_string(id)),
          true <- Enum.any?(socket.assigns.shippers, &(&1.id == shipper_id)) do
       org_id = socket.assigns.organization_id
 
@@ -523,7 +546,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     events = Outbox.list_events_for_batch(org_id, batch.id)
     organization = Organizations.get_organization!(org_id)
 
-    {shippers, _by_serial} =
+    {shippers, by_serial} =
       Manufacturing.list_batch_shippers(org_id, product.gtin, batch.batch_no)
 
     pallet_ids =
@@ -538,6 +561,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     |> assign(:events, events)
     |> assign(:shippers, shippers)
     |> assign(:pallets, pallets)
+    |> assign(:serials_by_shipper, serials_by_shipper(by_serial))
     |> assign(:serial_counts, Manufacturing.batch_serial_state_counts(org_id, batch.id))
     |> prune_selection()
     |> assign(:report, report_state(events, organization, status.lifecycle))
@@ -1123,6 +1147,29 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     |> assign(:pallet_form, to_form(%{"order_number" => po}, as: :pallet))
   end
 
+  defp parse_id(id) do
+    case Integer.parse(to_string(id)) do
+      {int, ""} -> int
+      _ -> nil
+    end
+  end
+
+  defp serials_by_shipper(by_serial) do
+    by_serial
+    |> Enum.group_by(fn {_serial, shipper} -> shipper.id end, fn {serial, _} -> serial end)
+    |> Map.new(fn {id, serials} -> {id, Enum.sort(serials)} end)
+  end
+
+  defp shipper_units(shipper, serials_by_shipper) do
+    case Map.get(serials_by_shipper, shipper.id, []) do
+      [] -> shipper.count_of_trade_items || 0
+      serials -> length(serials)
+    end
+  end
+
+  defp pallet_units(pallet, serials_by_shipper),
+    do: pallet.shipper_ssccs |> Enum.map(&shipper_units(&1, serials_by_shipper)) |> Enum.sum()
+
   defp pallet_group_of(groups, id),
     do: Enum.find(groups || [], fn group -> Enum.any?(group.shippers, &(&1.id == id)) end)
 
@@ -1684,6 +1731,12 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           />
         </:footer>
       </.td_modal>
+
+      <ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel.modal
+        :if={@label_pallet}
+        pallet={@label_pallet}
+        on_cancel={JS.push("close_pallet_label")}
+      />
 
       <ThamaniDawaWeb.ManufacturerSsccLive.Label.modal
         :if={@label_sscc}
@@ -2253,37 +2306,128 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         hint="Pallets group sealed shippers for dispatch. Each pallet gets its own SSCC and label."
       />
 
-      <div :if={@pallets != []} class="td-card">
+      <div :if={@pallets != []} class="td-card" id="batch-pallets-table">
         <div class="td-table">
           <table>
             <thead>
               <tr>
+                <th class="w-8"><span class="sr-only">Expand</span></th>
                 <th>SSCC</th>
-                <th>Shippers</th>
+                <th class="is-num">Shippers</th>
+                <th class="is-num">Units</th>
                 <th>Status</th>
+                <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
-            <tbody>
-              <tr :for={pallet <- @pallets} id={"batch-pallet-#{pallet.id}"}>
-                <td class="td-batch-code">
-                  <.link
+            <tbody :for={pallet <- @pallets} id={"batch-pallet-group-row-#{pallet.id}"}>
+              <tr
+                id={"batch-pallet-#{pallet.id}"}
+                class="is-link"
+                phx-click="toggle_pallet"
+                phx-value-id={pallet.id}
+                aria-expanded={to_string(@open_pallet_id == pallet.id)}
+              >
+                <td>
+                  <.td_icon
+                    name={if @open_pallet_id == pallet.id, do: "caret-down", else: "caret-right"}
+                    class="size-4 transition-transform"
+                  />
+                </td>
+                <td class="td-batch-code">{pallet.code || "Draft pallet"}</td>
+                <td class="is-num">{length(pallet.shipper_ssccs)}</td>
+                <td class="is-num">{pallet_units(pallet, @serials_by_shipper)}</td>
+                <td>
+                  <.td_badge
+                    tone={pallet_tone(pallet.status)}
+                    label={Phoenix.Naming.humanize(pallet.status)}
+                  />
+                </td>
+                <td class="td-row-actions">
+                  <.td_button
+                    :if={pallet.code}
+                    id={"batch-pallet-label-#{pallet.id}"}
+                    glyph="printer"
+                    label="Print label"
+                    phx-click={JS.push("open_pallet_label", value: %{id: pallet.id})}
+                  />
+                  <.td_button
+                    id={"batch-pallet-view-#{pallet.id}"}
+                    label="View pallet"
                     navigate={
                       ThamaniDawaWeb.ReturnTo.with_query(
                         ~p"/manufacturer/aggregations/pallets/#{pallet.id}",
                         batch_tab_path(@batch.id, "pallets", @return_to)
                       )
                     }
-                    class="td-table-link"
-                  >
-                    {pallet.code || "Draft pallet"}
-                  </.link>
-                </td>
-                <td>{length(pallet.shipper_ssccs)}</td>
-                <td>
-                  <.td_badge
-                    tone={pallet_tone(pallet.status)}
-                    label={Phoenix.Naming.humanize(pallet.status)}
                   />
+                </td>
+              </tr>
+
+              <tr
+                :if={@open_pallet_id == pallet.id}
+                id={"batch-pallet-detail-#{pallet.id}"}
+                class="td-expand-row"
+              >
+                <td colspan="6" class="!p-0">
+                  <div class="bg-[var(--color-td-wash)] px-6 py-4">
+                    <p class="td-note mb-2">Shipper SSCCs on this pallet</p>
+                    <table class="td-rows is-tight">
+                      <thead>
+                        <tr>
+                          <th>Shipper SSCC</th>
+                          <th>Batch</th>
+                          <th class="is-num">Serials</th>
+                          <th><span class="sr-only">Actions</span></th>
+                        </tr>
+                      </thead>
+                      <tbody :for={shipper <- pallet.shipper_ssccs}>
+                        <tr id={"batch-pallet-shipper-row-#{shipper.id}"}>
+                          <td class="td-mono">{shipper.code}</td>
+                          <td class="td-mono">{shipper.batch || "—"}</td>
+                          <td class="is-num">{shipper_units(shipper, @serials_by_shipper)}</td>
+                          <td class="td-row-actions">
+                            <.td_button
+                              :if={Map.get(@serials_by_shipper, shipper.id, []) != []}
+                              id={"batch-pallet-shipper-serials-#{shipper.id}"}
+                              label={
+                                if @open_serials_shipper_id == shipper.id,
+                                  do: "Hide serials",
+                                  else: "Show serials"
+                              }
+                              phx-click={JS.push("toggle_shipper_serials", value: %{id: shipper.id})}
+                            />
+                            <.td_button
+                              :if={Enum.any?(@shippers, &(&1.id == shipper.id))}
+                              id={"batch-pallet-shipper-label-#{shipper.id}"}
+                              glyph="printer"
+                              label="Label"
+                              phx-click={JS.push("open_shipper_label", value: %{id: shipper.id})}
+                            />
+                            <.td_button
+                              id={"batch-pallet-shipper-open-#{shipper.id}"}
+                              label="Open"
+                              navigate={~p"/manufacturer/sscc/#{shipper.id}/serials"}
+                            />
+                          </td>
+                        </tr>
+                        <tr
+                          :if={@open_serials_shipper_id == shipper.id}
+                          id={"batch-pallet-shipper-serial-list-#{shipper.id}"}
+                        >
+                          <td colspan="4">
+                            <div class="flex flex-wrap gap-1.5 py-1">
+                              <span
+                                :for={serial <- Map.get(@serials_by_shipper, shipper.id, [])}
+                                class="td-mono td-chip"
+                              >
+                                {serial}
+                              </span>
+                            </div>
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
                 </td>
               </tr>
             </tbody>
