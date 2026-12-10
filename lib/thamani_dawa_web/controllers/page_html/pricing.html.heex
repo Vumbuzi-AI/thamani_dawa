@@ -2,48 +2,69 @@
      PRICING (proposal) — prepaid credit, no bands
      ============================================================ --%>
 
-<.legal_hero
-  title="Simple Pricing"
-  subtitle="No bands, no contracts, no monthly bills. Top up any amount by M-Pesa and your credit is used up as you work. Credit never expires."
-  date_label="Proposal · December 2026 · All prices exclude 16% VAT"
-/>
+<section
+  id="pricing-hero"
+  style="background: var(--color-td-canvas); padding: 120px 24px 48px; border-bottom: 1px solid var(--color-td-hairline);"
+>
+  <div class="max-w-5xl mx-auto">
+    <span
+      class="inline-block rounded-full px-3 py-1 text-xs font-medium mb-5"
+      style="background: var(--color-td-accent-tint); color: var(--color-td-ink);"
+    >
+      Proposal · December 2026
+    </span>
+    <h1
+      class="mb-4"
+      style="font-size: clamp(32px, 4vw, 48px); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; color: var(--color-td-ink);"
+    >
+      Simple pricing
+    </h1>
+    <p class="max-w-2xl text-lg leading-relaxed" style="color: var(--color-td-ink-2);">
+      No bands, no contracts, no monthly bills. Top up any amount by M-Pesa and your credit is used
+      up as you work. Credit never expires. All prices exclude 16% VAT.
+    </p>
+  </div>
+</section>
 
-<section id="pricing" style="background: var(--thamani-surface); padding: 64px 24px 96px;">
+<section
+  id="pricing"
+  style="background: var(--color-td-canvas); color: var(--color-td-ink); padding: 64px 24px 96px;"
+>
   <div class="max-w-5xl mx-auto space-y-16">
     <%!-- Price cards --%>
     <div class="grid gap-6 md:grid-cols-2">
       <div
         id="pricing-manufacturer"
         class="rounded-2xl border p-8 transition hover:-translate-y-0.5 hover:shadow-lg"
-        style="border-color: var(--thamani-stone); background: var(--thamani-canvas);"
+        style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
       >
         <div class="flex items-center gap-3 mb-6">
           <span style="color: var(--thamani-accent);">
             <.icon name="hero-building-office-2" class="w-6 h-6" />
           </span>
-          <h2 class="text-xl font-semibold" style="color: var(--thamani-forest);">
+          <h2 class="text-xl font-semibold" style="color: var(--color-td-ink);">
             Manufacturers
           </h2>
         </div>
         <dl class="space-y-4">
           <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--thamani-pewter);">Serialisation</dt>
+            <dt style="color: var(--color-td-ink-2);">Serialisation</dt>
             <dd class="text-lg font-semibold">
               KES 0.15 <span class="text-sm font-normal">/ unit</span>
             </dd>
           </div>
           <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--thamani-pewter);">Serialisation + Track &amp; Trace</dt>
+            <dt style="color: var(--color-td-ink-2);">Serialisation + Track &amp; Trace</dt>
             <dd class="text-lg font-semibold">
               KES 0.20 <span class="text-sm font-normal">/ unit</span>
             </dd>
           </div>
           <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--thamani-pewter);">Shipper &amp; pallet labels</dt>
+            <dt style="color: var(--color-td-ink-2);">Shipper &amp; pallet labels</dt>
             <dd class="font-semibold">Included</dd>
           </div>
         </dl>
-        <p class="mt-6 text-sm leading-relaxed" style="color: var(--thamani-subtle);">
+        <p class="mt-6 text-sm leading-relaxed" style="color: var(--color-td-ink-3);">
           Serialisation gives each unit a unique GS1 serial and DataMatrix code. Track &amp; Trace
           reports every unit to the national system when it is commissioned, packed and shipped.
           Credit is shown as units left.
@@ -53,17 +74,17 @@
       <div
         id="pricing-distributor"
         class="rounded-2xl border p-8 transition hover:-translate-y-0.5 hover:shadow-lg"
-        style="border-color: var(--thamani-stone); background: var(--thamani-canvas);"
+        style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
       >
         <div class="flex items-center gap-3 mb-6">
           <span style="color: var(--thamani-accent);"><.icon name="hero-truck" class="w-6 h-6" /></span>
-          <h2 class="text-xl font-semibold" style="color: var(--thamani-forest);">
+          <h2 class="text-xl font-semibold" style="color: var(--color-td-ink);">
             Distributors
           </h2>
         </div>
         <dl class="space-y-4">
           <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--thamani-pewter);">
+            <dt style="color: var(--color-td-ink-2);">
               Shipping (reported to Track &amp; Trace)
             </dt>
             <dd class="text-lg font-semibold">
@@ -71,17 +92,17 @@
             </dd>
           </div>
           <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--thamani-pewter);">New shipper / pallet label</dt>
+            <dt style="color: var(--color-td-ink-2);">New shipper / pallet label</dt>
             <dd class="text-lg font-semibold">
               KES 2 <span class="text-sm font-normal">/ label</span>
             </dd>
           </div>
           <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--thamani-pewter);">Receiving, unpacking, reprints</dt>
+            <dt style="color: var(--color-td-ink-2);">Receiving, unpacking, reprints</dt>
             <dd class="font-semibold">Free</dd>
           </div>
         </dl>
-        <p class="mt-6 text-sm leading-relaxed" style="color: var(--thamani-subtle);">
+        <p class="mt-6 text-sm leading-relaxed" style="color: var(--color-td-ink-3);">
           Charged per unit inside each shipment: a shipper with 1,000 units counts as 1,000.
           Credit is shown in KES, and every action shows its cost before it is confirmed.
         </p>
@@ -90,10 +111,10 @@
 
     <%!-- Examples --%>
     <div id="pricing-examples">
-      <h2 class="text-2xl font-semibold mb-2" style="color: var(--thamani-forest);">
+      <h2 class="text-2xl font-semibold mb-2" style="color: var(--color-td-ink);">
         Examples: 1,000,000 units
       </h2>
-      <p class="mb-8" style="color: var(--thamani-pewter);">
+      <p class="mb-8" style="color: var(--color-td-ink-2);">
         Packed 100 units per shipper (10,000 shippers) and 40 shippers per pallet (250 pallets).
       </p>
 
@@ -137,21 +158,21 @@
           <div
             id={ex.id}
             class="rounded-2xl border p-6 flex flex-col"
-            style="border-color: var(--thamani-stone); background: var(--thamani-canvas);"
+            style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
           >
-            <p class="font-semibold" style="color: var(--thamani-forest);">{ex.title}</p>
-            <p class="text-sm mb-5" style="color: var(--thamani-subtle);">{ex.note}</p>
+            <p class="font-semibold" style="color: var(--color-td-ink);">{ex.title}</p>
+            <p class="text-sm mb-5" style="color: var(--color-td-ink-3);">{ex.note}</p>
             <ul class="space-y-2 text-sm flex-1">
               <li :for={{label, amount} <- ex.lines} class="flex justify-between gap-3">
-                <span style="color: var(--thamani-pewter);">{label}</span>
+                <span style="color: var(--color-td-ink-2);">{label}</span>
                 <span class="font-medium whitespace-nowrap">{amount}</span>
               </li>
             </ul>
-            <div class="mt-5 pt-4 border-t" style="border-color: var(--thamani-stone);">
+            <div class="mt-5 pt-4 border-t" style="border-color: var(--color-td-hairline);">
               <div class="flex justify-between font-semibold">
                 <span>Total</span><span>KES {ex.total}</span>
               </div>
-              <div class="flex justify-between text-sm" style="color: var(--thamani-subtle);">
+              <div class="flex justify-between text-sm" style="color: var(--color-td-ink-3);">
                 <span>With 16% VAT</span><span>KES {ex.vat}</span>
               </div>
             </div>
@@ -162,12 +183,15 @@
 
     <%!-- Manufacturer quick table --%>
     <div id="pricing-manufacturer-table">
-      <h2 class="text-2xl font-semibold mb-6" style="color: var(--thamani-forest);">
+      <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
         Manufacturer cost by volume
       </h2>
-      <div class="overflow-x-auto rounded-2xl border" style="border-color: var(--thamani-stone);">
+      <div
+        class="overflow-x-auto rounded-2xl border"
+        style="border-color: var(--color-td-hairline);"
+      >
         <table class="w-full text-sm">
-          <thead style="background: var(--thamani-table-head);">
+          <thead style="background: var(--color-td-wash);">
             <tr class="text-left">
               <th class="px-5 py-3">Units</th>
               <th class="px-5 py-3">Serialisation</th>
@@ -175,7 +199,7 @@
               <th class="px-5 py-3">Track &amp; Trace adds</th>
             </tr>
           </thead>
-          <tbody style="background: var(--thamani-canvas);">
+          <tbody style="background: var(--color-td-raised);">
             <tr
               :for={
                 {units, serial, tnt, diff} <- [
@@ -188,24 +212,24 @@
                 ]
               }
               class="border-t"
-              style="border-color: var(--thamani-stone);"
+              style="border-color: var(--color-td-hairline);"
             >
               <td class="px-5 py-3 font-medium">{units}</td>
               <td class="px-5 py-3">KES {serial}</td>
               <td class="px-5 py-3">KES {tnt}</td>
-              <td class="px-5 py-3" style="color: var(--thamani-subtle);">KES {diff}</td>
+              <td class="px-5 py-3" style="color: var(--color-td-ink-3);">KES {diff}</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p class="mt-3 text-sm" style="color: var(--thamani-subtle);">
+      <p class="mt-3 text-sm" style="color: var(--color-td-ink-3);">
         Same price per unit at any volume. Splitting purchases into small top-ups never changes the price.
       </p>
     </div>
 
     <%!-- How it works --%>
     <div id="pricing-how">
-      <h2 class="text-2xl font-semibold mb-6" style="color: var(--thamani-forest);">
+      <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
         How it works
       </h2>
       <div class="grid gap-4 md:grid-cols-3">
@@ -221,7 +245,7 @@
             ]
           }
           class="rounded-2xl p-6"
-          style="background: var(--thamani-stone);"
+          style="background: var(--color-td-raised);"
         >
           <span
             class="inline-flex w-8 h-8 items-center justify-center rounded-full text-sm font-semibold mb-3"
@@ -229,8 +253,8 @@
           >
             {n}
           </span>
-          <p class="font-semibold mb-1" style="color: var(--thamani-forest);">{title}</p>
-          <p class="text-sm leading-relaxed" style="color: var(--thamani-pewter);">{body}</p>
+          <p class="font-semibold mb-1" style="color: var(--color-td-ink);">{title}</p>
+          <p class="text-sm leading-relaxed" style="color: var(--color-td-ink-2);">{body}</p>
         </div>
       </div>
     </div>

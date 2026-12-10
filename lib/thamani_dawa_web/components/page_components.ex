@@ -409,23 +409,16 @@ defmodule ThamaniDawaWeb.PageComponents do
         <%!-- Left side: Logo + Brand --%>
         <div class="flex items-center gap-3">
           <a
+            id="navbar-logo"
             href="/"
-            class="flex items-center justify-center rounded-lg overflow-hidden hover:opacity-80 transition-opacity"
+            class="flex items-center hover:opacity-80 transition-opacity"
             aria-label="Thamani Dawa Home"
           >
             <img
-              src="/images/logo.png"
-              alt="Thamani Dawa Logo"
-              class="w-[40px] h-[40px] object-cover"
+              src="/images/logo-transparent.png"
+              alt="Thamani Dawa"
+              class="h-[26px] sm:h-[30px] w-auto"
             />
-          </a>
-          <a
-            href="/"
-            class="hidden sm:flex"
-            style="font-size: 17px; font-weight: 500; color: var(--thamani-forest); text-decoration: none; letter-spacing: -0.01em; align-items: center; gap: 6px;"
-          >
-            Thamani Dawa
-            <span style="width: 5px; height: 5px; border-radius: 50%; background: var(--color-td-accent-tint);"></span>
           </a>
         </div>
 
