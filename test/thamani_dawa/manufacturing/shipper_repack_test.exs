@@ -133,4 +133,52 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepackTest do
 
     Repo.insert!(%Pallet{organization_id: organization_id, code: code})
   end
+
+  test "relocate moves every serial into a new SSCC with the new parties", ctx do
+    parties = %{from_gln: "6164000000010", to_gln: "6164000000027", to_company_name: "New Co"}
+
+    assert {:ok, destination} =
+             Manufacturing.relocate_shipper(ctx.scope, ctx.shipper.id, parties, "Wrong GLN")
+
+    destination = Repo.get!(ShipperSscc, destination.id)
+    source = Repo.get!(ShipperSscc, ctx.shipper.id)
+
+    assert destination.from_gln == "6164000000010"
+    assert destination.to_gln == "6164000000027"
+    assert destination.to_company_name == "New Co"
+    assert Enum.sort(destination.packed_serials) == Enum.sort([ctx.keep, ctx.move])
+    assert source.packed_serials == []
+    assert source.status == "blocked"
+
+    assert [%{"from" => %{"gln" => "6164000000010"}, "to" => %{"gln" => "6164000000027"}}] =
+             MemberApiStub.unpack_requests()
+
+    pack =
+      Repo.one(
+        from e in OutboxEvent,
+          where: e.event_type == "packing" and e.source_id == ^destination.id
+      )
+
+    assert pack.payload["bizLocation"]["id"] == "urn:epc:id:sgln:6164000.00001.0"
+  end
+
+  test "relocate rejects invalid or identical GLNs", ctx do
+    assert {:error, :invalid_gln} =
+             Manufacturing.relocate_shipper(
+               ctx.scope,
+               ctx.shipper.id,
+               %{from_gln: "6164000000011", to_gln: "6164000000027"},
+               "x"
+             )
+
+    assert {:error, :same_party} =
+             Manufacturing.relocate_shipper(
+               ctx.scope,
+               ctx.shipper.id,
+               %{from_gln: "6164000000010", to_gln: "6164000000010"},
+               "x"
+             )
+
+    assert MemberApiStub.unpack_requests() == []
+  end
 end

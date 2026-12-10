@@ -9,6 +9,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
+  alias ThamaniDawaWeb.TimeFormat
 
   @address_fields %{
     company: :destination_company,
@@ -21,6 +22,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
 
   @tabs ~w(awaiting pending dispatched)
   @kinds ~w(all shipper pallet batch)
+  @groups ~w(product batch)
 
   def mount(_params, _session, socket) do
     if connected?(socket),
@@ -35,6 +37,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
      |> assign(:dispatch_address?, false)
      |> assign(:address_field_map, @address_fields)
      |> assign(:awaiting_counts, %{all: 0, shipper: 0, pallet: 0, batch: 0, units: 0})
+     |> assign(:awaiting_total, 0)
+     |> assign(:gtin_options, [{"", "Any"}])
+     |> assign(:lot_options, [{"", "Any"}])
+     |> stream(:awaiting_groups, [])
      |> stream(:shipments, [])
      |> stream(:awaiting, [])}
   end
@@ -47,7 +53,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       "date_to" => params["date_to"] || "",
       "shipped" => if(params["shipped"] == "7d", do: "7d", else: ""),
       "tab" => tab_param(params),
-      "kind" => if(params["kind"] in @kinds, do: params["kind"], else: "")
+      "kind" => if(params["kind"] in @kinds, do: params["kind"], else: ""),
+      "gtin" => params["gtin"] || "",
+      "lot" => params["lot"] || "",
+      "group" => if(params["group"] in @groups, do: params["group"], else: "")
     }
 
     {:noreply,
@@ -108,6 +117,21 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     if LiveAuthorization.can?(socket, :mfg_shipment_dispatch),
       do: do_dispatch_unit(socket, Map.get(params, "dispatch", %{})),
       else: LiveAuthorization.deny(socket)
+  end
+
+  def handle_event("set_filter", %{"field" => field, "value" => value}, socket)
+      when field in ~w(gtin lot group) do
+    {:noreply, push_patch(socket, to: filter_path(socket, %{field => value}))}
+  end
+
+  def handle_event("open_group", %{"gtin" => gtin, "lot" => lot}, socket) do
+    {:noreply,
+     push_patch(socket, to: filter_path(socket, %{"gtin" => gtin, "lot" => lot, "group" => ""}))}
+  end
+
+  def handle_event("clear_awaiting_filters", _params, socket) do
+    changes = %{"gtin" => "", "lot" => "", "date" => "", "date_from" => "", "date_to" => ""}
+    {:noreply, push_patch(socket, to: filter_path(socket, changes))}
   end
 
   def handle_event("set_kind", %{"category" => kind}, socket),
@@ -261,32 +285,45 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       |> newest_first()
 
     batches = awaiting.batches |> Enum.map(&batch_awaiting_row/1) |> newest_first()
-    kind = socket.assigns.filters["kind"]
-    search = socket.assigns.filters["search"]
+    f = socket.assigns.filters
+    {date_from, date_to} = DateRangeFilter.resolve(f["date"], f["date_from"], f["date_to"])
+
+    keep? = &awaiting_match?(&1, f, date_from, date_to)
+
+    filtered_stock = Enum.filter(stock, keep?)
+    filtered_batches = Enum.filter(batches, keep?)
 
     rows =
-      case kind do
-        "batch" -> batches
-        "pallet" -> Enum.filter(stock, &(&1.kind == :pallet))
-        "shipper" -> Enum.filter(stock, &(&1.kind == :shipper))
-        _all -> stock
+      case f["kind"] do
+        "batch" -> filtered_batches
+        "pallet" -> Enum.filter(filtered_stock, &(&1.kind == :pallet))
+        "shipper" -> Enum.filter(filtered_stock, &(&1.kind == :shipper))
+        _all -> filtered_stock
       end
-      |> Enum.filter(&matches_search?(&1, search))
 
-    total_entries = length(rows)
+    groups = if f["group"] == "", do: [], else: group_rows(rows, f["group"])
+    paged = if f["group"] == "", do: rows, else: groups
+
+    total_entries = length(paged)
     total_pages = max(ceil(total_entries / @page_size), 1)
     page_number = min(max(socket.assigns.page || 1, 1), total_pages)
-    rows = Enum.slice(rows, (page_number - 1) * @page_size, @page_size)
+    page = Enum.slice(paged, (page_number - 1) * @page_size, @page_size)
+
+    {rows, groups} = if f["group"] == "", do: {page, []}, else: {[], page}
 
     socket
     |> assign(:awaiting_rows, stock ++ batches)
+    |> assign(:awaiting_total, length(stock))
+    |> assign(:gtin_options, gtin_options(stock ++ batches))
+    |> assign(:lot_options, lot_options(stock ++ batches, f["gtin"]))
     |> assign(:awaiting_counts, %{
-      all: length(stock),
-      pallet: length(awaiting.pallets),
-      shipper: length(awaiting.shippers),
-      batch: length(batches),
-      units: Enum.sum(Enum.map(stock, & &1.units))
+      all: length(filtered_stock),
+      pallet: Enum.count(filtered_stock, &(&1.kind == :pallet)),
+      shipper: Enum.count(filtered_stock, &(&1.kind == :shipper)),
+      batch: length(filtered_batches),
+      units: Enum.sum(Enum.map(filtered_stock, & &1.units))
     })
+    |> stream(:awaiting_groups, groups, reset: true)
     |> assign(:page_info, %{
       page_number: page_number,
       page_size: @page_size,
@@ -305,6 +342,72 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     do: at |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:microsecond)
 
   defp created_seconds(_at), do: 0
+
+  defp awaiting_match?(row, f, date_from, date_to) do
+    matches_search?(row, f["search"]) and matches_date?(row, date_from, date_to) and
+      f["gtin"] in ["", row.gtin] and (f["lot"] == "" or f["lot"] in row.lots)
+  end
+
+  defp matches_date?(_row, nil, nil), do: true
+
+  defp matches_date?(%{at: at}, from, to) when not is_nil(at) do
+    date = at |> TimeFormat.to_eat() |> NaiveDateTime.to_date()
+
+    (is_nil(from) or Date.compare(date, from) != :lt) and
+      (is_nil(to) or Date.compare(date, to) != :gt)
+  end
+
+  defp matches_date?(_row, _from, _to), do: false
+
+  defp gtin_options(rows) do
+    options =
+      rows
+      |> Enum.reject(&blank?(&1.gtin))
+      |> Enum.map(&{&1.gtin, "#{&1.product} · #{&1.gtin}"})
+      |> Enum.uniq_by(&elem(&1, 0))
+      |> Enum.sort_by(&elem(&1, 1))
+
+    [{"", "Any"} | options]
+  end
+
+  defp lot_options(rows, gtin) do
+    options =
+      rows
+      |> Enum.filter(&(gtin == "" or &1.gtin == gtin))
+      |> Enum.flat_map(& &1.lots)
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.map(&{&1, &1})
+
+    [{"", "Any"} | options]
+  end
+
+  defp group_rows(rows, group) do
+    rows
+    |> Enum.flat_map(fn row -> Enum.map(group_keys(row, group), &{&1, row}) end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.map(fn {{gtin, lot}, members} ->
+      %{
+        id: "group-" <> Base.url_encode64("#{gtin}|#{lot}", padding: false),
+        gtin: gtin || "",
+        lot: lot,
+        product: hd(members).product,
+        lots: members |> Enum.flat_map(& &1.lots) |> Enum.uniq(),
+        pallets: Enum.sum(Enum.map(members, & &1.pallet_count)),
+        shippers: Enum.sum(Enum.map(members, & &1.shipper_count)),
+        items: length(members),
+        units: Enum.sum(Enum.map(members, & &1.units)),
+        latest: members |> Enum.map(& &1.at) |> Enum.reject(&is_nil/1) |> latest_at()
+      }
+    end)
+    |> Enum.sort_by(&{&1.product, &1.lot})
+  end
+
+  defp group_keys(%{lots: [_ | _] = lots, gtin: gtin}, "batch"), do: Enum.map(lots, &{gtin, &1})
+  defp group_keys(%{gtin: gtin}, _group), do: [{gtin, ""}]
+
+  defp latest_at([]), do: nil
+  defp latest_at(ats), do: Enum.max_by(ats, &created_seconds/1)
 
   defp matches_search?(_row, search) when search in [nil, ""], do: true
 
@@ -327,6 +430,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       code: pallet.code,
       product: shippers_product(shippers),
       lot: shippers_lot(shippers),
+      gtin: shippers_gtin(shippers),
+      lots: shippers_lots(shippers),
       children: shippers |> Enum.map(& &1.code) |> Enum.sort(),
       pallet_count: 1,
       shipper_count: length(shippers),
@@ -347,6 +452,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       code: shipper.code,
       product: shippers_product([shipper]),
       lot: shippers_lot([shipper]),
+      gtin: shippers_gtin([shipper]),
+      lots: shippers_lots([shipper]),
       children: [],
       pallet_count: 0,
       shipper_count: 1,
@@ -369,6 +476,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
       code: batch.batch_no,
       product: (batch.product && batch.product.name) || "—",
       lot: batch.product && batch.product.gtin,
+      gtin: batch.product && batch.product.gtin,
+      lots: Enum.reject([batch.batch_no], &blank?/1),
       children:
         Enum.map(pallets, &"Pallet #{&1.code}") ++ Enum.map(shippers, &"Shipper #{&1.code}"),
       pallet_count: length(pallets),
@@ -398,12 +507,19 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
     |> Enum.find_value("—", &(&1.product && &1.product.name))
   end
 
-  defp shippers_lot(shippers) do
+  defp shippers_lot(shippers), do: shippers |> shippers_lots() |> Enum.join(", ")
+
+  defp shippers_lots(shippers) do
     shippers
     |> Enum.map(& &1.batch)
     |> Enum.reject(&blank?/1)
     |> Enum.uniq()
-    |> Enum.join(", ")
+  end
+
+  defp shippers_gtin(shippers) do
+    shippers
+    |> Enum.flat_map(&(&1.batches || []))
+    |> Enum.find_value(&(&1.product && &1.product.gtin))
   end
 
   defp do_dispatch(socket, id) do
@@ -599,7 +715,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
           <.td_tab
             id="shipments-awaiting-tab"
             label="Awaiting dispatch"
-            count={@awaiting_counts.all}
+            count={@awaiting_total}
             active={@filters["tab"] == "awaiting"}
             patch={tab_path(@filters, "awaiting")}
           />
@@ -658,8 +774,44 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               phx-value-category={kind}
             />
           </.td_segmented>
+          <%= if @filters["tab"] == "awaiting" do %>
+            <.td_filter_menu
+              id="awaiting-filter"
+              field="gtin"
+              label="Product"
+              value={@filters["gtin"]}
+              options={@gtin_options}
+              searchable
+            />
+            <.td_filter_menu
+              id="awaiting-filter"
+              field="lot"
+              label="Batch"
+              value={@filters["lot"]}
+              options={@lot_options}
+              searchable
+            />
+            <.td_filter_menu
+              id="awaiting-filter"
+              field="group"
+              label="Group by"
+              value={@filters["group"]}
+              options={[{"", "None"}, {"product", "Product (GTIN)"}, {"batch", "Batch"}]}
+            />
+            <button
+              :if={
+                @filters["gtin"] != "" or @filters["lot"] != "" or
+                  @filters["date"] not in [nil, ""]
+              }
+              id="awaiting-clear-filters"
+              type="button"
+              class="td-table-link td-hint"
+              phx-click="clear_awaiting_filters"
+            >
+              Clear filters
+            </button>
+          <% end %>
           <.td_date_filter
-            :if={@filters["tab"] != "awaiting"}
             id="manufacturer-shipments-date"
             label="Date"
             preset={@filters["date"]}
@@ -692,7 +844,60 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
         </.td_glance_strip>
 
         <.td_data_table
-          :if={@filters["tab"] == "awaiting"}
+          :if={@filters["tab"] == "awaiting" and @filters["group"] != ""}
+          id="awaiting-groups"
+          rows={@streams.awaiting_groups}
+          row_id={fn {id, _group} -> id end}
+          row_click={
+            fn {_id, group} -> JS.push("open_group", value: %{gtin: group.gtin, lot: group.lot}) end
+          }
+        >
+          <:col :let={{_id, group}} label="Product">
+            <div>{group.product}</div>
+            <div :if={group.gtin != ""} class="td-hint td-mono">GTIN {group.gtin}</div>
+          </:col>
+          <:col
+            :let={{_id, group}}
+            label={if(@filters["group"] == "batch", do: "Batch", else: "Batches")}
+          >
+            <span class="td-mono">
+              {if(@filters["group"] == "batch",
+                do: present_or_dash(group.lot),
+                else: present_or_dash(Enum.join(group.lots, ", "))
+              )}
+            </span>
+          </:col>
+          <:col :let={{_id, group}} label="Contents">
+            {[
+              group.pallets > 0 && count_noun(group.pallets, "pallet"),
+              group.shippers > 0 && count_noun(group.shippers, "shipper")
+            ]
+            |> Enum.filter(& &1)
+            |> Enum.join(" · ")}
+          </:col>
+          <:col :let={{_id, group}} label="Units">{group.units}</:col>
+          <:col :let={{_id, group}} label="Last packed">{date_time(group.latest)}</:col>
+          <:col :let={{id, group}} label="">
+            <.td_button
+              id={"#{id}-open"}
+              label={"View #{count_noun(group.items, "item")}"}
+              glyph="arrow-right"
+              phx-click="open_group"
+              phx-value-gtin={group.gtin}
+              phx-value-lot={group.lot}
+            />
+          </:col>
+          <:empty>
+            <.td_empty
+              icon="truck"
+              title="Nothing waiting for dispatch"
+              hint="No packed stock matches these filters."
+            />
+          </:empty>
+        </.td_data_table>
+
+        <.td_data_table
+          :if={@filters["tab"] == "awaiting" and @filters["group"] == ""}
           id="awaiting-dispatch"
           rows={@streams.awaiting}
           row_id={fn {id, _row} -> id end}

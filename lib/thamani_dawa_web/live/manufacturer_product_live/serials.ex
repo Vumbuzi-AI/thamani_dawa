@@ -57,7 +57,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     requested_batch = Map.get(params, "batch")
 
     section =
-      if params["section"] in ~w(serials shippers details label),
+      if params["section"] in ~w(serials packed unpacked shippers details label),
         do: params["section"],
         else: "serials"
 
@@ -70,7 +70,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       |> assign(:view, if(params["view"] == "serials", do: "serials", else: "batch"))
       |> assign(
         :state_filter,
-        if(params["state"] in ["packed", "unpacked"], do: params["state"], else: "")
+        cond do
+          section in ["packed", "unpacked"] -> section
+          params["state"] in ["packed", "unpacked"] -> params["state"]
+          true -> ""
+        end
       )
       |> assign(:return_to, ThamaniDawaWeb.ReturnTo.safe(params["return_to"] || "", ""))
       |> assign(:back_path, ThamaniDawaWeb.ReturnTo.path(params, ~p"/manufacturer/products"))
@@ -538,6 +542,18 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     )
   end
 
+  defp serials_panel_title("packed", batch_no), do: "Packed serials in #{batch_no}"
+  defp serials_panel_title("unpacked", batch_no), do: "Unpacked serials in #{batch_no}"
+  defp serials_panel_title(_section, batch_no), do: "Serials in #{batch_no}"
+
+  defp serials_panel_subtitle("packed", _total, packed),
+    do: "#{packed} serials packed into shipper SSCCs."
+
+  defp serials_panel_subtitle("unpacked", total, packed),
+    do: "#{max(total - packed, 0)} serials not yet packed."
+
+  defp serials_panel_subtitle(_section, total, _packed), do: "#{total} serials in this batch."
+
   defp serial_page_size("serials"), do: @page_size
   defp serial_page_size(_view), do: @preview_size
 
@@ -857,7 +873,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   end
 
   defp batch_section_path(assigns, section) do
-    ~p"/manufacturer/products/#{assigns.product.gtin}/serials?#{page_query(assigns, section: section)}"
+    ~p"/manufacturer/products/#{assigns.product.gtin}/serials?#{page_query(assigns, section: section, state: nil, page: nil)}"
   end
 
   defp prepare_shippers_path(assigns) do
@@ -1156,6 +1172,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                 patch={batch_section_path(assigns, "serials")}
               />
               <.td_tab
+                id="serial-batch-tab-packed"
+                label="Packed"
+                count={@batch_packed}
+                active={@section == "packed"}
+                aria-current={@section == "packed" && "page"}
+                aria-controls="serial-batch-serials-panel"
+                patch={batch_section_path(assigns, "packed")}
+              />
+              <.td_tab
+                id="serial-batch-tab-unpacked"
+                label="Unpacked"
+                count={max(@batch_serial_total - @batch_packed, 0)}
+                active={@section == "unpacked"}
+                aria-current={@section == "unpacked" && "page"}
+                aria-controls="serial-batch-serials-panel"
+                patch={batch_section_path(assigns, "unpacked")}
+              />
+              <.td_tab
                 id="serial-batch-tab-shippers"
                 label="Shipper SSCCs"
                 count={@batch_shipper_page.total_entries}
@@ -1287,8 +1321,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
             <section
               id="serial-batch-serials-panel"
-              hidden={@section != "serials"}
-              class={[@section != "serials" && "hidden"]}
+              hidden={@section not in ~w(serials packed unpacked)}
+              class={[@section not in ~w(serials packed unpacked) && "hidden"]}
               aria-label="Serials"
             >
               <div :if={@serials_error} id="manufacturer-serials-error" class="td-ban is-danger">
@@ -1303,8 +1337,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               />
               <div :if={@serial_page} class="td-card" id="serial-preview-card">
                 <.td_card_header
-                  title={"Serials in #{@selected_batch.batch_no}"}
-                  subtitle={"#{@batch_serial_total} serials in this batch."}
+                  title={serials_panel_title(@section, @selected_batch.batch_no)}
+                  subtitle={serials_panel_subtitle(@section, @batch_serial_total, @batch_packed)}
                 >
                   <:actions>
                     <.td_button
@@ -1409,6 +1443,26 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                       </td>
 
                       <td class="td-row-actions">
+                        <.td_button
+                          :if={
+                            shipper.status == "completed" and is_nil(shipper.manufacturer_pallet_id)
+                          }
+                          id={"batch-shipper-ship-#{shipper.id}"}
+                          variant="primary"
+                          glyph="truck"
+                          label="Ship"
+                          navigate={
+                            ~p"/manufacturer/shipments/new?#{[shipper_id: shipper.id, return_to: current_page(assigns)]}"
+                          }
+                        />
+                        <.td_button
+                          id={"batch-shipper-view-#{shipper.id}"}
+                          glyph="eye"
+                          label="View SSCC"
+                          navigate={
+                            ~p"/manufacturer/aggregations/ssccs/#{shipper.id}?#{%{return_to: current_page(assigns)}}"
+                          }
+                        />
                         <.td_button
                           id={"batch-shipper-serials-#{shipper.id}"}
                           label="Serials"

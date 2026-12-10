@@ -44,7 +44,7 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     %{conn: log_in_user(conn, admin), batch: batch, product: product}
   end
 
-  test "serials and shippers sit on separate tabs and serials are paged", %{
+  test "serials, shippers and pallets sit on separate tabs and serials are paged", %{
     conn: conn,
     batch: batch
   } do
@@ -78,6 +78,12 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     assert has_element?(view, "#prepare-tab-shippers.is-active")
     assert has_element?(view, "#serial-shipper-selection.hidden")
     refute has_element?(view, "#prepare-shipper-labels.hidden")
+
+    view |> element("#prepare-tab-pallets") |> render_click()
+
+    assert has_element?(view, "#prepare-tab-pallets.is-active")
+    assert has_element?(view, "#prepare-pallets-empty")
+    refute has_element?(view, "#prepare-pallets.hidden")
   end
 
   test "clicking a serial row opens its label preview", %{
@@ -128,5 +134,14 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
 
     assert has_element?(view, "#prepared-shippers-table td", "106141410007817643")
     refute has_element?(view, "#prepared-shippers-table canvas")
+
+    view |> element("#prepare-tab-pallets") |> render_click()
+
+    assert has_element?(view, "#aggregate-all-shippers-into-pallet", "Aggregate all 1 shippers")
+
+    assert has_element?(
+             view,
+             "#aggregate-all-shippers-into-pallet[href*='all=1'][href*='q=#{batch.batch_no}']"
+           )
   end
 end

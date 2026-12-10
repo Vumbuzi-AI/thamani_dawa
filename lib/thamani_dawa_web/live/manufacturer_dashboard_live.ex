@@ -115,7 +115,11 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             subtitle="Latest DataMatrix issuance by batch"
           >
             <:actions>
-              <.td_button label="View products" navigate={~p"/manufacturer/products"} />
+              <.td_button
+                id="manufacturer-view-all-batches"
+                label="View all batches"
+                navigate={~p"/manufacturer/batches"}
+              />
             </:actions>
 
             <table :if={@summary.recent_jobs != []} class="td-rows is-tight">

@@ -114,7 +114,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   end
 
   def handle_event("show_section", %{"section" => section}, socket)
-      when section in ["serials", "shippers"],
+      when section in ["serials", "shippers", "pallets"],
       do: {:noreply, assign(socket, :section, section)}
 
   def handle_event("scan_pack", %{"raw_gs1" => raw}, socket) when is_binary(raw) do
@@ -869,6 +869,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:packed_serials_count, counts.packed)
     |> assign(:reserved_serials, MapSet.new(Enum.flat_map(shippers, &(&1.packed_serials || []))))
     |> assign(:shippers, shippers)
+    |> assign_pallets(shippers)
     |> assign(:label_shipper, label_shipper)
     |> assign(:section, section)
     |> assign_serial_page(socket.assigns[:serial_page] || 1)
@@ -920,6 +921,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:selected_serials, selected)
     |> assign(:packed_serials_count, length(serials) - length(unpacked))
     |> assign(:shippers, shippers)
+    |> assign_pallets(shippers)
     |> assign(:label_shipper, label_shipper)
     |> assign(:section, section)
     |> assign_serial_page(socket.assigns[:serial_page] || 1)
@@ -931,6 +933,30 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp sort_time(%DateTime{} = at), do: DateTime.to_unix(at)
   defp sort_time(%NaiveDateTime{} = at), do: at |> DateTime.from_naive!("Etc/UTC") |> sort_time()
   defp sort_time(_other), do: 0
+
+  defp assign_pallets(socket, shippers) do
+    pallet_ids =
+      shippers
+      |> Enum.map(& &1.manufacturer_pallet_id)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    pallets =
+      Manufacturing.list_pallets_by_ids(
+        socket.assigns.current_scope.organization_id,
+        pallet_ids
+      )
+
+    eligible =
+      Enum.filter(shippers, fn shipper ->
+        shipper.status == "completed" and is_nil(shipper.manufacturer_pallet_id) and
+          (shipper.count_of_trade_items || 0) > 0
+      end)
+
+    socket
+    |> assign(:pallets, pallets)
+    |> assign(:pallet_eligible_shippers, eligible)
+  end
 
   defp assign_serial_page(%{assigns: %{local_batch?: true}} = socket, page) do
     result =
@@ -1643,6 +1669,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             phx-click="show_section"
             phx-value-section="shippers"
           />
+          <.td_tab
+            id="prepare-tab-pallets"
+            label="Pallets"
+            count={length(@pallets)}
+            active={@section == "pallets"}
+            phx-click="show_section"
+            phx-value-section="pallets"
+          />
         </nav>
 
         <div
@@ -2009,6 +2043,66 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               product_name={@product.name}
               id_prefix="batch-shipper-label"
             />
+          </div>
+        </section>
+
+        <section
+          id="prepare-pallets"
+          class={["td-card td-anchor-target", @section != "pallets" && "hidden"]}
+        >
+          <.td_card_header
+            title="Pallets"
+            subtitle="Group the completed shippers from this batch onto one pallet."
+          >
+            <:actions>
+              <.td_button
+                :if={@pallet_eligible_shippers != []}
+                id="aggregate-all-shippers-into-pallet"
+                variant="primary"
+                glyph="package"
+                label={"Aggregate all #{length(@pallet_eligible_shippers)} shippers into a pallet"}
+                navigate={
+                  ~p"/manufacturer/aggregations/pallets/new?#{[sscc: hd(@pallet_eligible_shippers).id, q: @batch.batch_no, tab: "ready", all: "1", return_to: ~p"/manufacturer/aggregations/batches/#{@batch.id}/prepare?#{[return_to: @return_to]}"]}"
+                }
+              />
+            </:actions>
+          </.td_card_header>
+
+          <div :if={@pallets == []} id="prepare-pallets-empty" class="td-empty-card">
+            <p class="td-empty-title">No pallets for this batch yet</p>
+            <p class="td-note">
+              Completed loose shippers can be aggregated into a pallet using the button above.
+            </p>
+          </div>
+
+          <div :if={@pallets != []} class="td-table">
+            <table id="prepared-pallets-table">
+              <thead>
+                <tr>
+                  <th>Pallet SSCC</th>
+                  <th class="td-num">Shippers</th>
+                  <th>Status</th>
+                  <th><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={pallet <- @pallets} id={"prepared-pallet-#{pallet.id}"}>
+                  <td class="td-mono">{pallet.code}</td>
+                  <td class="td-num">
+                    {Enum.count(@shippers, &(&1.manufacturer_pallet_id == pallet.id))}
+                  </td>
+                  <td><.td_badge tone="success" label={humanize_status(pallet.status)} /></td>
+                  <td class="td-row-actions">
+                    <.td_button
+                      id={"open-prepared-pallet-#{pallet.id}"}
+                      variant="secondary"
+                      label="Open pallet"
+                      navigate={~p"/manufacturer/aggregations/pallets/#{pallet.id}"}
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </section>
 

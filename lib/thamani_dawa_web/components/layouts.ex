@@ -1028,6 +1028,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Production",
        [
          {"Products", "package", ~p"/manufacturer/products"},
+         {"Batches", "barcode", ~p"/manufacturer/batches"},
          {"Aggregation", "squares-plus", ~p"/manufacturer/aggregations"}
        ]},
       {"Logistics",
