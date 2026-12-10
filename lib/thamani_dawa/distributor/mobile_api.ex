@@ -25,7 +25,6 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   alias ThamaniDawa.Gtin
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Shipment, as: ManufacturerShipment
-  alias ThamaniDawa.Manufacturing.ShipperSscc, as: ManufacturerShipperSscc
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
@@ -534,7 +533,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       platform_party(platform, :destination)
   end
 
-  defp platform_party(%ManufacturerShipperSscc{} = shipper, :origin) do
+  defp platform_party(%{from_gln: _} = shipper, :origin) do
     %{
       gln: shipper.from_gln,
       company: shipper.from_company_name,
@@ -542,7 +541,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     }
   end
 
-  defp platform_party(%ManufacturerShipperSscc{} = shipper, :destination) do
+  defp platform_party(%{to_gln: _} = shipper, :destination) do
     %{
       gln: shipper.to_gln,
       company: shipper.to_company_name,
@@ -588,7 +587,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp receipt_origin(shipper, sscc), do: Inbound.origin(shipper, sscc)
 
-  defp manufacturer_platform_shipper(sscc), do: Inbound.platform_shipper(sscc)
+  defp manufacturer_platform_shipper(sscc), do: Inbound.platform_unit(sscc)
 
   defp local_sscc_stock(organization_id, site_id, sscc) do
     items =
