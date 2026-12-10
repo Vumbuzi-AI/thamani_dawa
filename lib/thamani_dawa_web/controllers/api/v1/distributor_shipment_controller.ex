@@ -25,6 +25,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
          delete_item: :dist_shipment_prepare,
          move_item: :dist_shipment_prepare,
          create_pallet: :dist_shipment_prepare,
+         palletise: :dist_shipment_prepare,
          add_to_pallet: :dist_shipment_prepare,
          unwrap_pallet: :dist_shipment_prepare,
          remove_from_pallet: :dist_shipment_prepare,
@@ -135,6 +136,29 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentController do
          {:ok, pallet} <- Distributor.wrap_in_pallet(mobile_user(conn), shipment_id, ids, params),
          {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
       Response.data(conn, %{shipment: shipment, pallet: ShipmentJson.shipper(pallet)}, 201)
+    end
+  end
+
+  @doc """
+  Palletises shippers of an approved, not yet shipped shipment: `shipper_ids`.
+  GS1 issues the pallet SSCC; `reissued_shipper_ids` lists shippers whose SSCC
+  GS1 replaced, whose labels must be printed again.
+  """
+  def palletise(conn, %{"id" => id} = params) do
+    with {:ok, shipment_id} <- parse_id(id),
+         {:ok, ids} <- shipper_ids(params),
+         {:ok, %{pallet: pallet, reissued: reissued}} <-
+           Distributor.palletise_approved(mobile_user(conn), shipment_id, ids),
+         {:ok, shipment} <- MobileApi.get_shipment(mobile_user(conn), shipment_id) do
+      Response.data(
+        conn,
+        %{
+          shipment: shipment,
+          pallet: ShipmentJson.shipper(pallet),
+          reissued_shipper_ids: reissued
+        },
+        201
+      )
     end
   end
 

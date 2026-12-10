@@ -245,6 +245,35 @@ defmodule ThamaniDawa.Distributor.PackingTest do
     assert is_nil(Repo.get(Shipper, new_pallet.id))
   end
 
+  test "mobile can palletise shippers after approval, until ship-out", ctx do
+    pallet = receive_pallet(ctx, [["P1"], ["P2"]])
+    [first, second] = pallet.cases
+    {shipment, mobile_user} = claimed_draft(ctx)
+
+    {:ok, a} = Distributor.add_unit(mobile_user, shipment.id, first.sscc)
+    {:ok, b} = Distributor.add_unit(mobile_user, shipment.id, second.sscc)
+
+    assert {:error, :not_approved} =
+             Distributor.palletise_approved(mobile_user, shipment.id, [a.id, b.id])
+
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+    assert {:ok, _} = Distributor.approve_shipment(ctx.organization.id, ctx.user, shipment.id)
+
+    assert {:ok, %{pallet: new_pallet}} =
+             Distributor.palletise_approved(mobile_user, shipment.id, [a.id, b.id])
+
+    assert is_binary(new_pallet.sscc)
+    assert Repo.get!(Shipper, a.id).parent_shipper_id == new_pallet.id
+
+    assert {:error, :invalid_shipper} =
+             Distributor.palletise_approved(mobile_user, shipment.id, [a.id])
+
+    {:ok, _} = Distributor.ship_shipment(ctx.organization.id, ctx.user, shipment.id)
+
+    assert {:error, :already_shipped} =
+             Distributor.palletise_approved(mobile_user, shipment.id, [a.id])
+  end
+
   test "a GS1 failure keeps minted SSCCs, releases the claim, and a retry finishes", ctx do
     pallet = receive_pallet(ctx, [["R1"], ["R2"]])
     [first, second] = pallet.cases

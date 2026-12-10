@@ -47,6 +47,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
      |> assign(:approving?, false)
      |> assign(:doc, nil)
      |> assign(:viewing_label, nil)
+     |> assign(:pallet_pick, MapSet.new())
+     |> assign(:palletising?, false)
      |> assign(:approval_confirming?, false)
      |> assign(:ship_confirming?, false)
      |> assign(:serial_shortage?, false)
@@ -233,6 +235,48 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def handle_event("open_delivery_note", _params, socket), do: open_doc(socket, :delivery_note)
 
   def handle_event("close_doc", _params, socket), do: {:noreply, assign(socket, :doc, nil)}
+
+  def handle_event("toggle_pallet_pick", %{"id" => id}, socket) do
+    id = String.to_integer(id)
+    pick = socket.assigns.pallet_pick
+
+    pick = if MapSet.member?(pick, id), do: MapSet.delete(pick, id), else: MapSet.put(pick, id)
+    {:noreply, assign(socket, :pallet_pick, pick)}
+  end
+
+  def handle_event("clear_pallet_pick", _params, socket),
+    do: {:noreply, assign(socket, :pallet_pick, MapSet.new())}
+
+  def handle_event("palletise", _params, %{assigns: %{palletising?: true}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event("palletise", _params, socket) do
+    %{current_scope: scope, shipment: shipment, pallet_pick: pick} = socket.assigns
+
+    case Distributor.palletise_approved(
+           scope,
+           scope.organization_id,
+           scope.user,
+           shipment.id,
+           MapSet.to_list(pick)
+         ) do
+      {:ok, %{pallet: pallet, reissued: reissued}} ->
+        note =
+          if reissued == [],
+            do: "",
+            else:
+              " GS1 reissued #{count_phrase(length(reissued), "shipper SSCC")}, so print those shipper labels again."
+
+        {:noreply,
+         socket
+         |> assign(:pallet_pick, MapSet.new())
+         |> load(shipment.id)
+         |> put_flash(:info, "Pallet SSCC #{pallet.sscc} issued.#{note}")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, palletise_error(reason))}
+    end
+  end
 
   def handle_event("view_label", %{"id" => id}, socket) do
     {:noreply, assign(socket, :viewing_label, find_label(socket.assigns, id))}
@@ -875,6 +919,31 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     |> Enum.filter(fn {_ai, value} -> value not in [nil, false, ""] end)
   end
 
+  defp palletise_error(:no_shippers), do: "Tick the shippers to put on the pallet first."
+
+  defp palletise_error(:invalid_shipper),
+    do: "Only shippers with an SSCC that are not already on a pallet can be palletised."
+
+  defp palletise_error(:already_shipped), do: "This shipment has already shipped."
+  defp palletise_error(:not_approved), do: "Approve the shipment first."
+  defp palletise_error({:billing, _}), do: "Not enough SSCC allowance left for a pallet SSCC."
+
+  defp palletise_error({:gs1, {:invalid, message}}) when is_binary(message),
+    do: "GS1 would not issue the pallet SSCC: #{message}"
+
+  defp palletise_error({:gs1, reason}),
+    do: "GS1 would not issue the pallet SSCC (#{gs1_reason(reason)}). Try again."
+
+  defp palletise_error(_reason), do: "The pallet could not be created."
+
+  defp can_palletise?(%{status: "approved", shipped_at: nil}), do: true
+  defp can_palletise?(_shipment), do: false
+
+  defp palletisable?(shipper),
+    do:
+      shipper.kind in ["new_shipper", "existing_shipper"] and is_nil(shipper.parent_shipper_id) and
+        shipper.sscc != nil
+
   defp find_label(assigns, id) do
     id = to_string(id)
 
@@ -1147,6 +1216,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp event_label("rejected"), do: "Rejected"
   defp event_label("reopened"), do: "Reopened as a draft"
   defp event_label("item_removed"), do: "Unit removed"
+  defp event_label("palletised"), do: "Palletised · pallet SSCC issued"
   defp event_label(event), do: Phoenix.Naming.humanize(event)
 
   defp actor(%{user: %{name: name}}), do: name
@@ -1459,6 +1529,36 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   "Open order #{@shipment.order_number} in the mobile app and scan a shipper. Packed shippers will appear here."
                 }
                 />
+                <div
+                  :if={can_palletise?(@shipment) and @shipment.shippers != []}
+                  id="palletise-bar"
+                  class="flex flex-wrap items-center gap-2 border-b border-td-hairline px-4 py-3"
+                >
+                  <%= if MapSet.size(@pallet_pick) == 0 do %>
+                    <span class="td-note">
+                      Tick shippers to put them on a pallet. GS1 issues the pallet its own SSCC.
+                    </span>
+                  <% else %>
+                    <span class="td-note">
+                      {count_phrase(MapSet.size(@pallet_pick), "shipper")} selected
+                    </span>
+                    <.td_button
+                      id="palletise-clear"
+                      type="button"
+                      label="Clear"
+                      phx-click="clear_pallet_pick"
+                    />
+                    <.td_button
+                      id="palletise-submit"
+                      type="button"
+                      variant="primary"
+                      glyph="stack"
+                      label="Put on new pallet"
+                      phx-click="palletise"
+                      phx-disable-with="Issuing pallet SSCC…"
+                    />
+                  <% end %>
+                </div>
                 <table
                   :if={@shipment.shippers != []}
                   class="td-rows is-tight"
@@ -1466,6 +1566,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                 >
                   <thead>
                     <tr>
+                      <th :if={can_palletise?(@shipment)} class="w-10"></th>
                       <th>{if @order?, do: "Shipper", else: "SSCC"}</th>
 
                       <th>Product</th>
@@ -1486,6 +1587,18 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                       id={"shipper-row-#{shipper.id}"}
                       class={[shipper.kind == "new_pallet" && "bg-td-wash"]}
                     >
+                      <td :if={can_palletise?(@shipment)}>
+                        <input
+                          :if={palletisable?(shipper)}
+                          id={"pallet-pick-#{shipper.id}"}
+                          type="checkbox"
+                          class="size-4 cursor-pointer accent-thamani-forest"
+                          checked={MapSet.member?(@pallet_pick, shipper.id)}
+                          phx-click="toggle_pallet_pick"
+                          phx-value-id={shipper.id}
+                          aria-label={"Put #{shipper.sscc} on a pallet"}
+                        />
+                      </td>
                       <td class={[nested? && "pl-8"]}>
                         <span :if={nested?} class="td-note">↳</span>
                         <%= if shipper.sscc do %>

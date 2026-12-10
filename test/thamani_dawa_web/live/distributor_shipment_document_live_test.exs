@@ -174,4 +174,55 @@ defmodule ThamaniDawaWeb.DistributorShipmentDocumentLiveTest do
     refute has_element?(list, "#packing-shipper-#{pallet.id}", "no units")
     assert has_element?(list, "#packing-shipper-#{alpha.id}", first.serial)
   end
+
+  test "an approved shipment's shippers can be palletised before ship-out", %{
+    conn: conn,
+    distributor: distributor
+  } do
+    prepay_allowance_fixture(distributor.organization_id, distributor)
+    warehouse = Sites.get_site!(distributor.organization_id, distributor.current_site_id)
+    first = received_unit_fixture(distributor.organization_id, warehouse.id, distributor.id)
+
+    second =
+      received_unit_fixture(distributor.organization_id, warehouse.id, distributor.id, %{
+        product: first.product
+      })
+
+    shipment = shipment_fixture(distributor.organization_id, distributor, %{warehouse: warehouse})
+    mobile_user = mobile_user_fixture(distributor.organization_id)
+    {:ok, _} = Distributor.select_shipment(mobile_user, shipment.id)
+    {:ok, alpha} = Distributor.create_shipper(mobile_user, shipment.id, %{})
+    {:ok, beta} = Distributor.create_shipper(mobile_user, shipment.id, %{})
+
+    {:ok, _} =
+      Distributor.scan_item(mobile_user, alpha.id, %{"raw_data_matrix" => data_matrix_for(first)})
+
+    {:ok, _} =
+      Distributor.scan_item(mobile_user, beta.id, %{"raw_data_matrix" => data_matrix_for(second)})
+
+    {:ok, _} = Distributor.submit_shipment(mobile_user, shipment.id)
+
+    {:ok, approved} =
+      Distributor.approve_shipment(distributor.organization_id, distributor, shipment.id)
+
+    {:ok, view, _html} =
+      live(conn, ~p"/distributor/shipments/#{approved.id}?#{%{section: "shippers"}}")
+
+    assert has_element?(view, "#palletise-bar")
+    view |> element("#pallet-pick-#{alpha.id}") |> render_click()
+    view |> element("#pallet-pick-#{beta.id}") |> render_click()
+    view |> element("#palletise-submit") |> render_click()
+
+    reloaded = Distributor.get_shipment!(distributor.organization_id, approved.id)
+    pallet = Enum.find(reloaded.shippers, &(&1.kind == "new_pallet"))
+    assert is_binary(pallet.sscc)
+    assert Enum.all?(reloaded.shippers -- [pallet], &(&1.parent_shipper_id == pallet.id))
+    assert has_element?(view, "#shipper-row-#{pallet.id}")
+    refute has_element?(view, "#pallet-pick-#{alpha.id}")
+
+    assert {:ok, shipped} =
+             Distributor.ship_shipment(distributor.organization_id, distributor, approved.id)
+
+    assert shipped.shipped_at
+  end
 end

@@ -2945,6 +2945,132 @@ defmodule ThamaniDawa.Distributor do
     end
   end
 
+  @doc """
+  Puts shippers of an approved shipment that has not shipped yet onto a new
+  pallet and has GS1 issue its pallet SSCC. Shipper SSCCs GS1 will not
+  aggregate are reissued first, so their labels must be printed again; the
+  result says which (`{:ok, %{pallet: pallet, reissued: [shipper_id]}}`).
+  Errors: `:no_shippers`, `:invalid_shipper`, `:not_approved`,
+  `:already_shipped`, `{:billing, reason}` and `{:gs1, reason}`.
+  """
+  def palletise_approved(%Scope{} = scope, organization_id, user, shipment_id, shipper_ids)
+      when scope.organization_id == organization_id and is_list(shipper_ids) do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      palletise_approved_as(organization_id, [user: user], shipment_id, shipper_ids)
+    end
+  end
+
+  def palletise_approved(_scope, _organization_id, _user, _shipment_id, _shipper_ids),
+    do: {:error, :forbidden}
+
+  def palletise_approved(%MobileUser{} = mobile_user, shipment_id, shipper_ids)
+      when is_list(shipper_ids) do
+    palletise_approved_as(
+      mobile_user.organization_id,
+      [mobile_user: mobile_user],
+      shipment_id,
+      shipper_ids
+    )
+  end
+
+  defp palletise_approved_as(organization_id, actor, shipment_id, shipper_ids) do
+    with {:ok, {shipment, pallet}} <-
+           open_approved_pallet(organization_id, shipment_id, shipper_ids) do
+      before = Map.new(pallet_children(shipment, pallet), &{&1.id, &1.sscc})
+      api_token = Organizations.gs1_api_key(organization_id)
+
+      case issue_pallet(shipment, pallet, api_token, _replace_foreign? = true) do
+        {:ok, sscc} ->
+          finish_approved_pallet(shipment, pallet, sscc, before, actor)
+
+        {:error, reason} ->
+          discard_pallet!(pallet)
+          broadcast(shipment, "updated")
+          {:error, {:gs1, reason}}
+      end
+    end
+  end
+
+  defp finish_approved_pallet(shipment, pallet, sscc, before, actor) do
+    Organizations.invalidate_serialisation_balance(shipment.organization_id)
+    save_sscc!(pallet, sscc)
+    shipment = preload_shipment(Repo.reload!(shipment))
+    pallet = Enum.find(shipment.shippers, &(&1.id == pallet.id))
+    children = pallet_children(shipment, pallet)
+    items = Enum.flat_map(children, & &1.items)
+
+    pallet
+    |> Ecto.Changeset.change(shipper_contents(%{pallet | items: items}))
+    |> Repo.audited_update!()
+
+    reissued = for c <- children, before[c.id] != c.sscc, do: c.id
+
+    log_event!(
+      shipment,
+      "palletised",
+      actor ++ [details: %{"pallet_sscc" => sscc, "shippers" => length(children)}]
+    )
+
+    broadcast(shipment, "updated")
+    {:ok, %{pallet: Repo.reload!(pallet), reissued: reissued}}
+  end
+
+  defp open_approved_pallet(organization_id, shipment_id, shipper_ids) do
+    Repo.transaction(fn ->
+      shipment = lock_shipment!(organization_id, shipment_id)
+
+      cond do
+        shipment.status != "approved" -> Repo.rollback(:not_approved)
+        shipment.shipped_at -> Repo.rollback(:already_shipped)
+        true -> :ok
+      end
+
+      ids = shipper_ids |> Enum.map(&to_id/1) |> Enum.uniq()
+      if ids == [] or Enum.any?(ids, &is_nil/1), do: Repo.rollback(:no_shippers)
+
+      count =
+        Repo.aggregate(
+          from(sh in Shipper,
+            where: sh.shipment_id == ^shipment.id and sh.id in ^ids,
+            where: sh.kind in ["new_shipper", "existing_shipper"],
+            where: is_nil(sh.parent_shipper_id) and not is_nil(sh.sscc)
+          ),
+          :count
+        )
+
+      if count != length(ids), do: Repo.rollback(:invalid_shipper)
+
+      with {:error, error} <- check_balance(organization_id, 1), do: Repo.rollback(error)
+
+      sequence = next_shipper_sequence(shipment)
+
+      pallet =
+        Repo.audited_insert!(%Shipper{
+          organization_id: organization_id,
+          shipment_id: shipment.id,
+          sequence: sequence,
+          kind: "new_pallet",
+          name: "Pallet #{sequence}"
+        })
+
+      Repo.update_all(from(sh in Shipper, where: sh.id in ^ids),
+        set: [parent_shipper_id: pallet.id, updated_at: now()]
+      )
+
+      {preload_shipment(shipment), pallet}
+    end)
+  end
+
+  defp discard_pallet!(pallet) do
+    Repo.transaction(fn ->
+      Repo.update_all(from(sh in Shipper, where: sh.parent_shipper_id == ^pallet.id),
+        set: [parent_shipper_id: nil, updated_at: now()]
+      )
+
+      Repo.delete_all(from(sh in Shipper, where: sh.id == ^pallet.id))
+    end)
+  end
+
   @claim_ttl_seconds 120
 
   defp claim_approval(organization_id, id) do

@@ -308,6 +308,7 @@ defmodule ThamaniDawaWeb.Router do
     delete "/items/:item_id", DistributorShipmentController, :delete_item
     post "/items/:item_id/move", DistributorShipmentController, :move_item
     post "/shipments/:id/pallets", DistributorShipmentController, :create_pallet
+    post "/shipments/:id/ palletise", DistributorShipmentController, :palletise
     post "/pallets/:pallet_id/shippers", DistributorShipmentController, :add_to_pallet
     delete "/pallets/:pallet_id", DistributorShipmentController, :unwrap_pallet
     delete "/shippers/:shipper_id/pallet", DistributorShipmentController, :remove_from_pallet

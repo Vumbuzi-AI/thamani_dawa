@@ -234,6 +234,12 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:unknown_shipper),
     do: {422, "unknown_shipper", "No shipper with that label was found."}
 
+  defp reason_details(:already_shipped),
+    do: {422, "already_shipped", "This shipment has already shipped."}
+
+  defp reason_details(:not_approved),
+    do: {422, "not_approved", "Approve the shipment first."}
+
   defp reason_details(:no_shippers),
     do: {422, "no_shippers", "Pick the shippers to put on the pallet first."}
 
