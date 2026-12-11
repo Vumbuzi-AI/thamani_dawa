@@ -46,6 +46,10 @@ config :thamani_dawa, ThamaniDawa.Accounts.UserNotifier,
 # reachable from mail clients, so emails use the platform domain by default.
 config :thamani_dawa, :email_asset_base_url, "https://thamanidawa.com"
 
+# Google Play listing. Leave nil until the app is published. Android scans of
+# /get then stay on the download page, and the Play badge opens the App Store.
+config :thamani_dawa, :play_store_url, nil
+
 # Configure how long each kind of auth token stays valid. Centralized here
 # so the windows can be tuned per environment without touching code.
 config :thamani_dawa, ThamaniDawa.Accounts.UserToken,

@@ -51,6 +51,12 @@ email_asset_base_url =
 
 config :thamani_dawa, :email_asset_base_url, email_asset_base_url
 
+play_store_url = System.get_env("PLAY_STORE_URL")
+
+if is_binary(play_store_url) and play_store_url != "" do
+  config :thamani_dawa, :play_store_url, play_store_url
+end
+
 # Mail provider: MailSafi Postal, the same provider used by the medic app.
 # Swoosh's Postal adapter appends /api/v1/send/message itself, so accept either
 # medic's full send endpoint or the bare server base URL in POSTAL_API_URL.

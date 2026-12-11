@@ -88,6 +88,7 @@ defmodule ThamaniDawaWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
+    get "/get", PageController, :get_app
 
     get "/privacy", PageController, :privacy
     get "/terms", PageController, :terms
