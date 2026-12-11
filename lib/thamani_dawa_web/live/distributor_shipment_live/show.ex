@@ -53,6 +53,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
      |> assign(:ship_confirming?, false)
      |> assign(:serial_shortage?, false)
      |> assign(:rejecting?, false)
+     |> assign(:deleting?, false)
      |> assign(:prompt_save_customer, false)
      |> assign(:saving_customer?, false)
      |> assign(:customer_form, nil)
@@ -165,6 +166,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
     socket
     |> assign(:shipment, shipment)
+    |> assign(:deletable?, Distributor.deletable?(shipment))
     |> assign(:epcis_automatic?, Organizations.epcis_submission_automatic?(organization_id))
     |> assign(:order?, order?)
     |> assign(
@@ -203,6 +205,17 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       :insufficient_allowance?,
       is_integer(available) and socket.assigns.new_sscc_count > available
     )
+  end
+
+  def handle_info({:distributor_shipment, :deleted, shipment_id}, socket) do
+    if shipment_id == socket.assigns.shipment.id do
+      {:noreply,
+       socket
+       |> put_flash(:info, "This shipment was deleted.")
+       |> push_navigate(to: ~p"/distributor/shipments")}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_info({:distributor_shipment, _event, shipment_id}, socket) do
@@ -455,6 +468,43 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
      socket
      |> assign(:rejecting?, true)
      |> assign(:reject_form, to_form(%{"reason" => ""}, as: :reject))}
+  end
+
+  def handle_event("open_delete", _params, socket),
+    do: {:noreply, assign(socket, :deleting?, true)}
+
+  def handle_event("close_delete", _params, socket),
+    do: {:noreply, assign(socket, :deleting?, false)}
+
+  def handle_event("delete_shipment", _params, socket) do
+    %{current_scope: scope, shipment: shipment} = socket.assigns
+
+    case Distributor.delete_shipment(scope, scope.organization_id, shipment.id) do
+      {:ok, _shipment} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Shipment deleted.")
+         |> push_navigate(to: ~p"/distributor/shipments")}
+
+      {:error, :already_picking} ->
+        {:noreply,
+         socket
+         |> assign(:deleting?, false)
+         |> put_flash(
+           :error,
+           "Picking has started on this shipment, so it can no longer be deleted."
+         )
+         |> load(shipment.id)}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, _reason} ->
+        {:noreply,
+         socket
+         |> assign(:deleting?, false)
+         |> put_flash(:error, "Could not delete this shipment.")}
+    end
   end
 
   def handle_event("close_reject", _params, socket) do
@@ -1271,6 +1321,24 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   do: ~p"/distributor/shipments/#{@shipment.id}/pack?#{%{tab: "pack"}}",
                   else: ~p"/distributor/shipments/#{@shipment.id}/pack"
               }
+            />
+            <.td_button
+              :if={@deletable?}
+              id="delete-distributor-shipment"
+              variant="danger"
+              glyph="trash"
+              label="Delete"
+              phx-click="open_delete"
+            />
+            <.td_confirm
+              :if={@deleting?}
+              id="delete-shipment-confirm"
+              title="Delete this shipment?"
+              body="Nothing has been picked for it yet. This removes the draft for good and cannot be undone."
+              confirm="Delete shipment"
+              confirm_id="confirm-delete-shipment"
+              confirm_click="delete_shipment"
+              on_cancel={JS.push("close_delete")}
             />
             <.td_button
               :if={@shipment.status == "draft"}

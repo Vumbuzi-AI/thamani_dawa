@@ -700,6 +700,17 @@ defmodule ThamaniDawaWeb.Layouts do
                 navigate={product_tour_path(@base_path)}
               />
               <button
+                :if={@app_promo}
+                type="button"
+                id="account-show-app-promo"
+                class="td-menu-item td-am-show-promo"
+                role="menuitem"
+                phx-click={JS.hide(to: "#sidebar-account-dropdown")}
+              >
+                <.td_icon name="device-mobile-camera" />
+                <span>Get the mobile app</span>
+              </button>
+              <button
                 type="button"
                 id="account-shortcuts"
                 class="td-menu-item"

@@ -48,6 +48,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
   end
 
   @impl true
+  def handle_info({:distributor_shipment, :deleted, id}, socket)
+      when id == socket.assigns.shipment.id do
+    {:noreply,
+     socket
+     |> put_flash(:info, "This shipment was deleted.")
+     |> push_navigate(to: ~p"/distributor/shipments")}
+  end
+
   def handle_info({:distributor_shipment, _event, id}, socket)
       when id == socket.assigns.shipment.id,
       do: {:noreply, load(socket, id)}

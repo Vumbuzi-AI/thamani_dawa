@@ -165,6 +165,35 @@ defmodule ThamaniDawa.Distributor do
     end
   end
 
+  @doc """
+  Deletes a shipment that has not started being picked: still a draft, with
+  no items and no shippers packed. Anything further along returns
+  `{:error, :already_picking}`.
+  """
+  def delete_shipment(%Scope{} = scope, organization_id, id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      shipment = Repo.get_by!(Shipment, id: id, organization_id: organization_id)
+
+      if deletable?(shipment) do
+        with {:ok, shipment} <- Repo.delete(shipment) do
+          broadcast(shipment, :deleted)
+          {:ok, shipment}
+        end
+      else
+        {:error, :already_picking}
+      end
+    end
+  end
+
+  @doc "True while a shipment is a draft with nothing picked or packed yet."
+  def deletable?(%Shipment{status: "draft", id: id}) do
+    not Repo.exists?(from i in ShipmentItem, where: i.shipment_id == ^id) and
+      not Repo.exists?(from s in Shipper, where: s.shipment_id == ^id)
+  end
+
+  def deletable?(_shipment), do: false
+
   @page_size 20
 
   @doc "PubSub topic for an organization's shipment updates."

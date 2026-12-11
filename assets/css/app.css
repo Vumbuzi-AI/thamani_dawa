@@ -3876,6 +3876,8 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-nav-item .td-count { font-weight: 400; }
 .td-sd-foot { display: flex; flex: none; flex-direction: column; gap: 4px; overflow: visible; position: relative; z-index: 5; }
 .td-promo-off .td-app-promo { display: none; }
+.td-am-show-promo { display: none; }
+.td-promo-off .td-am-show-promo { display: flex; }
 .td-app-promo-close {
   position: absolute; top: 6px; right: 6px; z-index: 3; display: inline-grid; place-items: center;
   width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent;

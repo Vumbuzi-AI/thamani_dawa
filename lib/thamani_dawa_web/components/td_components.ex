@@ -2501,6 +2501,13 @@ defmodule ThamaniDawaWeb.TDComponents do
               try { localStorage.setItem(promoKey, "1"); } catch (_error) {}
               return;
             }
+            if (event.target.closest("#account-show-app-promo")) {
+              document.documentElement.classList.remove("td-promo-off");
+              try { localStorage.removeItem(promoKey); } catch (_error) {}
+              requestAnimationFrame(() =>
+                document.getElementById("sidebar-app-promo")?.scrollIntoView({block: "nearest", behavior: "smooth"})
+              );
+            }
             const groupToggle = event.target.closest(".td-nav-group-toggle");
             if (groupToggle) {
               if (this.el.classList.contains("is-collapsed")) return;
