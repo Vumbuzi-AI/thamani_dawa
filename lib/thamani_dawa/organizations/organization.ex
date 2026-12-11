@@ -29,6 +29,7 @@ defmodule ThamaniDawa.Organizations.Organization do
     field :serialisation_type, :string
     field :vat_registered, :boolean, default: true
     field :stock_serialization_enabled, :boolean, default: false
+    field :auto_approve_distributor_shipments, :boolean, default: false
     field :next_serial_invoice_number, :integer, default: 0
 
     field :epcis_submission_mode, Ecto.Enum,
@@ -134,7 +135,13 @@ defmodule ThamaniDawa.Organizations.Organization do
   @doc "Changeset for the organization settings editable from the settings page (licence, VAT status, GLN)."
   def settings_changeset(organization, attrs) do
     organization
-    |> cast(attrs, [:license_number, :vat_registered, :gln, :stock_serialization_enabled])
+    |> cast(attrs, [
+      :license_number,
+      :vat_registered,
+      :gln,
+      :stock_serialization_enabled,
+      :auto_approve_distributor_shipments
+    ])
     |> trim_change(:license_number)
     |> trim_change(:gln)
     |> validate_format(:gln, ~r/^\d{13}$/, message: "must be a 13-digit GLN")

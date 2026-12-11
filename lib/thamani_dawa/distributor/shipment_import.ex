@@ -1,6 +1,6 @@
 defmodule ThamaniDawa.Distributor.ShipmentImport do
   @moduledoc """
-  Bulk-creates draft distributor shipments from a CSV.
+  Bulk-creates draft distributor shipments from CSV or XLSX files.
 
   One row per pick line. Rows sharing an `order_number` become one
   shipment; its shipment columns (origin, destination) come from the first
@@ -25,6 +25,7 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
 
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.Shipment
+  alias ThamaniDawa.Distributor.Xlsx
 
   NimbleCSV.define(__MODULE__.Parser, separator: ",", escape: "\"")
 
@@ -35,6 +36,14 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
   @columns @shipment_columns ++ @pick_columns
 
   @max_rows 5_000
+
+  @gs1_invoice_columns %{
+    "nofacl" => "order_number",
+    "nomcli" => "destination_company",
+    "ruecli" => "destination_address",
+    "vilcli" => "destination_city",
+    "ntelc1" => "destination_contact_phone"
+  }
 
   def columns, do: @columns
 
@@ -117,22 +126,40 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
   """
   def preview(content, default_origin_gln, format \\ :full)
       when is_binary(content) and format in [:full, :simple] do
-    with {:ok, [header | rows]} <- parse(content),
+    with {:ok, [header | rows]} <- parse_csv(content),
+         {:ok, header, rows} <- normalize_rows(header, rows),
          {:ok, index} <- header_index(header) do
-      rows =
-        rows
-        |> Enum.with_index(2)
-        |> Enum.reject(fn {row, _line} -> Enum.all?(row, &(String.trim(&1) == "")) end)
-
-      cond do
-        rows == [] -> {:error, :empty_file}
-        length(rows) > @max_rows -> {:error, :too_many_rows}
-        true -> {:ok, build_orders(rows, index, default_origin_gln, columns(format))}
-      end
+      preview_rows(rows, index, default_origin_gln, format)
     end
   end
 
-  defp parse(content) do
+  @doc "Parses an XLSX workbook using the standard or GS1 invoice sample headings."
+  def preview_xlsx(content, default_origin_gln, format \\ :simple)
+      when is_binary(content) and format in [:full, :simple] do
+    with {:ok, [header | rows]} <- Xlsx.rows(content),
+         {:ok, header, rows} <- normalize_rows(header, rows),
+         {:ok, index} <- header_index(header) do
+      preview_rows(rows, index, default_origin_gln, format)
+    else
+      {:ok, []} -> {:error, :empty_file}
+      error -> error
+    end
+  end
+
+  defp preview_rows(rows, index, default_origin_gln, format) do
+    rows =
+      rows
+      |> Enum.with_index(2)
+      |> Enum.reject(fn {row, _line} -> Enum.all?(row, &(String.trim(&1) == "")) end)
+
+    cond do
+      rows == [] -> {:error, :empty_file}
+      length(rows) > @max_rows -> {:error, :too_many_rows}
+      true -> {:ok, build_orders(rows, index, default_origin_gln, columns(format))}
+    end
+  end
+
+  defp parse_csv(content) do
     content = String.replace_prefix(content, "﻿", "")
 
     case __MODULE__.Parser.parse_string(content, skip_headers: false) do
@@ -144,10 +171,49 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
     NimbleCSV.ParseError -> {:error, :malformed_csv}
   end
 
+  defp normalize_rows(header, rows) do
+    normalized_header = Enum.map(header, &normalize_heading/1)
+
+    if "nofacl" in normalized_header do
+      mapped_header = Enum.map(normalized_header, &Map.get(@gs1_invoice_columns, &1, &1))
+
+      rows =
+        Enum.reject(rows, fn row ->
+          cell_by_heading(row, normalized_header, "breaklvl") == "0" and
+            blank_destination?(row, normalized_header)
+        end)
+
+      {:ok, mapped_header, rows}
+    else
+      {:ok, header, rows}
+    end
+  end
+
+  defp normalize_heading(value) do
+    value
+    |> String.trim()
+    |> String.downcase()
+    |> String.replace(~r/[^a-z0-9]+/u, "_")
+    |> String.trim("_")
+  end
+
+  defp cell_by_heading(row, headings, heading) do
+    case Enum.find_index(headings, &(&1 == heading)) do
+      nil -> nil
+      index -> row |> Enum.at(index, "") |> String.trim()
+    end
+  end
+
+  defp blank_destination?(row, headings) do
+    Enum.all?(~w(nomcli ruecli vilcli ntelc1), fn heading ->
+      cell_by_heading(row, headings, heading) in [nil, ""]
+    end)
+  end
+
   defp header_index(header) do
     index =
       header
-      |> Enum.map(&(&1 |> String.trim() |> String.downcase() |> String.replace(" ", "_")))
+      |> Enum.map(&normalize_heading/1)
       |> Enum.with_index()
       |> Map.new()
 
@@ -191,7 +257,10 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
     shipment_attrs =
       if shipment_attrs["destination_gln"],
         do: shipment_attrs,
-        else: Map.put_new(shipment_attrs, "destination_country", "KE")
+        else:
+          Map.update(shipment_attrs, "destination_country", "KE", fn country ->
+            country || "KE"
+          end)
 
     pick_list =
       rows

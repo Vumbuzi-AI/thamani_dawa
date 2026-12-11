@@ -216,6 +216,61 @@ defmodule ThamaniDawa.DistributorTest do
       assert Repo.get_by(SerialReservation, barcode: batch.gtin, serial: batch.serial)
     end
 
+    test "auto-approves a mobile submission and issues its SSCC when enabled", ctx do
+      prepay_allowance_fixture(ctx.organization.id, ctx.user, 100)
+
+      {:ok, _organization} =
+        Organizations.update_organization_settings(ctx.organization, %{
+          "auto_approve_distributor_shipments" => "true"
+        })
+
+      batch = unit(ctx)
+      {shipment, mobile_user, shipper} = claimed_draft_with_shipper(ctx)
+
+      assert {:ok, _item} =
+               Distributor.scan_item(mobile_user, shipper.id, %{
+                 "raw_data_matrix" => data_matrix_for(batch)
+               })
+
+      assert {:ok, approved} = Distributor.submit_shipment(mobile_user, shipment.id)
+      assert approved.status == "approved"
+      assert is_nil(approved.approved_by_id)
+
+      approved_shipper = Repo.get!(Shipper, shipper.id)
+      assert is_binary(approved_shipper.sscc)
+      assert String.length(approved_shipper.sscc) == 18
+
+      assert Repo.exists?(
+               from event in ThamaniDawa.Distributor.ShipmentEvent,
+                 where:
+                   event.shipment_id == ^shipment.id and event.event == "approved" and
+                     event.mobile_user_id == ^mobile_user.id
+             )
+    end
+
+    test "keeps the mobile shipment submitted when automatic SSCC issuance fails", ctx do
+      prepay_allowance_fixture(ctx.organization.id, ctx.user, 100)
+
+      {:ok, _organization} =
+        Organizations.update_organization_settings(ctx.organization, %{
+          "auto_approve_distributor_shipments" => "true"
+        })
+
+      batch = unit(ctx)
+      {shipment, mobile_user, shipper} = claimed_draft_with_shipper(ctx)
+
+      assert {:ok, _item} =
+               Distributor.scan_item(mobile_user, shipper.id, %{
+                 "raw_data_matrix" => data_matrix_for(batch)
+               })
+
+      ThamaniDawa.GS1.MemberApiStub.fail_next(:unavailable)
+
+      assert {:ok, submitted} = Distributor.submit_shipment(mobile_user, shipment.id)
+      assert submitted.status == "submitted"
+      assert is_nil(Repo.get!(Shipper, shipper.id).sscc)
+    end
+
     test "refuses a shipment with an empty shipper", ctx do
       {shipment, mobile_user, _shipper} = claimed_draft_with_shipper(ctx)
 

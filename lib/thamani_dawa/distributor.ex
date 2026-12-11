@@ -15,12 +15,13 @@ defmodule ThamaniDawa.Distributor do
        serial so no other shipment can claim it. Every scanned unit must
        resolve to a received batch (`batch_id`); unknown serials can be
        recorded while packing but cannot be submitted.
-    3. The administrator reviews the shipment and either **approves** it —
+    3. By default, the administrator reviews the shipment and either **approves** it —
        charging the serialisation allowance, issuing one SSCC per shipper,
        and depleting `remaining_quantity` on each scanned unit's batch —
        or **rejects** it with a reason, releasing the reserved units. A
        rejected shipment can be **reopened** as a draft and resubmitted.
-       Approval asks the GS1 member API to mint one SSCC per shipper.
+       Approval asks the GS1 member API to mint one SSCC per shipper. An
+       organization may instead enable automatic approval after mobile submit.
 
   Stock depletes from scanned units at approval (truth-based): items are
   grouped by `batch_id`, each batch is decremented by its scanned count, and
@@ -2244,6 +2245,26 @@ defmodule ThamaniDawa.Distributor do
     tap_broadcast(result, "submitted")
   end
 
+  defp maybe_auto_approve_mobile_shipment({:ok, shipment} = submitted, mobile_user) do
+    auto_approve? =
+      Repo.one(
+        from organization in Organization,
+          where: organization.id == ^shipment.organization_id,
+          select: organization.auto_approve_distributor_shipments
+      )
+
+    if auto_approve? do
+      case approve_shipment_as(shipment.organization_id, [mobile_user: mobile_user], shipment.id) do
+        {:ok, approved} -> {:ok, approved}
+        _error -> submitted
+      end
+    else
+      submitted
+    end
+  end
+
+  defp maybe_auto_approve_mobile_shipment(result, _mobile_user), do: result
+
   defp edit_portal_draft(organization_id, shipment_id, fun) do
     Repo.transaction(fn ->
       shipment = lock_shipment!(organization_id, shipment_id)
@@ -2797,7 +2818,9 @@ defmodule ThamaniDawa.Distributor do
         shipment
       end)
 
-    tap_broadcast(result, "submitted")
+    result
+    |> tap_broadcast("submitted")
+    |> maybe_auto_approve_mobile_shipment(mobile_user)
   end
 
   defp reserve_serials!(shipment) do
@@ -3097,11 +3120,15 @@ defmodule ThamaniDawa.Distributor do
   `:insufficient_stock`, `{:gs1, reason}` or `{:billing, reason}`.
   """
   def approve_shipment(organization_id, user, id) do
+    approve_shipment_as(organization_id, [user: user], id)
+  end
+
+  defp approve_shipment_as(organization_id, actor, id) do
     with {:ok, shipment} <- claim_approval(organization_id, id),
          :ok <- release_on_error(check_batch_numbers(shipment), shipment),
          :ok <- release_on_error(mint_ssccs(shipment), shipment),
          {:ok, shipment} <-
-           release_on_error(finish_approval(organization_id, user, id), shipment) do
+           release_on_error(finish_approval(organization_id, actor, id), shipment) do
       broadcast(shipment, "approved")
       {:ok, shipment}
     else
@@ -3544,7 +3571,7 @@ defmodule ThamaniDawa.Distributor do
     Repo.update_all(query, set: [sscc: sscc, sscc_assigned_at: now(), updated_at: now()])
   end
 
-  defp finish_approval(organization_id, user, id) do
+  defp finish_approval(organization_id, actor, id) do
     Repo.transaction(fn ->
       shipment = lock_shipment!(organization_id, id)
       ensure_approvable!(shipment)
@@ -3565,13 +3592,13 @@ defmodule ThamaniDawa.Distributor do
         |> Ecto.Changeset.change(
           status: "approved",
           approved_at: now(),
-          approved_by_id: user.id,
+          approved_by_id: actor[:user] && actor[:user].id,
           approval_started_at: nil,
           pending_unpack: Enum.map(opened, &pending_unpack_entry/1)
         )
         |> Repo.audited_update!()
 
-      log_event!(shipment, "approved", user: user)
+      log_event!(shipment, "approved", actor)
       shipment
     end)
   end

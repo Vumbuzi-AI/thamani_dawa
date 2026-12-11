@@ -1,6 +1,6 @@
 defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
   @moduledoc """
-  Bulk-creates draft shipments from a CSV (`ThamaniDawa.Distributor.ShipmentImport`):
+  Bulk-creates draft shipments from CSV or XLSX (`ThamaniDawa.Distributor.ShipmentImport`):
   upload, review each order with its problems, then create the valid ones.
   """
 
@@ -18,7 +18,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
      |> assign(:orders, [])
      |> assign(:result, nil)
      |> assign(:upload_error, nil)
-     |> allow_upload(:csv_file, accept: ~w(.csv), max_entries: 1, max_file_size: 5_000_000)}
+     |> allow_upload(:shipment_file,
+       accept: ~w(.csv .xlsx),
+       max_entries: 1,
+       max_file_size: 5_000_000
+     )}
   end
 
   def handle_event("validate", _params, socket), do: {:noreply, socket}
@@ -29,22 +33,18 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
   end
 
   def handle_event("cancel-upload", %{"ref" => ref}, socket) do
-    {:noreply, cancel_upload(socket, :csv_file, ref)}
+    {:noreply, cancel_upload(socket, :shipment_file, ref)}
   end
 
   def handle_event("upload", _params, socket) do
-    case consume_uploaded_entries(socket, :csv_file, fn %{path: path}, _entry ->
-           {:ok, File.read!(path)}
+    case consume_uploaded_entries(socket, :shipment_file, fn %{path: path}, entry ->
+           {:ok, {File.read!(path), entry.client_name}}
          end) do
       [] ->
-        {:noreply, assign(socket, :upload_error, "Choose a CSV file first.")}
+        {:noreply, assign(socket, :upload_error, "Choose a CSV or XLSX file first.")}
 
-      [content | _] ->
-        case ShipmentImport.preview(
-               content,
-               default_origin_gln(socket.assigns.current_scope),
-               socket.assigns.format
-             ) do
+      [{content, filename} | _] ->
+        case preview_file(socket, content, filename) do
           {:ok, orders} ->
             {:noreply, assign(socket, orders: orders, step: :preview, upload_error: nil)}
 
@@ -67,6 +67,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
     {:noreply, assign(socket, step: :done, result: result)}
   end
 
+  defp preview_file(socket, content, filename) do
+    origin_gln = default_origin_gln(socket.assigns.current_scope)
+
+    case String.downcase(Path.extname(filename)) do
+      ".xlsx" -> ShipmentImport.preview_xlsx(content, origin_gln, socket.assigns.format)
+      _ -> ShipmentImport.preview(content, origin_gln, socket.assigns.format)
+    end
+  end
+
   defp default_origin_gln(scope) do
     site_id = SiteScoping.default_site_id(scope)
 
@@ -77,6 +86,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
 
   defp upload_error(:empty_file), do: "That file has no shipment rows."
   defp upload_error(:malformed_csv), do: "Couldn't read that file as CSV."
+  defp upload_error(:malformed_xlsx), do: "Couldn't read that file as an XLSX workbook."
 
   defp upload_error(:too_many_rows),
     do: "That file has too many rows. Split it into files of up to 5,000 rows."
@@ -95,7 +105,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
     >
       <.td_detail_page
         title="Import shipments"
-        subtitle="Create many draft shipments at once from a CSV, with or without pick lists."
+        subtitle="Create many draft shipments at once from CSV or XLSX, with or without pick lists."
         back={~p"/distributor/shipments"}
       >
         <:body>
@@ -143,20 +153,20 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                   class="space-y-4"
                 >
                   <label
-                    for={@uploads.csv_file.ref}
-                    phx-drop-target={@uploads.csv_file.ref}
+                    for={@uploads.shipment_file.ref}
+                    phx-drop-target={@uploads.shipment_file.ref}
                     class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-thamani-stone bg-thamani-canvas px-6 py-10 text-center transition hover:border-thamani-forest/40 hover:bg-td-accent-tint"
                   >
                     <.icon name="hero-arrow-up-tray" class="size-6 text-thamani-forest" />
                     <span class="text-sm font-semibold text-thamani-ink">
-                      Drop a CSV here or click to choose
+                      Drop a CSV or XLSX here, or click to choose
                     </span>
                     <span class="text-xs text-thamani-pewter">Up to 5 MB</span>
-                    <.live_file_input upload={@uploads.csv_file} class="sr-only" />
+                    <.live_file_input upload={@uploads.shipment_file} class="sr-only" />
                   </label>
 
                   <div
-                    :for={entry <- @uploads.csv_file.entries}
+                    :for={entry <- @uploads.shipment_file.entries}
                     id={"upload-entry-#{entry.ref}"}
                     class="flex items-center justify-between rounded-lg border border-thamani-stone px-3 py-2 text-sm"
                   >

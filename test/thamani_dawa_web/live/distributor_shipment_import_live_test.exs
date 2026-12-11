@@ -38,7 +38,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentImportLiveTest do
     view |> element("#shipment-import-format-simple") |> render_click()
 
     file =
-      file_input(view, "#shipment-import-form", :csv_file, [
+      file_input(view, "#shipment-import-form", :shipment_file, [
         %{name: "orders.csv", content: content, type: "text/csv"}
       ])
 
@@ -68,7 +68,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentImportLiveTest do
     view |> element("#shipment-import-format-full") |> render_click()
 
     file =
-      file_input(view, "#shipment-import-form", :csv_file, [
+      file_input(view, "#shipment-import-form", :shipment_file, [
         %{name: "orders.csv", content: content, type: "text/csv"}
       ])
 
