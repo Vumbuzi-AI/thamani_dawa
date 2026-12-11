@@ -108,6 +108,61 @@
   transform: scale(.96);
 }
 
+.get-app {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px 96px;
+  background: var(--paper, #f7f8f3);
+  color: var(--ink, #102f27);
+}
+
+.get-app-card {
+  width: min(100%, 440px);
+  text-align: center;
+}
+
+.get-app-card > a img {
+  width: min(100%, 280px);
+  height: auto;
+  margin: 0 auto;
+}
+
+.get-app h1 {
+  margin: 24px 0 12px;
+  color: var(--ink, #102f27);
+  font-size: 40px;
+  font-weight: 350;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+
+.get-app p {
+  margin: 0 0 28px;
+  color: var(--muted, #5c6d67);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.get-app-stores {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.get-app-stores a {
+  display: inline-flex;
+  align-items: center;
+}
+
+.get-app-stores img {
+  display: block;
+  height: 44px;
+  width: auto;
+}
+
 @media (max-width: 900px) {
   .contact-hero {
     padding-inline: var(--section-pad-x-sm);

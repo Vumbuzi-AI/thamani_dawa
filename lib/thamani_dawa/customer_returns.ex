@@ -26,6 +26,7 @@ defmodule ThamaniDawa.CustomerReturns do
   alias ThamaniDawa.Distributor.Shipment
   alias ThamaniDawa.Epcis
   alias ThamaniDawa.Repo
+  alias ThamaniDawa.Uploads
 
   @doc false
   def create_return(%Scope{} = scope, organization_id, attrs)
@@ -153,11 +154,9 @@ defmodule ThamaniDawa.CustomerReturns do
     end
   end
 
-  @uploads_dir "priv/static/uploads/customer_returns"
-
   @doc "Stores one uploaded return document on disk and records it against the return."
   def store_attachment!(%CustomerReturn{} = customer_return, tmp_path, entry, uploaded_by_id) do
-    dir = Path.join(@uploads_dir, to_string(customer_return.id))
+    dir = Path.join(Uploads.dir("customer_returns"), to_string(customer_return.id))
     File.mkdir_p!(dir)
 
     stored_filename = "#{Ecto.UUID.generate()}-#{entry.client_name}"

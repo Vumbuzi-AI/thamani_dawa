@@ -14,6 +14,8 @@ defmodule ThamaniDawa.Emails.Template do
     * `:intro` — greeting line, e.g. `"Hi Jane,"`
     * `:body` — a paragraph or list of paragraphs
     * `:cta` — `%{label: string, url: string}` rendered as the primary button
+    * `:footer_cta` — `%{note: string, label: string, url: string}` rendered at
+      the bottom of the card, without the secure-link fallback box
     * `:footer_note` — replaces the default sign-off line
 
   `:intro`/`:body` entries are plain strings by default (escaped in full) —
@@ -54,6 +56,7 @@ defmodule ThamaniDawa.Emails.Template do
                 #{paragraphs(assigns)}
                 #{cta_button(assigns[:cta])}
                 #{fallback_link(assigns[:cta])}
+                #{footer_cta(assigns[:footer_cta])}
               </td>
             </tr>
           </table>
@@ -112,6 +115,7 @@ defmodule ThamaniDawa.Emails.Template do
     [assigns[:title], "", intro]
     |> Kernel.++(body)
     |> Kernel.++(cta_lines)
+    |> Kernel.++(footer_cta_lines(assigns[:footer_cta]))
     |> Kernel.++(["", "The Thamani Dawa Team"])
     |> Enum.reject(&is_nil/1)
     |> Enum.join("\n\n")
@@ -160,6 +164,41 @@ defmodule ThamaniDawa.Emails.Template do
       """
     else
       ""
+    end
+  end
+
+  defp footer_cta(nil), do: ""
+
+  defp footer_cta(%{} = cta) do
+    note = Map.get(cta, :note)
+    label = Map.get(cta, :label)
+    url = Map.get(cta, :url)
+
+    if safe_url?(url) do
+      """
+      <div style="margin-top:12px;padding-top:24px;border-top:1px solid #{@border};">
+        <p style="margin:0 0 16px;color:#{@body_color};font-size:15px;line-height:1.65;font-weight:400;font-family:#{@font};">#{esc(note)}</p>
+        <a href="#{esc(url)}" style="display:inline-block;padding:13px 28px;border-radius:12px;background-color:#{@forest};color:#{@bg};font-size:15px;font-weight:600;line-height:1.4;text-decoration:none;text-align:center;border:1px solid #{@evergreen};font-family:#{@font};">
+          #{esc(label)}
+        </a>
+      </div>
+      """
+    else
+      ""
+    end
+  end
+
+  defp footer_cta_lines(nil), do: []
+
+  defp footer_cta_lines(%{} = cta) do
+    note = Map.get(cta, :note)
+    label = Map.get(cta, :label)
+    url = Map.get(cta, :url)
+
+    if safe_url?(url) do
+      ["", note, "#{label}: #{url}"]
+    else
+      []
     end
   end
 

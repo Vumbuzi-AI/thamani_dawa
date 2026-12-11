@@ -43,6 +43,73 @@ if config_env() == :dev do
   end
 end
 
+# Hostnames for the surfaces this one app serves (see ThamaniDawaWeb.Hosts).
+# Production defaults to thamanidawa.com; dev and test use *.localhost, which
+# browsers resolve to the loopback address (try http://docs.localhost:5780).
+# Every host can be overridden with its environment variable.
+host_env = fn name, prod_default, dev_default ->
+  case System.get_env(name) do
+    value when value not in [nil, ""] -> String.downcase(String.trim(value))
+    _ -> if config_env() == :prod, do: prod_default, else: dev_default
+  end
+end
+
+td_hosts = [
+  app: host_env.("TD_APP_HOST", "thamanidawa.com", "localhost"),
+  docs: host_env.("TD_DOCS_HOST", "docs.thamanidawa.com", "docs.localhost"),
+  api: host_env.("TD_API_HOST", "api.thamanidawa.com", "api.localhost"),
+  sandbox_api:
+    host_env.("TD_SANDBOX_API_HOST", "sandbox-api.thamanidawa.com", "sandbox-api.localhost")
+]
+
+# Docs routes are scoped with `host: "docs."` in the router.
+unless String.starts_with?(td_hosts[:docs], "docs.") do
+  raise "TD_DOCS_HOST must start with \"docs.\" (got #{inspect(td_hosts[:docs])})"
+end
+
+if td_hosts |> Keyword.values() |> Enum.uniq() |> length() != length(td_hosts) do
+  raise "TD_APP_HOST, TD_DOCS_HOST, TD_API_HOST and TD_SANDBOX_API_HOST must all differ"
+end
+
+# When true, /developers and /developers/openapi.yaml on the app host redirect
+# to the docs host. Off by default so the existing page keeps working until the
+# docs host is live.
+config :thamani_dawa, ThamaniDawaWeb.Hosts,
+  app: td_hosts[:app],
+  docs: td_hosts[:docs],
+  api: td_hosts[:api],
+  sandbox_api: td_hosts[:sandbox_api],
+  redirect_developers: System.get_env("TD_DOCS_REDIRECT_DEVELOPERS") in ["1", "true"]
+
+# The public docs MCP endpoint (POST /mcp on the docs host). All optional.
+#   TD_MCP_RATE_LIMIT        requests per client IP per minute (default 60)
+#   TD_MCP_ALLOWED_ORIGINS   comma-separated browser origins allowed besides the
+#                            app's own hosts, e.g. https://claude.ai
+#   TD_TRUSTED_PROXY_HOPS    reverse proxies that append to x-forwarded-for
+#                            (default 0, which uses the socket address)
+mcp_integer = fn name, default, min, max ->
+  case System.get_env(name) do
+    value when value in [nil, ""] ->
+      default
+
+    value ->
+      case Integer.parse(value) do
+        {number, ""} when number >= min and number <= max -> number
+        _ -> raise "#{name} must be an integer from #{min} to #{max} (got #{inspect(value)})"
+      end
+  end
+end
+
+config :thamani_dawa, ThamaniDawaWeb.MCP,
+  rate_limit: mcp_integer.("TD_MCP_RATE_LIMIT", 60, 1, 100_000),
+  trusted_proxy_hops: mcp_integer.("TD_TRUSTED_PROXY_HOPS", 0, 0, 10),
+  allowed_origins:
+    "TD_MCP_ALLOWED_ORIGINS"
+    |> System.get_env("")
+    |> String.split(",", trim: true)
+    |> Enum.map(&(&1 |> String.trim() |> String.trim_trailing("/")))
+    |> Enum.reject(&(&1 == ""))
+
 email_asset_base_url =
   case System.get_env("EMAIL_ASSET_BASE_URL") do
     url when is_binary(url) and url != "" -> String.trim_trailing(url, "/")
@@ -50,6 +117,12 @@ email_asset_base_url =
   end
 
 config :thamani_dawa, :email_asset_base_url, email_asset_base_url
+
+play_store_url = System.get_env("PLAY_STORE_URL")
+
+if is_binary(play_store_url) and play_store_url != "" do
+  config :thamani_dawa, :play_store_url, play_store_url
+end
 
 # Mail provider: MailSafi Postal, the same provider used by the medic app.
 # Swoosh's Postal adapter appends /api/v1/send/message itself, so accept either
@@ -176,15 +249,42 @@ config :thamani_dawa, ThamaniDawa.Epcis.Client,
   # live credentials meant for manual `mix run` verification.
   enabled: config_env() != :test and System.get_env("PPB_TNT_ENABLED", "false") == "true"
 
+# TD_ENVIRONMENT: "production" (default) or "sandbox". A sandbox is a separate
+# deployment with its own database and keys; its GS1 member API calls go to the
+# in-memory simulator instead of GS1 Kenya. See docs/ENVIRONMENT.md.
+td_environment =
+  case ThamaniDawa.Environment.parse(System.get_env("TD_ENVIRONMENT")) do
+    {:ok, environment} ->
+      environment
+
+    :error ->
+      raise "TD_ENVIRONMENT must be production or sandbox (got #{inspect(System.get_env("TD_ENVIRONMENT"))})"
+  end
+
+config :thamani_dawa, :environment, td_environment
+
+# TD_UPLOADS_DIR: where uploaded documents are written. Unset keeps the default,
+# priv/static/uploads under the working directory (dev and test). The release
+# image sets it to a persistent volume; see ThamaniDawa.Uploads.
+case System.get_env("TD_UPLOADS_DIR") do
+  dir when dir not in [nil, ""] -> config :thamani_dawa, :uploads_dir, String.trim(dir)
+  _ -> :ok
+end
+
 member_api = [
   base_url: System.get_env("GS1_MEMBER_API_BASE_URL")
 ]
 
 member_api =
-  if config_env() == :test do
-    Keyword.put(member_api, :client, ThamaniDawa.GS1.MemberApiStub)
-  else
-    member_api
+  cond do
+    config_env() == :test ->
+      Keyword.put(member_api, :client, ThamaniDawa.GS1.MemberApiStub)
+
+    td_environment == :sandbox ->
+      Keyword.put(member_api, :client, ThamaniDawa.GS1.MemberApiSimulator)
+
+    true ->
+      member_api
   end
 
 config :thamani_dawa, ThamaniDawa.GS1.MemberApi, member_api
@@ -231,7 +331,9 @@ if config_env() == :prod do
   config :thamani_dawa, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :thamani_dawa, ThamaniDawaWeb.Endpoint,
-    url: [host: "thamanidawa.com", port: 443, scheme: "https"],
+    url: [host: td_hosts[:app], port: 443, scheme: "https"],
+    # LiveView sockets are accepted from the app and docs hosts only.
+    check_origin: ["//" <> td_hosts[:app], "//" <> td_hosts[:docs]],
     http: [
       # Enable IPv6 and bind on all interfaces.
       # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.

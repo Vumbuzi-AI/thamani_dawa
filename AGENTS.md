@@ -104,6 +104,8 @@ custom classes must fully style the input
 <!-- phoenix:elixir-end -->
 
 <!-- phoenix:phoenix-start -->
+
+Do not test the language/framework or the dependencies/tools we use. Only test our project’s specific behaviors and nothing else
 ## Phoenix guidelines
 
 - Remember Phoenix router `scope` blocks include an optional alias which is prefixed for all routes within the scope. **Always** be mindful of this when creating routes within a scope to avoid duplicate module prefixes.

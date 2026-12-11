@@ -414,7 +414,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         width={720}
         show
         title={"Webhooks for #{@webhook_integration.namespace}"}
-        subtitle="We POST signed JSON to these URLs when things happen. Retries run for about 20 hours."
+        subtitle="We POST signed JSON to these URLs when things happen. Retries run for about 16 hours."
         on_cancel={JS.patch(~p"/org/partner-api")}
       >
         <:body>
@@ -889,7 +889,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-td-ink">
               <li>Reply with any 2xx within 10 seconds; do slow work after replying.</li>
               <li>
-                Anything else is retried with backoff for about 20 hours, then marked failed. You can redeliver it.
+                Anything else is retried with backoff for about 16 hours, then marked failed. You can redeliver it.
               </li>
               <li>
                 Delivery is at least once: deduplicate on the envelope <code class="font-mono">id</code>.

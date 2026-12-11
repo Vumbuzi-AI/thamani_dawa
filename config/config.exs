@@ -110,6 +110,14 @@ config :esbuild,
       ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
+  ],
+  # The public developer docs: their own script and plain CSS (no Tailwind),
+  # written to priv/static/assets/docs/docs.{js,css}.
+  docs: [
+    args:
+      ~w(js/docs.js css/docs.css --bundle --target=es2022 --outdir=../priv/static/assets/docs --entry-names=[name] --external:/fonts/* --external:/images/*),
+    cd: Path.expand("../assets", __DIR__),
+    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]
 
 # Configure tailwind (the version is required)
@@ -132,11 +140,7 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
-# Distributor shipment workflow. The mobile scanning app download link is
-# shown on the mobile users page.
-config :thamani_dawa,
-       :distributor_app_download_url,
-       "https://apks.uzskicorp.agency/Thamani-Dawa-App.apk"
+# Distributor shipment workflow. Staff download the mobile app from /download-app.
 
 # Serialisation pricing and invoice issuer details are PLACEHOLDERS pending
 # confirmation — see ThamaniDawa.Distributor.Pricing for every setting.

@@ -445,10 +445,15 @@ defmodule ThamaniDawaWeb.PageComponents do
           <%= if @current_scope do %>
             <div
               class="flex items-center justify-center shrink-0 w-[36px] h-[36px] min-w-[36px] min-h-[36px] aspect-square rounded-full font-semibold text-sm transition-transform hover:scale-105"
-              style="background: var(--thamani-forest); color: var(--thamani-on-accent); border-radius: 9999px;"
+              style="border-radius: 9999px; overflow: hidden;"
               title={@current_scope.user.name}
             >
-              {String.at(@current_scope.user.name || "U", 0)}
+              <ThamaniDawaWeb.GlassOrb.glass_orb
+                seed={@current_scope.user.email || @current_scope.user.name || ""}
+                id="navbar"
+                class="orb"
+                style="width:36px;height:36px;border-radius:50%"
+              />
             </div>
             <.thamani_btn
               variant="primary"

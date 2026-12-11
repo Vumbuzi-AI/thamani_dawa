@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.Layouts do
   use ThamaniDawaWeb, :html
 
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.AppStores
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Organizations
@@ -20,6 +21,31 @@ defmodule ThamaniDawaWeb.Layouts do
   # skeleton of your application, namely HTML headers
   # and other static content.
   embed_templates "layouts/*"
+
+  @docs_og_title "Connect your ERP to Thamani Dawa"
+  @docs_og_description "Documentation for the Thamani Dawa Partner API, covering the REST API, sandbox, webhooks and the MCP server for AI agents."
+
+  @doc """
+  Meta tags for the docs root layout (`docs_root.html.heex`). The social card
+  copy and image come from the OG handoff; page-specific titles and
+  descriptions come from the LiveView's `page_title` and `meta_description`.
+  Image URLs are absolute on the docs host, built with `ThamaniDawaWeb.Hosts`.
+  """
+  def docs_meta(assigns) do
+    title =
+      case assigns[:page_title] do
+        nil -> @docs_og_title
+        page_title -> "#{page_title} · Thamani Dawa Developers"
+      end
+
+    %{
+      title: title,
+      description: assigns[:meta_description] || @docs_og_description,
+      og_description: assigns[:meta_description] || @docs_og_description,
+      image: ThamaniDawaWeb.Hosts.url(:docs, "/images/og/og-docs.png"),
+      image_alt: "#{@docs_og_title}. #{@docs_og_description}"
+    }
+  end
 
   @doc """
   Renders the authenticated app shell: a nav gated by role (Team/Sites for
@@ -604,7 +630,6 @@ defmodule ThamaniDawaWeb.Layouts do
               <.app_promo_phone class="is-right" src={@app_promo.right} />
               <.app_promo_phone class="is-center" src={@app_promo.center} />
             </div>
-            <%!-- Play Store listing is not live yet. Both badges open the App Store until it is. --%>
             <div id="sidebar-app-offer" class="td-app-promo-offer">
               <.td_button
                 id="sidebar-get-app"
@@ -612,36 +637,8 @@ defmodule ThamaniDawaWeb.Layouts do
                 variant="primary"
                 size="lg"
                 label="Get the app"
-                aria-haspopup="true"
-                aria-expanded="false"
-                aria-controls="sidebar-app-stores"
+                phx-click={CoreComponents.show_modal("get-app-qr")}
               />
-              <div
-                id="sidebar-app-stores"
-                class="td-app-promo-pop"
-                role="group"
-                aria-label="Get Thamani Dawa"
-                hidden
-              >
-                <a
-                  id="sidebar-app-store"
-                  class="td-app-promo-store"
-                  href="https://apps.apple.com/us/app/thamani-dawa/id6839343279"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <img src={~p"/images/app-promo/app-store.svg"} alt="Download on the App Store" />
-                </a>
-                <a
-                  id="sidebar-play-store"
-                  class="td-app-promo-store"
-                  href="https://apps.apple.com/us/app/thamani-dawa/id6839343279"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <img src={~p"/images/app-promo/google-play.png"} alt="Get it on Google Play" />
-                </a>
-              </div>
             </div>
           </section>
           <.td_account_chip
@@ -802,6 +799,20 @@ defmodule ThamaniDawaWeb.Layouts do
           />
         </:footer>
       </.td_modal>
+      <.td_modal
+        id="get-app-qr"
+        title="Get the app"
+        subtitle="Scan with your phone. It opens the right store."
+        width={400}
+        on_cancel={CoreComponents.hide_modal("get-app-qr")}
+      >
+        <:body>
+          <div id="get-app-qr-code" class="td-app-qr">
+            {AppStores.qr_svg()}
+            <p class="td-note">{AppStores.download_url()}</p>
+          </div>
+        </:body>
+      </.td_modal>
     </div>
     """
   end
@@ -860,7 +871,6 @@ defmodule ThamaniDawaWeb.Layouts do
     |> String.trim("-")
   end
 
-  # Play Store is not listed yet, so both badges use the App Store URL.
   defp app_promo("/manufacturer") do
     %{
       description: "Pack shippers and print labels from the line.",

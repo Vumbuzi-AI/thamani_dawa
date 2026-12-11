@@ -1,0 +1,3 @@
+curl -X GET \
+  "https://api.thamanidawa.com/partner/v1/gs1/gtin/00012345600012" \
+  -H "Authorization: Bearer $TD_API_KEY"

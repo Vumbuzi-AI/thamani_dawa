@@ -20,15 +20,16 @@
     <meta
       property="og:title"
       content={
-        if assigns[:page_title],
-          do: "#{assigns[:page_title]} · Thamani Dawa",
-          else: "Thamani Dawa · Connected Medicine Operations"
+        assigns[:og_title] ||
+          if assigns[:page_title],
+            do: "#{assigns[:page_title]} · Thamani Dawa",
+            else: "Thamani Dawa · Connected Medicine Operations"
       }
     />
     <meta
       property="og:description"
       content={
-        assigns[:meta_description] ||
+        assigns[:og_description] || assigns[:meta_description] ||
           "Connected pharmacy, laboratory, distribution and GS1 medicine traceability operations."
       }
     />
@@ -38,25 +39,34 @@
       property="og:image"
       content={assigns[:social_image_url]}
     />
+    <%!-- The landing passes og-landing.png (1200x630 PNG) with its own alt text,
+         from /workspace/og-inspo/final/HANDOFF.md. --%>
+    <meta :if={assigns[:social_image_png?]} property="og:image:type" content="image/png" />
+    <meta :if={assigns[:social_image_png?]} property="og:image:width" content="1200" />
+    <meta :if={assigns[:social_image_png?]} property="og:image:height" content="630" />
     <meta
       :if={assigns[:social_image_url]}
       property="og:image:alt"
-      content="Pharmacy staff using Thamani Dawa to track medicine inventory"
+      content={
+        assigns[:social_image_alt] ||
+          "Pharmacy staff using Thamani Dawa to track medicine inventory"
+      }
     />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
       content={
-        if assigns[:page_title],
-          do: "#{assigns[:page_title]} · Thamani Dawa",
-          else: "Thamani Dawa · Connected Medicine Operations"
+        assigns[:og_title] ||
+          if assigns[:page_title],
+            do: "#{assigns[:page_title]} · Thamani Dawa",
+            else: "Thamani Dawa · Connected Medicine Operations"
       }
     />
     <meta
       name="twitter:description"
       content={
-        assigns[:meta_description] ||
+        assigns[:og_description] || assigns[:meta_description] ||
           "Connected pharmacy, laboratory, distribution and GS1 medicine traceability operations."
       }
     />
@@ -64,6 +74,11 @@
       :if={assigns[:social_image_url]}
       name="twitter:image"
       content={assigns[:social_image_url]}
+    />
+    <meta
+      :if={assigns[:social_image_alt]}
+      name="twitter:image:alt"
+      content={assigns[:social_image_alt]}
     />
     <meta
       name="google-maps-api-key"

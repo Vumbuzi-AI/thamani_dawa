@@ -36,6 +36,126 @@ defmodule ThamaniDawaWeb.Router do
     plug ThamaniDawaWeb.Plugs.PartnerApiAuth
   end
 
+  # The public docs host. No sign-in.
+  # ThamaniDawaWeb.Plugs.HostGateway only lets docs-host requests reach routes
+  # behind these three pipelines.
+  pipeline :docs_html do
+    plug :accepts, ["html"]
+    # LiveView needs the session for its CSRF token. No sign-in: fetch_session
+    # just reads or sets the host-only session cookie.
+    plug :fetch_session
+    plug :fetch_live_flash
+    plug :put_root_layout, html: {ThamaniDawaWeb.Layouts, :docs_root}
+    plug :protect_from_forgery
+    plug :put_secure_browser_headers
+  end
+
+  pipeline :docs_asset do
+    plug :put_secure_browser_headers
+  end
+
+  # The docs MCP endpoint reads its own body and sets its own headers, so the
+  # pipeline carries no plugs. It exists so the gateway can recognise the route.
+  pipeline :docs_mcp do
+  end
+
+  # Docs host (`TD_DOCS_HOST`, which must start with "docs."). Declared before
+  # the app routes so "/" resolves to the docs home on that host.
+  scope "/", ThamaniDawaWeb.Docs, host: "docs." do
+    pipe_through :docs_html
+
+    live_session :docs, layout: false do
+      live "/", HomeLive, :index
+      live "/quickstart/manufacturer", QuickstartLive, :manufacturer
+      live "/quickstart/distributor", QuickstartLive, :distributor
+      live "/overview", PageLive, :overview
+      live "/authentication", PageLive, :authentication
+      live "/idempotency", PageLive, :idempotency
+      live "/jobs", PageLive, :jobs
+      live "/status-fields", PageLive, :status_fields
+      live "/errors", PageLive, :errors
+      live "/rate-limits", PageLive, :rate_limits
+      live "/versioning", PageLive, :versioning
+      live "/guides/orders-and-shipments", PageLive, :orders_and_shipments
+      live "/guides/manufacturer-workflow", PageLive, :manufacturer_workflow
+      live "/guides/bulk-import", PageLive, :bulk_import
+      live "/reference", ReferenceLive, :index
+      live "/reference/:operation_id", ReferenceLive, :show
+      live "/webhooks", ToolsLive, :webhooks
+      live "/mcp-server", ToolsLive, :mcp
+      live "/sandbox", ToolsLive, :sandbox
+      live "/changelog", ToolsLive, :changelog
+    end
+  end
+
+  scope "/", ThamaniDawaWeb, host: "docs." do
+    pipe_through :docs_asset
+
+    get "/openapi.yaml", PageController, :partner_api_openapi
+    get "/llms.txt", DocsFilesController, :llms_txt
+    get "/sitemap.xml", DocsFilesController, :sitemap
+    get "/changelog.rss", DocsFilesController, :changelog_rss
+  end
+
+  # Stateless MCP over HTTP for the public docs. `forward` so that OPTIONS and the
+  # 405 for other verbs are answered by the plug.
+  scope "/", ThamaniDawaWeb, host: "docs." do
+    pipe_through :docs_mcp
+
+    forward "/mcp", MCP.Plug
+  end
+
+  # Anything else on the docs host is the docs 404 page. Last of the docs
+  # scopes, and limited to the docs host, so no app route is shadowed.
+  scope "/", ThamaniDawaWeb, host: "docs." do
+    pipe_through :docs_html
+
+    get "/*path", DocsFilesController, :not_found
+  end
+
+  pipeline :api_mcp do
+  end
+
+  # OAuth endpoints called by MCP clients, not browsers: no session, no CSRF.
+  pipeline :oauth do
+  end
+
+  # RFC 9728 protected-resource metadata, on the API hosts (gateway-checked).
+  scope "/.well-known", ThamaniDawaWeb do
+    pipe_through :api_mcp
+
+    get "/oauth-protected-resource", OAuthMetadataController, :protected_resource
+    get "/oauth-protected-resource/mcp", OAuthMetadataController, :protected_resource
+  end
+
+  # The authorization-server metadata (RFC 8414) is served on the app host.
+  # Clients that skip the protected-resource metadata and probe the API host
+  # itself for the authorization server are sent there with a 302.
+  scope "/.well-known", ThamaniDawaWeb do
+    pipe_through :api_mcp
+
+    get "/oauth-authorization-server", OAuthMetadataController, :authorization_server
+    get "/oauth-authorization-server/mcp", OAuthMetadataController, :authorization_server
+    get "/openid-configuration", OAuthMetadataController, :authorization_server
+  end
+
+  # The authorization server lives on the app host, next to the login.
+  scope "/", ThamaniDawaWeb do
+    pipe_through :oauth
+
+    post "/oauth/register", OAuthController, :register
+    post "/oauth/token", OAuthController, :token
+  end
+
+  # The API MCP server on the API and sandbox API hosts (whose names are
+  # configurable, so there is no `host:` here). The gateway lets only those
+  # hosts reach this pipeline, and the plug answers 404 on any other surface.
+  scope "/", ThamaniDawaWeb do
+    pipe_through :api_mcp
+
+    forward "/mcp", MCP.Plug, server: ThamaniDawaWeb.MCP.ApiServer, surfaces: [:api, :sandbox_api]
+  end
+
   scope "/partner/v1", ThamaniDawaWeb.Partner.V1 do
     pipe_through :partner_api
 
@@ -88,6 +208,8 @@ defmodule ThamaniDawaWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
+    get "/download-app", PageController, :download_app
+    get "/get", PageController, :download_app_redirect
 
     get "/privacy", PageController, :privacy
     get "/terms", PageController, :terms
@@ -95,6 +217,9 @@ defmodule ThamaniDawaWeb.Router do
     get "/contact", PageController, :contact
     get "/developers", PageController, :partner_api_docs
     get "/developers/openapi.yaml", PageController, :partner_api_openapi
+
+    get "/oauth/authorize", OAuthController, :authorize
+    post "/oauth/authorize", OAuthController, :decide
 
     get "/login", SessionController, :new
     post "/login", SessionController, :create

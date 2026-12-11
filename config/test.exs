@@ -161,3 +161,6 @@ config :thamani_dawa, ThamaniDawa.Epcis.Client, client: ThamaniDawa.EpcisClientS
 config :thamani_dawa, ThamaniDawa.Partners.Webhooks,
   allow_insecure_urls: true,
   req_options: [plug: {Req.Test, ThamaniDawa.Partners.Webhooks}]
+
+config :thamani_dawa, ThamaniDawa.OAuth.MetadataDocument,
+  req_options: [plug: {Req.Test, ThamaniDawa.OAuth.MetadataDocument}]

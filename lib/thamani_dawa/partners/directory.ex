@@ -29,6 +29,7 @@ defmodule ThamaniDawa.Partners.Directory do
   def me(%Integration{} = integration) do
     %{
       "integration_id" => integration.id,
+      "environment" => Atom.to_string(ThamaniDawa.Environment.current()),
       "namespace" => integration.namespace,
       "role" => Atom.to_string(integration.role),
       "organization" => %{
