@@ -334,11 +334,27 @@ defmodule ThamaniDawaWeb.DocsComponents do
   slot :inner_block, required: true
 
   def docs_layout(assigns) do
+    pages = Nav.pages() |> Enum.filter(&(&1.built? and &1.id not in [:openapi, :llms_txt]))
+    next =
+      if assigns.current in [:manufacturer_quickstart, :distributor_quickstart] do
+        Nav.page!(:authentication)
+      else
+        case Enum.find_index(pages, &(&1.id == assigns.current)) do
+          nil -> nil
+          index -> Enum.at(pages, index + 1)
+        end
+      end
+    assigns = assign(assigns, :next_page, next)
     ~H"""
     <div class="dbody">
       <.sidebar current={@current} />
       <div class="art">
         {render_slot(@inner_block)}
+        <nav :if={@next_page} class="docs-next" aria-label="Next page">
+          <.link navigate={@next_page.path} class="btn sec lg">
+            Next: {@next_page.title} <.d_icon name="arrow-right" size={14} />
+          </.link>
+        </nav>
       </div>
     </div>
     """

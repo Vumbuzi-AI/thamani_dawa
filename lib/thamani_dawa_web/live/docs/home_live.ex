@@ -120,17 +120,17 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
         </div>
         <img
           class="hero-art hero-art-light"
-          src="/images/docs/hero-pallet-light.png"
+          src="/images/docs/hero-pallet-light.webp"
           alt={Strings.t("hero_image_alt")}
-          width="1421"
-          height="1456"
+          width="960"
+          height="220"
         />
         <img
           class="hero-art hero-art-dark"
-          src="/images/docs/hero-pallet-dark.png"
+          src="/images/docs/hero-pallet-dark.webp"
           alt={Strings.t("hero_image_alt")}
-          width="1421"
-          height="1456"
+          width="960"
+          height="220"
         />
       </section>
 

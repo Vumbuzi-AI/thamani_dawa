@@ -196,6 +196,10 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
 
   defp config_tabs, do: [cursor: "Cursor", claude_code: "Claude Code", codex: "Codex"]
 
+  defp client_logo(anchor) do
+    %{"cursor" => "cursor_light.svg", "claude" => "claude-ai-icon.svg", "claude-code" => "claude-code.svg", "codex" => "codex_light.svg", "chatgpt" => "openai.svg", "gemini" => "gemini.svg", "grok" => "grok-light.svg"}[anchor]
+  end
+
   defp client_configs(api_mcp, docs_mcp) do
     %{
       cursor:
@@ -393,7 +397,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
       <div class="tl-clients">
         <div :for={{anchor, key, how} <- @clients} id={"client-" <> anchor} class="tl-client">
           <div class="tl-ch">
-            <b>{Strings.t(key)}</b><span class="mono">{how}</span>
+            <b class="tl-client-name"><.client_img src={"/images/docs/clients/" <> client_logo(anchor)} size={24} />{Strings.t(key)}</b><span class="mono">{how}</span>
           </div>
           <p>{Strings.html(String.replace(key, "_button", "_note"))}</p>
         </div>
