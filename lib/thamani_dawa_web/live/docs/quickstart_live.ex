@@ -100,6 +100,11 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
           <h1 class="h1 page-t">{@page_title}</h1>
           <p class="lead page-l">{Strings.t("#{@role}_quickstart_intro")}</p>
         </div>
+        <aside class="docs-agent-callout">
+          <h3 class="h3">Build with your AI agent</h3>
+          <p class="p">Connect your agent to the docs and Partner API, then use this quickstart to guide your integration.</p>
+          <.link navigate="/mcp-server" class="btn sec">Connect your agent <.d_icon name="arrow-right" size={14} /></.link>
+        </aside>
         <div class="page-chips">
           <span class="chip">
             <.d_icon name={if @role == :manufacturer, do: "factory", else: "truck"} size={12} />{@role}
