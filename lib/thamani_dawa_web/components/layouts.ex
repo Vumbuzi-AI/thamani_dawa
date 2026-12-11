@@ -6,6 +6,7 @@ defmodule ThamaniDawaWeb.Layouts do
   use ThamaniDawaWeb, :html
 
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.AppStores
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Organizations
@@ -713,6 +714,7 @@ defmodule ThamaniDawaWeb.Layouts do
               <.app_promo_phone class="is-right" src={@app_promo.right} />
               <.app_promo_phone class="is-center" src={@app_promo.center} />
             </div>
+            <%!-- Play badge uses AppStores.play_badge_url/0, which stays on the App Store until Play is published. --%>
             <div id="sidebar-app-offer" class="td-app-promo-offer">
               <.td_button
                 id="sidebar-get-app"
@@ -733,7 +735,7 @@ defmodule ThamaniDawaWeb.Layouts do
                 <a
                   id="sidebar-app-store"
                   class="td-app-promo-store"
-                  href="https://apps.apple.com/us/app/thamani-dawa/id6839343279"
+                  href={AppStores.app_store_url()}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -742,7 +744,7 @@ defmodule ThamaniDawaWeb.Layouts do
                 <a
                   id="sidebar-play-store"
                   class="td-app-promo-store"
-                  href="https://play.google.com/store/apps/details?id=com.gs1kenya.thamanimanufacturer"
+                  href={AppStores.play_badge_url()}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -978,7 +980,6 @@ defmodule ThamaniDawaWeb.Layouts do
     |> String.trim("-")
   end
 
-  # Play Store is not listed yet, so both badges use the App Store URL.
   defp app_promo("/manufacturer") do
     %{
       description: "Pack shippers and print labels from the line.",

@@ -5,6 +5,7 @@ defmodule ThamaniDawa.Accounts.UserNotifier do
 
   alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.Accounts.UserToken
+  alias ThamaniDawa.AppStores
   alias ThamaniDawa.Emails.Template
   alias ThamaniDawa.Mailer
 
@@ -94,6 +95,11 @@ defmodule ThamaniDawa.Accounts.UserNotifier do
         Template.rich(["PIN: ", {:bold, pin}]),
         "Keep this PIN private. Any earlier PIN for this account no longer works."
       ],
+      footer_cta: %{
+        note: "If you don't have the app, download it.",
+        label: "Download the app",
+        url: AppStores.download_url()
+      },
       footer_note: "If you weren't expecting this, contact your organization administrator."
     })
   end

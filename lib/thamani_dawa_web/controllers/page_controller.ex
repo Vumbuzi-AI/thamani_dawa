@@ -3,7 +3,10 @@ defmodule ThamaniDawaWeb.PageController do
 
   alias ThamaniDawaWeb.{Hosts, PageComponents}
 
+  alias ThamaniDawa.AppStores
   alias ThamaniDawa.ContactNotifier
+
+  plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:get_app]
 
   def home(conn, _params) do
     case conn.assigns[:current_scope] do
@@ -27,6 +30,23 @@ defmodule ThamaniDawaWeb.PageController do
             "GS1 traceability for Kenyan medicine supply. Scan unit serials, pack shippers and pallets, and receive by SSCC.",
           og_title: "GS1 traceability for Kenyan medicine supply",
           og_description: "Scan unit serials, pack shippers and pallets, and receive by SSCC."
+        )
+    end
+  end
+
+  def get_app(conn, _params) do
+    case AppStores.destination(user_agent(conn)) do
+      {:redirect, url} ->
+        redirect(conn, external: url)
+
+      :page ->
+        render(conn, :get_app,
+          page_title: "Get the app",
+          meta_description: "Download the Thamani Dawa app from the App Store or Google Play.",
+          canonical_url: public_url("/get"),
+          meta_robots: "index, follow",
+          app_store_url: AppStores.app_store_url(),
+          play_store_url: AppStores.play_badge_url()
         )
     end
   end
@@ -178,4 +198,10 @@ defmodule ThamaniDawaWeb.PageController do
   end
 
   defp public_url(path), do: ThamaniDawaWeb.Endpoint.url() <> path
+
+  defp user_agent(conn) do
+    conn
+    |> get_req_header("user-agent")
+    |> List.first("")
+  end
 end
