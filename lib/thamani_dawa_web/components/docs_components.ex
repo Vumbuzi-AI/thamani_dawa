@@ -335,6 +335,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
 
   def docs_layout(assigns) do
     pages = Nav.pages() |> Enum.filter(&(&1.built? and &1.id not in [:openapi, :llms_txt]))
+
     next =
       if assigns.current in [:manufacturer_quickstart, :distributor_quickstart] do
         Nav.page!(:authentication)
@@ -344,7 +345,9 @@ defmodule ThamaniDawaWeb.DocsComponents do
           index -> Enum.at(pages, index + 1)
         end
       end
+
     assigns = assign(assigns, :next_page, next)
+
     ~H"""
     <div class="dbody">
       <.sidebar current={@current} />
@@ -523,11 +526,13 @@ defmodule ThamaniDawaWeb.DocsComponents do
       if other == lang do
         js
         |> JS.show(to: "##{id}-#{other}")
+        |> JS.show(to: "##{id}-connect-#{other}", display: "inline-flex")
         |> JS.add_class("on", to: "##{id}-tab-#{other}")
         |> JS.set_attribute({"aria-selected", "true"}, to: "##{id}-tab-#{other}")
       else
         js
         |> JS.hide(to: "##{id}-#{other}")
+        |> JS.hide(to: "##{id}-connect-#{other}")
         |> JS.remove_class("on", to: "##{id}-tab-#{other}")
         |> JS.set_attribute({"aria-selected", "false"}, to: "##{id}-tab-#{other}")
       end

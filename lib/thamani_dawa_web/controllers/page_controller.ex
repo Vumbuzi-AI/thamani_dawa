@@ -1,14 +1,14 @@
 defmodule ThamaniDawaWeb.PageController do
   use ThamaniDawaWeb, :controller
 
+  alias ThamaniDawa.AppStores
   alias ThamaniDawaWeb.{Hosts, PageComponents}
 
-  plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:home, :landing]
+  plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:download_app]
   plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :contact}] when action in [:contact]
 
-  # The app host's base URL goes straight to log in. The marketing landing lives
-  # on its own site, so the signed-out visitor is sent to /login. The landing
-  # page itself is kept in `landing/2`.
+  # The app host's base URL goes straight to log in. Signed-out visitors
+  # download the mobile app from /download-app.
   def home(conn, _params) do
     case conn.assigns[:current_scope] do
       %{user: user} = scope when not is_nil(user) ->
@@ -19,22 +19,25 @@ defmodule ThamaniDawaWeb.PageController do
     end
   end
 
-  @doc "The marketing landing page. Not routed; kept for reuse."
-  def landing(conn, _params) do
-    render(conn, :home,
-      page_title: "Medicine Traceability & Pharmacy Operations",
-      meta_description:
-        "Thamani Dawa connects pharmaceutical manufacturers, distributors, pharmacies and laboratories with GS1 medicine traceability, serialization, inventory and dispensing workflows.",
-      canonical_url: public_url("/"),
-      meta_robots: "index, follow",
-      # Social card from /workspace/og-inspo/final/HANDOFF.md (frame zujpGYJuTL).
-      social_image_url: Hosts.url(:app, "/images/og/og-landing.png"),
-      social_image_png?: true,
-      social_image_alt:
-        "GS1 traceability for Kenyan medicine supply. Scan unit serials, pack shippers and pallets, and receive by SSCC.",
-      og_title: "GS1 traceability for Kenyan medicine supply",
-      og_description: "Scan unit serials, pack shippers and pallets, and receive by SSCC."
-    )
+  def download_app(conn, _params) do
+    case AppStores.destination(user_agent(conn)) do
+      {:redirect, url} ->
+        redirect(conn, external: url)
+
+      :page ->
+        render(conn, :download_app,
+          page_title: "Get the app",
+          meta_description: "Download the Thamani Dawa app from the App Store or Google Play.",
+          canonical_url: public_url("/download-app"),
+          meta_robots: "index, follow",
+          app_store_url: AppStores.app_store_url(),
+          play_store_url: AppStores.play_badge_url()
+        )
+    end
+  end
+
+  def download_app_redirect(conn, _params) do
+    redirect(conn, to: ~p"/download-app")
   end
 
   def privacy(conn, _params) do
@@ -128,4 +131,10 @@ defmodule ThamaniDawaWeb.PageController do
   end
 
   defp public_url(path), do: ThamaniDawaWeb.Endpoint.url() <> path
+
+  defp user_agent(conn) do
+    conn
+    |> get_req_header("user-agent")
+    |> List.first("")
+  end
 end

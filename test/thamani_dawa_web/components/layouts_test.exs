@@ -196,18 +196,10 @@ defmodule ThamaniDawaWeb.LayoutsTest do
       assert has_element?(lv, "button#nav-group-toggle-production[aria-expanded='true']")
       assert has_element?(lv, "button#nav-group-toggle-account[aria-expanded='true']")
       assert has_element?(lv, "#sidebar-get-app", "Get the app")
-
-      assert has_element?(
-               lv,
-               "#sidebar-app-store[href='https://apps.apple.com/us/app/thamani-dawa/id6839343279']"
-             )
-
-      assert has_element?(
-               lv,
-               "#sidebar-play-store[href='https://apps.apple.com/us/app/thamani-dawa/id6839343279']"
-             )
-
-      refute has_element?(lv, "#sidebar-app-promo .td-app-promo-stores")
+      assert has_element?(lv, "#get-app-qr")
+      assert has_element?(lv, "#get-app-qr-code svg")
+      refute has_element?(lv, "#sidebar-app-store")
+      refute has_element?(lv, "#sidebar-play-store")
       assert has_element?(lv, "#account-org-settings[href='/manufacturer/settings']")
       assert has_element?(lv, "#td-command-palette a[href='/manufacturer/mobile-users']")
 

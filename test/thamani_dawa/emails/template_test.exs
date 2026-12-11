@@ -81,6 +81,37 @@ defmodule ThamaniDawa.Emails.TemplateTest do
       assert html =~ "Confirm"
     end
 
+    test "renders a bottom download button without the secure-link box" do
+      html =
+        Template.render(%{
+          title: "Your PIN",
+          footer_cta: %{
+            note: "If you don't have the app, download it.",
+            label: "Download the app",
+            url: "https://thamanidawa.com/download-app"
+          }
+        })
+
+      assert html =~ "Download the app"
+      assert html =~ ~s(href="https://thamanidawa.com/download-app")
+      refute html =~ "Button not working?"
+    end
+
+    test "omits an unsafe footer download button" do
+      html =
+        Template.render(%{
+          title: "Your PIN",
+          footer_cta: %{
+            note: "If you don't have the app, download it.",
+            label: "Download the app",
+            url: "javascript:alert(1)"
+          }
+        })
+
+      refute html =~ "javascript:"
+      refute html =~ "Download the app"
+    end
+
     test "omits CTA button for a bare hostname without a scheme" do
       html =
         Template.render(%{

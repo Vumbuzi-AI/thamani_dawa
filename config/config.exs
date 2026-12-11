@@ -140,11 +140,7 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
-# Distributor shipment workflow. The mobile scanning app download link is
-# shown on the mobile users page.
-config :thamani_dawa,
-       :distributor_app_download_url,
-       "https://apks.uzskicorp.agency/Thamani-Dawa-App.apk"
+# Distributor shipment workflow. Staff download the mobile app from /download-app.
 
 # Serialisation pricing and invoice issuer details are PLACEHOLDERS pending
 # confirmation — see ThamaniDawa.Distributor.Pricing for every setting.

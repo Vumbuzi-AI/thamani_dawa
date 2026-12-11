@@ -196,8 +196,19 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
 
   defp config_tabs, do: [cursor: "Cursor", claude_code: "Claude Code", codex: "Codex"]
 
+  defp config_anchor(:claude_code), do: "claude-code"
+  defp config_anchor(lang), do: Atom.to_string(lang)
+
   defp client_logo(anchor) do
-    %{"cursor" => "cursor_light.svg", "claude" => "claude-ai-icon.svg", "claude-code" => "claude-code.svg", "codex" => "codex_light.svg", "chatgpt" => "openai.svg", "gemini" => "gemini.svg", "grok" => "grok-light.svg"}[anchor]
+    %{
+      "cursor" => "cursor_light.svg",
+      "claude" => "claude-ai-icon.svg",
+      "claude-code" => "claude-code.svg",
+      "codex" => "codex_light.svg",
+      "chatgpt" => "openai.svg",
+      "gemini" => "gemini.svg",
+      "grok" => "grok-light.svg"
+    }[anchor]
   end
 
   defp client_configs(api_mcp, docs_mcp) do
@@ -397,7 +408,10 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
       <div class="tl-clients">
         <div :for={{anchor, key, how} <- @clients} id={"client-" <> anchor} class="tl-client">
           <div class="tl-ch">
-            <b class="tl-client-name"><.client_img src={"/images/docs/clients/" <> client_logo(anchor)} size={24} />{Strings.t(key)}</b><span class="mono">{how}</span>
+            <b class="tl-client-name"><.client_img
+              src={"/images/docs/clients/" <> client_logo(anchor)}
+              size={24}
+            />{Strings.t(key)}</b><span class="mono">{how}</span>
           </div>
           <p>{Strings.html(String.replace(key, "_button", "_note"))}</p>
         </div>
@@ -579,6 +593,22 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
         code={@configs}
         tabs={config_tabs()}
       />
+      <div class="mcp-connects">
+        <a
+          :for={{lang, i} <- Enum.with_index(Keyword.keys(config_tabs()))}
+          id={"client-config-connect-#{lang}"}
+          class="btn pri"
+          href={"#client-" <> config_anchor(lang)}
+          style={i > 0 && "display: none"}
+        >
+          <img
+            alt=""
+            width="15"
+            height="15"
+            src={"/images/docs/clients/" <> client_logo(config_anchor(lang))}
+          /> Connect {config_tabs()[lang]}
+        </a>
+      </div>
     </div>
     <.toc toc={for {id, key} <- @toc, do: %{id: id, title: Strings.t(key)}} />
     """

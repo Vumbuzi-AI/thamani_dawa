@@ -53,7 +53,8 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
        page_title: Strings.t("#{role}_quickstart_title"),
        canonical_url: Hosts.url(:docs, page.path),
        steps: build_steps(role),
-       sandbox_host: host_path(:sandbox_api, "")
+       sandbox_host: host_path(:sandbox_api, ""),
+       agent_marks: agent_marks()
      )}
   end
 
@@ -86,6 +87,21 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
     end)
   end
 
+  @agent_marks [
+    {"Cursor", "cursor_light.svg"},
+    {"Claude", "claude-ai-icon.svg"},
+    {"Codex", "codex_light.svg"},
+    {"ChatGPT", "openai.svg"},
+    {"Gemini", "gemini.svg"},
+    {"Grok", "grok-light.svg"}
+  ]
+
+  defp agent_marks do
+    for {alt, file} <- @agent_marks do
+      %{alt: alt, src: "/images/docs/clients/" <> file}
+    end
+  end
+
   defp location?(op, status) do
     op.responses[status] |> Spec.resolve() |> Map.get("headers", %{}) |> Map.has_key?("Location")
   end
@@ -101,9 +117,24 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
           <p class="lead page-l">{Strings.t("#{@role}_quickstart_intro")}</p>
         </div>
         <aside class="docs-agent-callout">
-          <h3 class="h3">Build with your AI agent</h3>
-          <p class="p">Connect your agent to the docs and Partner API, then use this quickstart to guide your integration.</p>
-          <.link navigate="/mcp-server" class="btn sec">Connect your agent <.d_icon name="arrow-right" size={14} /></.link>
+          <div class="docs-agent-head">
+            <h3 class="h3">Build with your AI agent</h3>
+            <div class="docs-agent-marks" aria-label="Cursor, Claude, Codex, ChatGPT, Gemini, Grok">
+              <img
+                :for={mark <- @agent_marks}
+                alt={mark.alt}
+                src={mark.src}
+                width="18"
+                height="18"
+              />
+            </div>
+          </div>
+          <p class="p">
+            Connect your agent to the docs and Partner API, then use this quickstart to guide your integration.
+          </p>
+          <.link navigate="/mcp-server" class="btn pri">
+            Connect your agent <.d_icon name="arrow-right" size={14} />
+          </.link>
         </aside>
         <div class="page-chips">
           <span class="chip">

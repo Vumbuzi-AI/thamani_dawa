@@ -60,6 +60,70 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert redirected_to(conn) == ~p"/distributor"
   end
 
+  test "GET /get sends people to /download-app", %{conn: conn} do
+    conn = get(conn, ~p"/get")
+    assert redirected_to(conn, 302) == ~p"/download-app"
+  end
+
+  test "GET /download-app shows both store badges on a desktop browser", %{conn: conn} do
+    conn =
+      conn
+      |> put_req_header("user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
+      |> get(~p"/download-app")
+
+    html = html_response(conn, 200)
+    assert html =~ "Get the app"
+    assert html =~ ~s(id="get-app-store")
+    assert html =~ ~s(id="get-play-store")
+    assert html =~ ThamaniDawa.AppStores.app_store_url()
+    assert html =~ ThamaniDawa.AppStores.play_store_url()
+  end
+
+  test "GET /download-app sends an iPhone straight to the App Store", %{conn: conn} do
+    conn =
+      conn
+      |> put_req_header("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)")
+      |> get(~p"/download-app")
+
+    assert redirected_to(conn, 302) == ThamaniDawa.AppStores.app_store_url()
+  end
+
+  test "GET /download-app keeps a signed-in phone on the store redirect", %{conn: conn} do
+    user = staff_fixture(%{name: "Alice Specialist", role: :pharmacist})
+
+    conn =
+      conn
+      |> log_in_user(user)
+      |> put_req_header("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)")
+      |> get(~p"/download-app")
+
+    assert redirected_to(conn, 302) == ThamaniDawa.AppStores.app_store_url()
+  end
+
+  test "GET /download-app sends an Android phone to Google Play", %{conn: conn} do
+    conn =
+      conn
+      |> put_req_header("user-agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8)")
+      |> get(~p"/download-app")
+
+    assert redirected_to(conn, 302) ==
+             "https://play.google.com/store/apps/details?id=com.gs1kenya.thamanimanufacturer"
+  end
+
+  test "GET /download-app sends Android to Play once the listing URL is set", %{conn: conn} do
+    play_url = "https://play.google.com/store/apps/details?id=com.thamani.dawa"
+    previous = Application.get_env(:thamani_dawa, :play_store_url)
+    Application.put_env(:thamani_dawa, :play_store_url, play_url)
+    on_exit(fn -> Application.put_env(:thamani_dawa, :play_store_url, previous) end)
+
+    conn =
+      conn
+      |> put_req_header("user-agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8)")
+      |> get(~p"/download-app")
+
+    assert redirected_to(conn, 302) == play_url
+  end
+
   test "GET /privacy", %{conn: conn} do
     conn = get(conn, ~p"/privacy")
     assert html_response(conn, 200) =~ "Privacy"

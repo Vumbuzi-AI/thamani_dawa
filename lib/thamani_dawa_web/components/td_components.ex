@@ -2436,48 +2436,6 @@ defmodule ThamaniDawaWeb.TDComponents do
             });
           };
           this.applyNavGroups = applyNavGroups;
-          const storesPop = () => document.getElementById("sidebar-app-stores");
-          const getApp = () => document.getElementById("sidebar-get-app");
-          this.storesPop = storesPop();
-          if (this.storesPop) document.body.appendChild(this.storesPop);
-          const overStores = (node) => {
-            if (!node || !node.closest) return false;
-            return Boolean(node.closest("#sidebar-app-offer, #sidebar-app-stores"));
-          };
-          const placeStores = () => {
-            const panel = this.storesPop;
-            const side = sidebar();
-            const trigger = getApp();
-            if (!panel || panel.hidden || !side || !trigger) return;
-            const sideRect = side.getBoundingClientRect();
-            const btnRect = trigger.getBoundingClientRect();
-            panel.style.left = `${Math.round(sideRect.right + 8)}px`;
-            const top = Math.min(btnRect.top, window.innerHeight - panel.offsetHeight - 12);
-            panel.style.top = `${Math.round(Math.max(12, top))}px`;
-          };
-          const showStores = () => {
-            clearTimeout(this.storesHideTimer);
-            if (this.el.classList.contains("is-collapsed")) return;
-            const panel = this.storesPop;
-            const trigger = getApp();
-            if (!panel || !trigger) return;
-            panel.hidden = false;
-            trigger.setAttribute("aria-expanded", "true");
-            placeStores();
-          };
-          const hideStores = () => {
-            this.storesPop && (this.storesPop.hidden = true);
-            getApp()?.setAttribute("aria-expanded", "false");
-          };
-          const hideStoresSoon = () => {
-            clearTimeout(this.storesHideTimer);
-            this.storesHideTimer = setTimeout(hideStores, 160);
-          };
-          this.showStores = showStores;
-          this.hideStores = hideStores;
-          this.hideStoresSoon = hideStoresSoon;
-          this.placeStores = placeStores;
-          this.overStores = overStores;
           const apply = () => {
             const collapsed = localStorage.getItem("sidebar-collapsed") === "true";
             this.el.classList.toggle("is-collapsed", collapsed);
@@ -2485,7 +2443,6 @@ defmodule ThamaniDawaWeb.TDComponents do
             toggle()?.setAttribute("aria-expanded", String(!collapsed));
             toggle()?.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
             if (!collapsed) hideTip();
-            else hideStores();
             applyNavGroups();
           };
           apply();
@@ -2528,35 +2485,21 @@ defmodule ThamaniDawaWeb.TDComponents do
             }
           };
           this.onOver = (event) => {
-            if (this.overStores?.(event.target)) this.showStores?.();
             const el = event.target.closest("#sidebar-aside [data-tooltip]");
             if (el) showTip(el);
           };
           this.onOut = (event) => {
-            if (this.overStores?.(event.target) && !this.overStores?.(event.relatedTarget)) {
-              this.hideStoresSoon?.();
-            }
             const el = event.target.closest("#sidebar-aside [data-tooltip]");
             if (!el) return;
             if (event.relatedTarget && el.contains(event.relatedTarget)) return;
             hideTip();
           };
           this.onFocusIn = (event) => {
-            if (this.overStores?.(event.target)) this.showStores?.();
             const el = event.target.closest("#sidebar-aside [data-tooltip]");
             if (el) showTip(el);
           };
-          this.onFocusOut = (event) => {
-            if (this.overStores?.(event.target) && !this.overStores?.(event.relatedTarget)) {
-              this.hideStoresSoon?.();
-            }
+          this.onFocusOut = () => {
             hideTip();
-          };
-          this.onStoresScroll = () => {
-            if (this.storesPop && !this.storesPop.hidden) this.placeStores?.();
-          };
-          this.onStoresKey = (event) => {
-            if (event.key === "Escape") this.hideStores?.();
           };
           this.hideTip = hideTip;
           document.addEventListener("click", this.onClick);
@@ -2564,37 +2507,19 @@ defmodule ThamaniDawaWeb.TDComponents do
           this.el.addEventListener("mouseout", this.onOut);
           this.el.addEventListener("focusin", this.onFocusIn);
           this.el.addEventListener("focusout", this.onFocusOut);
-          this.storesPop?.addEventListener("mouseover", this.onOver);
-          this.storesPop?.addEventListener("mouseout", this.onOut);
-          this.storesPop?.addEventListener("focusin", this.onFocusIn);
-          this.storesPop?.addEventListener("focusout", this.onFocusOut);
-          window.addEventListener("keydown", this.onStoresKey);
-          window.addEventListener("scroll", this.onStoresScroll, true);
-          window.addEventListener("resize", this.onStoresScroll);
         },
         updated() {
           const collapsed = localStorage.getItem("sidebar-collapsed") === "true";
           this.el.classList.toggle("is-collapsed", collapsed);
           this.hideTip?.();
           this.applyNavGroups?.();
-          const nested = document.querySelector("#sidebar-app-offer #sidebar-app-stores");
-          if (nested && nested !== this.storesPop) nested.remove();
         },
         destroyed() {
-          clearTimeout(this.storesHideTimer);
           document.removeEventListener("click", this.onClick);
           this.el.removeEventListener("mouseover", this.onOver);
           this.el.removeEventListener("mouseout", this.onOut);
           this.el.removeEventListener("focusin", this.onFocusIn);
           this.el.removeEventListener("focusout", this.onFocusOut);
-          this.storesPop?.removeEventListener("mouseover", this.onOver);
-          this.storesPop?.removeEventListener("mouseout", this.onOut);
-          this.storesPop?.removeEventListener("focusin", this.onFocusIn);
-          this.storesPop?.removeEventListener("focusout", this.onFocusOut);
-          window.removeEventListener("keydown", this.onStoresKey);
-          window.removeEventListener("scroll", this.onStoresScroll, true);
-          window.removeEventListener("resize", this.onStoresScroll);
-          this.storesPop?.remove();
           this.hideTip?.();
         }
       }
