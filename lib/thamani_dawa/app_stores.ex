@@ -3,27 +3,42 @@ defmodule ThamaniDawa.AppStores do
   Store listings behind the public `/get` URL.
 
   A QR code and the PIN email only store that URL. `GET /get` reads the
-  browser User-Agent and sends iPhones to the App Store. Android phones go
-  to Google Play once `:play_store_url` is set. Everyone else sees a page
-  with both store badges.
+  browser User-Agent and sends iPhones to the App Store and Android phones
+  to Google Play. Everyone else sees a page with both store badges.
   """
 
   @app_store_url "https://apps.apple.com/us/app/thamani-dawa/id6839343279"
+  @play_store_url "https://play.google.com/store/apps/details?id=com.gs1kenya.thamanimanufacturer"
 
   @doc "Apple App Store listing for the Thamani Dawa mobile app."
   def app_store_url, do: @app_store_url
 
   @doc """
-  Google Play listing. `nil` until the listing is published.
+  Google Play listing.
 
-  Set `:play_store_url` in config to a `https://play.google.com/...` URL.
-  Until then the Play badge and Android scans use the download page, and
-  the badge still opens the App Store so printed QR codes do not change.
+  `PLAY_STORE_URL` overrides this when the listing moves.
   """
-  def play_store_url, do: Application.get_env(:thamani_dawa, :play_store_url)
+  def play_store_url do
+    case Application.get_env(:thamani_dawa, :play_store_url) do
+      url when is_binary(url) and url != "" -> url
+      _ -> @play_store_url
+    end
+  end
 
-  @doc "Href for the Play badge. Falls back to the App Store while Play is unpublished."
-  def play_badge_url, do: play_store_url() || @app_store_url
+  @doc "Href for the Play badge on the download page."
+  def play_badge_url, do: play_store_url()
+
+  @doc "SVG of the download URL, for the shell modal. The XML declaration is omitted so it can sit in HTML."
+  def qr_svg do
+    svg =
+      download_url()
+      |> EQRCode.encode()
+      |> EQRCode.svg(color: "#102f27", background_color: "#fffefa", viewbox: true)
+
+    svg
+    |> String.replace(~r/<\?xml[^>]*\?>\s*/, "")
+    |> Phoenix.HTML.raw()
+  end
 
   @doc "Absolute URL encoded in QR codes and the PIN email. It does not change when store links do."
   def download_url do
@@ -41,7 +56,7 @@ defmodule ThamaniDawa.AppStores do
   def destination(user_agent) when is_binary(user_agent) do
     cond do
       ios?(user_agent) -> {:redirect, @app_store_url}
-      android?(user_agent) && is_binary(play_store_url()) -> {:redirect, play_store_url()}
+      android?(user_agent) -> {:redirect, play_store_url()}
       true -> :page
     end
   end
