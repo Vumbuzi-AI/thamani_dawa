@@ -33,7 +33,6 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
     tab =
       cond do
         params["tab"] in @tabs -> params["tab"]
-        socket.assigns.incoming != [] -> "incoming"
         true -> "all"
       end
 
@@ -119,6 +118,18 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
 
   defp sscc_batches(%{batch: batch}) when is_binary(batch), do: [{batch, nil}]
   defp sscc_batches(_sscc), do: []
+
+  defp receipt_sscc(receipt) do
+    receipt.sscc || Enum.find_value(receipt.items, & &1.sscc)
+  end
+
+  defp receipt_batches(receipt) do
+    receipt.items |> Enum.map(& &1.batch_no) |> Enum.reject(&(&1 in [nil, ""])) |> Enum.uniq()
+  end
+
+  defp receipt_serial(receipt) do
+    Enum.find_value(receipt.items, fn item -> item.serial || List.first(item.serials || []) end)
+  end
 
   defp units(receipt), do: receipt.items |> Enum.map(& &1.quantity) |> Enum.sum()
 
@@ -256,7 +267,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
             <table class="td-rows" id="receipts-table">
               <thead>
                 <tr>
-                  <th>Receipt</th>
+                  <th>SSCC</th>
                   <th>From</th>
                   <th>Method</th>
                   <th>Status</th>
@@ -271,7 +282,17 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
                   class={["is-link", receipt.id == @new_receipt_id && "is-new"]}
                   phx-click={JS.navigate(~p"/distributor/receiving/#{receipt.id}")}
                 >
-                  <td><span>{receipt.number}</span></td>
+                  <td id={"receipt-id-#{receipt.id}"}>
+                    <% sscc = receipt_sscc(receipt) %>
+                    <% batches = receipt_batches(receipt) %>
+                    <span :if={sscc} class="td-mono block">{sscc}</span>
+                    <span :if={!sscc} class="td-mono block">
+                      {receipt_serial(receipt) || "—"}
+                    </span>
+                    <span :if={batches != []} class="td-note block">
+                      Batch {Enum.join(batches, ", ")}
+                    </span>
+                  </td>
                   <td>{receipt.origin_company || receipt.origin_gln || "—"}</td>
                   <td>{method(receipt)}</td>
                   <td>

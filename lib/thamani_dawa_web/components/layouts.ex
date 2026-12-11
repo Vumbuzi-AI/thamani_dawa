@@ -595,6 +595,14 @@ defmodule ThamaniDawaWeb.Layouts do
              The chip menu holds settings, the product tour and log out. --%>
         <div id="sidebar-footer" class="td-sd-foot">
           <section :if={@app_promo} id="sidebar-app-promo" class="td-app-promo">
+            <button
+              id="sidebar-app-promo-close"
+              type="button"
+              class="td-app-promo-close"
+              aria-label="Dismiss app promotion"
+            >
+              <.td_icon name="x" class="size-3.5" />
+            </button>
             <div class="td-app-promo-copy">
               <h2>Get the new Thamani Dawa app</h2>
               <p>{@app_promo.description}</p>
@@ -604,13 +612,11 @@ defmodule ThamaniDawaWeb.Layouts do
               <.app_promo_phone class="is-right" src={@app_promo.right} />
               <.app_promo_phone class="is-center" src={@app_promo.center} />
             </div>
-            <%!-- Play Store listing is not live yet. Both badges open the App Store until it is. --%>
             <div id="sidebar-app-offer" class="td-app-promo-offer">
               <.td_button
                 id="sidebar-get-app"
                 type="button"
                 variant="primary"
-                size="lg"
                 label="Get the app"
                 aria-haspopup="true"
                 aria-expanded="false"
@@ -635,7 +641,7 @@ defmodule ThamaniDawaWeb.Layouts do
                 <a
                   id="sidebar-play-store"
                   class="td-app-promo-store"
-                  href="https://apps.apple.com/us/app/thamani-dawa/id6839343279"
+                  href="https://play.google.com/store/apps/details?id=com.gs1kenya.thamanimanufacturer"
                   target="_blank"
                   rel="noreferrer"
                 >

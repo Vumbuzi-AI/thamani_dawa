@@ -2489,7 +2489,18 @@ defmodule ThamaniDawaWeb.TDComponents do
             applyNavGroups();
           };
           apply();
+          const promoKey = "td-app-promo-dismissed";
+          try {
+            if (localStorage.getItem(promoKey) === "1") document.documentElement.classList.add("td-promo-off");
+          } catch (_error) {}
           this.onClick = (event) => {
+            if (event.target.closest("#sidebar-app-promo-close")) {
+              event.preventDefault();
+              document.documentElement.classList.add("td-promo-off");
+              this.storesPop && (this.storesPop.hidden = true);
+              try { localStorage.setItem(promoKey, "1"); } catch (_error) {}
+              return;
+            }
             const groupToggle = event.target.closest(".td-nav-group-toggle");
             if (groupToggle) {
               if (this.el.classList.contains("is-collapsed")) return;

@@ -37,7 +37,13 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
     analytics =
       Reports.shipment_analytics(scope.organization_id, SiteScoping.default_site_id(scope))
 
-    socket |> assign(:analytics, analytics) |> assign_pipeline(analytics)
+    activity =
+      Reports.daily_activity(scope.organization_id, SiteScoping.default_site_id(scope))
+
+    socket
+    |> assign(:analytics, analytics)
+    |> assign(:activity_chart, activity_chart(activity))
+    |> assign_pipeline(analytics)
   end
 
   defp assign_stock(socket) do
@@ -52,10 +58,6 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
     |> assign(:products_in_stock_count, Inventory.product_count(organization_id, site_id))
     |> assign(:receipts_to_review, GoodsReceipts.count_receipts_to_review(organization_id))
     |> assign(:top_products, top_products)
-    |> assign(
-      :top_product_units,
-      top_products |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end)
-    )
   end
 
   def handle_async(:serialisation_balance, result, socket),
@@ -94,6 +96,106 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
         count: counts["rejected"] || 0
       }
     ])
+  end
+
+  @chart_green "#698E79"
+  @chart_green_muted "#C9D8CF"
+  @chart_amber "#C8963E"
+  @chart_red "#B5523B"
+  @chart_grey "#A3A3A3"
+
+  defp activity_chart(activity) do
+    %{
+      labels: Enum.map(activity, &Calendar.strftime(&1.date, "%-d %b")),
+      datasets: [
+        %{
+          type: "bar",
+          label: "Units received",
+          data: Enum.map(activity, & &1.received),
+          backgroundColor: @chart_green_muted,
+          borderRadius: 4,
+          yAxisID: "y"
+        },
+        %{
+          type: "line",
+          label: "Shipments approved",
+          data: Enum.map(activity, & &1.shipped),
+          borderColor: @chart_green,
+          backgroundColor: @chart_green,
+          tension: 0.35,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          yAxisID: "y1"
+        }
+      ]
+    }
+  end
+
+  defp activity_options do
+    %{
+      maintainAspectRatio: false,
+      interaction: %{mode: "index", intersect: false},
+      plugins: %{legend: %{position: "bottom", labels: %{boxWidth: 10, usePointStyle: true}}},
+      scales: %{
+        x: %{grid: %{display: false}, ticks: %{maxTicksLimit: 8}},
+        y: %{beginAtZero: true, title: %{display: true, text: "Units"}, ticks: %{precision: 0}},
+        y1: %{
+          beginAtZero: true,
+          position: "right",
+          grid: %{drawOnChartArea: false},
+          title: %{display: true, text: "Shipments"},
+          ticks: %{precision: 0}
+        }
+      }
+    }
+  end
+
+  defp pipeline_chart(stages) do
+    %{
+      labels: Enum.map(stages, & &1.label),
+      datasets: [
+        %{
+          data: Enum.map(stages, & &1.count),
+          backgroundColor: [@chart_grey, @chart_amber, @chart_green, @chart_red],
+          borderWidth: 0
+        }
+      ]
+    }
+  end
+
+  defp pipeline_options do
+    %{
+      maintainAspectRatio: false,
+      cutout: "68%",
+      plugins: %{legend: %{position: "right", labels: %{boxWidth: 10, usePointStyle: true}}}
+    }
+  end
+
+  defp stock_chart(top_products) do
+    %{
+      labels: Enum.map(top_products, fn {product, _} -> product_name(product) end),
+      datasets: [
+        %{
+          label: "Units on hand",
+          data: Enum.map(top_products, &elem(&1, 1)),
+          backgroundColor: @chart_green,
+          borderRadius: 4,
+          maxBarThickness: 22
+        }
+      ]
+    }
+  end
+
+  defp stock_options do
+    %{
+      indexAxis: "y",
+      maintainAspectRatio: false,
+      plugins: %{legend: %{display: false}},
+      scales: %{
+        x: %{beginAtZero: true, ticks: %{precision: 0}},
+        y: %{grid: %{display: false}}
+      }
+    }
   end
 
   defp product_tour_steps do
@@ -250,7 +352,7 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             navigate={~p"/distributor/inventory"}
             tone="neutral"
             value={number(@stock_counts.all)}
-            caption="Active batches"
+            caption="Batches in stock"
           >
             <:icon><.td_icon name="stack" class="size-[18px]" /></:icon>
           </.td_glance_cell>
@@ -270,6 +372,24 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             <:icon><.td_icon name="barcode" class="size-[18px]" /></:icon>
           </.td_glance_cell>
         </:strip>
+
+        <.td_dash_row>
+          <.td_dash_card
+            id="distributor-activity"
+            title="Activity, last 30 days"
+            subtitle="Units received into stock and shipments approved per day"
+          >
+            <div class="dashboard-chart-canvas-wrap">
+              <canvas
+                id="distributor-activity-chart"
+                phx-hook="Chart"
+                data-chart-type="bar"
+                data-chart-data={Jason.encode!(@activity_chart)}
+                data-chart-options={Jason.encode!(activity_options())}
+              />
+            </div>
+          </.td_dash_card>
+        </.td_dash_row>
 
         <.td_dash_row>
           <.td_dash_card
@@ -326,6 +446,15 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             title="Shipment pipeline"
             subtitle="Shipments by their current lifecycle stage"
           >
+            <div :if={@pipeline_total > 0} class="dashboard-chart-canvas-wrap is-short">
+              <canvas
+                id="distributor-pipeline-chart"
+                phx-hook="Chart"
+                data-chart-type="doughnut"
+                data-chart-data={Jason.encode!(pipeline_chart(@pipeline_stages))}
+                data-chart-options={Jason.encode!(pipeline_options())}
+              />
+            </div>
             <.td_tick_row
               :for={stage <- @pipeline_stages}
               label={stage.label}
@@ -344,16 +473,15 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
             title="Stock by product"
             subtitle="Top products by current units on hand"
           >
-            <.td_tick_row
-              :for={{product, units} <- @top_products}
-              id={"stock-product-#{product.id}"}
-              label={product_name(product)}
-              title={product_name(product)}
-              count={units}
-              max={@top_product_units}
-              tone="neutral"
-              navigate={~p"/distributor/products/#{product.id}"}
-            />
+            <div :if={@top_products != []} class="dashboard-chart-canvas-wrap">
+              <canvas
+                id="distributor-stock-chart"
+                phx-hook="Chart"
+                data-chart-type="bar"
+                data-chart-data={Jason.encode!(stock_chart(@top_products))}
+                data-chart-options={Jason.encode!(stock_options())}
+              />
+            </div>
             <p :if={@top_products == []} class="td-dash-empty">No stock on hand yet.</p>
           </.td_dash_card>
         </.td_dash_row>

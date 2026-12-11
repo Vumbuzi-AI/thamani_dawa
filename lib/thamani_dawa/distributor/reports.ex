@@ -302,6 +302,47 @@ defmodule ThamaniDawa.Distributor.Reports do
     }
   end
 
+  @doc """
+  Daily activity for the last `days` days (oldest first): shipments approved
+  and units received into stock. Returns `[%{date:, shipped:, received:}]`.
+  """
+  def daily_activity(organization_id, site_id \\ nil, days \\ 30) do
+    today = Date.utc_today()
+    first = Date.add(today, -(days - 1))
+    since = DateTime.new!(first, ~T[00:00:00], "Etc/UTC")
+
+    shipped =
+      Repo.all(
+        from s in Shipment,
+          as: :shipment,
+          where: s.organization_id == ^organization_id and s.status == "approved",
+          where: s.approved_at >= ^since,
+          where: ^site_filter(site_id),
+          group_by: fragment("?::date", s.approved_at),
+          select: {fragment("?::date", s.approved_at), count(s.id)}
+      )
+      |> Map.new()
+
+    received =
+      Repo.all(
+        from b in ThamaniDawa.Batches.Batch,
+          join: r in ThamaniDawa.GoodsReceipts.GoodsReceipt,
+          on: r.id == b.goods_receipt_id,
+          where: r.organization_id == ^organization_id and r.received_at >= ^since,
+          where: ^receipt_site_filter(site_id),
+          group_by: fragment("?::date", r.received_at),
+          select: {fragment("?::date", r.received_at), sum(b.quantity)}
+      )
+      |> Map.new()
+
+    for date <- Date.range(first, today) do
+      %{date: date, shipped: Map.get(shipped, date, 0), received: Map.get(received, date) || 0}
+    end
+  end
+
+  defp receipt_site_filter(nil), do: dynamic(true)
+  defp receipt_site_filter(site_id), do: dynamic([b], b.site_id == ^site_id)
+
   defp site_filter(nil), do: dynamic(true)
   defp site_filter(site_id), do: dynamic([shipment: s], s.origin_site_id == ^site_id)
 
