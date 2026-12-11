@@ -80,6 +80,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ ~s(id="get-app-store")
     assert html =~ ~s(id="get-play-store")
     assert html =~ ThamaniDawa.AppStores.app_store_url()
+    assert html =~ ThamaniDawa.AppStores.play_store_url()
   end
 
   test "GET /get sends an iPhone straight to the App Store", %{conn: conn} do
@@ -103,13 +104,14 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert redirected_to(conn, 302) == ThamaniDawa.AppStores.app_store_url()
   end
 
-  test "GET /get stays on the download page for Android until Play is published", %{conn: conn} do
+  test "GET /get sends an Android phone to Google Play", %{conn: conn} do
     conn =
       conn
       |> put_req_header("user-agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8)")
       |> get(~p"/get")
 
-    assert html_response(conn, 200) =~ "Get the app"
+    assert redirected_to(conn, 302) ==
+             "https://play.google.com/store/apps/details?id=com.gs1kenya.thamanimanufacturer"
   end
 
   test "GET /get sends Android to Play once the listing URL is set", %{conn: conn} do

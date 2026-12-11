@@ -605,7 +605,6 @@ defmodule ThamaniDawaWeb.Layouts do
               <.app_promo_phone class="is-right" src={@app_promo.right} />
               <.app_promo_phone class="is-center" src={@app_promo.center} />
             </div>
-            <%!-- Play badge uses AppStores.play_badge_url/0, which stays on the App Store until Play is published. --%>
             <div id="sidebar-app-offer" class="td-app-promo-offer">
               <.td_button
                 id="sidebar-get-app"
@@ -613,36 +612,8 @@ defmodule ThamaniDawaWeb.Layouts do
                 variant="primary"
                 size="lg"
                 label="Get the app"
-                aria-haspopup="true"
-                aria-expanded="false"
-                aria-controls="sidebar-app-stores"
+                phx-click={CoreComponents.show_modal("get-app-qr")}
               />
-              <div
-                id="sidebar-app-stores"
-                class="td-app-promo-pop"
-                role="group"
-                aria-label="Get Thamani Dawa"
-                hidden
-              >
-                <a
-                  id="sidebar-app-store"
-                  class="td-app-promo-store"
-                  href={AppStores.app_store_url()}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <img src={~p"/images/app-promo/app-store.svg"} alt="Download on the App Store" />
-                </a>
-                <a
-                  id="sidebar-play-store"
-                  class="td-app-promo-store"
-                  href={AppStores.play_badge_url()}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <img src={~p"/images/app-promo/google-play.png"} alt="Get it on Google Play" />
-                </a>
-              </div>
             </div>
           </section>
           <.td_account_chip
@@ -802,6 +773,20 @@ defmodule ThamaniDawaWeb.Layouts do
             method="delete"
           />
         </:footer>
+      </.td_modal>
+      <.td_modal
+        id="get-app-qr"
+        title="Get the app"
+        subtitle="Scan with your phone. It opens the right store."
+        width={400}
+        on_cancel={CoreComponents.hide_modal("get-app-qr")}
+      >
+        <:body>
+          <div id="get-app-qr-code" class="td-app-qr">
+            {AppStores.qr_svg()}
+            <p class="td-note">{AppStores.download_url()}</p>
+          </div>
+        </:body>
       </.td_modal>
     </div>
     """
