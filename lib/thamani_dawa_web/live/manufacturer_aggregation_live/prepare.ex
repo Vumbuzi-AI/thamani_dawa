@@ -8,7 +8,6 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
 
@@ -2133,7 +2132,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 · {@unpacked_count} unpacked serials
               </p>
 
-              <div :if={not @address_mode?}>
+              <div>
                 <.live_component
                   module={GlnField}
                   id={@destination_field_id}
@@ -2146,22 +2145,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   required
                 />
               </div>
-              <DestinationAddress.address_toggle
-                :if={@local_batch?}
-                id="prepare-address-toggle"
-                address_mode={@address_mode?}
-              />
-
               <.form
                 for={@shipper_quantity_form}
                 id="registry-shipper-setup-form"
                 phx-submit="configure_registry_setup"
               >
-                <DestinationAddress.address_fields
-                  :if={@address_mode?}
-                  id="prepare-destination-address"
-                  form={@shipper_quantity_form}
-                />
                 <.input
                   field={@shipper_quantity_form[:packs_per_shipper]}
                   id="registry-setup-shipper-quantity"

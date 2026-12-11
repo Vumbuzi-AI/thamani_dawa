@@ -6,9 +6,9 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
   shipment; its shipment columns (origin, destination) come from the first
   row that fills them, so later rows of the same order may leave them blank.
 
-  The destination is either `destination_gln` or an address
-  (`destination_company`, `destination_address`, `destination_city`, plus
-  optional country/contact). `origin_gln` is optional and falls back to the
+  Every shipment requires a `destination_gln`. Destination address columns
+  are retained only for compatibility with older files and cannot replace
+  the GLN. `origin_gln` is optional and falls back to the
   importer's current site. Pick columns (`pick_gtin`, `pick_batch`,
   `pick_quantity`, `pick_shipper_number`) are optional: a row with no
   `pick_gtin` adds no pick line. Pick lines must be in stock at the origin
@@ -29,20 +29,14 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
 
   NimbleCSV.define(__MODULE__.Parser, separator: ",", escape: "\"")
 
-  @shipment_columns ~w(order_number origin_gln destination_gln destination_company
-                       destination_address destination_city destination_country
-                       destination_contact_name destination_contact_phone)
+  @shipment_columns ~w(order_number origin_gln destination_gln)
   @pick_columns ~w(pick_gtin pick_batch pick_quantity pick_shipper_number)
   @columns @shipment_columns ++ @pick_columns
 
   @max_rows 5_000
 
   @gs1_invoice_columns %{
-    "nofacl" => "order_number",
-    "nomcli" => "destination_company",
-    "ruecli" => "destination_address",
-    "vilcli" => "destination_city",
-    "ntelc1" => "destination_contact_phone"
+    "nofacl" => "order_number"
   }
 
   def columns, do: @columns
@@ -57,18 +51,8 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
   def template(:simple) do
     rows = [
       @shipment_columns,
-      ["PO-1001", "", "6164000000017", "", "", "", "", "", ""],
-      [
-        "PO-1002",
-        "",
-        "",
-        "Mwangaza Pharmacy",
-        "Moi Avenue, Shop 4",
-        "Nairobi",
-        "KE",
-        "Jane Wanjiku",
-        "+254700000000"
-      ]
+      ["PO-1001", "", "6164000000017"],
+      ["PO-1002", "", "6164000000024"]
     ]
 
     rows |> __MODULE__.Parser.dump_to_iodata() |> IO.iodata_to_binary()
@@ -81,35 +65,23 @@ defmodule ThamaniDawa.Distributor.ShipmentImport do
         "PO-1001",
         "",
         "6164000000017",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
         "06161234567890",
         "LOT-A",
         "50",
         "1"
       ],
-      ["PO-1001", "", "", "", "", "", "", "", "", "06161234567890", "LOT-B", "30", "2"],
-      ["PO-1001", "", "", "", "", "", "", "", "", "06169876543210", "", "20", ""],
+      ["PO-1001", "", "", "06161234567890", "LOT-B", "30", "2"],
+      ["PO-1001", "", "", "06169876543210", "", "20", ""],
       [
         "PO-1002",
         "",
-        "",
-        "Mwangaza Pharmacy",
-        "Moi Avenue, Shop 4",
-        "Nairobi",
-        "KE",
-        "Jane Wanjiku",
-        "+254700000000",
+        "6164000000024",
         "06161234567890",
         "",
         "10",
         ""
       ],
-      ["PO-1003", "", "6164000000024", "", "", "", "", "", "", "", "", "", ""]
+      ["PO-1003", "", "6164000000024", "", "", "", ""]
     ]
 
     rows |> __MODULE__.Parser.dump_to_iodata() |> IO.iodata_to_binary()

@@ -2706,26 +2706,16 @@ defmodule ThamaniDawa.Manufacturing do
     }
   end
 
-  defp pack_destination_problem(to_gln, attrs) do
+  defp pack_destination_problem(to_gln, _attrs) do
     cond do
-      to_gln != "" and not Regex.match?(~r/^\d{13}$/, to_gln) ->
+      to_gln == "" ->
+        "Enter the destination GLN. A shipper cannot be created for an address-only destination."
+
+      not Regex.match?(~r/^\d{13}$/, to_gln) ->
         "Enter the 13-digit GLN the shipper is going to."
 
-      to_gln != "" ->
-        nil
-
-      not Destination.address?(attrs) ->
-        "Enter the destination GLN, or its address if it has no GLN."
-
       true ->
-        address_error(attrs)
-    end
-  end
-
-  defp address_error(attrs) do
-    case Destination.errors(attrs) do
-      [] -> nil
-      [{field, {message, _}} | _] -> "#{Destination.field_label(field)} #{message}"
+        nil
     end
   end
 
@@ -6207,26 +6197,12 @@ defmodule ThamaniDawa.Manufacturing do
   shipment attrs. Empty when the unit was packed without one.
   """
   def unit_destination(%{} = record) do
-    cond do
-      present?(record.to_gln) ->
-        %{"destination_gln" => record.to_gln}
-        |> put_present("destination_company", record.to_company_name)
-        |> put_present("order_number", record.order_number)
-
-      present?(record.to_address) ->
-        %{
-          "destination_gln" => "",
-          "destination_company" => record.to_company_name,
-          "destination_address" => record.to_address,
-          "destination_city" => record.to_city,
-          "destination_country" => record.to_country,
-          "destination_contact_name" => record.to_contact_name,
-          "destination_contact_phone" => record.to_contact_phone
-        }
-        |> put_present("order_number", record.order_number)
-
-      true ->
-        %{}
+    if present?(record.to_gln) do
+      %{"destination_gln" => record.to_gln}
+      |> put_present("destination_company", record.to_company_name)
+      |> put_present("order_number", record.order_number)
+    else
+      %{}
     end
   end
 
@@ -6455,23 +6431,19 @@ defmodule ThamaniDawa.Manufacturing do
     shipping_units = approval.pallets ++ approval.free_shippers
     shipping_ssccs = shipping_units |> Enum.map(& &1.code) |> Enum.uniq()
 
-    if Shipment.address_destination?(shipment) do
-      Epcis.block_manufacturer_ship_without_gln(organization_id, shipment.id)
-    else
-      ship_result =
-        Epcis.record_manufacturer_ship(
-          organization_id,
-          shipment.id,
-          shipping_ssccs,
-          shipment.origin_gln,
-          shipment.destination_gln,
-          shipment.order_number,
-          shipped_at,
-          destination.owning_party_gln
-        )
+    ship_result =
+      Epcis.record_manufacturer_ship(
+        organization_id,
+        shipment.id,
+        shipping_ssccs,
+        shipment.origin_gln,
+        shipment.destination_gln,
+        shipment.order_number,
+        shipped_at,
+        destination.owning_party_gln
+      )
 
-      ensure_epcis_recorded!(ship_result)
-    end
+    ensure_epcis_recorded!(ship_result)
 
     get_shipment!(organization_id, shipment.id)
   end
@@ -6547,33 +6519,7 @@ defmodule ThamaniDawa.Manufacturing do
     do: changeset
 
   defp resolve_shipment_parties(changeset, organization_id) do
-    if blank_default(Ecto.Changeset.get_field(changeset, :destination_gln), "") == "" do
-      resolve_address_shipment_parties(changeset, organization_id)
-    else
-      resolve_gln_shipment_parties(changeset, organization_id)
-    end
-  end
-
-  defp resolve_address_shipment_parties(changeset, organization_id) do
-    origin_gln = Ecto.Changeset.get_field(changeset, :origin_gln)
-
-    case GlnLookup.resolve_origin(organization_id, origin_gln) do
-      {:ok, origin} ->
-        changeset
-        |> Ecto.Changeset.change(%{
-          origin_company: origin.company,
-          origin_address: origin.address,
-          destination_gln: nil,
-          destination_site_id: nil,
-          destination_organization_id: nil,
-          transfer_kind: "external"
-        })
-        |> apply_default_order_number()
-        |> Shipment.validate_order_number()
-
-      {:error, _reason} ->
-        Ecto.Changeset.add_error(changeset, :origin_gln, "could not be verified")
-    end
+    resolve_gln_shipment_parties(changeset, organization_id)
   end
 
   defp resolve_gln_shipment_parties(changeset, organization_id) do
@@ -6606,14 +6552,10 @@ defmodule ThamaniDawa.Manufacturing do
 
   defp resolve_destination_for_dispatch(
          _organization_id,
-         %Shipment{destination_gln: gln} = shipment
+         %Shipment{destination_gln: gln}
        )
        when gln in [nil, ""] do
-    if Shipment.address_destination?(shipment),
-      do:
-        {:ok,
-         %{site_id: nil, organization_id: nil, transfer_kind: "external", owning_party_gln: nil}},
-      else: {:error, :destination_unresolved}
+    {:error, :destination_unresolved}
   end
 
   defp resolve_destination_for_dispatch(organization_id, shipment) do

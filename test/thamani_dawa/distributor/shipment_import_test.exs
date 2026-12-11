@@ -64,21 +64,16 @@ defmodule ThamaniDawa.Distributor.ShipmentImportTest do
     assert {:ok, orders} = ShipmentImport.preview(ShipmentImport.template(), "6160000000001")
     assert Enum.map(orders, & &1.order_number) == ["PO-1001", "PO-1002", "PO-1003"]
     assert [%{pick_count: 3, rows: [2, 3, 4]}, %{pick_count: 1}, %{pick_count: 0}] = orders
-    assert Enum.at(orders, 1).attrs["destination_company"] == "Mwangaza Pharmacy"
+    assert Enum.at(orders, 1).attrs["destination_gln"] == "6164000000024"
   end
 
-  test "imports the GS1 invoice XLSX headings as simple shipments" do
+  test "requires a destination GLN in the GS1 invoice XLSX format" do
     assert {:ok, [order]} = ShipmentImport.preview_xlsx(gs1_invoice_xlsx(), "6160000000001")
 
     assert order.order_number == "990230"
-    assert order.destination == "GOODLIFE HURLINGHAM TOTAL, NAIROBI"
     assert order.attrs["origin_gln"] == "6160000000001"
-    assert order.attrs["destination_company"] == "GOODLIFE HURLINGHAM TOTAL"
-    assert order.attrs["destination_address"] == "P.O.BOX 1852-00621"
-    assert order.attrs["destination_city"] == "NAIROBI"
-    assert order.attrs["destination_contact_phone"] == "0707505818"
-    assert order.attrs["destination_country"] == "KE"
-    assert order.errors == []
+    assert order.destination == "—"
+    assert "destination_gln: Choose a destination GLN" in order.errors
   end
 
   test "rejects malformed XLSX files" do
@@ -88,10 +83,10 @@ defmodule ThamaniDawa.Distributor.ShipmentImportTest do
   test "reports missing destination, bad pick lines and conflicting rows" do
     content =
       csv([
-        "PO-1,,,,,,,,,06161234567890,,0,",
-        "PO-2,,6164000000017,,,,,,,,LOT,5,",
-        "PO-3,,6164000000017,,,,,,,,,,",
-        "PO-3,,6164000000024,,,,,,,,,,"
+        "PO-1,,,06161234567890,,0,",
+        "PO-2,,6164000000017,,LOT,5,",
+        "PO-3,,6164000000017,,,,",
+        "PO-3,,6164000000024,,,,"
       ])
 
     {:ok, [one, two, three]} = ShipmentImport.preview(content, "6160000000001")
@@ -118,25 +113,26 @@ defmodule ThamaniDawa.Distributor.ShipmentImportTest do
 
     content =
       csv([
-        "PO-OK,#{warehouse.gln},#{destination.gln},,,,,,,,,,",
-        "PO-NOSTOCK,#{warehouse.gln},#{destination.gln},,,,,,,06161234567890,,2,",
-        "PO-ADDR,#{warehouse.gln},,Corner Chemist,Main St,Nakuru,,,,,,,",
-        "PO-BAD,#{warehouse.gln},,,,,,,,,,,"
+        "PO-OK,#{warehouse.gln},#{destination.gln},,, ,",
+        "PO-NOSTOCK,#{warehouse.gln},#{destination.gln},06161234567890,,2,",
+        "PO-ADDR,#{warehouse.gln},,,,,",
+        "PO-BAD,#{warehouse.gln},,,,,"
       ])
 
     {:ok, orders} = ShipmentImport.preview(content, nil)
     result = ShipmentImport.import(scope, organization.id, user, orders)
 
-    assert Enum.map(result.created, & &1.order_number) == ["PO-OK", "PO-ADDR"]
+    assert Enum.map(result.created, & &1.order_number) == ["PO-OK"]
 
-    assert [%{order_number: "PO-NOSTOCK", errors: [stock_error]}, %{order_number: "PO-BAD"}] =
+    assert [
+             %{order_number: "PO-NOSTOCK", errors: [stock_error]},
+             %{order_number: "PO-ADDR", errors: address_errors},
+             %{order_number: "PO-BAD"}
+           ] =
              result.failed
 
     assert stock_error =~ "no stock at the origin site"
-
-    [ok, addr] = result.created
-    assert ok.pick_list == []
-    assert addr.destination_city == "Nakuru"
-    assert addr.destination_country == "KE"
+    assert "destination_gln: Choose a destination GLN" in address_errors
+    assert hd(result.created).pick_list == []
   end
 end

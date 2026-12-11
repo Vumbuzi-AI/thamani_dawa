@@ -11,7 +11,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
@@ -520,14 +519,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                     <div>
                       <h2 class="text-sm font-semibold text-thamani-ink">Destination</h2>
                       <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
-                        Search your sites or the GS1 directory, or enter an address.
+                        Search your sites or the GS1 directory. A destination GLN is required.
                       </p>
                     </div>
                   </div>
 
                   <div class="space-y-3 pl-0 sm:pl-10">
                     <.live_component
-                      :if={!@address_mode?}
                       module={GlnField}
                       id="destination-gln"
                       name="shipment[destination_gln]"
@@ -542,20 +540,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                       readonly_selected
                       required
                     />
-
-                    <DestinationAddress.address_fields
-                      :if={@address_mode?}
-                      id="shipment-destination-address"
-                      form={@form}
-                      fields={@address_field_map}
-                    />
-                    <DestinationAddress.address_toggle
-                      id="shipment-address-toggle"
-                      address_mode={@address_mode?}
-                    />
-                    <p :if={@address_mode?} class="td-note" id="address-destination-note">
-                      PPB needs a destination GLN, so the shipping event is recorded as blocked.
-                    </p>
                   </div>
                 </div>
 

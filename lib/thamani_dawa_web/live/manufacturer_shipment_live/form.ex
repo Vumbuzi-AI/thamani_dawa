@@ -4,7 +4,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Shipment
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.ReturnTo
@@ -903,7 +902,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
                 id="summary-destination-picker"
                 class="flex flex-col gap-2"
               >
-                <div :if={not @address_mode?}>
+                <div>
                   <.live_component
                     module={GlnSearchField}
                     id="destination-gln-search"
@@ -914,17 +913,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
                     api_token={@gs1_api_key}
                   />
                 </div>
-                <DestinationAddress.address_fields
-                  :if={@address_mode?}
-                  id="shipment-destination-address"
-                  form={@form}
-                  fields={@address_field_map}
-                />
                 <div class="flex items-center justify-between gap-2">
-                  <DestinationAddress.address_toggle
-                    id="shipment-address-toggle"
-                    address_mode={@address_mode?}
-                  />
+                  <p class="td-note">A destination GLN is required.</p>
                   <button
                     type="button"
                     id="summary-close-picker"

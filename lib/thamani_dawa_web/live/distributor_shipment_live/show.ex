@@ -18,7 +18,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
   alias ThamaniDawa.Distributor.Reports
   alias ThamaniDawa.Distributor.Shipper
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.DistributorShipmentLive.Document
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
@@ -2257,7 +2256,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
           <div class="mt-5 border-t border-thamani-stone pt-5">
             <.live_component
-              :if={!@edit_address_mode?}
               module={GlnField}
               id="edit-destination-gln"
               name="shipment[destination_gln]"
@@ -2275,20 +2273,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               readonly_selected
               required
             />
-            <DestinationAddress.address_fields
-              :if={@edit_address_mode?}
-              id="edit-shipment-destination-address"
-              form={@edit_form}
-              fields={@edit_address_field_map}
-            />
-            <DestinationAddress.address_toggle
-              id="edit-shipment-address-toggle"
-              address_mode={@edit_address_mode?}
-              event="toggle_edit_address_destination"
-            />
-            <p :if={@edit_address_mode?} class="td-note" id="edit-address-destination-note">
-              PPB needs a destination GLN, so the shipping event is recorded as blocked.
-            </p>
           </div>
         </.form>
 

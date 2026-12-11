@@ -2892,8 +2892,7 @@ defmodule ThamaniDawa.Distributor do
         :origin_not_found,
         GlnLookup.resolve_origin(organization_id, shipment.origin_gln)
       ),
-      not Shipment.address_destination?(shipment) &&
-        gln_problem(:destination_not_found, GlnLookup.resolve_party(shipment.destination_gln)),
+      gln_problem(:destination_not_found, GlnLookup.resolve_party(shipment.destination_gln)),
       shipment.origin_gln == shipment.destination_gln &&
         problem(:same_gln, "Origin and destination GLNs must be different."),
       blank?(shipment.order_number) && problem(:missing_order_number, "Order number is missing."),
@@ -3214,6 +3213,7 @@ defmodule ThamaniDawa.Distributor do
       cond do
         shipment.status != "approved" -> Repo.rollback(:not_approved)
         shipment.shipped_at -> Repo.rollback(:already_shipped)
+        blank?(shipment.destination_gln) -> Repo.rollback(:destination_gln_required)
         true -> :ok
       end
 

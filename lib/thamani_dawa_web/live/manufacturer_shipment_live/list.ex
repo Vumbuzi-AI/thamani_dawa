@@ -6,7 +6,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
   alias ThamaniDawa.Manufacturing.Shipment
   alias ThamaniDawa.Organizations
   alias ThamaniDawaWeb.DateRangeFilter
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.TimeFormat
@@ -1129,7 +1128,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               <p id="dispatch-destination-missing" class="td-note">
                 No destination was recorded when this was packed. Choose where it is going.
               </p>
-              <div :if={not @dispatch_address?}>
+              <div>
                 <.live_component
                   module={GlnField}
                   id="dispatch-destination-gln"
@@ -1141,16 +1140,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
                   required
                 />
               </div>
-              <DestinationAddress.address_fields
-                :if={@dispatch_address?}
-                id="dispatch-address-fields"
-                form={@dispatch_form}
-                fields={@address_field_map}
-              />
-              <DestinationAddress.address_toggle
-                id="dispatch-address-toggle"
-                address_mode={@dispatch_address?}
-              />
               <span
                 :for={{message, _opts} <- Keyword.get_values(@dispatch_form.errors, :destination_gln)}
                 id="dispatch-destination-error"

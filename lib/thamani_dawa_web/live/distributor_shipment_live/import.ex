@@ -198,11 +198,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                       One row per shipment, keyed by <code>order_number</code>. Shipments are
                       created as drafts with no pick list; your team packs them as usual.
                     </li>
-                    <li>
-                      Destination: a <code>destination_gln</code>,
-                      <em>or</em> <code>destination_company</code>, <code>destination_address</code>
-                      and <code>destination_city</code>.
-                    </li>
+                    <li>Every shipment requires a <code>destination_gln</code>.</li>
                     <li><code>origin_gln</code> is optional and defaults to your current site.</li>
                   </ul>
                   <ul :if={@format == :full} class="list-disc space-y-1 pl-4">
@@ -210,11 +206,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                       One row per pick line. Rows with the same <code>order_number</code>
                       become one shipment.
                     </li>
-                    <li>
-                      Destination: a <code>destination_gln</code>,
-                      <em>or</em> <code>destination_company</code>, <code>destination_address</code>
-                      and <code>destination_city</code>.
-                    </li>
+                    <li>Every shipment requires a <code>destination_gln</code>.</li>
                     <li><code>origin_gln</code> is optional and defaults to your current site.</li>
                     <li>
                       Pick columns are optional, and products must be in stock at the origin.

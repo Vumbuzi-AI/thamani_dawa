@@ -72,6 +72,19 @@ defmodule ThamaniDawa.DistributorTest do
       assert "could not be verified — check the GLN" in errors_on(changeset).destination_gln
     end
 
+    test "rejects an address-only destination", ctx do
+      assert {:error, changeset} =
+               Distributor.create_shipment(ctx.organization.id, ctx.user, %{
+                 "order_number" => "PO-ADDRESS",
+                 "origin_gln" => ctx.warehouse.gln,
+                 "destination_company" => "Address-only customer",
+                 "destination_address" => "Main Street",
+                 "destination_city" => "Nairobi"
+               })
+
+      assert "Choose a destination GLN" in errors_on(changeset).destination_gln
+    end
+
     test "requires different origin and destination GLNs", ctx do
       assert {:error, changeset} =
                Distributor.create_shipment(ctx.organization.id, ctx.user, %{

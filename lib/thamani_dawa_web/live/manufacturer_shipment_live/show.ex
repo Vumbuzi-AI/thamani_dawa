@@ -5,7 +5,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Manufacturing.Shipment
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
@@ -848,7 +847,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
               Now going to {@shipment.destination_company || "—"}{if @shipment.destination_gln,
                 do: " · GLN #{@shipment.destination_gln}"}.
             </p>
-            <div :if={not @change_destination.address_mode?} class="td-field">
+            <div class="td-field">
               <.live_component
                 module={GlnSearchField}
                 id="change-destination-gln"
@@ -860,26 +859,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                 required
               />
             </div>
-            <DestinationAddress.address_fields
-              :if={@change_destination.address_mode?}
-              id="change-destination-address"
-              form={@change_destination.form}
-              fields={
-                %{
-                  company: :destination_company,
-                  address: :destination_address,
-                  city: :destination_city,
-                  country: :destination_country,
-                  contact_name: :destination_contact_name,
-                  contact_phone: :destination_contact_phone
-                }
-              }
-            />
-            <DestinationAddress.address_toggle
-              id="change-destination-address-toggle"
-              address_mode={@change_destination.address_mode?}
-              event="toggle_change_destination_address"
-            />
             <.td_input
               field={@change_destination.form[:reason]}
               id="change-destination-reason"

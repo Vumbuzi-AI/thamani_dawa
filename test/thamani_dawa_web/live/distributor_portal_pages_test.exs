@@ -77,12 +77,14 @@ defmodule ThamaniDawaWeb.DistributorPortalPagesTest do
              view |> element("#return-from-customer") |> render_click()
   end
 
-  test "new shipment can switch to an address destination", %{conn: conn} do
+  test "new shipment requires a GLN and has no address-only option", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/distributor/shipments/new")
 
     assert has_element?(view, ".td-detail-body #distributor-shipment-form")
-    view |> element("#shipment-address-toggle") |> render_click()
-    assert has_element?(view, "#shipment-destination-address")
+    assert has_element?(view, "#destination-gln-input")
+    assert has_element?(view, "#distributor-shipment-form", "A destination GLN is required")
+    refute has_element?(view, "#shipment-address-toggle")
+    refute has_element?(view, "#shipment-destination-address")
   end
 
   test "removed pages are gone", %{conn: conn} do

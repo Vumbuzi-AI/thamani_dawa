@@ -1036,16 +1036,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
               {error}
             </span>
           </div>
-          <DestinationAddress.address_fields
-            :if={@form[:to_mode].value == "address"}
-            id="serial-generation-destination-address"
-            form={@form}
-          />
-          <DestinationAddress.address_toggle
-            id="serial-generation-address-toggle"
-            address_mode={@form[:to_mode].value == "address"}
-            target={@myself}
-          />
         </div>
 
         <div class="td-header-actions">
