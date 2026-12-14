@@ -189,7 +189,13 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
       )
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.portal_shell
+      portal={@portal}
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={index_path_for(assigns)}
+      crumb="Customers"
+    >
       <div id="customers-page" class="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
         <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
@@ -344,7 +350,7 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
           </section>
         </div>
       </div>
-    </Layouts.app>
+    </Layouts.portal_shell>
     """
   end
 end

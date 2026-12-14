@@ -55,6 +55,14 @@ defmodule ThamaniDawaWeb.CustomerLiveTest do
     assert customer.verified_at
   end
 
+  test "customers render inside the distributor portal sidebar", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/distributor/customers")
+
+    assert has_element?(view, "#customers-page")
+    assert has_element?(view, "#sidebar-shell")
+    assert has_element?(view, "#sidebar-nav")
+  end
+
   test "shipment destination is chosen from saved customers", %{conn: conn, user: user} do
     destination = destination_fixture()
 

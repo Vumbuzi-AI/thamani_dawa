@@ -324,6 +324,41 @@ defmodule ThamaniDawaWeb.Layouts do
   end
 
   @doc """
+  Renders the manufacturer or distributor sidebar for pages shared by both
+  operating portals.
+  """
+  attr :portal, :atom, values: [:manufacturer, :distributor], required: true
+  attr :flash, :map, required: true
+  attr :current_scope, :map, required: true
+  attr :current_path, :string, required: true
+  attr :crumb, :string, default: nil
+  slot :inner_block, required: true
+
+  def portal_shell(assigns) do
+    ~H"""
+    <%= if @portal == :distributor do %>
+      <.distributor_shell
+        flash={@flash}
+        current_scope={@current_scope}
+        current_path={@current_path}
+        crumb={@crumb}
+      >
+        {render_slot(@inner_block)}
+      </.distributor_shell>
+    <% else %>
+      <.manufacturer_shell
+        flash={@flash}
+        current_scope={@current_scope}
+        current_path={@current_path}
+        crumb={@crumb}
+      >
+        {render_slot(@inner_block)}
+      </.manufacturer_shell>
+    <% end %>
+    """
+  end
+
+  @doc """
   Renders the authenticated distributor shell: the shared sidebar with links to
   the shipment workflow, mobile app users, serialisation billing, and the
   distributor's inventory and trading-partner records.
