@@ -1,12 +1,61 @@
 <%!-- Public pricing. Uses the app layout (page navbar and footer) and the product recipes. --%>
 
-<div id="pricing" class="td-page mx-auto w-full max-w-5xl">
+<div
+  id="pricing"
+  class="td-page mx-auto w-full max-w-5xl"
+  data-currency="kes"
+  data-kes-per-usd={kes_per_usd()}
+  phx-hook=".PricingCurrency"
+>
   <section id="pricing-hero" class="td-recipe">
     <.td_page_header
       title="Simple pricing"
       subtitle="The more you handle in a year, the less each extra unit costs. Top up any amount by M-Pesa and your credit is used up as you work. Credit never expires. All prices exclude 16% VAT."
-    />
+    >
+      <:actions>
+        <div
+          id="pricing-currency"
+          class="td-segmented is-radio"
+          role="radiogroup"
+          aria-label={"Currency. Display rate, #{kes_per_usd()} shillings per US dollar. Charges are in shillings."}
+        >
+          <label class="td-segment">
+            <input
+              type="radio"
+              id="currency-usd"
+              name="currency"
+              value="usd"
+              class="sr-only"
+            /> USD
+          </label>
+          <label class="td-segment">
+            <input
+              type="radio"
+              id="currency-kes"
+              name="currency"
+              value="kes"
+              checked
+              class="sr-only"
+            /> KES
+          </label>
+        </div>
+      </:actions>
+    </.td_page_header>
   </section>
+  <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCurrency">
+    export default {
+      mounted() {
+        const apply = () => {
+          const checked = this.el.querySelector("[name=currency]:checked")
+          this.el.dataset.currency = checked ? checked.value : "kes"
+        }
+        this.el.addEventListener("change", event => {
+          if (event.target.name === "currency") apply()
+        })
+        apply()
+      }
+    }
+  </script>
 
   <div
     id="pricing-calculator"
@@ -50,23 +99,33 @@
 
           <div class="td-stack">
             <div class="td-row-between">
-              <label for="calculator-units" class="td-sec">Units a year</label>
-              <span id="calculator-units-value" class="td-num font-td-medium text-td-16 text-td-ink">
-                1,000,000
-              </span>
+              <label id="calculator-units-label" for="calculator-units-value" class="td-sec">
+                Units a year
+              </label>
+              <input
+                type="text"
+                inputmode="numeric"
+                id="calculator-units-value"
+                value="1,000,000"
+                size="9"
+                autocomplete="off"
+                spellcheck="false"
+                class="td-field-control td-num font-td-medium text-td-16 text-td-ink"
+              />
             </div>
             <input
               type="range"
               id="calculator-units"
               min="0"
-              max="16"
+              max="17"
               step="1"
-              value="3"
+              value="4"
               aria-valuetext="1,000,000 units"
+              aria-labelledby="calculator-units-label"
               class="m-0 h-td-control w-full cursor-pointer accent-td-accent"
             />
             <div class="td-row-between">
-              <span class="td-s12">100,000</span>
+              <span class="td-s12">0</span>
               <span class="td-s12">200 million</span>
             </div>
           </div>
@@ -79,30 +138,125 @@
 
         <div class="td-stat">
           <span class="td-stat-label">You pay per year</span>
-          <p id="calculator-total" class="td-amt-value" aria-live="polite">KES 200,000</p>
-          <p class="td-stat-sub">
-            <span id="calculator-vat">KES 232,000</span> with 16% VAT
+          <p id="calculator-total" class="td-amt-value" aria-live="polite">
+            <span data-currency="usd">$1,550</span><span data-currency="kes">KES 200,000</span>
           </p>
           <p class="td-stat-sub">
-            About <span id="calculator-average">KES 0.20</span> per unit
+            <span id="calculator-vat"><span data-currency="usd">$1,798</span><span data-currency="kes">KES 232,000</span></span>
+            with 16% VAT
+          </p>
+          <p class="td-stat-sub">
+            <span data-currency="kes">
+              About <span id="calculator-average-kes">KES 0.20</span> per unit
+            </span>
+            <span data-currency="usd">
+              About <span id="calculator-average-usd">$1.55</span> per 1,000 units
+            </span>
           </p>
         </div>
       </div>
     </div>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCalculator">
-      const STOPS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
+      // Millions of units at each slider stop. The first stop is 0; the last is 200 million.
+      const STOPS = [0, 0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
+      const MAX_UNITS = STOPS[STOPS.length - 1] * 1_000_000
 
       export default {
         mounted() {
           this.tiers = JSON.parse(this.el.dataset.tiers)
-          this.el.addEventListener("input", () => this.update())
-          this.update()
+          this.kesPerUsd = Number(this.el.closest("#pricing").dataset.kesPerUsd)
+          this.millions = 0
+          this.el.addEventListener("input", event => this.onInput(event))
+          this.el.addEventListener("change", event => {
+            if (event.target.id === "calculator-units-value") this.commitUnits()
+          })
+          this.el.addEventListener("keydown", event => {
+            if (event.target.id === "calculator-units-value" && event.key === "Enter") {
+              event.preventDefault()
+              this.commitUnits()
+            }
+          })
+          this.syncFromSlider()
         },
-        update() {
-          const find = id => this.el.querySelector(`#calculator-${id}`)
-          const kes = amount => `KES ${Math.round(amount).toLocaleString("en-US")}`
+        find(id) {
+          return this.el.querySelector(`#calculator-${id}`)
+        },
+        parseUnits(text) {
+          const raw = String(text).trim()
+          if (raw === "") return 0
+          if (!/^[\d,\s]+$/.test(raw)) return null
+          const digits = raw.replace(/[,\s]/g, "")
+          if (digits === "") return null
+          const n = Number(digits)
+          if (!Number.isFinite(n)) return null
+          return Math.min(MAX_UNITS, Math.max(0, Math.round(n)))
+        },
+        nearestIndex(units) {
+          let best = 0
+          let bestDist = Infinity
+          STOPS.forEach((millions, index) => {
+            const dist = Math.abs(Math.round(millions * 1_000_000) - units)
+            if (dist < bestDist) {
+              best = index
+              bestDist = dist
+            }
+          })
+          return best
+        },
+        onInput(event) {
+          if (event.target.id === "calculator-units-value") this.syncFromField()
+          else if (event.target.id === "calculator-units") this.syncFromSlider()
+          else this.paint()
+        },
+        syncFromField() {
+          const field = this.find("units-value")
+          const units = this.parseUnits(field.value)
+          if (units == null) return
+          this.millions = units / 1_000_000
+          field.size = Math.max(1, field.value.length)
+          const slider = this.find("units")
+          slider.value = String(this.nearestIndex(units))
+          slider.setAttribute("aria-valuetext", `${units.toLocaleString("en-US")} units`)
+          this.paint()
+        },
+        syncFromSlider() {
+          const slider = this.find("units")
+          const millions = STOPS[Number(slider.value)] ?? 0
+          this.millions = millions
+          const label = Math.round(millions * 1_000_000).toLocaleString("en-US")
+          const field = this.find("units-value")
+          field.value = label
+          field.size = Math.max(1, label.length)
+          slider.setAttribute("aria-valuetext", `${label} units`)
+          this.paint()
+        },
+        commitUnits() {
+          const field = this.find("units-value")
+          const parsed = this.parseUnits(field.value)
+          const units = parsed == null ? Math.round(this.millions * 1_000_000) : parsed
+          this.millions = units / 1_000_000
+          const label = units.toLocaleString("en-US")
+          field.value = label
+          field.size = Math.max(1, label.length)
+          const slider = this.find("units")
+          slider.value = String(this.nearestIndex(units))
+          slider.setAttribute("aria-valuetext", `${label} units`)
+          this.paint()
+        },
+        money(amount, currency) {
+          const text = Math.round(currency === "usd" ? amount / this.kesPerUsd : amount)
+            .toLocaleString("en-US")
+          return currency === "usd" ? `$${text}` : `KES ${text}`
+        },
+        rate(amount, currency) {
+          const value = currency === "usd" ? amount * 1000 / this.kesPerUsd : amount
+          const text = value.toFixed(currency === "usd" ? 3 : 5).replace(/(\.\d\d\d*?)0+$/, "$1")
+          return currency === "usd" ? `$${text}` : `KES ${text}`
+        },
+        paint() {
+          const find = id => this.find(id)
           const type = this.el.querySelector("[name=calculator_type]:checked").value
-          const millions = STOPS[Number(find("units").value)]
+          const millions = this.millions
           let total = 0
           let from = 0
 
@@ -115,14 +269,17 @@
           }
           if (!find("full").checked) total *= 0.75
 
-          const units = Math.round(millions * 1_000_000).toLocaleString("en-US")
-          find("units-value").textContent = units
-          find("units").setAttribute("aria-valuetext", `${units} units`)
+          const unitCount = millions * 1_000_000
+          const perUnit = unitCount > 0 ? total / unitCount : 0
           find("full-label").textContent =
             type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
-          find("total").textContent = kes(total)
-          find("vat").textContent = kes(total * 1.16)
-          find("average").textContent = `KES ${(total / (millions * 1_000_000)).toFixed(3).replace(/0$/, "")}`
+          for (const currency of ["usd", "kes"]) {
+            find("total").querySelector(`[data-currency=${currency}]`).textContent =
+              this.money(total, currency)
+            find("vat").querySelector(`[data-currency=${currency}]`).textContent =
+              this.money(total * 1.16, currency)
+            find(`average-${currency}`).textContent = this.rate(perUnit, currency)
+          }
         }
       }
     </script>
@@ -138,11 +295,11 @@
               title: "Manufacturers",
               columns: {"Serialisation + Track & Trace", "Serialisation only"},
               rates: [
-                {"First 1M", "0.20", "0.15"},
-                {"1M to 5M", "0.125", "0.09375"},
-                {"5M to 20M", "0.06", "0.045"},
-                {"20M to 100M", "0.03", "0.0225"},
-                {"Above 100M", "0.02", "0.015"}
+                {"First 1M", 0.20, 0.15},
+                {"1M to 5M", 0.125, 0.09375},
+                {"5M to 20M", 0.06, 0.045},
+                {"20M to 100M", 0.03, 0.0225},
+                {"Above 100M", 0.02, 0.015}
               ],
               note:
                 "Every unit gets a unique GS1 serial and DataMatrix code. Track & Trace reports each unit to the national system when it is commissioned, packed and shipped. Shipper and pallet labels are included."
@@ -152,10 +309,10 @@
               title: "Distributors",
               columns: {"Labels + shipping", "Shipping only"},
               rates: [
-                {"First 5M", "0.10", "0.075"},
-                {"5M to 20M", "0.05", "0.0375"},
-                {"20M to 100M", "0.02", "0.015"},
-                {"Above 100M", "0.015", "0.01125"}
+                {"First 5M", 0.10, 0.075},
+                {"5M to 20M", 0.05, 0.0375},
+                {"20M to 100M", 0.02, 0.015},
+                {"Above 100M", 0.015, 0.01125}
               ],
               note:
                 "Charged per unit inside each shipment, reported to Track & Trace. Labels + shipping applies to shippers you give a new label; shipping only applies to shippers sent on as received. Receiving, unpacking and reprints are free."
@@ -178,8 +335,12 @@
             <tbody>
               <tr :for={{units, full, partial} <- card.rates}>
                 <td>{units}</td>
-                <td class="is-num">KES {full}</td>
-                <td class="is-num">KES {partial}</td>
+                <td class="is-num">
+                  <.price kes={full} rate /><span data-currency="usd"> / 1,000</span>
+                </td>
+                <td class="is-num">
+                  <.price kes={partial} rate /><span data-currency="usd"> / 1,000</span>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -190,8 +351,12 @@
       </div>
     </div>
     <p class="td-note">
-      Prices are per unit. Each rate applies only to the units within that range, counted across
-      the whole year, so the size of each top-up never changes what you pay.
+      <span data-currency="kes">Prices are per unit.</span>
+      <span data-currency="usd">
+        Dollar rates are the price of 1,000 units, at {kes_per_usd()} shillings to the dollar.
+      </span>
+      Each rate applies only to the units within that range, counted across the whole year, so the
+      size of each top-up never changes what you pay. You are charged in shillings.
     </p>
   </div>
 
@@ -207,37 +372,37 @@
                 title: "Manufacturer, 10M units",
                 note: "Serialisation + Track & Trace",
                 lines: [
-                  {"First 1M × KES 0.20", "200,000"},
-                  {"Next 4M × KES 0.125", "500,000"},
-                  {"Next 5M × KES 0.06", "300,000"},
-                  {"Shipper & pallet labels", "Included"}
+                  %{label: "First 1M ×", rate: 0.20, amount: 200_000},
+                  %{label: "Next 4M ×", rate: 0.125, amount: 500_000},
+                  %{label: "Next 5M ×", rate: 0.06, amount: 300_000},
+                  %{label: "Shipper & pallet labels", rate: nil, amount: "Included"}
                 ],
-                total: "1,000,000",
-                vat: "1,160,000"
+                total: 1_000_000,
+                vat: 1_160_000
               },
               %{
                 id: "example-distributor-labels",
                 title: "Distributor, 1M units",
                 note: "Repacks into newly labelled shippers",
                 lines: [
-                  {"Receiving", "Free"},
-                  {"1M × KES 0.10", "100,000"},
-                  {"New shipper & pallet labels", "Included"}
+                  %{label: "Receiving", rate: nil, amount: "Free"},
+                  %{label: "1M ×", rate: 0.10, amount: 100_000},
+                  %{label: "New shipper & pallet labels", rate: nil, amount: "Included"}
                 ],
-                total: "100,000",
-                vat: "116,000"
+                total: 100_000,
+                vat: 116_000
               },
               %{
                 id: "example-distributor-direct",
                 title: "Distributor, 10M units",
                 note: "Ships shippers on as received",
                 lines: [
-                  {"Receiving", "Free"},
-                  {"First 5M × KES 0.075", "375,000"},
-                  {"Next 5M × KES 0.0375", "187,500"}
+                  %{label: "Receiving", rate: nil, amount: "Free"},
+                  %{label: "First 5M ×", rate: 0.075, amount: 375_000},
+                  %{label: "Next 5M ×", rate: 0.0375, amount: 187_500}
                 ],
-                total: "562,500",
-                vat: "652,500"
+                total: 562_500,
+                vat: 652_500
               }
             ]
           }
@@ -247,17 +412,19 @@
           <.td_card_header title={ex.title} subtitle={ex.note} />
           <div class="td-pad">
             <div class="td-stack">
-              <div :for={{label, amount} <- ex.lines} class="td-tot">
-                <span>{label}</span>
-                <b class="td-num">{amount}</b>
+              <div :for={line <- ex.lines} class="td-tot">
+                <span>
+                  {line.label}<span :if={line.rate}> <.price kes={line.rate} rate /><span data-currency="usd"> per 1,000</span></span>
+                </span>
+                <b class="td-num"><.price kes={line.amount} /></b>
               </div>
             </div>
             <div class="flex flex-col gap-td-2 border-t border-td-hairline pt-td-3">
               <div class="td-tot is-big">
-                <span>Total</span><b>KES {ex.total}</b>
+                <span>Total</span><b><.price kes={ex.total} /></b>
               </div>
               <div class="td-tot">
-                <span>With 16% VAT</span><b>KES {ex.vat}</b>
+                <span>With 16% VAT</span><b><.price kes={ex.vat} /></b>
               </div>
             </div>
           </div>
@@ -287,17 +454,19 @@
           <tr
             :for={
               {units, costs} <- [
-                {"1,000,000", ["200,000", "150,000", "100,000", "75,000"]},
-                {"5,000,000", ["700,000", "525,000", "500,000", "375,000"]},
-                {"10,000,000", ["1,000,000", "750,000", "750,000", "562,500"]},
-                {"20,000,000", ["1,600,000", "1,200,000", "1,250,000", "937,500"]},
-                {"50,000,000", ["2,500,000", "1,875,000", "1,850,000", "1,387,500"]},
-                {"100,000,000", ["4,000,000", "3,000,000", "2,850,000", "2,137,500"]}
+                {"1,000,000", [200_000, 150_000, 100_000, 75_000]},
+                {"5,000,000", [700_000, 525_000, 500_000, 375_000]},
+                {"10,000,000", [1_000_000, 750_000, 750_000, 562_500]},
+                {"20,000,000", [1_600_000, 1_200_000, 1_250_000, 937_500]},
+                {"50,000,000", [2_500_000, 1_875_000, 1_850_000, 1_387_500]},
+                {"100,000,000", [4_000_000, 3_000_000, 2_850_000, 2_137_500]}
               ]
             }
           >
             <td class="is-num">{units}</td>
-            <td :for={cost <- costs} class="is-num">KES {cost}</td>
+            <td :for={cost <- costs} class="is-num">
+              <.price kes={cost} />
+            </td>
           </tr>
         </tbody>
       </table>

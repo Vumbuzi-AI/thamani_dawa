@@ -6106,8 +6106,11 @@ tr.is-selected > td { background: var(--color-td-accent-tint); }
   .td-table.responsive-table :is(thead th, tbody td.responsive-table-cell):last-child { padding-right: var(--td-table-edge); }
 }
 
-/* Public pages on the app layout: a flat full-width bar, not a floating pill. */
+/* Public pages on the app layout: a flat full-width bar that stays at the top. */
 .td-public-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   width: 100%;
   background: var(--color-td-surface);
   border-bottom: 1px solid var(--color-td-hairline);
@@ -6152,7 +6155,7 @@ tr.is-selected > td { background: var(--color-td-accent-tint); }
   .td-public-nav-logout { display: none; }
 }
 
-/* Public pricing uses the product recipes. The bar is in normal flow. */
+/* Public pricing uses the product recipes. The bar stays pinned above the page. */
 body:has(#pricing) {
   background: var(--color-td-canvas);
   color: var(--color-td-ink);
@@ -6173,11 +6176,47 @@ body:has(#pricing) {
   padding: 0;
   background: transparent;
   border-bottom: 0;
+  align-items: flex-start;
+}
+#pricing[data-currency="kes"] [data-currency="usd"],
+#pricing[data-currency="usd"] [data-currency="kes"] {
+  display: none;
 }
 #pricing .td-page-header p {
   line-height: 1.45;
   white-space: normal;
   max-width: 68ch;
+}
+/* Unit count uses the field recipe, sized so 200,000,000 stays inside the box. */
+#pricing #calculator-units-value {
+  flex: none;
+  box-sizing: border-box;
+  width: calc(12ch + 22px);
+  min-width: calc(12ch + 22px);
+  max-width: 100%;
+  height: var(--spacing-td-control);
+  margin: 0;
+  padding: 0 10px;
+  border: 1px solid var(--color-td-hairline) !important;
+  border-radius: var(--radius-field);
+  background: var(--color-td-surface) !important;
+  box-shadow: none !important;
+  color: var(--color-td-ink) !important;
+  font-family: var(--font-sans);
+  font-size: var(--text-td-16);
+  font-weight: var(--weight-td-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  text-align: right;
+}
+#pricing #calculator-units-value:hover:not(:focus) {
+  border-color: var(--color-td-field-edge) !important;
+}
+#pricing #calculator-units-value:focus {
+  border-color: var(--color-td-accent) !important;
+  outline: 3px solid var(--color-td-focus);
+  outline-offset: 0;
+  box-shadow: none !important;
 }
 #pricing-examples .td-card { display: flex; flex-direction: column; }
 #pricing-examples .td-card > .td-pad { flex: 1; justify-content: space-between; }
