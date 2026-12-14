@@ -9,6 +9,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.Customers
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
   alias ThamaniDawaWeb.GlnField
@@ -32,6 +33,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     socket =
       socket
       |> assign(:origins, origins)
+      |> assign(:customers, customers_with_gln(organization_id))
       |> assign(:origin_locked?, origin_gln != nil)
       |> assign(:referenceable_shipments, Distributor.list_approved_shipments(organization_id))
       |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))
@@ -328,6 +330,27 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
      |> assign(:form, to_form(changeset, as: :shipment))}
   end
 
+  def handle_event("select_customer", %{"customer_id" => id}, socket) do
+    customer = Enum.find(socket.assigns.customers, &(to_string(&1.id) == id))
+
+    if customer do
+      params = Map.put(socket.assigns.form.params || %{}, "destination_gln", customer.gln)
+
+      form =
+        socket.assigns.shipment
+        |> Distributor.change_shipment(put_locked_origin(socket, params))
+        |> to_form(as: :shipment)
+
+      {:noreply,
+       assign(socket,
+         destination_check: {:matched, customer.name, customer.address},
+         form: form
+       )}
+    else
+      {:noreply, assign(socket, :destination_check, :idle)}
+    end
+  end
+
   def handle_event("save", %{"shipment" => attrs}, socket) do
     attrs =
       socket
@@ -417,11 +440,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
         attrs
     end
   end
-
-  defp destination_selection({:matched, company, address}, gln) when is_binary(gln),
-    do: %{gln: gln, company: company, address: address}
-
-  defp destination_selection(_check, _gln), do: nil
 
   def handle_info({:gln_selected, "destination-gln", party}, socket) do
     check = if party, do: {:matched, party.company, party.address}, else: :idle
@@ -525,21 +543,42 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                   </div>
 
                   <div class="space-y-3 pl-0 sm:pl-10">
-                    <.live_component
-                      module={GlnField}
-                      id="destination-gln"
+                    <input
+                      type="hidden"
                       name="shipment[destination_gln]"
-                      label="Ship to"
-                      organization_id={@current_scope.organization_id}
-                      api_token={@gs1_api_key}
-                      exclude_gln={@form[:origin_gln].value}
-                      selected={
-                        destination_selection(@destination_check, @form[:destination_gln].value)
-                      }
-                      placeholder="Search by GLN, company, or address"
-                      readonly_selected
+                      value={@form[:destination_gln].value}
+                    />
+                    <.input
+                      id="shipment-customer"
+                      name="customer_id"
+                      type="select"
+                      label="Customer"
+                      prompt="Choose a saved customer"
+                      value={selected_customer_id(@customers, @form[:destination_gln].value)}
+                      options={Enum.map(@customers, &{"#{&1.name} · #{&1.gln}", &1.id})}
+                      phx-change="select_customer"
                       required
                     />
+                    <p class="text-xs text-thamani-pewter">
+                      Missing someone? <.link
+                        navigate={~p"/distributor/customers/new"}
+                        class="font-semibold text-thamani-forest hover:underline"
+                      >Add and verify a customer</.link>.
+                    </p>
+                    <div class="hidden" aria-hidden="true">
+                      <.live_component
+                        module={GlnField}
+                        id="destination-gln"
+                        name="shipment[destination_gln]"
+                        label="Destination GLN"
+                        organization_id={@current_scope.organization_id}
+                        api_token={@gs1_api_key}
+                        exclude_gln={@form[:origin_gln].value}
+                        selected={
+                          destination_record(@destination_check, @form[:destination_gln].value)
+                        }
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -968,4 +1007,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     </div>
     """
   end
+
+  defp selected_customer_id(customers, gln) do
+    case Enum.find(customers, &(&1.gln == gln)) do
+      nil -> nil
+      customer -> customer.id
+    end
+  end
+
+  defp customers_with_gln(organization_id),
+    do: Enum.reject(Customers.list_customers(organization_id), &is_nil(&1.gln))
 end

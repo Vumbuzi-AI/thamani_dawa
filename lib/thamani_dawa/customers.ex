@@ -38,6 +38,44 @@ defmodule ThamaniDawa.Customers do
     |> Repo.update()
   end
 
+  def delete_customer(%Customer{} = customer), do: Repo.delete(customer)
+
+  @doc "Creates a customer whose GLN was selected from the GS1 directory."
+  def create_verified_customer(organization_id, user_id, attrs, party) do
+    attrs =
+      attrs
+      |> Map.put("organization_id", organization_id)
+      |> Map.put("gln", party.gln)
+      |> Map.put_new("name", party.company)
+      |> Map.put_new("address", party.address)
+
+    %Customer{}
+    |> Customer.changeset(attrs)
+    |> Ecto.Changeset.change(
+      verification_status: :verified,
+      verified_at: DateTime.utc_now(:second),
+      verified_by_id: user_id
+    )
+    |> Repo.insert()
+  end
+
+  @doc "Updates a customer and records that its GLN was verified with GS1."
+  def update_verified_customer(%Customer{} = customer, user_id, attrs, party) do
+    attrs =
+      attrs
+      |> Map.put("gln", party.gln)
+      |> Map.put_new("address", party.address)
+
+    customer
+    |> Customer.changeset(attrs)
+    |> Ecto.Changeset.change(
+      verification_status: :verified,
+      verified_at: DateTime.utc_now(:second),
+      verified_by_id: user_id
+    )
+    |> Repo.update()
+  end
+
   @doc """
   Resolves a GLN to GS1 business details, for prefilling a customer's name
   and address before it's saved. Does not persist anything.

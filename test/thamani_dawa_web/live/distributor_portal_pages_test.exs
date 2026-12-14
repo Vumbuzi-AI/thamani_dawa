@@ -88,7 +88,7 @@ defmodule ThamaniDawaWeb.DistributorPortalPagesTest do
   end
 
   test "removed pages are gone", %{conn: conn} do
-    for path <- ~w(/distributor/orders /distributor/customers /distributor/stock
+    for path <- ~w(/distributor/orders /distributor/stock
                    /distributor/expiring /distributor/customer-returns
                    /distributor/billing /distributor/api-keys) do
       assert conn |> get(path) |> Map.fetch!(:status) == 404

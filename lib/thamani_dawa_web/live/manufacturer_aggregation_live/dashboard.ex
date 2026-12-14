@@ -303,7 +303,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
             <table>
               <thead>
                 <tr>
-                  <th>Destination</th>
+                  <th>Customer</th>
+                  <th>Location</th>
                   <th class="td-num">Shippers</th>
                   <th>Last changed</th>
                   <th>Status</th>
@@ -312,7 +313,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
               </thead>
               <tbody>
                 <tr :for={draft <- @drafts} id={"aggregation-draft-#{draft.id}"}>
-                  <td>{draft.to_name || draft.to_gln || "Not chosen yet"}</td>
+                  <td>{draft.customer_name || "Not linked yet"}</td>
+                  <td>
+                    <span class="block">{draft.to_name || "Not chosen yet"}</span>
+                    <span :if={draft.to_gln} class="td-note td-mono">{draft.to_gln}</span>
+                  </td>
                   <td class="td-num">{draft.shipper_count}</td>
                   <td>{ThamaniDawaWeb.TimeFormat.datetime(draft.updated_at)}</td>
                   <td><.td_badge tone="warning" label="Draft" /></td>

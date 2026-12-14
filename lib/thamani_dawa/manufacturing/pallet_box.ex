@@ -20,6 +20,7 @@ defmodule ThamaniDawa.Manufacturing.PalletBox do
     belongs_to :mobile_user, ThamaniDawa.Distributor.MobileUser
     belongs_to :user, ThamaniDawa.Accounts.User
     belongs_to :site, ThamaniDawa.Sites.Site
+    belongs_to :customer, ThamaniDawa.Customers.Customer
 
     belongs_to :pallet, ThamaniDawa.Manufacturing.Pallet, foreign_key: :manufacturer_pallet_id
 
@@ -35,6 +36,7 @@ defmodule ThamaniDawa.Manufacturing.PalletBox do
       :idempotency_key,
       :order_number,
       :to_gln,
+      :customer_id,
       :manufacturer_pallet_id
     ])
     |> validate_inclusion(:status, ~w(draft saved))

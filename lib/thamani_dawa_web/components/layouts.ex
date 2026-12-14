@@ -1104,6 +1104,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"Receive", "download-simple", ~p"/distributor/receiving"},
          {"Shipments", "truck", ~p"/distributor/shipments"},
+         {"Customers", "users", ~p"/distributor/customers"},
          {"Returns", "arrow-u-up-left", ~p"/distributor/returns"}
        ]},
       {"Stock",
@@ -1138,7 +1139,8 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Logistics",
        [
          {"Inventory", "stack-simple", ~p"/manufacturer/inventory"},
-         {"Shipments", "truck", ~p"/manufacturer/shipments"}
+         {"Shipments", "truck", ~p"/manufacturer/shipments"},
+         {"Customers", "users", ~p"/manufacturer/customers"}
        ]},
       {"Team", [{"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}]},
       {"Account",

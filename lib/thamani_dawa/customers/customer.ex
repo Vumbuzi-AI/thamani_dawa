@@ -12,6 +12,9 @@ defmodule ThamaniDawa.Customers.Customer do
     field :contact_name, :string
     field :contact_email, :string
     field :contact_phone, :string
+    field :verification_status, Ecto.Enum, values: [:pending, :verified], default: :pending
+    field :verified_at, :utc_datetime
+    belongs_to :verified_by, ThamaniDawa.Accounts.User
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
 

@@ -9,6 +9,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
   alias Ecto.UUID
   alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Customers
   alias ThamaniDawa.Manufacturing
 
   alias ThamaniDawa.Manufacturing.{
@@ -86,6 +87,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     |> assign(:tab, "scan")
     |> assign(:chip, nil)
     |> assign(:group_by, "batch")
+    |> assign(:destination_view, "customer")
+    |> assign(:customers_by_gln, customers_by_gln(socket))
     |> assign(:collapsed, MapSet.new())
     |> assign(:open_pallet, nil)
     |> assign(:label_pallet, nil)
@@ -97,6 +100,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     |> assign(:auto_selected?, false)
     |> assign(:back_path, ~p"/manufacturer/aggregations")
     |> assign(:back_label, "Back to Aggregation")
+  end
+
+  defp customers_by_gln(socket) do
+    socket.assigns.current_scope.organization_id
+    |> Customers.list_customers()
+    |> Map.new(&{&1.gln, &1})
   end
 
   def handle_params(_params, _url, %{redirected: redirected} = socket)
@@ -197,7 +206,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
         {:noreply, socket |> add_shipper(code) |> push_event("pallet:scanned", %{})}
 
       is_nil(socket.assigns.destination) ->
-        case filter_cards(destination_cards(socket.assigns.pick_list), code) do
+        case filter_cards(
+               destination_cards(socket.assigns.pick_list, socket.assigns.destination_view),
+               code
+             ) do
           [card] -> choose_destination(assign(socket, :query, code), card.gln)
           _ -> {:noreply, assign(socket, :query, code)}
         end
@@ -296,6 +308,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   def handle_event("group_by", %{"by" => by}, socket) when by in ["batch", "order"] do
     {:noreply,
      socket |> assign(:group_by, by) |> assign(:collapsed, MapSet.new()) |> assign(:page, 1)}
+  end
+
+  def handle_event("destination_view", %{"view" => view}, socket)
+      when view in ["customer", "location"] do
+    {:noreply, socket |> assign(:destination_view, view) |> assign(:dest_page, 1)}
   end
 
   def handle_event("collapse", %{"key" => key}, socket) do
@@ -512,8 +529,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
     products = draft_product_names(organization_id, shippers, eligible)
 
-    scanned = Enum.map(shippers, fn {_scan, shipper} -> row(shipper, products, true) end)
-    pick_list = Enum.map(eligible, &row(&1, products, false))
+    customers = socket.assigns.customers_by_gln
+
+    scanned =
+      Enum.map(shippers, fn {_scan, shipper} -> row(shipper, products, customers, true) end)
+
+    pick_list = Enum.map(eligible, &row(&1, products, customers, false))
 
     ready = Enum.sort_by(scanned ++ pick_list, &row_order/1)
 
@@ -529,7 +550,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     |> assign_order_number(pallet)
   end
 
-  defp row(shipper, products, selected?) do
+  defp row(shipper, products, customers, selected?) do
+    customer = Map.get(customers, shipper.to_gln)
+
     %{
       id: shipper.id,
       code: shipper.code,
@@ -542,6 +565,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       created_at: shipper.inserted_at,
       to_name: party_name(shipper.to_company_name, shipper.to_gln),
       to_gln: shipper.to_gln,
+      customer_id: customer && customer.id,
+      customer_name: customer && customer.name,
       selected?: selected?
     }
   end
@@ -646,13 +671,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       else: "Matching “#{chip}”"
   end
 
-  defp destination_cards(shippers) do
+  defp destination_cards(shippers, view) do
     shippers
     |> Enum.group_by(& &1.to_gln)
     |> Enum.map(fn {gln, [first | _] = rows} ->
       %{
         gln: gln,
-        name: first.to_name,
+        name: card_name(first, view),
+        customer_name: first.customer_name,
+        location_name: first.to_name,
         rows: rows,
         batches: card_batches(rows),
         units: rows |> Enum.map(& &1.count) |> Enum.sum(),
@@ -663,6 +690,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     end)
     |> Enum.sort_by(&{-length(&1.rows), String.downcase(&1.name)})
   end
+
+  defp card_name(row, "customer"), do: row.customer_name || row.to_name
+  defp card_name(row, _view), do: row.to_name
 
   defp filter_cards(cards, query) do
     case term(query) do
@@ -693,7 +723,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   end
 
   defp destination_match?(card, needle) do
-    contains?(card.name, needle) or contains?(card.gln, needle)
+    contains?(card.name, needle) or contains?(card.customer_name, needle) or
+      contains?(card.location_name, needle) or contains?(card.gln, needle)
   end
 
   defp narrow_stock?(pick_list, gln, query) do
@@ -818,7 +849,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
 
   defp paginate_cards(assigns) do
     card_query = if assigns.query in [nil, ""], do: assigns.chip || "", else: assigns.query
-    all = assigns.pick_list |> destination_cards() |> filter_cards(card_query)
+
+    all =
+      assigns.pick_list |> destination_cards(assigns.destination_view) |> filter_cards(card_query)
+
     {visible, page, pages} = slice(all, assigns.dest_page, @card_page)
 
     assign(assigns,
@@ -1438,6 +1472,43 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
             <div :if={@chip_text} class="px-4 pb-3">
               <.filter_chip text={@chip_text} />
             </div>
+            <div
+              :if={@pick_list != []}
+              class="flex items-center gap-2 px-4 pb-3"
+              id="pallet-destination-views"
+            >
+              <span class="td-note mr-1 text-xs font-medium uppercase tracking-wide">Browse by</span>
+              <button
+                type="button"
+                id="pallet-destinations-by-customer"
+                phx-click="destination_view"
+                phx-value-view="customer"
+                class={[
+                  "rounded-full px-3 py-1.5 text-xs font-semibold transition",
+                  if(@destination_view == "customer",
+                    do: "bg-thamani-forest text-white shadow-sm",
+                    else: "bg-td-raised text-td-ink-2 hover:bg-td-hover"
+                  )
+                ]}
+              >
+                Customers
+              </button>
+              <button
+                type="button"
+                id="pallet-destinations-by-location"
+                phx-click="destination_view"
+                phx-value-view="location"
+                class={[
+                  "rounded-full px-3 py-1.5 text-xs font-semibold transition",
+                  if(@destination_view == "location",
+                    do: "bg-thamani-forest text-white shadow-sm",
+                    else: "bg-td-raised text-td-ink-2 hover:bg-td-hover"
+                  )
+                ]}
+              >
+                Locations
+              </button>
+            </div>
             <.pallet_feedback feedback={@feedback} />
             <.td_empty
               :if={@pick_list == []}
@@ -1471,6 +1542,22 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               >
                 <p class="truncate text-sm font-medium" title={card.name}>
                   <.highlight text={card.name} query={@query} />
+                </p>
+                <p
+                  :if={
+                    (@destination_view == "customer" and card.customer_name) &&
+                      card.location_name != card.customer_name
+                  }
+                  class="mt-1 truncate text-xs text-td-ink-3"
+                  title={card.location_name}
+                >
+                  Location: {card.location_name}
+                </p>
+                <p
+                  :if={@destination_view == "location" and card.customer_name}
+                  class="mt-1 truncate text-xs font-medium text-thamani-forest"
+                >
+                  Customer: {card.customer_name}
                 </p>
                 <p class="td-mono mt-1 text-xs">
                   GLN <.highlight text={card.gln} query={@query} />

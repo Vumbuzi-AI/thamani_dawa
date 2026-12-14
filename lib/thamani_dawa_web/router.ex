@@ -597,6 +597,9 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor", DistributorDashboardLive, :index
 
       live "/distributor/shipments", DistributorShipmentLive.Index, :index
+      live "/distributor/customers", CustomerLive.Index, :distributor
+      live "/distributor/customers/new", CustomerLive.Index, :distributor_new
+      live "/distributor/customers/:id/edit", CustomerLive.Index, :distributor_edit
       live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
       live "/distributor/shipments/import", DistributorShipmentLive.Import, :import
       live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
@@ -695,6 +698,9 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/batches/:id", ManufacturerBatchLive.Show, :show
       live "/manufacturer/batches/:id/pack", ManufacturerBatchLive.Pack, :show
       live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
+      live "/manufacturer/customers", CustomerLive.Index, :manufacturer
+      live "/manufacturer/customers/new", CustomerLive.Index, :manufacturer_new
+      live "/manufacturer/customers/:id/edit", CustomerLive.Index, :manufacturer_edit
       live "/manufacturer/shipments/new", ManufacturerShipmentLive.Form, :new
       live "/manufacturer/shipments/create", ManufacturerShipmentLive.Form, :create
 
