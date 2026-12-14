@@ -16,7 +16,7 @@ defmodule ThamaniDawaWeb.PageComponents do
   """
 
   use Phoenix.Component
-  import ThamaniDawaWeb.CoreComponents
+  import ThamaniDawaWeb.TDComponents, only: [td_button: 1]
 
   alias ThamaniDawa.Accounts.Scope
 
@@ -393,100 +393,40 @@ defmodule ThamaniDawaWeb.PageComponents do
   # ============================================================
 
   @doc """
-  Renders the main pill-shaped navigation bar for the public pages.
-  Accepts `@current_scope` to determine authentication state and route
-  the avatar to the dashboard.
+  Full-width bar for public pages that use the app layout.
+  Accepts `@current_scope` to route Dashboard to the signed-in portal.
   """
   attr :current_scope, :map, default: nil, doc: "The current scope for the user, if authenticated"
 
   def page_navbar(assigns) do
     ~H"""
-    <div class="fixed top-6 left-0 w-full z-50 px-4 sm:px-8 pointer-events-none">
-      <header
-        class="max-w-5xl mx-auto flex items-center justify-between px-4 sm:px-6 h-[64px] pointer-events-auto shadow-sm"
-        style="background: var(--thamani-surface); border: 1.5px solid var(--thamani-stone); border-radius: 1000px;"
-      >
-        <%!-- Left side: Logo + Brand --%>
-        <div class="flex items-center gap-3">
-          <a
-            id="navbar-logo"
-            href="/"
-            class="flex items-center hover:opacity-80 transition-opacity"
-            aria-label="Thamani Dawa Home"
-          >
-            <img
-              src="/images/logo-transparent.png"
-              alt="Thamani Dawa"
-              class="h-[26px] sm:h-[30px] w-auto"
-            />
-          </a>
-        </div>
+    <header class="td-public-nav">
+      <div class="td-public-nav-row">
+        <a id="navbar-logo" href="/" class="td-public-nav-brand" aria-label="Thamani Dawa Home">
+          <img src="/images/logo-transparent.png" alt="Thamani Dawa" class="td-public-nav-mark" />
+        </a>
 
-        <%!-- Center: Nav Links --%>
-        <nav class="hidden md:flex items-center gap-8">
-          <a
-            href="/#features"
-            style="font-size: 14px; font-weight: 500; color: var(--thamani-forest); text-decoration: none;"
-          >Features</a>
-
-          <a
-            href="/developers"
-            style="font-size: 14px; font-weight: 500; color: var(--thamani-forest); text-decoration: none;"
-          >Developers</a>
-
-          <a
-            href="/contact"
-            style="font-size: 14px; font-weight: 500; color: var(--thamani-forest); text-decoration: none;"
-          >Contact</a>
+        <nav class="td-public-nav-links" aria-label="Primary">
+          <a href="/#features">Features</a>
+          <a href="/developers">Developers</a>
+          <a href="/contact">Contact</a>
         </nav>
 
-        <%!-- Right: Actions --%>
-        <div class="flex items-center gap-2 sm:gap-4">
+        <div class="td-public-nav-actions">
           <%= if @current_scope do %>
-            <div
-              class="flex items-center justify-center shrink-0 w-[36px] h-[36px] min-w-[36px] min-h-[36px] aspect-square rounded-full font-semibold text-sm transition-transform hover:scale-105"
-              style="background: var(--thamani-forest); color: var(--thamani-on-accent); border-radius: 9999px;"
-              title={@current_scope.user.name}
-            >
-              {String.at(@current_scope.user.name || "U", 0)}
-            </div>
-            <.thamani_btn
-              variant="primary"
-              href={dashboard_path(@current_scope)}
-              class="whitespace-nowrap"
-              style="padding: 8px 20px; font-size: 14px;"
-            >
+            <.td_button variant="primary" href={dashboard_path(@current_scope)}>
               Dashboard
-            </.thamani_btn>
-            <.link
-              href="/logout"
-              method="delete"
-              class="whitespace-nowrap hidden sm:inline"
-              style="font-size: 14px; font-weight: 500; color: var(--thamani-pewter); text-decoration: none;"
-            >
+            </.td_button>
+            <.link href="/logout" method="delete" class="td-public-nav-logout">
               Log out
             </.link>
           <% else %>
-            <.thamani_btn
-              variant="ghost"
-              href="/login"
-              class="whitespace-nowrap"
-              style="padding: 8px 18px; font-size: 14px;"
-            >
-              Log in
-            </.thamani_btn>
-            <.thamani_btn
-              variant="primary"
-              href="/signup"
-              class="whitespace-nowrap"
-              style="padding: 8px 20px; font-size: 14px;"
-            >
-              Sign up
-            </.thamani_btn>
+            <.td_button variant="secondary" href="/login">Log in</.td_button>
+            <.td_button variant="primary" href="/signup">Sign up</.td_button>
           <% end %>
         </div>
-      </header>
-    </div>
+      </div>
+    </header>
     """
   end
 

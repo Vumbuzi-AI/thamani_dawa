@@ -1,57 +1,31 @@
-<%!-- ============================================================
-     PRICING (proposal) — prepaid credit, yearly volume rates
-     ============================================================ --%>
+<%!-- Public pricing. Uses the app layout (page navbar and footer) and the product recipes. --%>
 
-<section
-  id="pricing-hero"
-  style="background: var(--color-td-canvas); padding: 120px 24px 48px; border-bottom: 1px solid var(--color-td-hairline);"
->
-  <div class="max-w-5xl mx-auto">
-    <span
-      class="inline-block rounded-full px-3 py-1 text-xs font-medium mb-5"
-      style="background: var(--color-td-accent-tint); color: var(--color-td-ink);"
-    >
-      Proposal · December 2026
-    </span>
-    <h1
-      class="mb-4"
-      style="font-size: clamp(32px, 4vw, 48px); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; color: var(--color-td-ink);"
-    >
-      Simple pricing
-    </h1>
-    <p class="max-w-2xl text-lg leading-relaxed" style="color: var(--color-td-ink-2);">
-      The more you handle in a year, the less each extra unit costs. Top up any amount by M-Pesa
-      and your credit is used up as you work. Credit never expires. All prices exclude 16% VAT.
-    </p>
-  </div>
-</section>
+<div id="pricing" class="td-page mx-auto w-full max-w-5xl">
+  <section id="pricing-hero" class="td-recipe">
+    <.td_page_header
+      title="Simple pricing"
+      subtitle="The more you handle in a year, the less each extra unit costs. Top up any amount by M-Pesa and your credit is used up as you work. Credit never expires. All prices exclude 16% VAT."
+    />
+  </section>
 
-<section
-  id="pricing"
-  style="background: var(--color-td-canvas); color: var(--color-td-ink); padding: 64px 24px 96px;"
->
-  <div class="max-w-5xl mx-auto space-y-16">
-    <%!-- Calculator. Rates are in KES per million units and must match the price cards below. --%>
-    <div
-      id="pricing-calculator"
-      phx-hook=".PricingCalculator"
-      data-tiers={
-        Jason.encode!(%{
-          manufacturer: [[1, 200_000], [5, 125_000], [20, 60_000], [100, 30_000], [nil, 20_000]],
-          distributor: [[5, 100_000], [20, 50_000], [100, 20_000], [nil, 15_000]]
-        })
-      }
-      class="rounded-2xl border p-6 sm:p-8"
-      style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
-    >
-      <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
-        What will I pay?
-      </h2>
-      <div class="grid gap-8 md:grid-cols-2 md:items-center">
-        <div class="space-y-7">
-          <fieldset>
-            <legend class="text-sm mb-2" style="color: var(--color-td-ink-2);">I am a</legend>
-            <div class="grid grid-cols-2 gap-2">
+  <div
+    id="pricing-calculator"
+    phx-hook=".PricingCalculator"
+    data-tiers={
+      Jason.encode!(%{
+        manufacturer: [[1, 200_000], [5, 125_000], [20, 60_000], [100, 30_000], [nil, 20_000]],
+        distributor: [[5, 100_000], [20, 50_000], [100, 20_000], [nil, 15_000]]
+      })
+    }
+    class="td-card"
+  >
+    <.td_card_header title="What will I pay?" />
+    <div class="td-card-body">
+      <div class="td-fgrid is-2">
+        <div class="td-field-stack">
+          <div class="td-stack">
+            <p class="td-sec" id="calculator-type-label">I am a</p>
+            <div class="td-segmented is-radio" role="radiogroup" aria-labelledby="calculator-type-label">
               <label
                 :for={
                   {value, label} <- [
@@ -59,7 +33,7 @@
                     {"distributor", "Distributor"}
                   ]
                 }
-                class="cursor-pointer rounded-xl border border-[var(--color-td-hairline)] px-3 py-3 text-center text-sm font-semibold transition has-[:checked]:border-[var(--thamani-accent)] has-[:checked]:bg-[var(--thamani-accent)] has-[:checked]:text-[var(--thamani-on-accent)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2"
+                class="td-segment"
               >
                 <input
                   type="radio"
@@ -72,14 +46,12 @@
                 {label}
               </label>
             </div>
-          </fieldset>
+          </div>
 
-          <div>
-            <div class="flex items-baseline justify-between gap-3 mb-3">
-              <label for="calculator-units" class="text-sm" style="color: var(--color-td-ink-2);">
-                Units a year
-              </label>
-              <span id="calculator-units-value" class="text-xl font-semibold tabular-nums">
+          <div class="td-stack">
+            <div class="td-row-between">
+              <label for="calculator-units" class="td-sec">Units a year</label>
+              <span id="calculator-units-value" class="td-num font-td-medium text-td-16 text-td-ink">
                 1,000,000
               </span>
             </div>
@@ -91,173 +63,145 @@
               step="1"
               value="3"
               aria-valuetext="1,000,000 units"
-              class="w-full h-6 cursor-pointer"
-              style="accent-color: var(--thamani-accent);"
+              class="m-0 h-td-control w-full cursor-pointer accent-td-accent"
             />
-            <div class="flex justify-between text-xs mt-1" style="color: var(--color-td-ink-2);">
-              <span>100,000</span><span>200 million</span>
+            <div class="td-row-between">
+              <span class="td-s12">100,000</span>
+              <span class="td-s12">200 million</span>
             </div>
           </div>
 
-          <label class="flex items-center gap-3 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              id="calculator-full"
-              checked
-              class="w-5 h-5 cursor-pointer"
-              style="accent-color: var(--thamani-accent);"
-            />
+          <label class="td-cb">
+            <input type="checkbox" id="calculator-full" checked />
             <span id="calculator-full-label">Include Track &amp; Trace</span>
           </label>
         </div>
 
-        <div class="rounded-2xl p-6 sm:p-8" style="background: var(--color-td-canvas);">
-          <p class="text-sm mb-1" style="color: var(--color-td-ink-2);">You pay per year</p>
-          <p
-            id="calculator-total"
-            aria-live="polite"
-            class="text-3xl sm:text-4xl font-semibold tabular-nums whitespace-nowrap"
-          >
-            KES 200,000
-          </p>
-          <p class="mt-4 text-sm" style="color: var(--color-td-ink-2);">
+        <div class="td-stat">
+          <span class="td-stat-label">You pay per year</span>
+          <p id="calculator-total" class="td-amt-value" aria-live="polite">KES 200,000</p>
+          <p class="td-stat-sub">
             <span id="calculator-vat">KES 232,000</span> with 16% VAT
           </p>
-          <p class="mt-1 text-sm" style="color: var(--color-td-ink-2);">
+          <p class="td-stat-sub">
             About <span id="calculator-average">KES 0.20</span> per unit
           </p>
         </div>
       </div>
-      <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCalculator">
-        const STOPS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
-
-        export default {
-          mounted() {
-            this.tiers = JSON.parse(this.el.dataset.tiers)
-            this.el.addEventListener("input", () => this.update())
-            this.update()
-          },
-          update() {
-            const find = id => this.el.querySelector(`#calculator-${id}`)
-            const kes = amount => `KES ${Math.round(amount).toLocaleString("en-US")}`
-            const type = this.el.querySelector("[name=calculator_type]:checked").value
-            const millions = STOPS[Number(find("units").value)]
-            let total = 0
-            let from = 0
-
-            // Each rate covers only the units inside its own range.
-            for (const [upTo, rate] of this.tiers[type]) {
-              const end = Math.min(millions, upTo ?? Infinity)
-              if (end > from) total += (end - from) * rate
-              from = upTo
-              if (upTo === null || millions <= upTo) break
-            }
-            if (!find("full").checked) total *= 0.75
-
-            const units = Math.round(millions * 1_000_000).toLocaleString("en-US")
-            find("units-value").textContent = units
-            find("units").setAttribute("aria-valuetext", `${units} units`)
-            find("full-label").textContent =
-              type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
-            find("total").textContent = kes(total)
-            find("vat").textContent = kes(total * 1.16)
-            find("average").textContent = `KES ${(total / (millions * 1_000_000)).toFixed(3).replace(/0$/, "")}`
-          }
-        }
-      </script>
     </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCalculator">
+      const STOPS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
 
-    <%!-- Price cards --%>
-    <div>
-      <div class="grid gap-6 lg:grid-cols-2">
-        <div
-          :for={
-            card <- [
-              %{
-                id: "pricing-manufacturer",
-                icon: "hero-building-office-2",
-                title: "Manufacturers",
-                columns: {"Serialisation + Track & Trace", "Serialisation only"},
-                rates: [
-                  {"First 1M", "0.20", "0.15"},
-                  {"1M to 5M", "0.125", "0.09375"},
-                  {"5M to 20M", "0.06", "0.045"},
-                  {"20M to 100M", "0.03", "0.0225"},
-                  {"Above 100M", "0.02", "0.015"}
-                ],
-                note:
-                  "Every unit gets a unique GS1 serial and DataMatrix code. Track & Trace reports each unit to the national system when it is commissioned, packed and shipped. Shipper and pallet labels are included."
-              },
-              %{
-                id: "pricing-distributor",
-                icon: "hero-truck",
-                title: "Distributors",
-                columns: {"Labels + shipping", "Shipping only"},
-                rates: [
-                  {"First 5M", "0.10", "0.075"},
-                  {"5M to 20M", "0.05", "0.0375"},
-                  {"20M to 100M", "0.02", "0.015"},
-                  {"Above 100M", "0.015", "0.01125"}
-                ],
-                note:
-                  "Charged per unit inside each shipment, reported to Track & Trace. Labels + shipping applies to shippers you give a new label; shipping only applies to shippers sent on as received. Receiving, unpacking and reprints are free."
-              }
-            ]
+      export default {
+        mounted() {
+          this.tiers = JSON.parse(this.el.dataset.tiers)
+          this.el.addEventListener("input", () => this.update())
+          this.update()
+        },
+        update() {
+          const find = id => this.el.querySelector(`#calculator-${id}`)
+          const kes = amount => `KES ${Math.round(amount).toLocaleString("en-US")}`
+          const type = this.el.querySelector("[name=calculator_type]:checked").value
+          const millions = STOPS[Number(find("units").value)]
+          let total = 0
+          let from = 0
+
+          // Each rate covers only the units inside its own range.
+          for (const [upTo, rate] of this.tiers[type]) {
+            const end = Math.min(millions, upTo ?? Infinity)
+            if (end > from) total += (end - from) * rate
+            from = upTo
+            if (upTo === null || millions <= upTo) break
           }
-          id={card.id}
-          class="rounded-2xl border p-6 sm:p-8 transition hover:-translate-y-0.5 hover:shadow-lg"
-          style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
-        >
-          <div class="flex items-center gap-3 mb-6">
-            <span style="color: var(--thamani-accent);">
-              <.icon name={card.icon} class="w-6 h-6" />
-            </span>
-            <h2 class="text-xl font-semibold" style="color: var(--color-td-ink);">
-              {card.title}
-            </h2>
-          </div>
-          <table class="w-full text-sm">
+          if (!find("full").checked) total *= 0.75
+
+          const units = Math.round(millions * 1_000_000).toLocaleString("en-US")
+          find("units-value").textContent = units
+          find("units").setAttribute("aria-valuetext", `${units} units`)
+          find("full-label").textContent =
+            type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
+          find("total").textContent = kes(total)
+          find("vat").textContent = kes(total * 1.16)
+          find("average").textContent = `KES ${(total / (millions * 1_000_000)).toFixed(3).replace(/0$/, "")}`
+        }
+      }
+    </script>
+  </div>
+
+  <div id="pricing-rates" class="flex flex-col gap-td-4">
+    <div class="td-fgrid is-2">
+      <div
+        :for={
+          card <- [
+            %{
+              id: "pricing-manufacturer",
+              title: "Manufacturers",
+              columns: {"Serialisation + Track & Trace", "Serialisation only"},
+              rates: [
+                {"First 1M", "0.20", "0.15"},
+                {"1M to 5M", "0.125", "0.09375"},
+                {"5M to 20M", "0.06", "0.045"},
+                {"20M to 100M", "0.03", "0.0225"},
+                {"Above 100M", "0.02", "0.015"}
+              ],
+              note:
+                "Every unit gets a unique GS1 serial and DataMatrix code. Track & Trace reports each unit to the national system when it is commissioned, packed and shipped. Shipper and pallet labels are included."
+            },
+            %{
+              id: "pricing-distributor",
+              title: "Distributors",
+              columns: {"Labels + shipping", "Shipping only"},
+              rates: [
+                {"First 5M", "0.10", "0.075"},
+                {"5M to 20M", "0.05", "0.0375"},
+                {"20M to 100M", "0.02", "0.015"},
+                {"Above 100M", "0.015", "0.01125"}
+              ],
+              note:
+                "Charged per unit inside each shipment, reported to Track & Trace. Labels + shipping applies to shippers you give a new label; shipping only applies to shippers sent on as received. Receiving, unpacking and reprints are free."
+            }
+          ]
+        }
+        id={card.id}
+        class="td-card"
+      >
+        <.td_card_header title={card.title} />
+        <div class="td-list-table">
+          <table class="td-rows">
             <thead>
-              <tr class="text-left align-bottom" style="color: var(--color-td-ink-2);">
-                <th class="pb-3 pr-3 font-medium">Units in the year</th>
-                <th class="pb-3 pr-3 font-medium">{elem(card.columns, 0)}</th>
-                <th class="pb-3 font-medium">{elem(card.columns, 1)}</th>
+              <tr>
+                <th class="is-wrap">Units in the year</th>
+                <th class="is-wrap">{elem(card.columns, 0)}</th>
+                <th class="is-wrap">{elem(card.columns, 1)}</th>
               </tr>
             </thead>
             <tbody>
-              <tr
-                :for={{units, full, partial} <- card.rates}
-                class="border-t"
-                style="border-color: var(--color-td-hairline);"
-              >
-                <td class="py-3 pr-3">{units}</td>
-                <td class="py-3 pr-3 font-semibold whitespace-nowrap">KES {full}</td>
-                <td class="py-3 whitespace-nowrap">KES {partial}</td>
+              <tr :for={{units, full, partial} <- card.rates}>
+                <td>{units}</td>
+                <td class="is-num">KES {full}</td>
+                <td class="is-num">KES {partial}</td>
               </tr>
             </tbody>
           </table>
-          <p class="mt-6 text-sm leading-relaxed" style="color: var(--color-td-ink-3);">
-            {card.note}
-          </p>
+        </div>
+        <div class="td-pad">
+          <p class="td-muted m-0 text-td-14">{card.note}</p>
         </div>
       </div>
-      <p class="mt-4 text-sm leading-relaxed" style="color: var(--color-td-ink-2);">
-        Prices are per unit. Each rate applies only to the units within that range, counted across
-        the whole year, so the size of each top-up never changes what you pay.
-      </p>
     </div>
+    <p class="td-note">
+      Prices are per unit. Each rate applies only to the units within that range, counted across
+      the whole year, so the size of each top-up never changes what you pay.
+    </p>
+  </div>
 
-    <%!-- Examples --%>
-    <div id="pricing-examples">
-      <h2 class="text-2xl font-semibold mb-2" style="color: var(--color-td-ink);">
-        Examples
-      </h2>
-      <p class="mb-8" style="color: var(--color-td-ink-2);">
-        What a year of work costs at each rate.
-      </p>
-
-      <div class="grid gap-6 lg:grid-cols-3">
-        <%= for ex <- [
+  <section id="pricing-examples" class="td-recipe">
+    <.td_page_header title="Examples" subtitle="What a year of work costs at each rate." />
+    <div class="td-pad">
+      <div class="td-fgrid is-3">
+        <div
+          :for={
+            ex <- [
               %{
                 id: "example-manufacturer",
                 title: "Manufacturer, 10M units",
@@ -295,118 +239,106 @@
                 total: "562,500",
                 vat: "652,500"
               }
-            ] do %>
-          <div
-            id={ex.id}
-            class="rounded-2xl border p-6 flex flex-col"
-            style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
-          >
-            <p class="font-semibold" style="color: var(--color-td-ink);">{ex.title}</p>
-            <p class="text-sm mb-5" style="color: var(--color-td-ink-3);">{ex.note}</p>
-            <ul class="space-y-2 text-sm flex-1">
-              <li :for={{label, amount} <- ex.lines} class="flex justify-between gap-3">
-                <span style="color: var(--color-td-ink-2);">{label}</span>
-                <span class="font-medium whitespace-nowrap">{amount}</span>
-              </li>
-            </ul>
-            <div class="mt-5 pt-4 border-t" style="border-color: var(--color-td-hairline);">
-              <div class="flex justify-between font-semibold">
-                <span>Total</span><span>KES {ex.total}</span>
+            ]
+          }
+          id={ex.id}
+          class="td-card"
+        >
+          <.td_card_header title={ex.title} subtitle={ex.note} />
+          <div class="td-pad">
+            <div class="td-stack">
+              <div :for={{label, amount} <- ex.lines} class="td-tot">
+                <span>{label}</span>
+                <b class="td-num">{amount}</b>
               </div>
-              <div class="flex justify-between text-sm" style="color: var(--color-td-ink-3);">
-                <span>With 16% VAT</span><span>KES {ex.vat}</span>
+            </div>
+            <div class="flex flex-col gap-td-2 border-t border-td-hairline pt-td-3">
+              <div class="td-tot is-big">
+                <span>Total</span><b>KES {ex.total}</b>
+              </div>
+              <div class="td-tot">
+                <span>With 16% VAT</span><b>KES {ex.vat}</b>
               </div>
             </div>
           </div>
-        <% end %>
-      </div>
-    </div>
-
-    <%!-- Yearly cost table --%>
-    <div id="pricing-volume-table">
-      <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
-        Yearly cost by volume
-      </h2>
-      <div
-        class="overflow-x-auto rounded-2xl border"
-        style="border-color: var(--color-td-hairline);"
-      >
-        <table class="w-full text-sm">
-          <thead style="background: var(--color-td-wash);">
-            <tr class="text-left">
-              <th class="px-5 pt-3" rowspan="2">Units a year</th>
-              <th class="px-5 pt-3" colspan="2">Manufacturer</th>
-              <th class="px-5 pt-3" colspan="2">Distributor</th>
-            </tr>
-            <tr class="text-left" style="color: var(--color-td-ink-2);">
-              <th class="px-5 pb-3 font-medium">Serialisation + Track &amp; Trace</th>
-              <th class="px-5 pb-3 font-medium">Serialisation only</th>
-              <th class="px-5 pb-3 font-medium">Labels + shipping</th>
-              <th class="px-5 pb-3 font-medium">Shipping only</th>
-            </tr>
-          </thead>
-          <tbody style="background: var(--color-td-raised);">
-            <tr
-              :for={
-                {units, costs} <- [
-                  {"1,000,000", ["200,000", "150,000", "100,000", "75,000"]},
-                  {"5,000,000", ["700,000", "525,000", "500,000", "375,000"]},
-                  {"10,000,000", ["1,000,000", "750,000", "750,000", "562,500"]},
-                  {"20,000,000", ["1,600,000", "1,200,000", "1,250,000", "937,500"]},
-                  {"50,000,000", ["2,500,000", "1,875,000", "1,850,000", "1,387,500"]},
-                  {"100,000,000", ["4,000,000", "3,000,000", "2,850,000", "2,137,500"]}
-                ]
-              }
-              class="border-t"
-              style="border-color: var(--color-td-hairline);"
-            >
-              <td class="px-5 py-3 font-medium">{units}</td>
-              <td :for={cost <- costs} class="px-5 py-3 whitespace-nowrap">KES {cost}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="mt-3 text-sm" style="color: var(--color-td-ink-3);">
-        Handling more than 20 million units a year? <.link
-          id="pricing-contact-link"
-          href={~p"/contact"}
-          class="underline"
-        >Talk to us</.link>.
-      </p>
-    </div>
-
-    <%!-- How it works --%>
-    <div id="pricing-how">
-      <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
-        How it works
-      </h2>
-      <div class="grid gap-4 md:grid-cols-3">
-        <div
-          :for={
-            {n, title, body} <- [
-              {"1", "Top up",
-               "Pay any amount by M-Pesa. Credit is added instantly and never expires."},
-              {"2", "Work as normal",
-               "Generate, pack and ship. Credit is only used when Track & Trace accepts an event; failed sends are refunded."},
-              {"3", "Stay topped up",
-               "Get an alert when credit runs low, and see every charge on the usage page."}
-            ]
-          }
-          class="rounded-2xl p-6"
-          style="background: var(--color-td-raised);"
-        >
-          <span
-            class="inline-flex w-8 h-8 items-center justify-center rounded-full text-sm font-semibold mb-3"
-            style="background: var(--thamani-accent); color: var(--thamani-on-accent);"
-          >
-            {n}
-          </span>
-          <p class="font-semibold mb-1" style="color: var(--color-td-ink);">{title}</p>
-          <p class="text-sm leading-relaxed" style="color: var(--color-td-ink-2);">{body}</p>
         </div>
       </div>
     </div>
-  </div>
-</section>
+  </section>
+
+  <section id="pricing-volume-table" class="td-card">
+    <.td_card_header title="Yearly cost by volume" />
+    <div class="overflow-x-auto">
+      <table class="td-rows">
+        <thead>
+          <tr>
+            <th rowspan="2">Units a year</th>
+            <th colspan="2">Manufacturer</th>
+            <th colspan="2">Distributor</th>
+          </tr>
+          <tr>
+            <th class="is-wrap">Serialisation + Track &amp; Trace</th>
+            <th class="is-wrap">Serialisation only</th>
+            <th class="is-wrap">Labels + shipping</th>
+            <th class="is-wrap">Shipping only</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            :for={
+              {units, costs} <- [
+                {"1,000,000", ["200,000", "150,000", "100,000", "75,000"]},
+                {"5,000,000", ["700,000", "525,000", "500,000", "375,000"]},
+                {"10,000,000", ["1,000,000", "750,000", "750,000", "562,500"]},
+                {"20,000,000", ["1,600,000", "1,200,000", "1,250,000", "937,500"]},
+                {"50,000,000", ["2,500,000", "1,875,000", "1,850,000", "1,387,500"]},
+                {"100,000,000", ["4,000,000", "3,000,000", "2,850,000", "2,137,500"]}
+              ]
+            }
+          >
+            <td class="is-num">{units}</td>
+            <td :for={cost <- costs} class="is-num">KES {cost}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="td-pad">
+      <div class="td-cluster">
+        <p class="td-muted m-0 text-td-14">
+          Handling more than 20 million units a year?
+        </p>
+        <.td_button variant="secondary" id="pricing-contact-link" href={~p"/contact"}>
+          Talk to us
+        </.td_button>
+      </div>
+    </div>
+  </section>
+
+  <section id="pricing-how" class="td-recipe">
+    <.td_page_header title="How it works" />
+    <div class="td-pad">
+      <div class="td-fgrid is-3">
+        <div
+          :for={
+            {title, body} <- [
+              {"1. Top up",
+               "Pay any amount by M-Pesa. Credit is added instantly and never expires."},
+              {"2. Work as normal",
+               "Generate, pack and ship. Credit is only used when Track & Trace accepts an event; failed sends are refunded."},
+              {"3. Stay topped up",
+               "Get an alert when credit runs low, and see every charge on the usage page."}
+            ]
+          }
+          class="td-card"
+        >
+          <.td_card_header title={title} />
+          <div class="td-card-body">
+            <p class="td-muted m-0 text-td-14">{body}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
 
 <.page_footer active_link={:none} />
