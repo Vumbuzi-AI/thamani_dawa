@@ -32,15 +32,15 @@
 >
   <div class="max-w-5xl mx-auto space-y-16">
     <%!-- Calculator. Its currency tabs switch every price on the page. Rates are in KES per million units and must match the price cards below.
-         Above 10M units it shows the custom plan instead of a price. --%>
+         Above 200M units it shows the custom plan instead of a price. --%>
     <div
       id="pricing-calculator"
       phx-hook=".PricingCalculator"
       data-kes-per-usd={kes_per_usd()}
       data-tiers={
         Jason.encode!(%{
-          manufacturer: [[1, 200_000], [5, 125_000], [10, 60_000]],
-          distributor: [[5, 100_000], [10, 50_000]]
+          manufacturer: [[1, 200_000], [5, 125_000], [20, 60_000], [100, 30_000], [200, 20_000]],
+          distributor: [[5, 100_000], [20, 50_000], [100, 20_000], [200, 15_000]]
         })
       }
       class="rounded-2xl border p-6 sm:p-8"
@@ -157,7 +157,7 @@
               type="range"
               id="calculator-scale"
               min="0"
-              max="19"
+              max="20"
               step="0.01"
               value="6"
               aria-label="Units a year"
@@ -166,7 +166,7 @@
               style="accent-color: var(--thamani-accent);"
             />
             <div class="flex justify-between text-xs mt-1" style="color: var(--color-td-ink-2);">
-              <span>0</span><span>200 million</span>
+              <span>0</span><span>Over 200 million</span>
             </div>
           </div>
         </div>
@@ -199,7 +199,7 @@
               class="text-sm mb-1"
               style="color: var(--color-td-ink-2);"
             >
-              Over 10 million units
+              Over 200 million units
             </p>
             <p class="text-3xl sm:text-4xl font-semibold">Custom plan</p>
             <p class="mt-4 text-sm leading-relaxed" style="color: var(--color-td-ink-2);">
@@ -220,9 +220,9 @@
         // The scale is stretched so small and large volumes are both easy to reach.
         const STOPS = [
           0, 1e3, 1e4, 1e5, 2.5e5, 5e5, 1e6, 2e6, 3e6, 5e6, 7.5e6, 1e7, 1.5e7, 2e7, 3e7, 5e7,
-          7.5e7, 1e8, 1.5e8, 2e8
+          7.5e7, 1e8, 1.5e8, 2e8, 3e8
         ]
-        const CUSTOM_ABOVE = 1e7
+        const CUSTOM_ABOVE = 2e8
 
         const unitsAt = position => {
           const i = Math.min(Math.floor(position), STOPS.length - 2)
@@ -310,7 +310,7 @@
             this.find("intro").textContent =
               distributor ? `Handling ${units} units a year, you pay` : "Amount Payable"
             this.find("custom-intro").textContent =
-              distributor ? `Handling ${units} units a year` : "Over 10 million units"
+              distributor ? `Handling ${units} units a year` : "Over 200 million units"
             const custom = this.units > CUSTOM_ABOVE
             this.find("price").hidden = custom
             this.find("custom").hidden = !custom
@@ -341,7 +341,9 @@
                 rates: [
                   {"First 1M", 0.20, 0.15},
                   {"1M to 5M", 0.125, 0.09375},
-                  {"5M to 10M", 0.06, 0.045}
+                  {"5M to 20M", 0.06, 0.045},
+                  {"20M to 100M", 0.03, 0.0225},
+                  {"100M to 200M", 0.02, 0.015}
                 ],
                 note:
                   "Every unit gets a unique GS1 serial and DataMatrix code. Track & Trace reports each unit to the national system when it is commissioned, packed and shipped. Shipper and pallet labels are included."
@@ -354,7 +356,9 @@
                 columns: {"Labels + shipping", "Shipping only"},
                 rates: [
                   {"First 5M", 0.10, 0.075},
-                  {"5M to 10M", 0.05, 0.0375}
+                  {"5M to 20M", 0.05, 0.0375},
+                  {"20M to 100M", 0.02, 0.015},
+                  {"100M to 200M", 0.015, 0.01125}
                 ],
                 note:
                   "Charged per unit inside each shipment, reported to Track & Trace. Labels + shipping applies to shippers you give a new label; shipping only applies to shippers sent on as received. Receiving, unpacking and reprints are free."
@@ -394,7 +398,7 @@
                 <td class="py-3 whitespace-nowrap"><.price kes={partial} rate /></td>
               </tr>
               <tr class="border-t" style="border-color: var(--color-td-hairline);">
-                <td class="py-3 pr-3">Above 10M</td>
+                <td class="py-3 pr-3">Above 200M</td>
                 <td class="py-3 pr-3" colspan="2">
                   Custom plan · <.link href={~p"/contact"} class="underline">Talk to sales</.link>
                 </td>
@@ -524,7 +528,11 @@
                 {units, costs} <- [
                   {"1,000,000", [200_000, 150_000, 100_000, 75_000]},
                   {"5,000,000", [700_000, 525_000, 500_000, 375_000]},
-                  {"10,000,000", [1_000_000, 750_000, 750_000, 562_500]}
+                  {"10,000,000", [1_000_000, 750_000, 750_000, 562_500]},
+                  {"20,000,000", [1_600_000, 1_200_000, 1_250_000, 937_500]},
+                  {"50,000,000", [2_500_000, 1_875_000, 1_850_000, 1_387_500]},
+                  {"100,000,000", [4_000_000, 3_000_000, 2_850_000, 2_137_500]},
+                  {"200,000,000", [6_000_000, 4_500_000, 4_350_000, 3_262_500]}
                 ]
               }
               class="border-t"
@@ -536,7 +544,7 @@
               </td>
             </tr>
             <tr class="border-t" style="border-color: var(--color-td-hairline);">
-              <td class="px-5 py-3 font-medium">Over 10,000,000</td>
+              <td class="px-5 py-3 font-medium">Over 200,000,000</td>
               <td class="px-5 py-3" colspan="4">
                 Custom plan · <.link href={~p"/contact"} class="underline">Talk to sales</.link>
               </td>
@@ -545,7 +553,7 @@
         </table>
       </div>
       <p class="mt-3 text-sm" style="color: var(--color-td-ink-3);">
-        Handling more than 10 million units a year?
+        Handling more than 200 million units a year?
         <.link
           id="pricing-contact-link"
           href={~p"/contact"}
