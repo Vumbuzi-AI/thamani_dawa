@@ -161,7 +161,7 @@ defmodule ThamaniDawa.Distributor.Packing do
   The received pallets and shippers at the shipment's origin site that still
   hold free packs, newest first, each one top-level unit (a shipper on a
   pallet counts toward its pallet):
-  `[%{id, sscc, kind, packs, shippers, products, batches, expiry_date, in_shipment?, opened?}]`.
+  `[%{id, sscc, kind, packs, shippers, products, gtins, batches, expiry_date, in_shipment?, opened?}]`.
   `products` and `batches` are the distinct names and batch numbers inside;
   `expiry_date` is the soonest. `opened?` is true when some packs already
   left, so the unit can't go out whole.
@@ -178,6 +178,7 @@ defmodule ThamaniDawa.Distributor.Packing do
         batch_no: b.batch_no,
         expiry_date: b.expiry_date,
         product: p.generic_name,
+        gtin: p.gtin,
         packs: count(s.id)
       })
       |> Repo.all()
@@ -201,6 +202,7 @@ defmodule ThamaniDawa.Distributor.Packing do
         shippers:
           top_rows |> Enum.map(& &1.unit_id) |> Enum.uniq() |> Enum.count(&(&1 != top.id)),
         products: top_rows |> Enum.map(& &1.product) |> Enum.uniq(),
+        gtins: top_rows |> Enum.map(& &1.gtin) |> Enum.uniq(),
         batches: top_rows |> Enum.map(& &1.batch_no) |> Enum.uniq(),
         expiry_date:
           top_rows
