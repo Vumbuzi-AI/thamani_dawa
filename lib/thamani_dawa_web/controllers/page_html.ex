@@ -6,5 +6,44 @@ defmodule ThamaniDawaWeb.PageHTML do
   """
   use ThamaniDawaWeb, :html
 
+  # Display rate for the pricing page only. Customers are charged in KES.
+  @kes_per_usd 129
+
   embed_templates "page_html/*"
+
+  def kes_per_usd, do: @kes_per_usd
+
+  attr :kes, :any, required: true, doc: "a KES amount, or text such as \"Free\""
+  attr :rate, :boolean, default: false, doc: "the amount is a price per unit"
+
+  @doc """
+  A price in both currencies. USD shows first; the pricing page's currency
+  tabs switch between the two. Per-unit USD prices are fractions of a cent,
+  so they are shown per 1,000 units.
+  """
+  def price(%{kes: text} = assigns) when is_binary(text), do: ~H"{@kes}"
+
+  def price(assigns) do
+    ~H"""
+    <span data-currency="usd">{usd(@kes, @rate)}</span>
+    <span data-currency="kes" hidden>{kes(@kes, @rate)}</span>
+    """
+  end
+
+  defp usd(amount, true), do: "$" <> trimmed_decimal(amount * 1000 / @kes_per_usd, 3)
+  defp usd(amount, false), do: "$" <> delimited(round(amount / @kes_per_usd))
+
+  defp kes(amount, true), do: "KES " <> trimmed_decimal(amount / 1, 5)
+  defp kes(amount, false), do: "KES " <> delimited(amount)
+
+  # Drops trailing zeros but always keeps two decimals.
+  defp trimmed_decimal(number, decimals) do
+    number
+    |> :erlang.float_to_binary(decimals: decimals)
+    |> String.replace(~r/(\.\d\d\d*?)0+$/, "\\1")
+  end
+
+  defp delimited(integer) do
+    integer |> Integer.to_string() |> String.replace(~r/\B(?=(\d{3})+$)/, ",")
+  end
 end

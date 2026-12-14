@@ -116,9 +116,16 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "#pricing-calculator[phx-hook]",
           "#calculator-manufacturer[checked]",
           "#calculator-distributor",
-          "#calculator-units[type=range]",
+          "#calculator-units[inputmode=numeric]",
+          "#calculator-scale[type=range]",
+          "#calculator-minus",
+          "#calculator-plus",
           "#calculator-full",
-          "#calculator-total"
+          "#calculator-total",
+          "#calculator-custom[hidden]",
+          "#calculator-sales-link[href='/contact']",
+          "#currency-usd[checked]",
+          "#currency-kes:not([checked])"
         ] do
       assert document |> LazyHTML.query(selector) |> Enum.count() == 1
     end
