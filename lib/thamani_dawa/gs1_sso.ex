@@ -9,6 +9,8 @@ defmodule ThamaniDawa.Gs1Sso do
 
   alias ThamaniDawaWeb.Endpoint
 
+  require Logger
+
   @scopes "openid email profile organization api_key"
   @pending_salt "gs1 sso pending identity"
   @pending_max_age 60 * 60
@@ -90,6 +92,15 @@ defmodule ThamaniDawa.Gs1Sso do
       when is_binary(sub) and sub != "" and is_binary(email) and email != "" ->
         organization = body["organization"] || %{}
 
+        Logger.info(
+          "GS1 SSO user info received",
+          gs1_sub: sub,
+          email_verified: body["email_verified"] == true,
+          organization_id_present: present?(organization["id"]),
+          organization_name_present: present?(organization["name"]),
+          can_manage_api: organization["can_manage_api"] == true
+        )
+
         {:ok,
          %{
            sub: sub,
@@ -104,7 +115,12 @@ defmodule ThamaniDawa.Gs1Sso do
            api_key: nil
          }}
 
-      _ ->
+      {:ok, %{status: status}} ->
+        Logger.warning("GS1 SSO user info request failed", status: status)
+        {:error, :userinfo_failed}
+
+      {:error, reason} ->
+        Logger.warning("GS1 SSO user info request failed", reason: inspect(reason))
         {:error, :userinfo_failed}
     end
   end
@@ -116,12 +132,44 @@ defmodule ThamaniDawa.Gs1Sso do
     case Req.post(request(), url: url("/oauth/api-key"), auth: {:bearer, token}) do
       {:ok, %{status: 200, body: %{"api_key" => key, "organization_id" => ^member_id}}}
       when is_binary(key) and key != "" ->
+        Logger.info("GS1 SSO API key received", organization_id: member_id)
         {:ok, %{identity | api_key: key}}
 
-      _ ->
+      {:ok, %{status: 200, body: body}} ->
+        Logger.warning(
+          "GS1 SSO API key response did not match the organization",
+          expected_organization_id: member_id,
+          returned_organization_id: api_key_organization_id(body),
+          api_key_present: api_key_present?(body)
+        )
+
+        {:ok, identity}
+
+      {:ok, %{status: status}} ->
+        Logger.warning("GS1 SSO API key request failed",
+          organization_id: member_id,
+          status: status
+        )
+
+        {:ok, identity}
+
+      {:error, reason} ->
+        Logger.warning("GS1 SSO API key request failed",
+          organization_id: member_id,
+          reason: inspect(reason)
+        )
+
         {:ok, identity}
     end
   end
+
+  defp present?(value), do: is_binary(value) and value != ""
+
+  defp api_key_organization_id(body) when is_map(body), do: body["organization_id"]
+  defp api_key_organization_id(_body), do: nil
+
+  defp api_key_present?(body) when is_map(body), do: present?(body["api_key"])
+  defp api_key_present?(_body), do: false
 
   ## Between GS1 Kenya and the end of signup
 
