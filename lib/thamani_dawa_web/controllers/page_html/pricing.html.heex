@@ -74,6 +74,17 @@
             </div>
           </fieldset>
 
+          <label class="flex items-center gap-3 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              id="calculator-full"
+              checked
+              class="w-5 h-5 cursor-pointer"
+              style="accent-color: var(--thamani-accent);"
+            />
+            <span id="calculator-full-label">Include Track &amp; Trace</span>
+          </label>
+
           <div>
             <div class="flex items-baseline justify-between gap-3 mb-3">
               <label for="calculator-units" class="text-sm" style="color: var(--color-td-ink-2);">
@@ -87,28 +98,17 @@
               type="range"
               id="calculator-units"
               min="0"
-              max="16"
+              max="17"
               step="1"
-              value="3"
+              value="4"
               aria-valuetext="1,000,000 units"
               class="w-full h-6 cursor-pointer"
               style="accent-color: var(--thamani-accent);"
             />
             <div class="flex justify-between text-xs mt-1" style="color: var(--color-td-ink-2);">
-              <span>100,000</span><span>200 million</span>
+              <span>0</span><span>200 million</span>
             </div>
           </div>
-
-          <label class="flex items-center gap-3 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              id="calculator-full"
-              checked
-              class="w-5 h-5 cursor-pointer"
-              style="accent-color: var(--thamani-accent);"
-            />
-            <span id="calculator-full-label">Include Track &amp; Trace</span>
-          </label>
         </div>
 
         <div class="rounded-2xl p-6 sm:p-8" style="background: var(--color-td-canvas);">
@@ -129,7 +129,7 @@
         </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCalculator">
-        const STOPS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
+        const STOPS = [0, 0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
 
         export default {
           mounted() {
@@ -161,7 +161,8 @@
               type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
             find("total").textContent = kes(total)
             find("vat").textContent = kes(total * 1.16)
-            find("average").textContent = `KES ${(total / (millions * 1_000_000)).toFixed(3).replace(/0$/, "")}`
+            const average = millions === 0 ? 0 : total / (millions * 1_000_000)
+            find("average").textContent = `KES ${average.toFixed(3).replace(/0$/, "")}`
           }
         }
       </script>
