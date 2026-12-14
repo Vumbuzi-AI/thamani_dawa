@@ -127,10 +127,14 @@ defmodule ThamaniDawaWeb.PageControllerTest do
 
     for tier <- [
           "First 1M",
+          "Both",
+          "Track &amp; Trace only",
+          "Labels only",
           "KES 0.20",
           "KES 0.15",
-          "First 5M",
           "KES 0.10",
+          "KES 0.05",
+          "First 5M",
           "Above 100M",
           "Manufacturer, 10M units",
           "Distributor, 1M units",

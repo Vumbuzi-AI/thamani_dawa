@@ -293,29 +293,39 @@
             %{
               id: "pricing-manufacturer",
               title: "Manufacturers",
-              columns: {"Serialisation + Track & Trace", "Serialisation only"},
+              type: :manufacturer,
+              columns: [
+                both: "Both",
+                serialisation: "Serialisation only",
+                track_and_trace: "Track & Trace only"
+              ],
               rates: [
-                {"First 1M", 0.20, 0.15},
-                {"1M to 5M", 0.125, 0.09375},
-                {"5M to 20M", 0.06, 0.045},
-                {"20M to 100M", 0.03, 0.0225},
-                {"Above 100M", 0.02, 0.015}
+                {"First 1M", 0.20},
+                {"1M to 5M", 0.125},
+                {"5M to 20M", 0.06},
+                {"20M to 100M", 0.03},
+                {"Above 100M", 0.02}
               ],
               note:
-                "Every unit gets a unique GS1 serial and DataMatrix code. Track & Trace reports each unit to the national system when it is commissioned, packed and shipped. Shipper and pallet labels are included."
+                "Both is a unique GS1 serial and DataMatrix code, reported to Track & Trace when the unit is commissioned, packed and shipped. Shipper and pallet labels are included. Serialisation only leaves out the report. Track & Trace only is the report for units that already have a serial."
             },
             %{
               id: "pricing-distributor",
               title: "Distributors",
-              columns: {"Labels + shipping", "Shipping only"},
+              type: :distributor,
+              columns: [
+                both: "Both",
+                serialisation: "Labels only",
+                track_and_trace: "Shipping only"
+              ],
               rates: [
-                {"First 5M", 0.10, 0.075},
-                {"5M to 20M", 0.05, 0.0375},
-                {"20M to 100M", 0.02, 0.015},
-                {"Above 100M", 0.015, 0.01125}
+                {"First 5M", 0.10},
+                {"5M to 20M", 0.05},
+                {"20M to 100M", 0.02},
+                {"Above 100M", 0.015}
               ],
               note:
-                "Charged per unit inside each shipment, reported to Track & Trace. Labels + shipping applies to shippers you give a new label; shipping only applies to shippers sent on as received. Receiving, unpacking and reprints are free."
+                "Charged per unit inside each shipment. Both is a new shipper label plus Track & Trace. Labels only is the new label without that report. Shipping only is a shipper sent on as received. Receiving, unpacking and reprints are free."
             }
           ]
         }
@@ -328,18 +338,14 @@
             <thead>
               <tr>
                 <th class="is-wrap">Units in the year</th>
-                <th class="is-wrap">{elem(card.columns, 0)}</th>
-                <th class="is-wrap">{elem(card.columns, 1)}</th>
+                <th :for={{_key, label} <- card.columns} class="is-wrap">{label}</th>
               </tr>
             </thead>
             <tbody>
-              <tr :for={{units, full, partial} <- card.rates}>
+              <tr :for={{units, full} <- card.rates}>
                 <td>{units}</td>
-                <td class="is-num">
-                  <.price kes={full} rate /><span data-currency="usd"> / 1,000</span>
-                </td>
-                <td class="is-num">
-                  <.price kes={partial} rate /><span data-currency="usd"> / 1,000</span>
+                <td :for={{key, _label} <- card.columns} class="is-num">
+                  <.price kes={service_price(full, card.type, key)} rate /><span data-currency="usd"> / 1,000</span>
                 </td>
               </tr>
             </tbody>
@@ -440,32 +446,43 @@
         <thead>
           <tr>
             <th rowspan="2">Units a year</th>
-            <th colspan="2">Manufacturer</th>
-            <th colspan="2">Distributor</th>
+            <th colspan="3">Manufacturer</th>
+            <th colspan="3">Distributor</th>
           </tr>
           <tr>
-            <th class="is-wrap">Serialisation + Track &amp; Trace</th>
+            <th class="is-wrap">Both</th>
             <th class="is-wrap">Serialisation only</th>
-            <th class="is-wrap">Labels + shipping</th>
+            <th class="is-wrap">Track &amp; Trace only</th>
+            <th class="is-wrap">Both</th>
+            <th class="is-wrap">Labels only</th>
             <th class="is-wrap">Shipping only</th>
           </tr>
         </thead>
         <tbody>
           <tr
             :for={
-              {units, costs} <- [
-                {"1,000,000", [200_000, 150_000, 100_000, 75_000]},
-                {"5,000,000", [700_000, 525_000, 500_000, 375_000]},
-                {"10,000,000", [1_000_000, 750_000, 750_000, 562_500]},
-                {"20,000,000", [1_600_000, 1_200_000, 1_250_000, 937_500]},
-                {"50,000,000", [2_500_000, 1_875_000, 1_850_000, 1_387_500]},
-                {"100,000,000", [4_000_000, 3_000_000, 2_850_000, 2_137_500]}
+              {units, manufacturer, distributor} <- [
+                {"1,000,000", 200_000, 100_000},
+                {"5,000,000", 700_000, 500_000},
+                {"10,000,000", 1_000_000, 750_000},
+                {"20,000,000", 1_600_000, 1_250_000},
+                {"50,000,000", 2_500_000, 1_850_000},
+                {"100,000,000", 4_000_000, 2_850_000}
               ]
             }
           >
             <td class="is-num">{units}</td>
-            <td :for={cost <- costs} class="is-num">
-              <.price kes={cost} />
+            <td
+              :for={key <- [:both, :serialisation, :track_and_trace]}
+              class="is-num"
+            >
+              <.price kes={round(service_price(manufacturer, :manufacturer, key))} />
+            </td>
+            <td
+              :for={key <- [:both, :serialisation, :track_and_trace]}
+              class="is-num"
+            >
+              <.price kes={round(service_price(distributor, :distributor, key))} />
             </td>
           </tr>
         </tbody>
