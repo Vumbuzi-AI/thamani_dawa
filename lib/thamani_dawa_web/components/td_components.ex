@@ -802,6 +802,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     """
   end
 
+  attr :id, :string, default: nil
   attr :title, :string, required: true
   attr :subtitle, :string, default: nil
   attr :back, :any, default: nil
@@ -811,7 +812,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   def td_page_header(assigns) do
     ~H"""
-    <header class="td-page-header">
+    <header id={@id} class="td-page-header">
       <div class="td-page-title-wrap">
         <.link :if={is_binary(@back)} navigate={@back} aria-label="Go back" class="td-icon-btn">
           <.td_icon name="arrow-left" />

@@ -540,6 +540,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
         }
       />
       <.td_page_header
+        id="shipper-page-header"
         title={"Shipper #{@sscc.code}"}
         subtitle="The GTINs, batches, and serials packed in this shipper."
       >
