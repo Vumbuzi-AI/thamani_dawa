@@ -219,6 +219,18 @@ defmodule ThamaniDawaWeb.LayoutsTest do
              )
     end
 
+    test "an admin in a manufacturer site keeps the manufacturer sidebar", %{
+      manager_conn: conn
+    } do
+      for path <- ~w(/manufacturer/epcis /manufacturer/settings /manufacturer/mobile-users) do
+        {:ok, lv, _html} = live(conn, path)
+
+        assert has_element?(lv, "a.td-nav-item[href='/manufacturer/batches']")
+        assert has_element?(lv, "a.td-nav-item[href='#{path}'][aria-current='page']")
+        refute has_element?(lv, "a.td-nav-item[href='/org/sites']")
+      end
+    end
+
     test "a manufacturer-role user who is not an admin does not", %{staff_conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/manufacturer")
 
