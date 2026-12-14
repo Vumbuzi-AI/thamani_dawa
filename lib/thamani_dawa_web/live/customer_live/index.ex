@@ -196,7 +196,7 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
       current_path={index_path_for(assigns)}
       crumb="Customers"
     >
-      <div id="customers-page" class="mx-auto max-w-6xl space-y-6 p-4 sm:p-6 lg:p-8">
+      <div id="customers-page" class="mx-auto w-full max-w-[1500px] space-y-4 sm:space-y-5">
         <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <p class="text-xs font-semibold uppercase tracking-[0.18em] text-thamani-forest">
