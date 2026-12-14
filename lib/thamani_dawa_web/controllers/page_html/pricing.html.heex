@@ -113,8 +113,9 @@
           <div>
             <div class="flex items-center justify-between gap-3 mb-3">
               <label
+                id="calculator-units-label"
                 for="calculator-units"
-                class="text-sm whitespace-nowrap"
+                class="text-sm"
                 style="color: var(--color-td-ink-2);"
               >
                 Units a year
@@ -176,7 +177,9 @@
           style="background: var(--color-td-canvas);"
         >
           <div id="calculator-price">
-            <p class="text-sm mb-1" style="color: var(--color-td-ink-2);">You pay per year</p>
+            <p id="calculator-intro" class="text-sm mb-1" style="color: var(--color-td-ink-2);">
+              Amount Payable
+            </p>
             <p
               id="calculator-total"
               class="text-3xl sm:text-4xl font-semibold tabular-nums whitespace-nowrap"
@@ -189,16 +192,13 @@
             <p class="mt-1 text-sm" style="color: var(--color-td-ink-2);">
               About <span id="calculator-average">$1.55 per 1,000 units</span>
             </p>
-            <p
-              data-currency="usd"
-              class="mt-4 text-xs leading-relaxed"
-              style="color: var(--color-td-ink-2);"
-            >
-              Dollar prices are approximate, at KES {kes_per_usd()} to $1. You pay in shillings.
-            </p>
           </div>
           <div id="calculator-custom" hidden>
-            <p class="text-sm mb-1" style="color: var(--color-td-ink-2);">
+            <p
+              id="calculator-custom-intro"
+              class="text-sm mb-1"
+              style="color: var(--color-td-ink-2);"
+            >
               Over 10 million units
             </p>
             <p class="text-3xl sm:text-4xl font-semibold">Custom plan</p>
@@ -300,6 +300,14 @@
             this.find("scale").setAttribute("aria-valuetext", `${units} units`)
             this.find("full-label").textContent =
               type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
+            const distributor = type === "distributor"
+            const unitsLabel = distributor ? "Units handled a year" : "Units a year"
+            this.find("units-label").textContent = unitsLabel
+            this.find("scale").setAttribute("aria-label", unitsLabel)
+            this.find("intro").textContent =
+              distributor ? `Handling ${units} units a year, you pay` : "Amount Payable"
+            this.find("custom-intro").textContent =
+              distributor ? `Handling ${units} units a year` : "Over 10 million units"
             const custom = this.units > CUSTOM_ABOVE
             this.find("price").hidden = custom
             this.find("custom").hidden = !custom
@@ -325,6 +333,7 @@
                 id: "pricing-manufacturer",
                 icon: "hero-building-office-2",
                 title: "Manufacturers",
+                units_label: "Units in the year",
                 columns: {"Serialisation + Track & Trace", "Serialisation only"},
                 rates: [
                   {"First 1M", 0.20, 0.15},
@@ -338,6 +347,7 @@
                 id: "pricing-distributor",
                 icon: "hero-truck",
                 title: "Distributors",
+                units_label: "Units handled in the year",
                 columns: {"Labels + shipping", "Shipping only"},
                 rates: [
                   {"First 5M", 0.10, 0.075},
@@ -363,7 +373,7 @@
           <table class="w-full text-sm">
             <thead>
               <tr class="text-left align-bottom" style="color: var(--color-td-ink-2);">
-                <th class="pb-3 pr-3 font-medium">Units in the year</th>
+                <th class="pb-3 pr-3 font-medium">{card.units_label}</th>
                 <th class="pb-3 pr-3 font-medium">{elem(card.columns, 0)}</th>
                 <th class="pb-3 font-medium">{elem(card.columns, 1)}</th>
               </tr>
@@ -428,7 +438,7 @@
               },
               %{
                 id: "example-distributor-labels",
-                title: "Distributor, 1M units",
+                title: "Distributor handling 1M units",
                 note: "Repacks into newly labelled shippers",
                 lines: [
                   {"Receiving", nil, "Free"},
@@ -440,7 +450,7 @@
               },
               %{
                 id: "example-distributor-direct",
-                title: "Distributor, 10M units",
+                title: "Distributor handling 10M units",
                 note: "Ships shippers on as received",
                 lines: [
                   {"Receiving", nil, "Free"},
