@@ -14,6 +14,9 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
 
   def base_path, do: "/partner/v1"
 
+  @doc "The production API address shown in docs, whatever host serves the page."
+  def base_url, do: "https://thamanidawa.com" <> base_path()
+
   def use_cases do
     [
       %{

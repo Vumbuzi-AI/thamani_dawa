@@ -69,9 +69,9 @@ defmodule ThamaniDawaWeb.PageController do
       page_title: "Partner API Documentation",
       meta_description:
         "Public API documentation for connecting ERP, WMS and logistics systems to Thamani Dawa.",
-      canonical_url: public_url("/developers"),
+      canonical_url: "https://thamanidawa.com/developers",
       meta_robots: "index, follow",
-      base_url: public_url(ThamaniDawaWeb.PartnerApiDocs.base_path()),
+      base_url: ThamaniDawaWeb.PartnerApiDocs.base_url(),
       sections: ThamaniDawaWeb.PartnerApiDocs.sections([:distributor, :manufacturer]),
       use_cases: ThamaniDawaWeb.PartnerApiDocs.use_cases()
     )
@@ -84,7 +84,10 @@ defmodule ThamaniDawaWeb.PageController do
       "content-disposition",
       ~s(inline; filename="thamani-dawa-partner-api.yaml")
     )
-    |> send_resp(200, ThamaniDawaWeb.PartnerApiDocs.openapi_yaml(public_url("/partner/v1")))
+    |> send_resp(
+      200,
+      ThamaniDawaWeb.PartnerApiDocs.openapi_yaml(ThamaniDawaWeb.PartnerApiDocs.base_url())
+    )
   end
 
   defp public_url(path), do: ThamaniDawaWeb.Endpoint.url() <> path

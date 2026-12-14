@@ -96,6 +96,8 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ "/serial-batches"
     assert html =~ "/receipts"
     assert html =~ "/developers/openapi.yaml"
+    assert html =~ "https://thamanidawa.com/partner/v1"
+    refute html =~ "localhost"
   end
 
   test "GET /developers/openapi.yaml is public", %{conn: conn} do
@@ -107,6 +109,8 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert body =~ "/serial-batches:"
     assert body =~ "securitySchemes"
     assert body =~ "scheme: bearer"
+    assert body =~ "https://thamanidawa.com/partner/v1"
+    refute body =~ "localhost"
   end
 
   test "GET /pricing shows prepaid tiers and the public nav", %{conn: conn} do

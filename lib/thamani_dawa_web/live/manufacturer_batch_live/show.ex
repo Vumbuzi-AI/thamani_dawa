@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.Manufacturing.PalletPacking
   alias ThamaniDawa.Organizations
   alias ThamaniDawaWeb.EpcisReporting
@@ -46,6 +47,8 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:packing_blockers, [])
      |> assign(:complete_open?, false)
      |> assign(:complete_review, nil)
+     |> assign(:add_serials_open?, false)
+     |> assign(:add_serials_form, to_form(%{"quantity" => ""}, as: :additional_serials))
      |> assign(:completion_blockers, [])
      |> assign(:selected_serials, MapSet.new())
      |> assign(:pallet_groups, nil)
@@ -86,6 +89,64 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   end
 
   def handle_event("filter_serials", _params, socket), do: {:noreply, socket}
+
+  def handle_event("open_add_serials", _params, socket) do
+    if is_nil(socket.assigns.batch.packing_confirmed_at) and
+         is_nil(socket.assigns.batch.manufacturing_completed_at) do
+      {:noreply,
+       socket
+       |> assign(:add_serials_open?, true)
+       |> assign(:add_serials_form, to_form(%{"quantity" => ""}, as: :additional_serials))}
+    else
+      {:noreply, put_flash(socket, :error, "Serials cannot be added after packing is closed.")}
+    end
+  end
+
+  def handle_event("cancel_add_serials", _params, socket),
+    do: {:noreply, assign(socket, :add_serials_open?, false)}
+
+  def handle_event("add_serials", %{"additional_serials" => %{"quantity" => value}}, socket) do
+    with {quantity, ""} when quantity > 0 <- Integer.parse(value || ""),
+         {:ok, %{operation: operation}} <-
+           Operations.prepare_additional_generation(
+             socket.assigns.current_scope,
+             socket.assigns.organization_id,
+             socket.assigns.batch.id,
+             quantity
+           ),
+         {:ok, _job} <- Operations.enqueue_generation(operation) do
+      {:noreply,
+       socket
+       |> assign(:add_serials_open?, false)
+       |> put_flash(
+         :info,
+         "Generating #{quantity} more serials for batch #{socket.assigns.batch.batch_no}…"
+       )
+       |> reload()}
+    else
+      :error ->
+        {:noreply, invalid_additional_quantity(socket, value)}
+
+      {quantity, _rest} when is_integer(quantity) ->
+        {:noreply, invalid_additional_quantity(socket, value)}
+
+      {:error, :batch_closed} ->
+        {:noreply,
+         socket
+         |> assign(:add_serials_open?, false)
+         |> put_flash(:error, "Serials cannot be added after packing is closed.")}
+
+      {:error, :unauthorized} ->
+        {:noreply,
+         socket
+         |> assign(:add_serials_open?, false)
+         |> put_flash(:error, "You cannot generate serials for this batch.")}
+
+      {:error, _reason} ->
+        {:noreply,
+         put_flash(socket, :error, "The additional serials could not be queued. Try again.")}
+    end
+  end
 
   def handle_event("search_serials", %{"search" => query}, socket) when is_binary(query) do
     {:noreply,
@@ -536,6 +597,17 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   def handle_event("close_shipper_label", _params, socket),
     do: {:noreply, assign(socket, :label_sscc, nil)}
 
+  defp invalid_additional_quantity(socket, value) do
+    assign(
+      socket,
+      :add_serials_form,
+      to_form(%{"quantity" => value || ""},
+        as: :additional_serials,
+        errors: [quantity: {"must be a positive integer", []}]
+      )
+    )
+  end
+
   def handle_info({:generation_updated, _operation_id}, socket), do: {:noreply, reload(socket)}
   def handle_info({:epcis_batch_updated, _batch_id}, socket), do: {:noreply, reload(socket)}
 
@@ -924,6 +996,13 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     do:
       ThamaniDawaWeb.ReturnTo.with_query(
         ~p"/manufacturer/aggregations/batches/#{batch_id}/prepare",
+        return_to
+      )
+
+  defp edit_shipment_path(batch_id, return_to),
+    do:
+      ThamaniDawaWeb.ReturnTo.with_query(
+        ~p"/manufacturer/aggregations/batches/#{batch_id}/prepare?mode=edit_shipment",
         return_to
       )
 
@@ -1323,6 +1402,19 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           </:meta>
           <:actions>
             <.td_button
+              :if={@status.lifecycle != :completed and not @batch.shipper_labels_requested}
+              id="batch-edit-shipment"
+              label="Edit shipment details"
+              glyph="pencil-simple"
+              navigate={edit_shipment_path(@batch.id, @return_to)}
+            />
+            <.td_button
+              :if={is_nil(@batch.packing_confirmed_at) and is_nil(@batch.manufacturing_completed_at)}
+              id="batch-add-serials"
+              label="Add serials"
+              phx-click="open_add_serials"
+            />
+            <.td_button
               :if={@status.stage == :ready_to_confirm_packing}
               id="batch-mark-packing-done"
               label="Mark packing done"
@@ -1467,6 +1559,38 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           </p>
         </section>
       </.td_drawer>
+
+      <.td_modal
+        :if={@add_serials_open?}
+        id="batch-add-serials-modal"
+        show
+        title="Add serials"
+        subtitle={"Generate more serials for batch #{@batch.batch_no}. Existing serials will stay unchanged."}
+        on_cancel={JS.push("cancel_add_serials")}
+      >
+        <:body>
+          <.form for={@add_serials_form} id="batch-add-serials-form" phx-submit="add_serials">
+            <.input
+              field={@add_serials_form[:quantity]}
+              type="number"
+              min="1"
+              label="Additional quantity"
+              required
+            />
+          </.form>
+        </:body>
+        <:footer>
+          <.td_button id="batch-add-serials-cancel" label="Cancel" phx-click="cancel_add_serials" />
+          <.td_button
+            id="batch-add-serials-submit"
+            variant="primary"
+            label="Generate serials"
+            type="submit"
+            form="batch-add-serials-form"
+            phx-disable-with="Queuing…"
+          />
+        </:footer>
+      </.td_modal>
 
       <.td_modal
         :if={@declare_kind}

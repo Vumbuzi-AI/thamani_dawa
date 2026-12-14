@@ -30,6 +30,7 @@ defmodule ThamaniDawa.Manufacturing.Generation do
 
   def prepare_operation(organization_id, product, batch, attrs) do
     create_shippers = truthy?(attrs["create_shippers"] || attrs[:create_shippers])
+    serial_quantity = attrs["serial_quantity"] || attrs[:serial_quantity] || batch.pack_quantity
     mode = if create_shippers, do: "together", else: "serials_only"
     now = DateTime.utc_now() |> DateTime.truncate(:second)
 
@@ -41,7 +42,7 @@ defmodule ThamaniDawa.Manufacturing.Generation do
       }
       |> GenerationOperation.changeset(%{
         operation_key: Ecto.UUID.generate(),
-        serial_quantity: batch.pack_quantity,
+        serial_quantity: serial_quantity,
         status: "pending",
         serial_allocation_status: "pending",
         sscc_allocation_status: if(create_shippers, do: "pending", else: "not_required"),

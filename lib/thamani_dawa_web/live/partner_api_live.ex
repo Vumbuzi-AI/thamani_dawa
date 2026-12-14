@@ -17,7 +17,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
      socket
      |> assign(:page_title, "Partner API")
      |> assign(:roles, roles)
-     |> assign(:base_url, "https://thamanidawa.com" <> PartnerApiDocs.base_path())
+     |> assign(:base_url, PartnerApiDocs.base_url())
      |> assign(:sections, PartnerApiDocs.sections(roles))
      |> assign(:issued, nil)
      |> assign(:revoking, nil)

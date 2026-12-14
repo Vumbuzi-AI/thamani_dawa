@@ -393,7 +393,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     )
     |> assign(
       :setup_open?,
-      is_nil(Map.get(batch, :packs_per_shipper)) or
+      params["mode"] == "edit_shipment" or
+        is_nil(Map.get(batch, :packs_per_shipper)) or
         not (valid_gln?(party.to_gln) or (local_batch? and Destination.address?(batch)))
     )
     |> assign(:setup_error, nil)

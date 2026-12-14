@@ -159,6 +159,58 @@ defmodule ThamaniDawa.Manufacturing.Operations do
     )
   end
 
+  @doc "Creates a durable serial-only allocation intent for an existing open batch."
+  def prepare_additional_generation(%Scope{} = scope, organization_id, batch_id, quantity)
+      when scope.organization_id == organization_id and is_integer(quantity) and quantity > 0 do
+    with :ok <- Authorization.authorize(scope, :mfg_serials_generate) do
+      prepare_additional_generation(organization_id, batch_id, quantity)
+    end
+  end
+
+  def prepare_additional_generation(%Scope{}, _organization_id, _batch_id, _quantity),
+    do: {:error, :invalid_quantity}
+
+  defp prepare_additional_generation(organization_id, batch_id, quantity) do
+    unwrap_transaction(
+      Repo.transaction(fn ->
+        batch =
+          Repo.one!(
+            from b in Batch,
+              where: b.id == ^batch_id and b.organization_id == ^organization_id,
+              lock: "FOR UPDATE"
+          )
+
+        if batch.manufacturing_completed_at || batch.packing_confirmed_at,
+          do: Repo.rollback({:error, :batch_closed})
+
+        product =
+          Repo.get_by!(Product,
+            id: batch.manufacturer_product_id,
+            organization_id: organization_id
+          )
+
+        if product.status != "active", do: Repo.rollback({:error, :inactive_product})
+
+        batch =
+          batch
+          |> Ecto.Changeset.change(
+            pack_quantity: (batch.pack_quantity || batch.issued_count || 0) + quantity
+          )
+          |> Repo.update!()
+
+        {operation, request} =
+          ThamaniDawa.Manufacturing.Generation.prepare_operation(
+            organization_id,
+            product,
+            batch,
+            %{"create_shippers" => false, "serial_quantity" => quantity}
+          )
+
+        %{batch: batch, operation: operation, request: request}
+      end)
+    )
+  end
+
   @doc "Queues a prepared allocation intent exactly once; it never retries a remote create request."
   def enqueue_generation(%GenerationOperation{} = operation) do
     ThamaniDawa.Manufacturing.Generation.enqueue(operation.id)
