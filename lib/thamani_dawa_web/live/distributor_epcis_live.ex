@@ -251,7 +251,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLive do
          |> assign(:confirm_action, nil)
          |> put_flash(
            :info,
-           "Sending #{pending} pending event#{if pending == 1, do: "", else: "s"} to TNT now."
+           "Sending #{number(pending)} pending event#{if pending == 1, do: "", else: "s"} to TNT now."
          )}
 
       true ->

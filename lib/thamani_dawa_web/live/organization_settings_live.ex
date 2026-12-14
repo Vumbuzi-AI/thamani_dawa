@@ -277,7 +277,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 </tbody>
               </table>
               <p :if={@more_usage != []} id="billing-usage-more" class="td-note td-billing-usage-more">
-                + {length(@more_usage)} more {if length(@more_usage) == 1,
+                + {number(length(@more_usage))} more {if length(@more_usage) == 1,
                   do: "product",
                   else: "products"} · {SerialisationBalance.format(
                   Enum.reduce(@more_usage, 0, &(&1.serials + &2))
@@ -552,7 +552,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign_gs1_prefixes()
      |> put_flash(
        :info,
-       "Synced #{count} GS1 company #{if count == 1, do: "prefix", else: "prefixes"}."
+       "Synced #{number(count)} GS1 company #{if count == 1, do: "prefix", else: "prefixes"}."
      )}
   end
 

@@ -761,7 +761,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     shown = batches |> Enum.take(3) |> Enum.join(", ")
     extra = length(batches) - 3
 
-    if extra > 0, do: shown <> " +" <> Integer.to_string(extra) <> " more", else: shown
+    if extra > 0, do: shown <> " +" <> number(extra) <> " more", else: shown
   end
 
   defp term(query), do: query |> to_string() |> String.trim() |> String.downcase()
@@ -986,7 +986,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
     added = length(codes) - length(failures)
 
     if failures == [] do
-      feedback(socket, :ok, "Added #{added} shippers", "Keep scanning or create the pallet.")
+      feedback(
+        socket,
+        :ok,
+        "Added #{number(added)} shippers",
+        "Keep scanning or create the pallet."
+      )
     else
       detail =
         failures
@@ -1002,7 +1007,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
       title =
         if added == 0,
           do: "No shippers added",
-          else: "Added #{added} of #{length(codes)} shippers"
+          else: "Added #{number(added)} of #{number(length(codes))} shippers"
 
       feedback(socket, :error, title, detail)
     end
@@ -1056,8 +1061,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   defp edit_error(_reason), do: "The pallet couldn't be updated. Try again."
 
   defp pluralize(1, noun), do: "1 #{noun}"
-  defp pluralize(count, "batch"), do: "#{count} batches"
-  defp pluralize(count, noun), do: "#{count} #{noun}s"
+  defp pluralize(count, "batch"), do: "#{number(count)} batches"
+  defp pluralize(count, noun), do: "#{number(count)} #{noun}s"
 
   defp product_name(_products, nil), do: "—"
   defp product_name(products, gtin), do: Map.get(products, gtin) || gtin
@@ -1584,16 +1589,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                   id={"pallet-destination-match-#{card.gln}"}
                   class="mt-1 text-xs font-medium text-td-accent"
                 >
-                  {card.match_count} of {length(card.rows)} shippers
+                  {number(card.match_count)} of {number(length(card.rows))} shippers
                 </p>
                 <dl class="mt-4 grid grid-cols-3 gap-3 border-t border-td-hairline pt-3">
                   <div class="min-w-0">
                     <dt class="td-note truncate text-xs">Shippers</dt>
-                    <dd class="mt-1 text-base font-medium tabular-nums">{length(card.rows)}</dd>
+                    <dd class="mt-1 text-base font-medium tabular-nums">
+                      {number(length(card.rows))}
+                    </dd>
                   </div>
                   <div class="min-w-0">
                     <dt class="td-note truncate text-xs">Units</dt>
-                    <dd class="mt-1 text-base font-medium tabular-nums">{card.units}</dd>
+                    <dd class="mt-1 text-base font-medium tabular-nums">{number(card.units)}</dd>
                   </div>
                   <div class="min-w-0">
                     <dt class="td-note truncate text-xs">Products</dt>
@@ -1651,13 +1658,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               <span id="pallet-match-count" class="td-note">
                 {if length(@match_rows) == length(@ready),
                   do: pluralize(length(@ready), "shipper"),
-                  else: "#{length(@match_rows)} of #{length(@ready)} shippers"}
+                  else: "#{number(length(@match_rows))} of #{number(length(@ready))} shippers"}
               </span>
               <div class="ml-auto flex gap-2">
                 <.td_button
                   :if={(visible = Enum.reject(@match_rows, & &1.selected?)) != []}
                   id="pallet-select-all"
-                  label={"Select #{length(visible)} shown"}
+                  label={"Select #{number(length(visible))} shown"}
                   phx-click="select_all"
                 />
               </div>
@@ -1713,10 +1720,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                 </button>
                 <span class="td-note whitespace-nowrap">
                   <span :if={group.selected > 0} class="font-medium text-td-accent">
-                    {group.selected} of {length(group.rows)} ·
+                    {number(group.selected)} of {number(length(group.rows))} ·
                   </span>
                   <span :if={group.selected == 0}>{pluralize(length(group.rows), "shipper")} ·</span>
-                  {group.units} units
+                  {number(group.units)} units
                 </span>
               </div>
               <table :if={!MapSet.member?(@collapsed, group.key)} class="td-rows">
@@ -1784,11 +1791,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
             <div class="grid grid-cols-2 gap-x-5 gap-y-4 px-5 pb-4">
               <div class="td-kv">
                 <span class="td-kv-label">Shippers</span>
-                <span id="pallet-builder-shippers" class="td-kv-value">{@summary.shippers}</span>
+                <span id="pallet-builder-shippers" class="td-kv-value">{number(@summary.shippers)}</span>
               </div>
               <div class="td-kv">
                 <span class="td-kv-label">Units</span>
-                <span id="pallet-builder-units" class="td-kv-value">{@summary.units}</span>
+                <span id="pallet-builder-units" class="td-kv-value">{number(@summary.units)}</span>
               </div>
             </div>
 
@@ -1882,8 +1889,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               <tbody :for={pallet <- @route_pallets} id={"pallet-created-#{pallet.id}"}>
                 <tr>
                   <td><.sscc code={pallet.code} /></td>
-                  <td class="is-num">{length(pallet.shipper_ssccs)}</td>
-                  <td class="is-num">{pallet_units(pallet)}</td>
+                  <td class="is-num">{number(length(pallet.shipper_ssccs))}</td>
+                  <td class="is-num">{number(pallet_units(pallet))}</td>
                   <td>
                     <.td_badge :if={pallet_mixed?(pallet)} tone="warning" label="Mixed" />
                     <.td_badge :if={!pallet_mixed?(pallet)} tone="success" label="Single batch" />
@@ -1924,7 +1931,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                           <div class="td-card">
                             <.td_card_header
                               title="Shippers on this pallet"
-                              subtitle={"#{length(pallet.shipper_ssccs)} · #{pallet_units(pallet)} units"}
+                              subtitle={"#{number(length(pallet.shipper_ssccs))} · #{number(pallet_units(pallet))} units"}
                             />
                             <div class="td-table">
                               <table>
@@ -1941,7 +1948,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                                     <td><.sscc code={shipper.code} /></td>
                                     <td>{shipper_product(shipper)}</td>
                                     <td class="td-mono">{shipper.batch || "—"}</td>
-                                    <td class="is-num">{shipper.count_of_trade_items || 0}</td>
+                                    <td class="is-num">
+                                      {number(shipper.count_of_trade_items || 0)}
+                                    </td>
                                   </tr>
                                 </tbody>
                               </table>

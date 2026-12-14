@@ -374,7 +374,7 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
               id="onboarding-checklist-progress"
               class="rounded-full bg-td-surface px-2.5 py-1 text-[11px] font-semibold text-thamani-forest"
             >
-              {Enum.count(@checklist_items, & &1.done?)} of {length(@checklist_items)} complete
+              {number(Enum.count(@checklist_items, & &1.done?))} of {number(length(@checklist_items))} complete
             </span>
             <button
               id="onboarding-checklist-dismiss"
@@ -479,7 +479,7 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
               <p class="td-org-dash-search-hint">
                 Metrics on dashboard below filtered for "{@search_query}"
                 <span>
-                  {@stats.total_patients} patients • {@stats.patient_visits} visits • {money(
+                  {number(@stats.total_patients)} patients • {number(@stats.patient_visits)} visits • {money(
                     @stats.revenue_collected
                   )}
                 </span>

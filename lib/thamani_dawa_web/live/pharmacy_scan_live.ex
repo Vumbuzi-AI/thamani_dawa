@@ -209,7 +209,9 @@ defmodule ThamaniDawaWeb.PharmacyScanLive do
                 <div>
                   <dt class="text-xs font-medium text-emerald-800/70">Batch / lot</dt>
                   <dd id="result-batch-no" class="mt-1 text-sm font-medium">
-                    {if @batch_count > 1, do: "#{@batch_count} batches", else: hd(@batches).batch_no}
+                    {if @batch_count > 1,
+                      do: "#{number(@batch_count)} batches",
+                      else: hd(@batches).batch_no}
                   </dd>
                 </div>
                 <div>
@@ -232,7 +234,7 @@ defmodule ThamaniDawaWeb.PharmacyScanLive do
                 <div>
                   <dt class="text-xs font-medium text-emerald-800/70">Remaining quantity</dt>
                   <dd id="result-quantity" class="mt-1 text-lg font-semibold tabular-nums">
-                    {@total_qty}
+                    {number(@total_qty)}
                   </dd>
                 </div>
               </dl>

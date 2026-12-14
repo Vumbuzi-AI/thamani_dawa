@@ -157,7 +157,7 @@ defmodule ThamaniDawaWeb.PlatformRecallLive do
                 </span>
               </div>
               <p class="mt-1 text-xs text-thamani-pewter">
-                {batch.remaining_quantity} units remaining, zone {batch.zone}
+                {number(batch.remaining_quantity)} units remaining, zone {batch.zone}
               </p>
               <p :if={batch.goods_receipt} class="mt-1 text-xs text-thamani-pewter">
                 Received from {batch.goods_receipt.origin_company || "unknown origin"} on {ThamaniDawaWeb.TimeFormat.date(
@@ -166,7 +166,7 @@ defmodule ThamaniDawaWeb.PlatformRecallLive do
               </p>
               <ul :if={shipments != []} class="mt-1 text-xs text-thamani-pewter">
                 <li :for={%{shipment: shipment, unit_count: unit_count} <- shipments}>
-                  → {unit_count} unit(s) shipped to {shipment.destination_company ||
+                  → {number(unit_count)} unit(s) shipped to {shipment.destination_company ||
                     "unknown destination"} ({shipment.status})
                 </li>
               </ul>

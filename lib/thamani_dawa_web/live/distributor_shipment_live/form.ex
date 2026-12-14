@@ -149,7 +149,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
       |> Enum.uniq()
       |> length()
 
-  defp split_summary([only]), do: "1 shipper of #{only.units} units"
+  defp split_summary([only]), do: "1 shipper of #{number(only.units)} units"
 
   defp split_summary(shippers) do
     last = List.last(shippers)
@@ -157,8 +157,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     count = length(shippers)
 
     if last.units == first.units,
-      do: "#{count} shippers of #{first.units} units",
-      else: "#{count} shippers, last one has #{last.units} units"
+      do: "#{number(count)} shippers of #{number(first.units)} units",
+      else: "#{number(count)} shippers, last one has #{number(last.units)} units"
   end
 
   defp expiry_label(nil), do: "no expiry"
@@ -678,7 +678,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                               >
                                 <span class="font-mono font-medium">{part.batch_no}</span>
                                 <span class="text-thamani-pewter">{expiry_label(part.expiry_date)}</span>
-                                <span class="font-semibold tabular-nums">× {part.quantity}</span>
+                                <span class="font-semibold tabular-nums">× {number(part.quantity)}</span>
                               </span>
                             <% true -> %>
                               <span class="text-thamani-pewter">
@@ -740,13 +740,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                       class="flex items-baseline gap-1.5 rounded-xl bg-thamani-canvas px-3 py-2"
                     >
                       <span class="text-xl font-semibold tabular-nums text-thamani-ink">
-                        {@pick_plan.total}
+                        {number(@pick_plan.total)}
                       </span>
                       <span class="text-xs text-thamani-pewter">
-                        units · {plan_product_count(@pick_plan)} {if plan_product_count(@pick_plan) ==
-                                                                       1,
-                                                                     do: "product",
-                                                                     else: "products"}
+                        units · {number(plan_product_count(@pick_plan))} {if plan_product_count(
+                                                                               @pick_plan
+                                                                             ) ==
+                                                                               1,
+                                                                             do: "product",
+                                                                             else: "products"}
                       </span>
                     </div>
                   </div>
@@ -887,7 +889,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                             Shipper {shipper.number}
                           </span>
                           <span class="text-sm font-semibold tabular-nums text-thamani-ink">
-                            {shipper.units}
+                            {number(shipper.units)}
                             <span class="text-xs font-normal text-thamani-pewter">units</span>
                           </span>
                         </header>
@@ -909,7 +911,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                                 {item.batch_no}
                               </span>
                             </span>
-                            <span class="shrink-0 font-semibold tabular-nums">× {item.quantity}</span>
+                            <span class="shrink-0 font-semibold tabular-nums">× {number(item.quantity)}</span>
                           </li>
                         </ul>
                       </article>

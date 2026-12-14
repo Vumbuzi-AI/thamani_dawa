@@ -127,7 +127,8 @@ defmodule ThamaniDawaWeb.RolesLive.Index do
     do: "1 member will lose the access this role gives them. This can't be undone."
 
   defp delete_warning(count),
-    do: "#{count} members will lose the access this role gives them. This can't be undone."
+    do:
+      "#{number(count)} members will lose the access this role gives them. This can't be undone."
 
   defp load_roles(socket) do
     assign(socket, :roles, Authorization.list_roles(socket.assigns.current_scope.organization_id))
@@ -226,9 +227,9 @@ defmodule ThamaniDawaWeb.RolesLive.Index do
                       </div>
                     </td>
                     <td class="td-note">
-                      {length(role.capabilities || [])} permissions
+                      {number(length(role.capabilities || []))} permissions
                     </td>
-                    <td>{role.member_count}</td>
+                    <td>{number(role.member_count)}</td>
                     <td class="py-2!">
                       <div class="flex items-center justify-end gap-2">
                         <.td_button

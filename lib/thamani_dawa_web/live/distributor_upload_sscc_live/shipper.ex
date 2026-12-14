@@ -78,7 +78,7 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
          )
          |> put_flash(
            :info,
-           "#{added} serial#{if added != 1, do: "s"} added to batch #{line.batch}."
+           "#{number(added)} serial#{if added != 1, do: "s"} added to batch #{line.batch}."
          )}
 
       {:error, message} ->
@@ -248,12 +248,12 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
                   <td>{line.production_date}</td>
                   <td>{line.expiry_date}</td>
                   <td>
-                    {length(line.serials)}
+                    {number(length(line.serials))}
                     <span
                       :if={UploadContainers.pending_serials(line) != []}
                       class="ml-1 text-xs font-semibold text-td-warning"
                     >
-                      ({length(UploadContainers.pending_serials(line))} to upload)
+                      ({number(length(UploadContainers.pending_serials(line)))} to upload)
                     </span>
                   </td>
                   <td class="td-row-actions">

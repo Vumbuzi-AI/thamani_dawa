@@ -107,11 +107,11 @@ defmodule ThamaniDawaWeb.PlatformDashboardLive do
                   <span class="inline-flex items-center gap-1.5"><.icon
                     name="hero-building-office-2"
                     class="size-3.5"
-                  /> {summary.sites_count} sites</span>
+                  /> {number(summary.sites_count)} sites</span>
                   <span class="inline-flex items-center gap-1.5"><.icon
                     name="hero-users"
                     class="size-3.5"
-                  /> {summary.users_count} users</span>
+                  /> {number(summary.users_count)} users</span>
                   <span>{activity_time(summary.last_activity_at)}</span>
                 </div>
               </div>

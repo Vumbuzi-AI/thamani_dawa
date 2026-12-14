@@ -132,7 +132,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Index do
   defp date_label(%Date{} = date), do: Date.to_iso8601(date)
 
   defp count_phrase(1, noun), do: "1 #{noun}"
-  defp count_phrase(count, noun), do: "#{count} #{noun}s"
+  defp count_phrase(count, noun), do: "#{number(count)} #{noun}s"
 
   defp shipment_form(origin_gln) do
     to_form(

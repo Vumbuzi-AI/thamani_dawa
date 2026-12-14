@@ -44,7 +44,7 @@ defmodule ThamaniDawaWeb.BatchLive.Show do
 
         %{
           at: dispense.dispensed_at,
-          label: "Dispensed #{dispense.quantity} units",
+          label: "Dispensed #{number(dispense.quantity)} units",
           detail:
             "Rx ##{prescription.id}: #{patient_name(prescription)} · by #{user_display(dispense.dispensed_by)}"
         }
@@ -54,7 +54,7 @@ defmodule ThamaniDawaWeb.BatchLive.Show do
       Enum.map(batch.lab_consumable_usages, fn usage ->
         %{
           at: usage.used_at,
-          label: "Used #{usage.quantity} units (lab)",
+          label: "Used #{number(usage.quantity)} units (lab)",
           detail:
             "Lab order ##{usage.lab_order_id}: #{patient_name(usage.lab_order)} · by #{user_display(usage.used_by)}"
         }
@@ -109,11 +109,13 @@ defmodule ThamaniDawaWeb.BatchLive.Show do
             </div>
             <div>
               <div class="text-xs uppercase tracking-wide opacity-50 mb-1">Cost per unit</div>
-              <div class="font-medium">{@batch.cost_per_unit || "—"}</div>
+              <div class="font-medium">{number(@batch.cost_per_unit || "—")}</div>
             </div>
             <div>
               <div class="text-xs uppercase tracking-wide opacity-50 mb-1">Stock</div>
-              <div class="font-medium">{@batch.remaining_quantity} / {@batch.quantity}</div>
+              <div class="font-medium">
+                {number(@batch.remaining_quantity)} / {number(@batch.quantity)}
+              </div>
             </div>
             <div>
               <div class="text-xs uppercase tracking-wide opacity-50 mb-1">Received by</div>

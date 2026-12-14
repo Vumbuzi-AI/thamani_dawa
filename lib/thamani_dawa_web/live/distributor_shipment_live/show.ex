@@ -933,7 +933,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       batch when is_binary(batch) -> batch
       [] -> "—"
       [one] -> one
-      many -> "#{length(many)} batches"
+      many -> "#{number(length(many))} batches"
     end
   end
 
@@ -955,7 +955,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   end
 
   defp count_phrase(1, word), do: "1 #{word}"
-  defp count_phrase(count, word), do: "#{count} #{word}s"
+  defp count_phrase(count, word), do: "#{number(count)} #{word}s"
 
   defp label_gs1_date(nil), do: "—"
   defp label_gs1_date(%Date{} = date), do: Calendar.strftime(date, "%y%m%d")
@@ -1492,7 +1492,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
           <div :if={@warnings != []} id="distributor-shipment-warnings" class="td-stack">
             <div :for={warning <- @warnings} id={"warning-#{warning.code}"} class="td-ban is-warning">
-              <.td_icon name="warning" /> <span><b>{warning.count}</b> {warning.message}</span>
+              <.td_icon name="warning" />
+              <span><b>{number(warning.count)}</b> {warning.message}</span>
             </div>
           </div>
 
@@ -1570,11 +1571,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
                 <div>
                   <span>{if @order?, do: "Shippers", else: "SSCCs"}</span>
-                  <strong>{@shipper_count}</strong>
+                  <strong>{number(@shipper_count)}</strong>
                 </div>
 
                 <div>
-                  <span>Units</span> <strong>{@unit_count}</strong>
+                  <span>Units</span> <strong>{number(@unit_count)}</strong>
                 </div>
               </div>
             </section>
@@ -1697,7 +1698,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                                   {@shipment.order_number || @shipment.reference}
                                 </:row>
 
-                                <:row label="Units">{tree_units(@shipment, shipper)}</:row>
+                                <:row label="Units">{number(tree_units(@shipment, shipper))}</:row>
 
                                 <:row :if={shipper.sscc_assigned_at} label="Issued">
                                   {date_time(shipper.sscc_assigned_at)} EAT
@@ -1718,14 +1719,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                           )}
                         </td>
                         <td></td>
-                        <td class="is-num">{tree_units(@shipment, shipper)}</td>
+                        <td class="is-num">{number(tree_units(@shipment, shipper))}</td>
                         <td></td>
                       <% else %>
                         <td>{shipper_product(shipper)}</td>
 
                         <td><span class="td-mono">{shipper_batch(shipper)}</span></td>
 
-                        <td class="is-num">{length(shipper.items)}</td>
+                        <td class="is-num">{number(length(shipper.items))}</td>
 
                         <td>{short_date(shipper_expiry(shipper))}</td>
                       <% end %>
@@ -1918,16 +1919,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                   </span>
 
                   <span class="hidden text-sm sm:block">
-                    <span class="block text-xs text-thamani-pewter">Units</span>{group.count}
+                    <span class="block text-xs text-thamani-pewter">Units</span>{number(group.count)}
                   </span>
 
                   <span class="flex items-center gap-1 text-xs font-semibold text-thamani-forest">
-                    <span class="sm:hidden">{group.count} ·</span> {if MapSet.member?(
-                                                                         @expanded,
-                                                                         group.id
-                                                                       ),
-                                                                       do: "Hide units",
-                                                                       else: "View units"}
+                    <span class="sm:hidden">{number(group.count)} ·</span> {if MapSet.member?(
+                                                                                 @expanded,
+                                                                                 group.id
+                                                                               ),
+                                                                               do: "Hide units",
+                                                                               else: "View units"}
                     <.icon
                       name="hero-chevron-down"
                       class={[
@@ -2363,9 +2364,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             <dt class="td-kv-label">SSCCs to issue</dt>
 
             <dd id="approval-sscc-count" class="td-kv-value">
-              <span id="approval-shipper-count">{@new_sscc_count}</span>
+              <span id="approval-shipper-count">{number(@new_sscc_count)}</span>
               <span :if={@new_sscc_count != @shipper_count} class="td-note">
-                {@shipper_count - @new_sscc_count} ship under their own SSCC
+                {number(@shipper_count - @new_sscc_count)} ship under their own SSCC
               </span>
             </dd>
           </div>
@@ -2373,7 +2374,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <div class="td-kv">
             <dt class="td-kv-label">Serials used</dt>
 
-            <dd id="approval-credit-count" class="td-kv-value">{@new_sscc_count}</dd>
+            <dd id="approval-credit-count" class="td-kv-value">{number(@new_sscc_count)}</dd>
           </div>
 
           <div class="td-kv">
@@ -2419,7 +2420,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           <span>
             {if is_integer(@remaining_allowance),
               do:
-                "You have #{count_phrase(@remaining_allowance, "serial")} left and this order needs #{@new_sscc_count}.",
+                "You have #{count_phrase(@remaining_allowance, "serial")} left and this order needs #{number(@new_sscc_count)}.",
               else: "There are not enough serials left for this order."} Buy more on GS1 Kenya, then approve again.
           </span>
         </div>
@@ -2432,7 +2433,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         >
           <.td_icon name="warning" />
           <span>
-            This order needs {@new_sscc_count} serials, but only {@remaining_allowance} remain in your
+            This order needs {number(@new_sscc_count)} serials, but only {number(@remaining_allowance)} remain in your
             GS1 Kenya balance, buffer included.
           </span>
         </div>

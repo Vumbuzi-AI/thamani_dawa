@@ -10,6 +10,7 @@ defmodule ThamaniDawa.Products do
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Gtin
+  alias ThamaniDawa.NumberFormat
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Repo
@@ -396,7 +397,10 @@ defmodule ThamaniDawa.Products do
 
   @doc "A received or on-hand count of trade items. One serialized pack is one unit."
   def format_unit_count(1), do: "1 unit"
-  def format_unit_count(quantity) when is_integer(quantity), do: "#{quantity} units"
+
+  def format_unit_count(quantity) when is_integer(quantity),
+    do: "#{NumberFormat.number(quantity)} units"
+
   def format_unit_count(_quantity), do: "—"
 
   @doc "What one trade item contains, from the GTIN, for example \"20 tablet(s)\"."
@@ -439,9 +443,9 @@ defmodule ThamaniDawa.Products do
     base_label = unit_label(product && product.uom)
 
     if has_packaging?(product) and is_integer(quantity) and quantity > 0 do
-      "#{quantity} #{base_label}#{pack_conversion_suffix(quantity, product, base_label)}"
+      "#{NumberFormat.number(quantity)} #{base_label}#{pack_conversion_suffix(quantity, product, base_label)}"
     else
-      "#{quantity} #{base_label}"
+      "#{NumberFormat.number(quantity)} #{base_label}"
     end
   end
 
@@ -451,9 +455,14 @@ defmodule ThamaniDawa.Products do
     pack_str = pack_label(product.pack_uom, packs)
 
     case {packs, remainder} do
-      {p, 0} when p > 0 -> " (#{p} #{pack_str})"
-      {p, r} when p > 0 and r > 0 -> " (#{p} #{pack_str} + #{r} #{base_label})"
-      _ -> ""
+      {p, 0} when p > 0 ->
+        " (#{NumberFormat.number(p)} #{pack_str})"
+
+      {p, r} when p > 0 and r > 0 ->
+        " (#{NumberFormat.number(p)} #{pack_str} + #{NumberFormat.number(r)} #{base_label})"
+
+      _ ->
+        ""
     end
   end
 
@@ -466,9 +475,14 @@ defmodule ThamaniDawa.Products do
       base_label = unit_label(product.uom)
 
       case {packs, remainder} do
-        {p, 0} when p > 0 -> "#{p} #{pack_str}"
-        {p, r} when p > 0 -> "#{p} #{pack_str} + #{r} #{base_label}"
-        _ -> nil
+        {p, 0} when p > 0 ->
+          "#{NumberFormat.number(p)} #{pack_str}"
+
+        {p, r} when p > 0 ->
+          "#{NumberFormat.number(p)} #{pack_str} + #{NumberFormat.number(r)} #{base_label}"
+
+        _ ->
+          nil
       end
     else
       nil

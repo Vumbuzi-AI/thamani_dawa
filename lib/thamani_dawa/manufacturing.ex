@@ -47,6 +47,7 @@ defmodule ThamaniDawa.Manufacturing do
   alias ThamaniDawa.Manufacturing.ShipperRepack
   alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Manufacturing.SsccBatch
+  alias ThamaniDawa.NumberFormat
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
 
@@ -1553,7 +1554,8 @@ defmodule ThamaniDawa.Manufacturing do
     []
     |> maybe_blocker(reconciliation.outstanding > 0, %{
       kind: :outstanding_serials,
-      message: "#{reconciliation.outstanding} serials are still unaccounted for.",
+      message:
+        "#{NumberFormat.number(reconciliation.outstanding)} serials are still unaccounted for.",
       path: "/manufacturer/batches/#{batch.id}?tab=serials"
     })
     |> maybe_blocker(reconciliation.open_sessions > 0, %{
@@ -4592,6 +4594,20 @@ defmodule ThamaniDawa.Manufacturing do
     |> fill_shipper_serials(organization_id)
   end
 
+  @doc "Serial codes packed in one of the organization's shippers; empty when it is not found."
+  def list_shipper_serial_codes(organization_id, shipper_id) do
+    case Repo.get_by(ShipperSscc, id: shipper_id, organization_id: organization_id) do
+      nil ->
+        []
+
+      shipper ->
+        shipper
+        |> Repo.preload(:serials)
+        |> fill_shipper_serials(organization_id)
+        |> Map.fetch!(:packed_serials)
+    end
+  end
+
   # Keep exported/visible shipper contents accurate even when packed_serials was
   # not persisted but serials are linked/captured for the shipper.
   defp fill_shipper_serials(%ShipperSscc{} = sscc, organization_id) do
@@ -6010,9 +6026,13 @@ defmodule ThamaniDawa.Manufacturing do
   @doc """
   Packed stock waiting to leave the plant: completed pallets, packed shippers
   not on a pallet, and completed batches that can go out whole.
+
+  `:blocked` maps `{:pallet, id}` and `{:shipper, id}` to the reason that stock
+  cannot be dispatched right now, such as `:shipper_expired`. It holds the same
+  rules `dispatch_unit/4` enforces, so anything absent from it can ship.
   """
   def list_awaiting_dispatch(organization_id) when is_integer(organization_id) do
-    reserved = reserved_shipper_ids(organization_id)
+    reserved = shipment_shipper_ids(organization_id, ["draft", "submitted", "approved"])
 
     pallets =
       Repo.all(
@@ -6042,16 +6062,68 @@ defmodule ThamaniDawa.Manufacturing do
     %{
       pallets: pallets,
       shippers: shippers,
-      batches: dispatchable_batches(organization_id, pallets, shippers)
+      batches: dispatchable_batches(organization_id, pallets, shippers),
+      blocked: blocked_dispatch_units(organization_id, pallets, shippers)
     }
   end
 
-  defp reserved_shipper_ids(organization_id) do
+  defp blocked_dispatch_units(organization_id, pallets, loose_shippers) do
+    on_shipment = shipment_shipper_ids(organization_id, ["rejected"])
+    claimed = claimed_shipper_ids(organization_id)
+
+    pallet_reasons =
+      for pallet <- pallets,
+          reason = Enum.find_value(pallet.shipper_ssccs, &blocked_reason(&1, on_shipment)),
+          do: {{:pallet, pallet.id}, reason}
+
+    shipper_reasons =
+      for shipper <- loose_shippers,
+          reason =
+            blocked_reason(shipper, on_shipment) ||
+              (MapSet.member?(claimed, shipper.id) && :already_claimed),
+          do: {{:shipper, shipper.id}, reason}
+
+    Map.new(pallet_reasons ++ shipper_reasons)
+  end
+
+  defp blocked_reason(shipper, on_shipment) do
+    with :ok <- verify_shipper_status(shipper),
+         :ok <- verify_not_empty(shipper),
+         :ok <- verify_not_expired(shipper) do
+      if MapSet.member?(on_shipment, shipper.id), do: :on_shipment
+    else
+      {:error, reason} -> reason
+    end
+  end
+
+  defp claimed_shipper_ids(organization_id) do
+    boxes =
+      from s in PalletBoxScan,
+        join: b in PalletBox,
+        on: b.id == s.box_id,
+        where:
+          s.organization_id == ^organization_id and b.organization_id == ^organization_id and
+            b.status == "draft",
+        select: s.manufacturer_shipper_sscc_id
+
+    sessions =
+      from i in AggregationSessionItem,
+        join: session in AggregationSession,
+        on: session.id == i.manufacturer_aggregation_session_id,
+        where:
+          session.organization_id == ^organization_id and session.session_type == "pallet" and
+            session.status not in ["completed", "cancelled"],
+        select: i.manufacturer_shipper_sscc_id
+
+    MapSet.new(Repo.all(boxes) ++ Repo.all(sessions))
+  end
+
+  defp shipment_shipper_ids(organization_id, statuses) do
     Repo.all(
       from i in ShipmentItem,
         join: s in Shipment,
         on: s.id == i.manufacturer_shipment_id,
-        where: s.organization_id == ^organization_id and s.status in ["draft", "submitted"],
+        where: s.organization_id == ^organization_id and s.status in ^statuses,
         select: i.manufacturer_shipper_sscc_id
     )
     |> MapSet.new()
@@ -6080,7 +6152,7 @@ defmodule ThamaniDawa.Manufacturing do
               s.organization_id == ^organization_id and
                 (s.manufacturer_batch_id in ^batch_ids or sb.manufacturer_batch_id in ^batch_ids),
             distinct: true,
-            preload: [:sscc_batches]
+            preload: [:sscc_batches, batches: :product]
         )
       end
 

@@ -27,7 +27,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.DispatchModal do
         </div>
         <div class="td-kv">
           <dt class="td-kv-label">Units</dt>
-          <dd class="td-kv-value">{@unit_count}</dd>
+          <dd class="td-kv-value">{number(@unit_count)}</dd>
         </div>
       </dl>
       <p class="td-note">

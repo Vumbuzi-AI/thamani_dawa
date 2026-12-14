@@ -448,12 +448,12 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
   end
 
   defp lines_summary(lines) do
-    "#{lines_count_summary(lines)} · #{lines_total(lines)} units"
+    "#{lines_count_summary(lines)} · #{number(lines_total(lines))} units"
   end
 
   defp lines_count_summary(lines) do
     count = length(lines)
-    "#{count} product#{if count == 1, do: "", else: "s"}"
+    "#{number(count)} product#{if count == 1, do: "", else: "s"}"
   end
 
   defp lines_total(lines), do: Enum.sum(Enum.map(lines, & &1.requested_quantity))
@@ -552,7 +552,7 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
               <p class="text-sm font-medium text-thamani-forest">
                 {product_name(@products_by_id, line.product_id)}
               </p>
-              <p class="text-xs text-thamani-pewter">Requested {line.requested_quantity}</p>
+              <p class="text-xs text-thamani-pewter">Requested {number(line.requested_quantity)}</p>
               <.input
                 type="number"
                 name={"decisions[#{line.id}]"}
@@ -607,7 +607,7 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
             {product_name(@products_by_id, @fulfill_requisition.product_id)} · {site_name(
               @sites_by_id,
               @fulfill_requisition.site_id
-            )} · {@fulfill_requisition.quantity} requested
+            )} · {number(@fulfill_requisition.quantity)} requested
           </p>
           <.form
             :if={@fulfill_org_batches != []}
@@ -622,7 +622,7 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
               label="Warehouse batch"
               options={
                 Enum.map(@fulfill_org_batches, fn b ->
-                  {"#{b.batch_no} · #{b.remaining_quantity} available · expires #{b.expiry_date}",
+                  {"#{b.batch_no} · #{number(b.remaining_quantity)} available · expires #{b.expiry_date}",
                    b.id}
                 end)
               }
@@ -679,7 +679,7 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
                 {product_name(@products_by_id, line.product_id)}
               </p>
               <p class="text-xs text-thamani-pewter">
-                {line_outstanding(line)} of {line.approved_quantity} still outstanding
+                {number(line_outstanding(line))} of {number(line.approved_quantity)} still outstanding
               </p>
               <.blank_state
                 :if={Map.get(@fulfill_batches_by_product, line.product_id, []) == []}
@@ -699,7 +699,7 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
                   label="Warehouse batch"
                   options={
                     Enum.map(Map.get(@fulfill_batches_by_product, line.product_id, []), fn b ->
-                      {"#{b.batch_no} · #{b.remaining_quantity} available · expires #{b.expiry_date}",
+                      {"#{b.batch_no} · #{number(b.remaining_quantity)} available · expires #{b.expiry_date}",
                        b.id}
                     end)
                   }
@@ -759,7 +759,7 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Index do
           <:col :let={{_id, r}} label="Site">{site_name(@sites_by_id, r.site_id)}</:col>
           <:col :let={{_id, r}} label="Quantity">
             <span class="tabular-nums">
-              {if r.lines == [], do: r.quantity, else: lines_total(r.lines)}
+              {number(if r.lines == [], do: r.quantity, else: lines_total(r.lines))}
             </span>
           </:col>
           <:col :let={{_id, r}} label="Status">

@@ -164,19 +164,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
               <td class="td-paper-mono">{line.gtin || "—"}</td>
               <td>{line.batch || "—"}</td>
               <td>{short_date(line.expiry)}</td>
-              <td class="is-num">{line.quantity}</td>
+              <td class="is-num">{number(line.quantity)}</td>
             </tr>
           </tbody>
           <tfoot>
             <tr>
               <td colspan="5">{tally(@shipment, @unit_count)}. Serials are on the packing list.</td>
-              <td class="is-num">{@unit_count}</td>
+              <td class="is-num">{number(@unit_count)}</td>
             </tr>
           </tfoot>
         </table>
 
         <section>
-          <h2>Logistic units ({length(@logistic_units)})</h2>
+          <h2>Logistic units ({number(length(@logistic_units))})</h2>
           <p class="td-paper-mono td-paper-codes">
             <span :for={unit <- @logistic_units}>{unit}</span>
           </p>
@@ -243,7 +243,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
                         )} inside
                       </p>
                     </td>
-                    <td class="is-num">{nested_units(section)}</td>
+                    <td class="is-num">{number(nested_units(section))}</td>
                   </tr>
                 </tbody>
                 <tbody
@@ -261,7 +261,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
             <tfoot>
               <tr>
                 <td colspan="4">{tally(@shipment, @unit_count)}</td>
-                <td class="is-num">{@unit_count}</td>
+                <td class="is-num">{number(@unit_count)}</td>
               </tr>
             </tfoot>
           </table>
@@ -305,7 +305,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
       </td>
       <td>{line.batch || "—"}</td>
       <td>{short_date(line.expiry)}</td>
-      <td class="is-num">{line.quantity}</td>
+      <td class="is-num">{number(line.quantity)}</td>
     </tr>
     """
   end
@@ -343,7 +343,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Document do
   end
 
   defp count_phrase(1, word), do: "1 #{word}"
-  defp count_phrase(count, word), do: "#{count} #{word}s"
+  defp count_phrase(count, word), do: "#{number(count)} #{word}s"
 
   defp delivery_lines(shipment) do
     shipment.shippers

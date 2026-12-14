@@ -105,7 +105,7 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
     view |> element("#awaiting-kind-all") |> render_click()
     assert has_element?(view, "#awaiting-shipper-#{shipper.id}")
 
-    view |> element("#awaiting-shipper-#{shipper.id}") |> render_click()
+    view |> element("#dispatch-shipper-#{shipper.id}") |> render_click()
     assert has_element?(view, "#dispatch-details")
     assert has_element?(view, "#dispatch-form")
     assert has_element?(view, "#dispatch-destination-gln", ctx.destination.gln)
@@ -141,6 +141,56 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
     refute Enum.any?(shippers, &(&1.id == shipper.id))
   end
 
+  test "clicking a pallet shows its shippers and each shipper's serials", ctx do
+    {:ok, pallet} =
+      manufacturer_pallet_fixture(ctx.organization.id, %{
+        "code" => "006141410000000017",
+        "status" => "completed",
+        "from_gln" => ctx.origin.gln,
+        "to_gln" => ctx.destination.gln
+      })
+
+    [a, b] =
+      for {batch, serial} <- [{"LOTVIEWA", "SER-A"}, {"LOTVIEWB", "SER-B"}] do
+        ctx.organization.id
+        |> pallet_ready_shipper_fixture(pallet: pallet, batch: batch)
+        |> Ecto.Changeset.change(packed_serials: [serial])
+        |> Repo.update!()
+      end
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments")
+    view |> element("#awaiting-pallet-#{pallet.id}") |> render_click()
+    assert has_element?(view, "#unit-view-tab-details.is-active")
+    assert has_element?(view, "#dispatch-details", pallet.code)
+
+    view |> element("#unit-view-tab-shippers") |> render_click()
+    assert has_element?(view, "#unit-view-shipper-#{a.id}", a.code)
+
+    view |> element("#unit-view-shipper-#{b.id}") |> render_click()
+    assert has_element?(view, "#unit-view-serials-shipper", b.code)
+    assert has_element?(view, "#unit-view-serials", "SER-B")
+    refute has_element?(view, "#unit-view-serials", "SER-A")
+
+    view |> element("#dispatch-start") |> render_click()
+    assert has_element?(view, "#dispatch-form")
+    refute has_element?(view, "#unit-view-tabs")
+  end
+
+  test "clicking a loose shipper shows its serials", ctx do
+    shipper =
+      ctx
+      |> loose_shipper()
+      |> Ecto.Changeset.change(packed_serials: ["SER-LOOSE"])
+      |> Repo.update!()
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments")
+    view |> element("#awaiting-shipper-#{shipper.id}") |> render_click()
+    refute has_element?(view, "#unit-view-tab-shippers")
+
+    view |> element("#unit-view-tab-serials") |> render_click()
+    assert has_element?(view, "#unit-view-serials", "SER-LOOSE")
+  end
+
   test "a completed batch is offered whole and dispatching it ships every SSCC", ctx do
     first = loose_shipper(ctx, batch: "LOTWHOLE")
     batch = complete_batch(ctx.organization.id, "LOTWHOLE")
@@ -152,6 +202,11 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
     assert listed.batch.id == batch.id
 
     {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments?kind=batch")
+    view |> element("#awaiting-batch-#{batch.id}") |> render_click()
+    view |> element("#unit-view-tab-shippers") |> render_click()
+    assert has_element?(view, "#unit-view-shipper-#{first.id}")
+    assert has_element?(view, "#unit-view-shipper-#{second.id}")
+
     view |> element("#dispatch-batch-#{batch.id}") |> render_click()
 
     view
@@ -180,6 +235,66 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
     assert Manufacturing.list_awaiting_dispatch(ctx.organization.id).batches == []
   end
 
+  test "expired stock is marked and cannot be dispatched, and is not counted as ready", ctx do
+    ready = loose_shipper(ctx, batch: "LOTREADY")
+
+    expired =
+      ctx
+      |> loose_shipper(batch: "LOTEXPIRED")
+      |> Ecto.Changeset.change(expiry_date: ~D[2020-01-01])
+      |> Repo.update!()
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments")
+    assert has_element?(view, "#dispatch-shipper-#{ready.id}")
+    refute has_element?(view, "#dispatch-shipper-#{expired.id}")
+    assert has_element?(view, "#blocked-shipper-#{expired.id}", "Expired")
+    assert has_element?(view, "#awaiting-blocked-note", "1 item")
+
+    view |> element("#awaiting-shipper-#{expired.id}") |> render_click()
+    assert has_element?(view, "#dispatch-blocked")
+    refute has_element?(view, "#dispatch-start")
+  end
+
+  test "the blocked list agrees with the dispatch check", ctx do
+    {:ok, pallet} =
+      manufacturer_pallet_fixture(ctx.organization.id, %{
+        "code" => "006141410000000017",
+        "status" => "completed",
+        "from_gln" => ctx.origin.gln,
+        "to_gln" => ctx.destination.gln
+      })
+
+    ctx.organization.id
+    |> pallet_ready_shipper_fixture(pallet: pallet)
+    |> Ecto.Changeset.change(status: "blocked")
+    |> Repo.update!()
+
+    ready = loose_shipper(ctx, batch: "LOTREADY")
+    blocked = Manufacturing.list_awaiting_dispatch(ctx.organization.id).blocked
+
+    assert blocked == %{{:pallet, pallet.id} => :shipper_blocked}
+
+    assert {:error, :shipper_blocked} =
+             Manufacturing.shipment_unit_eligibility(ctx.organization.id, pallet)
+
+    assert :ok = Manufacturing.shipment_unit_eligibility(ctx.organization.id, ready)
+  end
+
+  test "the dispatched count goes up after a dispatch", ctx do
+    shipper = loose_shipper(ctx)
+    {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments")
+    assert has_element?(view, "#awaiting-glance-dispatched", "0")
+
+    view |> element("#dispatch-shipper-#{shipper.id}") |> render_click()
+    view |> form("#dispatch-form") |> render_submit()
+
+    assert has_element?(view, "#awaiting-glance-dispatched", "1")
+    assert has_element?(view, "#shipments-dispatched-tab", "1")
+
+    view |> element("#shipments-dispatched-tab") |> render_click()
+    assert has_element?(view, "#shipments-dispatched-tab", "1")
+  end
+
   test "a unit packed without a destination asks for one before dispatch", ctx do
     shipper =
       ctx
@@ -194,7 +309,7 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
       |> Repo.update!()
 
     {:ok, view, _html} = live(ctx.conn, ~p"/manufacturer/shipments")
-    view |> element("#awaiting-shipper-#{shipper.id}") |> render_click()
+    view |> element("#dispatch-shipper-#{shipper.id}") |> render_click()
 
     assert has_element?(view, "#dispatch-destination-picker")
     assert has_element?(view, "#dispatch-confirm[disabled]")

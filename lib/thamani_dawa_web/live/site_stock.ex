@@ -580,7 +580,7 @@ defmodule ThamaniDawaWeb.SiteStock do
               stock_path(@base_path, query("products", "", %{default_filters() | status: "out"}))
             }
             tone="danger"
-            value={"#{@stats.out} out of stock"}
+            value={"#{number(@stats.out)} out of stock"}
             caption="Products with no remaining stock"
           >
             <:icon><.td_icon name="x-circle" class="size-[18px]" /></:icon>
@@ -591,7 +591,7 @@ defmodule ThamaniDawaWeb.SiteStock do
               stock_path(@base_path, query("products", "", %{default_filters() | status: "low"}))
             }
             tone="warning"
-            value={"#{@stats.low} low on stock"}
+            value={"#{number(@stats.low)} low on stock"}
             caption="At or below reorder level"
           >
             <:icon><.td_icon name="warning" class="size-[18px]" /></:icon>
@@ -605,7 +605,7 @@ defmodule ThamaniDawaWeb.SiteStock do
               )
             }
             tone="expiry"
-            value={"#{@stats.near_expiry} near-expiry #{if @stats.near_expiry == 1, do: "batch", else: "batches"}"}
+            value={"#{number(@stats.near_expiry)} near-expiry #{if @stats.near_expiry == 1, do: "batch", else: "batches"}"}
             caption={"Expiring within #{near_days()} days"}
           >
             <:icon><.td_icon name="calendar-x" class="size-[18px]" /></:icon>
@@ -750,11 +750,11 @@ defmodule ThamaniDawaWeb.SiteStock do
               <td class="is-num">
                 {if row.product.price, do: Money.ksh(row.product.price), else: "—"}
               </td>
-              <td class="is-num">{row.batch_count}</td>
+              <td class="is-num">{number(row.batch_count)}</td>
               <td class="is-num">
                 <span class="td-remaining">
                   <.td_ticks count={row.remaining} max={@tick_max} tone={level_tone(row.level)} />
-                  <span>{row.remaining}</span>
+                  <span>{number(row.remaining)}</span>
                 </span>
               </td>
               <td>
@@ -828,7 +828,7 @@ defmodule ThamaniDawaWeb.SiteStock do
               <td>{TimeFormat.date(batch.manufacture_date)}</td>
               <td>{TimeFormat.date(batch.expiry_date)}</td>
               <td>{(batch.supplier && batch.supplier.name) || "—"}</td>
-              <td class="is-num">{batch.remaining_quantity}</td>
+              <td class="is-num">{number(batch.remaining_quantity)}</td>
               <td>
                 <% {label, tone} = batch_badge(batch, @today) %>
                 <.td_badge tone={tone} label={label} />
@@ -956,7 +956,7 @@ defmodule ThamaniDawaWeb.SiteStock do
         %{
           at: dispense.dispensed_at,
           who: user_display(dispense.dispensed_by),
-          detail: "Dispensed #{dispense.quantity} to #{patient_name(prescription)}"
+          detail: "Dispensed #{number(dispense.quantity)} to #{patient_name(prescription)}"
         }
       end)
 
@@ -966,7 +966,7 @@ defmodule ThamaniDawaWeb.SiteStock do
           at: usage.used_at,
           who: user_display(usage.used_by),
           detail:
-            "Used #{usage.quantity} for #{patient_name(usage.lab_order)} · #{ThamaniDawa.LabOrders.reference(usage.lab_order)}"
+            "Used #{number(usage.quantity)} for #{patient_name(usage.lab_order)} · #{ThamaniDawa.LabOrders.reference(usage.lab_order)}"
         }
       end)
 
@@ -977,7 +977,7 @@ defmodule ThamaniDawaWeb.SiteStock do
             at: batch.received_at,
             who: user_display(batch.approver),
             detail:
-              "Received #{batch.quantity}" <>
+              "Received #{number(batch.quantity)}" <>
                 if(batch.supplier, do: " from #{batch.supplier.name}", else: "")
           }
         ],
@@ -1035,7 +1035,7 @@ defmodule ThamaniDawaWeb.SiteStock do
             <.td_badge tone={tone} label={label} />
           </h1>
           <p class="td-idh-sub td-mono">
-            GTIN {@product.gtin || "—"} · {length(@batches)} {if length(@batches) == 1,
+            GTIN {@product.gtin || "—"} · {number(length(@batches))} {if length(@batches) == 1,
               do: "batch",
               else: "batches"}<span :if={@earliest}> · earliest expiry {Date.to_iso8601(@earliest)}</span>
           </p>
@@ -1071,12 +1071,12 @@ defmodule ThamaniDawaWeb.SiteStock do
               </div>
               <div class="td-kv">
                 <dt class="td-kv-label">Reorder level</dt>
-                <dd class="td-kv-value">{@product.reorder_level || "—"}</dd>
+                <dd class="td-kv-value">{number(@product.reorder_level || "—")}</dd>
               </div>
               <div class="td-kv">
                 <dt class="td-kv-label">Remaining</dt>
                 <dd class="td-kv-value">
-                  {@remaining} {if @remaining == 1, do: "unit", else: "units"}
+                  {number(@remaining)} {if @remaining == 1, do: "unit", else: "units"}
                 </dd>
               </div>
               <div class="td-kv">
@@ -1114,7 +1114,7 @@ defmodule ThamaniDawaWeb.SiteStock do
                     <td>{(batch.site && batch.site.name) || "—"}</td>
                     <td><span class="td-mono">{batch.batch_no}</span></td>
                     <td>{TimeFormat.date(batch.expiry_date)}</td>
-                    <td class="is-num">{batch.remaining_quantity}</td>
+                    <td class="is-num">{number(batch.remaining_quantity)}</td>
                     <td>{(batch.supplier && batch.supplier.name) || "—"}</td>
                     <td>
                       <% {label, tone} = batch_badge(batch, @today) %>
@@ -1188,7 +1188,9 @@ defmodule ThamaniDawaWeb.SiteStock do
               </div>
               <div class="td-kv">
                 <dt class="td-kv-label">Stock</dt>
-                <dd class="td-kv-value">{@batch.remaining_quantity} of {@batch.quantity} left</dd>
+                <dd class="td-kv-value">
+                  {number(@batch.remaining_quantity)} of {number(@batch.quantity)} left
+                </dd>
               </div>
               <div class="td-kv">
                 <dt class="td-kv-label">Received by</dt>

@@ -180,9 +180,11 @@ defmodule ThamaniDawaWeb.DistributorPartnerImportLive do
         <p :if={@error} role="alert">{@error}</p>
         <div :if={@csv || @job} class="flex flex-wrap items-center justify-between gap-3">
           <p :if={@csv} id="partner-import-preview-status" role="status">
-            {Enum.count(@rows, &(&1["state"] == "ready"))} ready, {Enum.count(
-              @rows,
-              &(&1["state"] == "held")
+            {number(Enum.count(@rows, &(&1["state"] == "ready")))} ready, {number(
+              Enum.count(
+                @rows,
+                &(&1["state"] == "held")
+              )
             )} held
           </p>
           <p :if={@job} role="status">Import status: {String.replace(@job.state, "_", " ")}</p>

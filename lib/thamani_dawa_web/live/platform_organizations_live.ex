@@ -91,8 +91,8 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
           <:col :let={summary} label="Activities">
             {operating_models(summary.organization)}
           </:col>
-          <:col :let={summary} label="Sites">{summary.sites_count}</:col>
-          <:col :let={summary} label="Users">{summary.users_count}</:col>
+          <:col :let={summary} label="Sites">{number(summary.sites_count)}</:col>
+          <:col :let={summary} label="Users">{number(summary.users_count)}</:col>
           <:col :let={summary} label="Last activity">
             {last_activity(summary.last_activity_at)}
           </:col>
@@ -131,11 +131,11 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
             </div>
             <div class="td-kv">
               <dt class="td-kv-label">Sites</dt>
-              <dd class="td-kv-value">{@selected.sites_count}</dd>
+              <dd class="td-kv-value">{number(@selected.sites_count)}</dd>
             </div>
             <div class="td-kv">
               <dt class="td-kv-label">Users</dt>
-              <dd class="td-kv-value">{@selected.users_count}</dd>
+              <dd class="td-kv-value">{number(@selected.users_count)}</dd>
             </div>
             <div class="td-kv">
               <dt class="td-kv-label">Last activity</dt>

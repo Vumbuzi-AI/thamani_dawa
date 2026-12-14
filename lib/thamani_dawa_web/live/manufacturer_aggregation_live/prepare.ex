@@ -521,7 +521,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
     cond do
       failures == [] ->
-        scan_feedback(socket, :ok, "Added #{added} packs", socket.assigns.scan_feedback.detail)
+        scan_feedback(
+          socket,
+          :ok,
+          "Added #{number(added)} packs",
+          socket.assigns.scan_feedback.detail
+        )
 
       true ->
         detail =
@@ -537,7 +542,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         title =
           if added == 0,
             do: "No packs added",
-            else: "Added #{added} of #{length(codes)} packs"
+            else: "Added #{number(added)} of #{number(length(codes))} packs"
 
         scan_feedback(socket, :error, title, detail)
     end
@@ -1377,7 +1382,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
      |> assign(:creating_shipper, nil)
      |> assign(:selected_serials, MapSet.new())
      |> assign(:new_shipper_id, shipper.id)
-     |> put_flash(:info, "Shipper #{shipper.code} created from #{count} serial(s).")
+     |> put_flash(:info, "Shipper #{shipper.code} created from #{number(count)} serial(s).")
      |> load_page_data()
      |> open_shipper(shipper.id)
      |> assign(:section, "shippers")}
@@ -1629,24 +1634,24 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             </div>
             <div id="prepare-batch-serials" class="td-kv">
               <span class="td-kv-label">Serials</span>
-              <span class="td-kv-value">{@serial_total}</span>
+              <span class="td-kv-value">{number(@serial_total)}</span>
             </div>
             <div id="prepare-shipper-quantity" class="td-kv">
               <span class="td-kv-label">Units per shipper</span>
-              <span class="td-kv-value">{@packs_per_shipper || "Not set"}</span>
+              <span class="td-kv-value">{number(@packs_per_shipper || "Not set")}</span>
             </div>
             <div id="prepare-batch-packed" class="td-kv">
               <span class="td-kv-label">Packed</span>
               <span class="td-kv-value">
-                {@packed_serials_count} of {@serial_total}
+                {number(@packed_serials_count)} of {number(@serial_total)}
               </span>
             </div>
             <div id="prepare-batch-shippers-count" class="td-kv">
               <span class="td-kv-label">Shippers</span>
               <span class="td-kv-value">
-                {length(@shippers)}
+                {number(length(@shippers))}
                 <span :if={expected_shipper_count(@serial_total, @packs_per_shipper)}>
-                  of {expected_shipper_count(@serial_total, @packs_per_shipper)}
+                  of {number(expected_shipper_count(@serial_total, @packs_per_shipper))}
                 </span>
                 created
               </span>
@@ -1743,10 +1748,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   "Set units per shipper before selecting serials."
 
                 next_shipper_size(assigns) < @packs_per_shipper ->
-                  "Last shipper: holds the remaining #{next_shipper_size(assigns)} of #{@packs_per_shipper} units."
+                  "Last shipper: holds the remaining #{number(next_shipper_size(assigns))} of #{number(@packs_per_shipper)} units."
 
                 true ->
-                  "Pick up to #{@packs_per_shipper} serials, or select the next #{@packs_per_shipper} in batch order."
+                  "Pick up to #{number(@packs_per_shipper)} serials, or select the next #{number(@packs_per_shipper)} in batch order."
               end
             }
           >
@@ -1754,7 +1759,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <span aria-live="polite">
                 <.td_badge
                   tone="neutral"
-                  label={"#{MapSet.size(@selected_serials)} of #{next_shipper_size(assigns)} selected"}
+                  label={"#{number(MapSet.size(@selected_serials))} of #{number(next_shipper_size(assigns))} selected"}
                 />
               </span>
               <.td_button
@@ -1766,10 +1771,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                       "Set quantity"
 
                     next_shipper_size(assigns) < @packs_per_shipper ->
-                      "Select remaining #{next_shipper_size(assigns)}"
+                      "Select remaining #{number(next_shipper_size(assigns))}"
 
                     true ->
-                      "Select next #{@packs_per_shipper}"
+                      "Select next #{number(@packs_per_shipper)}"
                   end
                 }
                 phx-click="select_next_unpacked"
@@ -1895,7 +1900,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 tip="Print a label for every shipper created for this batch."
               />
               <span aria-live="polite">
-                <.td_badge tone="neutral" label={"#{length(@shippers)} created"} />
+                <.td_badge tone="neutral" label={"#{number(length(@shippers))} created"} />
               </span>
             </:actions>
           </.td_card_header>
@@ -1926,7 +1931,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                       <.td_badge tone="success" label="Just created" />
                     </span>
                   </td>
-                  <td class="is-num">{shipper.count_of_trade_items || 0}</td>
+                  <td class="is-num">{number(shipper.count_of_trade_items || 0)}</td>
                   <td>
                     <.td_badge
                       tone={label_tone(shipper.status)}
@@ -1989,7 +1994,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                           <div class="td-card">
                             <.td_card_header
                               title="Serials in this shipper"
-                              subtitle={"#{length(@open_serials)} serials · batch #{shipper.batch}"}
+                              subtitle={"#{number(length(@open_serials))} serials · batch #{shipper.batch}"}
                             >
                               <:actions>
                                 <.td_button
@@ -2088,7 +2093,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 id="aggregate-all-shippers-into-pallet"
                 variant="primary"
                 glyph="package"
-                label={"Aggregate all #{length(@pallet_eligible_shippers)} shippers into a pallet"}
+                label={"Aggregate all #{number(length(@pallet_eligible_shippers))} shippers into a pallet"}
                 navigate={
                   ~p"/manufacturer/aggregations/pallets/new?#{[sscc: hd(@pallet_eligible_shippers).id, q: @batch.batch_no, tab: "ready", all: "1", return_to: ~p"/manufacturer/aggregations/batches/#{@batch.id}/prepare?#{[return_to: @return_to]}"]}"
                 }
@@ -2117,7 +2122,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 <tr :for={pallet <- @pallets} id={"prepared-pallet-#{pallet.id}"}>
                   <td class="td-mono">{pallet.code}</td>
                   <td class="is-num">
-                    {Enum.count(@shippers, &(&1.manufacturer_pallet_id == pallet.id))}
+                    {number(Enum.count(@shippers, &(&1.manufacturer_pallet_id == pallet.id)))}
                   </td>
                   <td><.td_badge tone="success" label={humanize_status(pallet.status)} /></td>
                   <td class="td-row-actions">
@@ -2163,7 +2168,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
               <p class="td-note">
                 Batch <span class="td-mono">{@batch.batch_no}</span>
-                · {@unpacked_count} unpacked serials
+                · {number(@unpacked_count)} unpacked serials
               </p>
 
               <div>
@@ -2192,7 +2197,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   max={@serial_total}
                   label="Units per shipper"
                 />
-                <p class="td-note mt-1">Maximum {@serial_total} serials per shipper.</p>
+                <p class="td-note mt-1">Maximum {number(@serial_total)} serials per shipper.</p>
                 <p :if={@setup_error} id="registry-setup-error" class="mt-2 text-xs text-td-danger">
                   {@setup_error}
                 </p>
@@ -2279,7 +2284,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           <span aria-live="polite">
             <.td_badge
               tone={if(@full?, do: "success", else: "neutral")}
-              label={"#{@count} of #{@target} packed"}
+              label={"#{number(@count)} of #{number(@target)} packed"}
             />
           </span>
           <.td_button
@@ -2378,7 +2383,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
         <div :if={@scan_saving?} id="scan-closing" class="td-bnr is-info" aria-busy="true">
           <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
-          <p>Requesting the SSCC from GS1 and packing {@count} serial(s)…</p>
+          <p>Requesting the SSCC from GS1 and packing {number(@count)} serial(s)…</p>
         </div>
 
         <div
@@ -2389,7 +2394,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           <div class="flex flex-col gap-td-1">
             <span class="text-td-12 text-td-ink-3">Last closed shipper</span>
             <span class="font-mono text-td-14">
-              {@scan_last_shipper.code} · {@scan_last_shipper.count_of_trade_items} packs
+              {@scan_last_shipper.code} · {number(@scan_last_shipper.count_of_trade_items)} packs
             </span>
           </div>
           <div class="flex items-center gap-td-2">

@@ -776,7 +776,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           GS1 Global Location Number (GLN)<span class="text-error">&nbsp;*</span>
         </span>
         <span :if={is_nil(@selected_row)} class="text-xs tabular-nums text-thamani-pewter">
-          {@available} of {length(@rows)} available
+          {number(@available)} of {number(length(@rows))} available
         </span>
       </div>
 
@@ -1274,7 +1274,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
         <div :if={@sites != []} id="onboarding-sites-list" class="mt-8">
           <h3 class="mb-3 text-sm font-semibold text-thamani-forest">
-            Branches ({length(@sites)})
+            Branches ({number(length(@sites))})
           </h3>
 
           <div class="overflow-hidden rounded-2xl border border-[var(--thamani-stone)]">

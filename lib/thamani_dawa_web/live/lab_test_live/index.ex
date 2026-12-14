@@ -748,7 +748,7 @@ defmodule ThamaniDawaWeb.LabTestLive.Index do
         <.table id="lab-tests" rows={@streams.lab_tests}>
           <:col :let={{_id, test}} label="Name">{test.name}</:col>
           <:col :let={{_id, test}} label="Category">{category_name(test)}</:col>
-          <:col :let={{_id, test}} label="Price">{test.price && "KES #{test.price}"}</:col>
+          <:col :let={{_id, test}} label="Price">{test.price && "KES #{number(test.price)}"}</:col>
           <:col :let={{_id, test}} label="Status">
             <.status_badge status={if test.is_active, do: :active, else: :inactive} />
           </:col>

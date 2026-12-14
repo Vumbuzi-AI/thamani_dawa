@@ -164,7 +164,7 @@ defmodule ThamaniDawaWeb.DistributorInventoryLive do
               <% end %>
             </:col>
             <:col :let={{_id, row}} label="Qty">
-              {row.units} {if row.units == 1, do: "unit", else: "units"}
+              {number(row.units)} {if row.units == 1, do: "unit", else: "units"}
             </:col>
             <:col :let={{_id, row}} label="Status" mobile="aside">
               <% {tone, label} = Inventory.status(row) %>

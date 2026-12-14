@@ -119,7 +119,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Review do
       <div class="no-print">
         <.td_page_header
           title={@aggregation.reference}
-          subtitle={"#{@aggregation.shipper_sscc.code} · #{length(@aggregation.items)} serial(s)"}
+          subtitle={"#{@aggregation.shipper_sscc.code} · #{number(length(@aggregation.items))} serial(s)"}
         >
           <:actions>
             <.aggregation_status_badge status={@aggregation.status} />
@@ -160,7 +160,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Review do
               <div class="flex justify-between gap-3">
                 <dt class="text-thamani-pewter">Capacity</dt>
                 <dd class="text-right">
-                  {@aggregation.shipper_sscc.count_of_trade_items || 0} trade items
+                  {number(@aggregation.shipper_sscc.count_of_trade_items || 0)} trade items
                 </dd>
               </div>
             </dl>

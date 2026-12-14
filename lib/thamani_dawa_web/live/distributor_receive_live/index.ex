@@ -300,7 +300,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Index do
                     <span id={"receipt-status-#{receipt.id}"}><.td_badge tone={tone} label={label} /></span>
                   </td>
                   <td>{TimeFormat.datetime(receipt.received_at)}</td>
-                  <td class="is-num">{units(receipt)}</td>
+                  <td class="is-num">{number(units(receipt))}</td>
                 </tr>
               </tbody>
             </table>

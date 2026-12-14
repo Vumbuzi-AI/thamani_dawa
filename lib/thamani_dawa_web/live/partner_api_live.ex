@@ -623,14 +623,12 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     />
                   </div>
                   <p class="mt-1 text-sm text-td-ink-2">
-                    {length(integration.grants)} permissions · {length(integration.site_ids)} {if length(
-                                                                                                    integration.site_ids
-                                                                                                  ) ==
-                                                                                                    1,
-                                                                                                  do:
-                                                                                                    "site",
-                                                                                                  else:
-                                                                                                    "sites"}
+                    {number(length(integration.grants))} permissions · {number(
+                      length(integration.site_ids)
+                    )} {if length(integration.site_ids) ==
+                             1,
+                           do: "site",
+                           else: "sites"}
                   </p>
                 </div>
               </div>

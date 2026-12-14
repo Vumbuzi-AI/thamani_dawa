@@ -163,7 +163,7 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
 
   defp batch_option_label(batch, products_by_id) do
     name = product_name(products_by_id, batch.product_id)
-    "#{name} — #{batch.batch_no} (#{batch.remaining_quantity} in stock)"
+    "#{name} — #{batch.batch_no} (#{number(batch.remaining_quantity)} in stock)"
   end
 
   defp variance_class(nil), do: "text-thamani-subtle"
@@ -243,7 +243,7 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
           <div class="mb-3 flex items-baseline justify-between gap-3">
             <h2 class="text-base font-semibold text-thamani-forest">Batches to count</h2>
             <p class="text-sm tabular-nums text-thamani-pewter">
-              {length(@stock_take.items)}
+              {number(length(@stock_take.items))}
             </p>
           </div>
 
@@ -288,13 +288,13 @@ defmodule ThamaniDawaWeb.StockTakeLive.Show do
                   <div>
                     <dt class="text-xs font-medium text-thamani-subtle">Expected</dt>
                     <dd class="mt-1 text-sm font-semibold tabular-nums text-thamani-forest">
-                      {item.expected_quantity}
+                      {number(item.expected_quantity)}
                     </dd>
                   </div>
                   <div>
                     <dt class="text-xs font-medium text-thamani-subtle">Counted</dt>
                     <dd class="mt-1 text-sm font-semibold tabular-nums text-thamani-forest">
-                      {item.counted_quantity || "—"}
+                      {number(item.counted_quantity || "—")}
                     </dd>
                   </div>
                   <div>

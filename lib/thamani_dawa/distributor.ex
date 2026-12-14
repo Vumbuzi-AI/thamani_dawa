@@ -70,6 +70,7 @@ defmodule ThamaniDawa.Distributor do
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.Manufacturing.Destination
+  alias ThamaniDawa.NumberFormat
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Repo
@@ -1045,7 +1046,7 @@ defmodule ThamaniDawa.Distributor do
             {%{empty | allocation: parts}, add_taken(taken, gtin, allocation)}
 
           {:error, available} ->
-            {%{empty | error: "Only #{available} in date in stock"}, taken}
+            {%{empty | error: "Only #{NumberFormat.number(available)} in date in stock"}, taken}
         end
 
       true ->
@@ -1056,7 +1057,8 @@ defmodule ThamaniDawa.Distributor do
           part = %{batch_no: batch, expiry_date: expiry[batch], quantity: quantity}
           {%{empty | allocation: [part]}, add_taken(taken, gtin, [{batch, quantity}])}
         else
-          {%{empty | error: "Only #{max(free, 0)} left in batch #{batch}"}, taken}
+          {%{empty | error: "Only #{NumberFormat.number(max(free, 0))} left in batch #{batch}"},
+           taken}
         end
     end
   end
@@ -1097,8 +1099,13 @@ defmodule ThamaniDawa.Distributor do
             {lines, taken}
 
           {:error, available} ->
-            {[Ecto.Changeset.add_error(line, :quantity, "only #{available} in date in stock")],
-             taken}
+            {[
+               Ecto.Changeset.add_error(
+                 line,
+                 :quantity,
+                 "only #{NumberFormat.number(available)} in date in stock"
+               )
+             ], taken}
         end
 
       true ->
@@ -3013,7 +3020,7 @@ defmodule ThamaniDawa.Distributor do
       Enum.map(check.unexpected, fn extra ->
         problem(
           :not_on_pick_list,
-          "#{extra.count} #{if extra.count == 1, do: "unit", else: "units"} of " <>
+          "#{NumberFormat.number(extra.count)} #{if extra.count == 1, do: "unit", else: "units"} of " <>
             "#{extra.product_name || extra.gtin}#{if extra.batch, do: " (batch #{extra.batch})"} " <>
             "#{if extra.count == 1, do: "is", else: "are"} not on the pick list."
         )

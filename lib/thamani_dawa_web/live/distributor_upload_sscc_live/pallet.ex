@@ -73,7 +73,8 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Pallet do
           <section class="overflow-hidden rounded-2xl border border-td-hairline bg-td-surface shadow-sm">
             <div class="border-b border-td-hairline px-6 py-4">
               <h2 class="font-bold text-td-ink">
-                {length(@pallet.shippers)} shipper SSCC{if length(@pallet.shippers) != 1, do: "s"}
+                {number(length(@pallet.shippers))} shipper SSCC{if length(@pallet.shippers) != 1,
+                  do: "s"}
               </h2>
               <p class="text-sm text-td-ink-2">
                 GS1 records the pallet when its first shipper is uploaded.

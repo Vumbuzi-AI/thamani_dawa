@@ -134,7 +134,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
          |> assign(:confirm_action, nil)
          |> put_flash(
            :info,
-           "Sending #{count} pending event#{if count == 1, do: "", else: "s"} for this batch to TNT now."
+           "Sending #{number(count)} pending event#{if count == 1, do: "", else: "s"} for this batch to TNT now."
          )}
 
       _other ->

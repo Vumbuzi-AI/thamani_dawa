@@ -104,7 +104,7 @@ defmodule ThamaniDawaWeb.LabScanLive do
               <h2 class="mb-3 text-base font-semibold text-thamani-forest">Matching batch</h2>
               <.list>
                 <:item title="Product">{product_name(@product)}</:item>
-                <:item title="Remaining quantity">{@batch.remaining_quantity}</:item>
+                <:item title="Remaining quantity">{number(@batch.remaining_quantity)}</:item>
                 <:item title="Expiry">{@batch.expiry_date}</:item>
               </.list>
             </section>

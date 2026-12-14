@@ -477,7 +477,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                         <:row label="Order">{shipment.order_number || shipment.reference}</:row>
                         <:row label="Status">{status_long(shipment)}</:row>
                         <:row label="Shippers / units">
-                          {length(shipment.shippers)} / {unit_count(shipment)}
+                          {number(length(shipment.shippers))} / {number(unit_count(shipment))}
                         </:row>
                         <:row label="Products">{products(shipment)}</:row>
                         <:row label="Packed by">
@@ -523,7 +523,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                   </span>
                 </td>
                 <td><.order_badge status={shipment.status} shipped_at={shipment.shipped_at} /></td>
-                <td class="is-num">{length(shipment.shippers)} / {unit_count(shipment)}</td>
+                <td class="is-num">
+                  {number(length(shipment.shippers))} / {number(unit_count(shipment))}
+                </td>
                 <td>
                   <.td_person_cell
                     :if={holder(shipment)}

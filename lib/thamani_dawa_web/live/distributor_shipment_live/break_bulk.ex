@@ -91,7 +91,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
       {:ok, shipper} ->
         {:noreply,
          socket
-         |> put_flash(:info, "New shipper with #{length(shipper.items)} packs added.")
+         |> put_flash(:info, "New shipper with #{number(length(shipper.items))} packs added.")
          |> push_navigate(to: ~p"/distributor/shipments/#{shipment.id}/pack")}
 
       {:error, {reason, serial}} when is_atom(reason) ->
@@ -201,7 +201,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
                     <tr :for={source <- sources(@packs)} id={"break-bulk-source-#{source.sscc}"}>
                       <td class="td-mono">{source.sscc}</td>
                       <td class="is-num">{source.taken}</td>
-                      <td class="is-num">{source.left}</td>
+                      <td class="is-num">{number(source.left)}</td>
                       <td>
                         <.td_badge
                           tone={if source.left > 0, do: "info", else: "neutral"}
@@ -218,7 +218,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
           <section class="td-card lg:sticky lg:top-4" id="break-bulk-new-shipper">
             <.td_card_header
               title="New shipper"
-              subtitle={"#{length(@packs)} packs · content #{label_value(Enum.map(@packs, & &1.product_name))} · batch #{label_value(Enum.map(@packs, & &1.batch_no))}"}
+              subtitle={"#{number(length(@packs))} packs · content #{label_value(Enum.map(@packs, & &1.product_name))} · batch #{label_value(Enum.map(@packs, & &1.batch_no))}"}
             />
             <div class="td-pad td-stack">
               <p :if={@packs == []} class="td-note">Scanned packs appear here.</p>
@@ -251,7 +251,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
                   <tr :for={group <- groups(@packs)}>
                     <td>{group.product || "—"}</td>
                     <td class="td-mono">{group.batch}</td>
-                    <td class="is-num">{group.count}</td>
+                    <td class="is-num">{number(group.count)}</td>
                   </tr>
                 </tbody>
               </table>

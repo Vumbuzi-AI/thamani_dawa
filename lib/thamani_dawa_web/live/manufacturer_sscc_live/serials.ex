@@ -247,7 +247,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
   defp declarable?(_sscc), do: false
 
   defp plural(1), do: "1 serial"
-  defp plural(count), do: "#{count} serials"
+  defp plural(count), do: "#{number(count)} serials"
 
   defp declare_error(:unknown), do: "not found in this batch."
   defp declare_error(:not_in_shipper), do: "is not in this shipper."
@@ -379,7 +379,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             aria-label="Shippers in this batch"
           >
             <span id="batch-shipper-position" class="td-note whitespace-nowrap">
-              {@shipper_position} of {@shipper_count}
+              {number(@shipper_position)} of {number(@shipper_count)}
             </span>
             <.td_button
               :if={@previous_shipper}
@@ -428,7 +428,9 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
                 <span class="td-kv-label">SSCC</span><span class="td-kv-value is-mono">{@sscc.code}</span>
               </div>
               <div class="td-kv">
-                <span class="td-kv-label">Units</span><span class="td-kv-value">{@sscc.count_of_trade_items}</span>
+                <span class="td-kv-label">Units</span><span class="td-kv-value">{number(
+                  @sscc.count_of_trade_items
+                )}</span>
               </div>
               <div class="td-kv">
                 <span class="td-kv-label">Batch</span><span class="td-kv-value is-mono">{@sscc.batch}</span>
@@ -462,7 +464,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             <div class="td-pad">
               <h2 class="td-idh-title">Serials in this shipper</h2>
               <p class="td-note">
-                {length(@serials)} units<span :if={declarable?(@sscc)}> · select packs to declare damaged or unused</span>
+                {number(length(@serials))} units<span :if={declarable?(@sscc)}> · select packs to declare damaged or unused</span>
               </p>
             </div>
             <div
@@ -472,7 +474,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             >
               <.td_icon name="warning-circle" />
               <span>
-                This shipper now holds {length(@serials)} packs. Reprint the shipper label and replace
+                This shipper now holds {number(length(@serials))} packs. Reprint the shipper label and replace
                 the one on the box.
               </span>
               <.td_button
@@ -490,7 +492,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
               aria-label="Selected serials"
             >
               <span class="td-batch-selection-count">
-                <b id="sscc-selection-count">{MapSet.size(@selected_serials)} selected</b>
+                <b id="sscc-selection-count">{number(MapSet.size(@selected_serials))} selected</b>
               </span>
               <span class="td-batch-selection-actions">
                 <.td_button id="sscc-selection-clear" label="Clear" phx-click="clear_selection" />
@@ -593,7 +595,9 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
               class="td-pad"
               style="display:flex;justify-content:space-between;align-items:center;"
             >
-              <span class="td-note">Showing {@from_index} to {@to_index} of {length(@serials)}</span>
+              <span class="td-note">Showing {number(@from_index)} to {number(@to_index)} of {number(
+                length(@serials)
+              )}</span>
               <div style="display:flex;gap:8px;">
                 <.td_button
                   id="sscc-page-prev"
@@ -725,7 +729,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
                 {serial}
               </span>
               <span :if={MapSet.size(@selected_serials) > 4} class="td-note">
-                and {MapSet.size(@selected_serials) - 4} more
+                and {number(MapSet.size(@selected_serials) - 4)} more
               </span>
             </div>
             <.td_textarea
@@ -752,7 +756,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Serials do
             type="submit"
             form="sscc-declare-form"
             variant={if(@declare_kind == "damaged", do: "danger", else: "primary")}
-            label={"Declare #{MapSet.size(@selected_serials)} #{@declare_kind}"}
+            label={"Declare #{number(MapSet.size(@selected_serials))} #{@declare_kind}"}
             phx-disable-with="Declaring…"
           />
         </:footer>

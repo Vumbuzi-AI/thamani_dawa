@@ -95,5 +95,5 @@ defmodule ThamaniDawaWeb.MobileUserPermissions do
   end
 
   defp count_label(1), do: "1 permission"
-  defp count_label(count), do: "#{count} permissions"
+  defp count_label(count), do: "#{number(count)} permissions"
 end

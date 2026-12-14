@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Components do
   use Phoenix.Component
   use ThamaniDawaWeb, :verified_routes
 
+  import ThamaniDawa.NumberFormat, only: [number: 1]
   import ThamaniDawaWeb.CoreComponents, only: [icon: 1]
 
   alias ThamaniDawa.Distributor.UploadContainers
@@ -57,14 +58,11 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Components do
           Shipper SSCC: <span class="font-bold text-td-ink">{@shipper.sscc}</span>
         </p>
         <p class="mt-0.5 text-xs text-td-ink-2">
-          {gtin_count(@shipper)} GTIN{if gtin_count(@shipper) != 1, do: "s"} · {length(@shipper.lines)} batch{if length(
-                                                                                                                   @shipper.lines
-                                                                                                                 ) !=
-                                                                                                                   1,
-                                                                                                                 do:
-                                                                                                                   "es"} · {UploadContainers.serial_count(
-            @shipper
-          )} serials
+          {number(gtin_count(@shipper))} GTIN{if gtin_count(@shipper) != 1, do: "s"} · {number(
+            length(@shipper.lines)
+          )} batch{if length(@shipper.lines) !=
+                        1,
+                      do: "es"} · {UploadContainers.serial_count(@shipper)} serials
         </p>
       </div>
       <.upload_status shipper={@shipper} />

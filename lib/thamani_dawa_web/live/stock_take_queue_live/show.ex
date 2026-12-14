@@ -148,8 +148,8 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Show do
                       {product_name(@products_by_id, item.batch && item.batch.product_id)}
                     </td>
                     <td class="td-mono">{item.batch && item.batch.batch_no}</td>
-                    <td class="is-num">{item.expected_quantity}</td>
-                    <td class="is-num">{item.counted_quantity || "—"}</td>
+                    <td class="is-num">{number(item.expected_quantity)}</td>
+                    <td class="is-num">{number(item.counted_quantity || "—")}</td>
                     <td class={["is-num", variance_class(item.variance)]}>
                       {if item.variance,
                         do: if(item.variance >= 0, do: "+#{item.variance}", else: "#{item.variance}"),

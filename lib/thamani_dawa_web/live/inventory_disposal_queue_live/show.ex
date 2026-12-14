@@ -169,8 +169,8 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Show do
                     <td :if={@disposal.kind == :returned}>
                       {supplier_name(item)}
                     </td>
-                    <td class="is-num">{item.available_quantity}</td>
-                    <td class="is-num">{item.quantity}</td>
+                    <td class="is-num">{number(item.available_quantity)}</td>
+                    <td class="is-num">{number(item.quantity)}</td>
                   </tr>
                 </tbody>
               </table>

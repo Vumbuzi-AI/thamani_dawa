@@ -391,7 +391,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                     {@filename}
                   </p>
                   <p class="text-xs text-thamani-pewter">
-                    {length(@rows)} rows &bull; {length(@headers)} columns
+                    {number(length(@rows))} rows &bull; {number(length(@headers))} columns
                   </p>
 
                   <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone bg-td-surface">
@@ -413,7 +413,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                     </table>
                   </div>
                   <p :if={length(@rows) > 10} class="mt-1.5 text-xs text-thamani-pewter">
-                    + {length(@rows) - 10} more rows
+                    + {number(length(@rows) - 10)} more rows
                   </p>
                 </div>
 
@@ -467,19 +467,19 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
               <div class="grid grid-cols-3 gap-3" id="import-summary">
                 <div class="rounded-xl border border-green-200 bg-green-50 px-4 py-3">
                   <p class="text-2xl font-semibold tabular-nums text-green-800">
-                    {valid_count(@preview)}
+                    {number(valid_count(@preview))}
                   </p>
                   <p class="text-xs font-medium text-green-700">Ready</p>
                 </div>
                 <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
                   <p class="text-2xl font-semibold tabular-nums text-red-800">
-                    {issue_count(@preview)}
+                    {number(issue_count(@preview))}
                   </p>
                   <p class="text-xs font-medium text-red-700">Have issues</p>
                 </div>
                 <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
                   <p class="text-2xl font-semibold tabular-nums text-amber-800">
-                    {skipped_count(@preview)}
+                    {number(skipped_count(@preview))}
                   </p>
                   <p class="text-xs font-medium text-amber-700">Skipped</p>
                 </div>
@@ -498,7 +498,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                   >
                     <span>{message}</span>
                     <span class="shrink-0 font-medium tabular-nums">
-                      {count} {if(count == 1, do: "row", else: "rows")}
+                      {number(count)} {if(count == 1, do: "row", else: "rows")}
                     </span>
                   </li>
                 </ul>
@@ -517,7 +517,9 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                     </p>
                   </div>
                   <span class="shrink-0 text-xs font-medium text-red-700">
-                    Showing {min(issue_count(@preview), preview_limit())} of {issue_count(@preview)}
+                    Showing {number(min(issue_count(@preview), preview_limit()))} of {number(
+                      issue_count(@preview)
+                    )}
                   </span>
                 </div>
 
@@ -550,7 +552,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
               <div class="flex items-center justify-between gap-4">
                 <h3 class="text-sm font-semibold text-thamani-forest">File sample</h3>
                 <span class="text-xs text-thamani-pewter">
-                  First {min(length(@preview), preview_limit())} of {length(@preview)} rows
+                  First {number(min(length(@preview), preview_limit()))} of {number(length(@preview))} rows
                 </span>
               </div>
 
@@ -591,7 +593,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                   phx-click="confirm_import"
                   disabled={valid_count(@preview) == 0}
                 >
-                  Import {valid_count(@preview)} products
+                  Import {number(valid_count(@preview))} products
                 </.button>
                 <.button type="button" variant="ghost" phx-click="back_to_map">Back</.button>
               </div>
@@ -600,7 +602,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
             <div :if={@step == :done} class="mt-6 max-w-3xl space-y-4">
               <div class="rounded-xl border border-td-success-line bg-td-success-tint p-4">
                 <p class="text-sm font-medium text-td-success">
-                  Imported {@summary.created} of {@summary.total} rows.
+                  Imported {number(@summary.created)} of {number(@summary.total)} rows.
                 </p>
               </div>
               <.button variant="primary" navigate={~p"/org/products"}>Back to products</.button>

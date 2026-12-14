@@ -547,12 +547,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   defp serials_panel_title(_section, batch_no), do: "Serials in #{batch_no}"
 
   defp serials_panel_subtitle("packed", _total, packed),
-    do: "#{packed} serials packed into shipper SSCCs."
+    do: "#{number(packed)} serials packed into shipper SSCCs."
 
   defp serials_panel_subtitle("unpacked", total, packed),
-    do: "#{max(total - packed, 0)} serials not yet packed."
+    do: "#{number(max(total - packed, 0))} serials not yet packed."
 
-  defp serials_panel_subtitle(_section, total, _packed), do: "#{total} serials in this batch."
+  defp serials_panel_subtitle(_section, total, _packed),
+    do: "#{number(total)} serials in this batch."
 
   defp serial_page_size("serials"), do: @page_size
   defp serial_page_size(_view), do: @preview_size
@@ -976,7 +977,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
             <p class="td-idh-sub">
               GTIN <span class="font-mono">{@product.gtin}</span>
-              <span :if={is_list(@batches)}> · {length(@batches)} {if length(@batches) == 1,
+              <span :if={is_list(@batches)}> · {number(length(@batches))} {if length(@batches) == 1,
                 do: "batch",
                 else: "batches"}</span>
             </p>
@@ -1018,7 +1019,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             <.td_icon name="arrows-clockwise" class="size-4 animate-spin" />
             <div>
               <p>
-                Generating {@generation_op.serial_quantity} serials for batch <b>{@generation_op.batch.batch_no}</b>… This page will update when the check finishes.
+                Generating {number(@generation_op.serial_quantity)} serials for batch <b>{@generation_op.batch.batch_no}</b>… This page will update when the check finishes.
               </p>
             </div>
           </div>
@@ -1100,7 +1101,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               subtitle={
                 if is_list(@batches),
                   do:
-                    "#{length(@batches)} #{if length(@batches) == 1, do: "batch", else: "batches"} for this product",
+                    "#{number(length(@batches))} #{if length(@batches) == 1, do: "batch", else: "batches"} for this product",
                   else: "Loading from GS1"
               }
             />
@@ -1144,7 +1145,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               </span>
 
               <span class="td-batch-l2">
-                <span>{batch.serial_count} serials</span>
+                <span>{number(batch.serial_count)} serials</span>
                 <span id={"serial-batch-created-at-#{dom_key(batch.batch_no)}"}>
                   {ThamaniDawaWeb.TimeFormat.datetime(batch.created_at)}
                 </span>
@@ -1247,7 +1248,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                       serial={@label_serial}
                     />
                     <p class="td-note max-w-sm">
-                      All <b>{@batch_serial_total}</b>
+                      All <b>{number(@batch_serial_total)}</b>
                       labels in this batch use this layout. Print them from the header, or export the serial list as CSV.
                     </p>
                   </div>
@@ -1299,22 +1300,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
                 <div class="td-kv">
                   <span class="td-kv-label">Serials</span>
-                  <span class="td-kv-value">{@batch_serial_total}</span>
+                  <span class="td-kv-value">{number(@batch_serial_total)}</span>
                 </div>
 
                 <div id="primary-serial-packed" class="td-kv">
                   <span class="td-kv-label">Packed</span>
-                  <span class="td-kv-value">{@batch_packed} of {@batch_serial_total}</span>
+                  <span class="td-kv-value">{number(@batch_packed)} of {number(@batch_serial_total)}</span>
                 </div>
 
                 <div id="primary-serial-packs-per-shipper" class="td-kv">
                   <span class="td-kv-label">Packs per shipper</span>
-                  <span class="td-kv-value">{pack_figure(@selected_batch, :packs_per_shipper)}</span>
+                  <span class="td-kv-value">{number(pack_figure(@selected_batch, :packs_per_shipper))}</span>
                 </div>
 
                 <div id="primary-serial-expected-shippers" class="td-kv">
                   <span class="td-kv-label">Expected shippers</span>
-                  <span class="td-kv-value">{expected_shippers(@selected_batch)}</span>
+                  <span class="td-kv-value">{number(expected_shippers(@selected_batch))}</span>
                 </div>
               </div>
             </section>
@@ -1407,7 +1408,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               >
                 <.td_card_header
                   title={"Shipper SSCCs for #{@selected_batch.batch_no}"}
-                  subtitle={"#{@batch_shipper_page.total_entries} #{if @batch_shipper_page.total_entries == 1, do: "shipper", else: "shippers"} packed from this batch"}
+                  subtitle={"#{number(@batch_shipper_page.total_entries)} #{if @batch_shipper_page.total_entries == 1, do: "shipper", else: "shippers"} packed from this batch"}
                 />
                 <table class="td-rows is-static">
                   <thead>
@@ -1427,7 +1428,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
                       <td class="font-mono">{shipper.to_gln || "Not set"}</td>
 
-                      <td class="is-num">{shipper.count_of_trade_items || 0}</td>
+                      <td class="is-num">{number(shipper.count_of_trade_items || 0)}</td>
 
                       <td>
                         <.td_badge
@@ -1873,7 +1874,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         options={[{"", "All"}, {"unpacked", "Unpacked"}, {"packed", "Packed"}]}
       />
       <span class="td-toolbar-count" id="view-serials-count">
-        <b>{@batch_serial_total}</b> serials · <b>{@batch_packed}</b> packed
+        <b>{number(@batch_serial_total)}</b> serials · <b>{number(@batch_packed)}</b> packed
       </span>
     </div>
 

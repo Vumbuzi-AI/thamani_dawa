@@ -893,7 +893,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     grouped = Enum.group_by(results, &elem(&1, 0), &elem(&1, 1))
 
     [
-      grouped[:added] && "Marked #{length(grouped[:added])} serial(s) returned.",
+      grouped[:added] && "Marked #{number(length(grouped[:added]))} serial(s) returned.",
       grouped[:already] && "Already on the return: #{Enum.join(grouped[:already], ", ")}.",
       grouped[:not_found] &&
         "Not on this shipment: #{Enum.join(grouped[:not_found], ", ")}.",
@@ -904,10 +904,10 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     |> Enum.join(" ")
   end
 
-  defp bulk_add_message(added, 0), do: "Added #{added} pack(s) to the return."
+  defp bulk_add_message(added, 0), do: "Added #{number(added)} pack(s) to the return."
 
   defp bulk_add_message(added, skipped) do
-    "Added #{added} pack(s); #{skipped} need manual details and were skipped."
+    "Added #{number(added)} pack(s); #{number(skipped)} need manual details and were skipped."
   end
 
   defp different_origin?(sites, scope, shipment) do
@@ -994,7 +994,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
 
   defp item_count(items) do
     count = length(items)
-    "#{count} #{if count == 1, do: "item", else: "items"}"
+    "#{number(count)} #{if count == 1, do: "item", else: "items"}"
   end
 
   defp product_name(%{generic_name: generic, brand_name: brand}),
@@ -1088,7 +1088,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
             Everything on {@customer_return.shipment.order_number ||
               @customer_return.shipment.reference} came back:
             <span class="font-medium text-thamani-forest tabular-nums">
-              {length(pending_shipment_lines(@customer_return))} pack(s)
+              {number(length(pending_shipment_lines(@customer_return)))} pack(s)
             </span>
             still to add.
           </p>
@@ -1198,7 +1198,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
           subtitle={
             if @customer_return.status == :received,
               do: "Set the condition of each item after inspection.",
-              else: "#{length(@customer_return.items)} on this return"
+              else: "#{number(length(@customer_return.items))} on this return"
           }
         />
         <div class="td-list-table">
@@ -1227,7 +1227,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
                     item.expiry_date
                   )}</span>
                 </td>
-                <td class="is-num">{item.quantity}</td>
+                <td class="is-num">{number(item.quantity)}</td>
                 <td>
                   <%= if @customer_return.status == :received do %>
                     <form
@@ -1338,7 +1338,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         <dl class="td-kv-list">
           <div :for={{condition, units} <- condition_totals(@customer_return.items)}>
             <dt>{Phoenix.Naming.humanize(condition)}</dt>
-            <dd>{units} units</dd>
+            <dd>{number(units)} units</dd>
           </div>
         </dl>
         <:footer>
@@ -1420,7 +1420,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
               </div>
               <div class="td-kv">
                 <dt class="td-kv-label">Items</dt>
-                <dd class="td-kv-value">{length(@customer_return.items)}</dd>
+                <dd class="td-kv-value">{number(length(@customer_return.items))}</dd>
               </div>
               <div class="td-kv">
                 <dt class="td-kv-label">Created (EAT)</dt>

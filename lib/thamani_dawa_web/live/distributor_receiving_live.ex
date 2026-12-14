@@ -777,13 +777,13 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   defp receiving_flash_message(receipt, []) do
-    "Delivery #{receipt.number} received: #{length(receipt.items)} item(s) posted to inventory."
+    "Delivery #{receipt.number} received: #{number(length(receipt.items))} item(s) posted to inventory."
   end
 
   defp receiving_flash_message(receipt, discrepancies) do
     flagged = Enum.sum(Enum.map(discrepancies, &Map.fetch!(&1, "quantity")))
 
-    "Delivery #{receipt.number} received: #{length(receipt.items)} item(s) posted to inventory, " <>
+    "Delivery #{receipt.number} received: #{number(length(receipt.items))} item(s) posted to inventory, " <>
       "#{flagged} flagged missing."
   end
 
@@ -1525,7 +1525,8 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   defp delivery_items_caption(items) do
     shippers = delivery_shipper_count(items)
     units = ThamaniDawaWeb.DistributorComponents.number(shipper_units(items))
-    "#{shippers} #{if shippers == 1, do: "shipper", else: "shippers"} · #{units} units"
+
+    "#{number(shippers)} #{if shippers == 1, do: "shipper", else: "shippers"} · #{number(units)} units"
   end
 
   defp delivery_shipper_count(items),
@@ -1681,7 +1682,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               </button>
 
               <details :if={line.serials != []} class="td-s12 mt-1">
-                <summary class="td-sub">{length(line.serials)} serial(s)</summary>
+                <summary class="td-sub">{number(length(line.serials))} serial(s)</summary>
                 <span :for={serial <- line.serials} class="td-mono td-chip">{serial}</span>
               </details>
             </td>
@@ -1906,7 +1907,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
               <.icon
                 name="hero-chevron-right"
                 class="size-3.5 transition-transform group-open:rotate-90"
-              /> {length(item_serials(item))} serial(s)
+              /> {number(length(item_serials(item)))} serial(s)
             </span>
           </summary>
 
@@ -2679,7 +2680,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           >
             <.td_icon name="warning" class="size-4" />
             <span>
-              {length(@pending_discrepancies)} {if length(@pending_discrepancies) == 1,
+              {number(length(@pending_discrepancies))} {if length(@pending_discrepancies) == 1,
                 do: "line doesn't",
                 else: "lines don't"} match what was sent. They will be recorded as discrepancies on the receipt for you to resolve.
             </span>
@@ -2708,7 +2709,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                     </p>
 
                     <p class="text-xs tabular-nums text-thamani-pewter">
-                      {shipper_units(shipper.items)} {if shipper_units(shipper.items) == 1,
+                      {number(shipper_units(shipper.items))} {if shipper_units(shipper.items) == 1,
                         do: "unit",
                         else: "units"}
                     </p>
@@ -2745,7 +2746,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           </div>
 
           <div>
-            <dt>Shippers</dt><dd>{delivery_shipper_count(@delivery_items)} scanned</dd>
+            <dt>Shippers</dt><dd>{number(delivery_shipper_count(@delivery_items))} scanned</dd>
           </div>
 
           <div>
@@ -2764,7 +2765,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <dd>
               {if @pending_discrepancies == [],
                 do: "None",
-                else: "#{length(@pending_discrepancies)} to resolve"}
+                else: "#{number(length(@pending_discrepancies))} to resolve"}
             </dd>
           </div>
         </dl>
@@ -2830,7 +2831,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
             <span id="incoming-shipment-count">
               <.td_badge
                 tone={if(@incoming_count > 0, do: "warning", else: "neutral")}
-                label={"Incoming: #{@incoming_count}"}
+                label={"Incoming: #{number(@incoming_count)}"}
               />
             </span>
 
@@ -2880,7 +2881,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
 
                 <td>{shipment.destination_site && shipment.destination_site.name}</td>
 
-                <td class="is-num">{length(shipment.items)}</td>
+                <td class="is-num">{number(length(shipment.items))}</td>
 
                 <td>{TimeFormat.datetime(shipment.shipped_at)}</td>
 
@@ -3001,7 +3002,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                   <span :if={receipt.origin_gln} class="td-sub td-mono td-s12">{receipt.origin_gln}</span>
                 </td>
 
-                <td class="is-num">{receipt_shippers(receipt)}</td>
+                <td class="is-num">{number(receipt_shippers(receipt))}</td>
 
                 <td class="is-num">
                   {ThamaniDawaWeb.DistributorComponents.number(receipt_units(receipt))}
@@ -3237,7 +3238,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                     <p class="shrink-0 text-xs text-thamani-pewter">
                       Expected
                       <span class="font-semibold tabular-nums text-thamani-evergreen">
-                        {group.expected_quantity}
+                        {number(group.expected_quantity)}
                       </span>
                     </p>
                   </div>
@@ -3287,7 +3288,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                       :if={group.received_quantity < group.expected_quantity}
                       class="text-xs font-medium text-amber-900 sm:col-span-2"
                     >
-                      {group.expected_quantity - group.received_quantity} not received. These are flagged missing without serials.
+                      {number(group.expected_quantity - group.received_quantity)} not received. These are flagged missing without serials.
                     </p>
                   </form>
                 </div>

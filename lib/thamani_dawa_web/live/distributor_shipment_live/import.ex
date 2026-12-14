@@ -228,8 +228,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
             <section :if={@step == :preview} id="shipment-import-preview" class="space-y-4">
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <p class="text-sm text-thamani-ink">
-                  <strong>{ready_count(@orders)}</strong>
-                  of {length(@orders)} orders ready to create. Orders with problems are skipped.
+                  <strong>{number(ready_count(@orders))}</strong>
+                  of {number(length(@orders))} orders ready to create. Orders with problems are skipped.
                 </p>
                 <div class="flex gap-2">
                   <.button id="shipment-import-restart" variant="ghost" phx-click="start_over">
@@ -242,7 +242,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                     phx-disable-with="Creating…"
                     disabled={ready_count(@orders) == 0}
                   >
-                    Create {ready_count(@orders)} draft shipments
+                    Create {number(ready_count(@orders))} draft shipments
                   </.button>
                 </div>
               </div>
@@ -268,7 +268,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                       </td>
                       <td>{order.destination}</td>
                       <td :if={@format == :full} class="is-num">
-                        {order.pick_count}
+                        {number(order.pick_count)}
                       </td>
                       <td class="is-wrap">
                         <.td_badge :if={order.errors == []} tone="success" label="Ready" />
@@ -288,10 +288,10 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
               class="space-y-4 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6"
             >
               <p class="text-sm text-thamani-ink">
-                Created <strong id="import-created-count">{length(@result.created)}</strong>
+                Created <strong id="import-created-count">{number(length(@result.created))}</strong>
                 draft shipments.
                 <span :if={@result.failed != []}>
-                  {length(@result.failed)} skipped.
+                  {number(length(@result.failed))} skipped.
                 </span>
               </p>
               <ul :if={@result.created != []} class="divide-y divide-thamani-stone text-sm">

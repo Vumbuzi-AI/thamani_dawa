@@ -156,7 +156,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   end
 
   defp count_phrase(1, word), do: "1 #{word}"
-  defp count_phrase(count, word), do: "#{count} #{word}s"
+  defp count_phrase(count, word), do: "#{number(count)} #{word}s"
 
   defp humanize_step(nil), do: "—"
 
@@ -181,7 +181,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
   end
 
   defp minted_flash(1), do: "Split into 1 carton. Print its label."
-  defp minted_flash(count), do: "Split into #{count} cartons. Print a label for each."
+  defp minted_flash(count), do: "Split into #{number(count)} cartons. Print a label for each."
 
   @split_presets [2, 4, 6, 12]
 
@@ -220,7 +220,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
       plan
       |> Enum.frequencies()
       |> Enum.sort_by(fn {quantity, _count} -> -quantity end)
-      |> Enum.map_join(" + ", fn {quantity, count} -> "#{count} × #{quantity}" end)
+      |> Enum.map_join(" + ", fn {quantity, count} -> "#{number(count)} × #{number(quantity)}" end)
 
     "#{count_phrase(length(plan), "carton")} · #{groups}"
   end
@@ -531,7 +531,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                   </div>
 
                   <div class="td-split-source-total">
-                    <strong>{@batch.remaining_quantity}</strong> <span>units</span>
+                    <strong>{number(@batch.remaining_quantity)}</strong> <span>units</span>
                   </div>
                 </div>
 
@@ -604,7 +604,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                       class={["td-split-carton", quantity < @split_size && "is-part"]}
                     >
                       <span>Carton {index}{if quantity < @split_size, do: " · part"}</span>
-                      <strong>{quantity} {if quantity == 1, do: "unit", else: "units"}</strong>
+                      <strong>{number(quantity)} {if quantity == 1, do: "unit", else: "units"}</strong>
                       <span :if={quantity <= 48} class="td-split-dots" aria-hidden="true">
                         <i :for={_ <- 1..quantity}></i>
                       </span>
@@ -628,7 +628,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                   <div>
                     <dt>From</dt>
 
-                    <dd>{split_source_title(@batch)} · {@batch.remaining_quantity} units</dd>
+                    <dd>{split_source_title(@batch)} · {number(@batch.remaining_quantity)} units</dd>
                   </div>
 
                   <div>
@@ -640,7 +640,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                   <div>
                     <dt>New SSCC labels</dt>
 
-                    <dd>{length(plan)}</dd>
+                    <dd>{number(length(plan))}</dd>
                   </div>
                 </dl>
 
@@ -683,7 +683,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                     <div>
                       <strong>{product_name(@batch.product)}</strong> <span>SSCC {carton.sscc}</span>
                       <span>GTIN {@batch.gtin} · Batch {carton.batch_no}</span>
-                      <span>Exp {date_or_dash(@batch.expiry_date)} · {carton.quantity} units</span>
+                      <span>Exp {date_or_dash(@batch.expiry_date)} · {number(carton.quantity)} units</span>
                     </div>
                   </div>
                 </div>
@@ -722,7 +722,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                     id="split-print-labels"
                     variant="primary"
                     glyph="printer"
-                    label={"Print #{length(@split_cartons)} #{if length(@split_cartons) == 1, do: "label", else: "labels"}"}
+                    label={"Print #{number(length(@split_cartons))} #{if length(@split_cartons) == 1, do: "label", else: "labels"}"}
                     phx-hook="PrintAllLabels"
                     data-print-container="#split-labels"
                     data-label-size="100mm auto"
@@ -836,7 +836,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
                     patch={section_path(@batch, "serials")}
                     class="td-table-link"
                   >
-                    {length(@batch.serials)}
+                    {number(length(@batch.serials))}
                   </.link>
                   <span :if={@batch.serials == []} id="distributor-batch-no-serials">
                     None recorded
@@ -857,7 +857,7 @@ defmodule ThamaniDawaWeb.DistributorBatchLive do
           >
             <.td_card_header
               title="Serials"
-              subtitle={"#{length(@batch.serials)} serials recorded for this batch"}
+              subtitle={"#{number(length(@batch.serials))} serials recorded for this batch"}
             />
             <.td_empty
               :if={@batch.serials == []}

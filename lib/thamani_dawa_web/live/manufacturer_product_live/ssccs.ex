@@ -175,7 +175,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
 
           <p class="td-idh-sub">
             {@product.name} · GTIN <span class="font-mono">{@product.gtin}</span>
-            · {length(@visible)} shippers · {@units} units
+            · {number(length(@visible))} shippers · {number(@units)} units
           </p>
         </div>
 
@@ -237,7 +237,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
             value={@pallet}
             prompt="Any"
             options={[{"Not on a pallet", "none"} | Enum.map(@pallets, &{&1, &1})]}
-          /> <span class="td-toolbar-count">{@on_pallet} on a pallet · {@loose} not on a pallet</span>
+          />
+          <span class="td-toolbar-count">{number(@on_pallet)} on a pallet · {number(@loose)} not on a pallet</span>
           <.td_button
             id="export-ssccs"
             type="button"
@@ -274,7 +275,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
 
               <td class="font-mono">{sscc.batch}</td>
 
-              <td>{count}</td>
+              <td>{number(count)}</td>
 
               <td>{ThamaniDawaWeb.TimeFormat.short_datetime(sscc.inserted_at)}</td>
 
@@ -301,7 +302,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Ssccs do
         </table>
 
         <p class="td-note td-pad">
-          Showing 1 to {length(@visible)} of {length(@visible)} shipper SSCCs
+          Showing 1 to {number(length(@visible))} of {number(length(@visible))} shipper SSCCs
         </p>
       </div>
 

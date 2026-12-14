@@ -125,7 +125,7 @@ defmodule ThamaniDawaWeb.RequisitionLive.Show do
                       <td>
                         {product_name(@products_by_id, @requisition.product_id)}
                       </td>
-                      <td>{@requisition.quantity}</td>
+                      <td>{number(@requisition.quantity)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -146,8 +146,8 @@ defmodule ThamaniDawaWeb.RequisitionLive.Show do
                       <td>
                         {product_name(@products_by_id, line.product_id)}
                       </td>
-                      <td>{line.requested_quantity}</td>
-                      <td>{line.approved_quantity || "—"}</td>
+                      <td>{number(line.requested_quantity)}</td>
+                      <td>{number(line.approved_quantity || "—")}</td>
                       <td><.status_badge status={line.status} /></td>
                     </tr>
                   </tbody>

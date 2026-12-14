@@ -485,7 +485,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
        |> load_stock()
        |> put_flash(
          :info,
-         "#{count} #{if count == 1, do: "pack", else: "packs"} added to the break-bulk shipper."
+         "#{number(count)} #{if count == 1, do: "pack", else: "packs"} added to the break-bulk shipper."
        )}
     else
       {:error, reason} ->
@@ -754,13 +754,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
       case products do
         [] -> "—"
         [one] -> one
-        many -> "#{length(many)} products"
+        many -> "#{number(length(many))} products"
       end
 
     case batches do
       [] -> product
       [one] -> "#{product} · #{one}"
-      many -> "#{product} · #{length(many)} batches"
+      many -> "#{product} · #{number(length(many))} batches"
     end
   end
 
@@ -926,7 +926,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                     <span class="flex items-center justify-between gap-2 font-medium">
                       {title}
                       <span :if={mode == "whole"} class="td-note font-normal">
-                        {length(Enum.reject(@received_units, &(&1.in_shipment? or &1.opened?)))} available
+                        {number(
+                          length(Enum.reject(@received_units, &(&1.in_shipment? or &1.opened?)))
+                        )} available
                       </span>
                     </span>
                     <span class="mt-1 block td-note">{body}</span>
@@ -1164,7 +1166,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                         unit={pallet}
                         batch={batch}
                         label="Pallet"
-                        detail={"#{length(pallet.shippers)} shippers"}
+                        detail={"#{number(length(pallet.shippers))} shippers"}
                         take?={pallet.shippers == []}
                       />
                       <.stock_row
@@ -1186,7 +1188,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                     />
                     <tr :if={batch.loose > 0} id={"pack-loose-#{batch.batch_id}"}>
                       <td>Loose packs</td>
-                      <td class="is-num">{batch.loose}</td>
+                      <td class="is-num">{number(batch.loose)}</td>
                       <td></td>
                       <td class="td-row-actions">
                         <.take_form :if={batch.sscc_ok?} batch={batch} unit_id="" max={batch.loose} />
@@ -1240,7 +1242,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                     <td class="max-w-[28rem] truncate" title={contents_line(unit)}>
                       {contents_line(unit)}
                     </td>
-                    <td class="is-num">{length(unit.items)}</td>
+                    <td class="is-num">{number(length(unit.items))}</td>
                     <td class="td-row-actions">
                       <.td_button
                         id={"remove-packed-unit-#{unit.id}"}
@@ -1273,7 +1275,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                           phx-click="toggle_group"
                           phx-value-key={group.key}
                         >
-                          {length(group.items)}
+                          {number(length(group.items))}
                           <.td_icon name={
                             if MapSet.member?(@open_groups, group.key),
                               do: "caret-up",
@@ -1414,7 +1416,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                         <td class="td-note">
                           {plural(length(children(@shipment, unit)), "shipper")}
                         </td>
-                        <td class="is-num">{unit_total(@shipment, unit)}</td>
+                        <td class="is-num">{number(unit_total(@shipment, unit))}</td>
                         <td class="td-row-actions">
                           <.td_button
                             id={"unwrap-pallet-#{unit.id}"}
@@ -1498,9 +1500,10 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
           phx-click="toggle_open"
           phx-value-id={@shipper.id}
         >
-          {length(@shipper.items)} <.td_icon name={if @open, do: "caret-up", else: "caret-down"} />
+          {number(length(@shipper.items))}
+          <.td_icon name={if @open, do: "caret-up", else: "caret-down"} />
         </button>
-        <span :if={@shipper.kind != "new_shipper"}>{length(@shipper.items)}</span>
+        <span :if={@shipper.kind != "new_shipper"}>{number(length(@shipper.items))}</span>
       </td>
       <td class="td-row-actions">
         <.td_button
@@ -1526,7 +1529,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
             phx-click="select_all_packs"
             phx-value-id={@shipper.id}
           />
-          <span class="td-note">Select all {length(@shipper.items)} packs</span>
+          <span class="td-note">Select all {number(length(@shipper.items))} packs</span>
         </label>
       </td>
     </tr>

@@ -315,7 +315,7 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
 
   defp requisition_summary(_products_by_id, requisition) do
     count = length(requisition.lines)
-    "#{count} product#{if count == 1, do: "", else: "s"}"
+    "#{number(count)} product#{if count == 1, do: "", else: "s"}"
   end
 
   def render(assigns) do
@@ -445,7 +445,7 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
                     <td>
                       {product_name(@products_by_id, item.product_id)}
                     </td>
-                    <td>{item.requested_quantity}</td>
+                    <td>{number(item.requested_quantity)}</td>
                     <td>
                       <div class="flex justify-end gap-2">
                         <button
@@ -492,7 +492,7 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
               disabled={@draft_items == []}
               class="w-full"
             >
-              Send requisition{if @draft_items != [], do: " (#{length(@draft_items)} items)"}
+              Send requisition{if @draft_items != [], do: " (#{number(length(@draft_items))} items)"}
             </.button>
           </form>
         </.modal>

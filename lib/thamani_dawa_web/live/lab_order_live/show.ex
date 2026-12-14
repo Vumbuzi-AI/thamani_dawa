@@ -556,7 +556,7 @@ defmodule ThamaniDawaWeb.LabOrderLive.Show do
         _ -> "Batch"
       end
 
-    "#{product_name} · #{batch.batch_no || "##{batch.id}"} (#{batch.remaining_quantity} left)"
+    "#{product_name} · #{batch.batch_no || "##{batch.id}"} (#{number(batch.remaining_quantity)} left)"
   end
 
   defp batch_available_for_product?(batches, batch_id, product_id) do
@@ -884,9 +884,11 @@ defmodule ThamaniDawaWeb.LabOrderLive.Show do
                   class="block text-xs text-thamani-pewter"
                 >{product.brand_name}</span>
               </span>
-              <span class="text-xs text-thamani-pewter">{Enum.count(
-                @active_batches,
-                &(&1.product_id == product.id)
+              <span class="text-xs text-thamani-pewter">{number(
+                Enum.count(
+                  @active_batches,
+                  &(&1.product_id == product.id)
+                )
               )} batches</span>
             </button>
             <p :if={results == []} class="px-3 py-4 text-sm text-thamani-pewter">
@@ -1289,7 +1291,7 @@ defmodule ThamaniDawaWeb.LabOrderLive.Show do
               <:col :let={result} label="Test">
                 <div class="font-medium" style="color: var(--color-td-ink);">{test_name(result)}</div>
                 <div class="mt-0.5 text-xs" style="color: var(--color-td-ink-3);">
-                  KES {result.lab_test && result.lab_test.price}
+                  KES {number(result.lab_test && result.lab_test.price)}
                 </div>
               </:col>
               <:col :let={result} label="Result">
@@ -1404,7 +1406,7 @@ defmodule ThamaniDawaWeb.LabOrderLive.Show do
                 end}
               </:col>
               <:col :let={usage} label="Batch">{usage.batch.batch_no || "##{usage.batch.id}"}</:col>
-              <:col :let={usage} label="Quantity">{usage.quantity}</:col>
+              <:col :let={usage} label="Quantity">{number(usage.quantity)}</:col>
               <:col :let={usage} label="For test">{usage_test_name(@results, usage)}</:col>
               <:col :let={usage} label="Recorded by">{user_name(usage.used_by)}</:col>
             </.table>

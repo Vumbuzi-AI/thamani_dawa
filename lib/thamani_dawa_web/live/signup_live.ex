@@ -1095,7 +1095,7 @@ defmodule ThamaniDawaWeb.SignupLive do
                       <span>Select all that apply</span>
                       <%= if selected_operating_model_count(@org_form) > 0 do %>
                         <span id="operating-model-selection-count">
-                          <span class="td-oc-cnt">{selected_operating_model_count(@org_form)}</span>
+                          <span class="td-oc-cnt">{number(selected_operating_model_count(@org_form))}</span>
                           selected
                         </span>
                       <% end %>

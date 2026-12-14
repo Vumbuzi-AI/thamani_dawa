@@ -51,7 +51,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
              |> assign(csv_rows: rows, csv_name: name, errors: [], result: nil)
              |> put_flash(
                :info,
-               "#{name} is ready: #{length(rows)} row#{if length(rows) != 1, do: "s"}. Review and upload to GS1."
+               "#{name} is ready: #{number(length(rows))} row#{if length(rows) != 1, do: "s"}. Review and upload to GS1."
              )
              |> scroll_to("data-upload-preview")}
 
@@ -169,7 +169,8 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
           >
             <div>
               <h2 class="font-bold text-td-ink">
-                {length(@containers.pallets)} pallet{if length(@containers.pallets) != 1, do: "s"}
+                {number(length(@containers.pallets))} pallet{if length(@containers.pallets) != 1,
+                  do: "s"}
               </h2>
               <p class="text-sm text-td-ink-2">
                 Pallets and their shipper SSCCs, with the GTINs, batches and serials packed in them.
@@ -205,7 +206,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
                     Pallet SSCC: <span class="font-bold text-td-ink">{pallet.sscc}</span>
                   </p>
                   <p class="mt-0.5 text-xs text-td-ink-2">
-                    {length(pallet.shippers)} shipper SSCC{if length(pallet.shippers) != 1,
+                    {number(length(pallet.shippers))} shipper SSCC{if length(pallet.shippers) != 1,
                       do: "s"} · {pallet.from_company_name} → {pallet.to_company_name}
                   </p>
                 </div>
@@ -220,10 +221,10 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
           >
             <div class="border-b border-td-hairline px-6 py-4">
               <h2 class="font-bold text-td-ink">
-                {length(@containers.loose_shippers)} shipper SSCC{if length(
-                                                                       @containers.loose_shippers
-                                                                     ) != 1,
-                                                                     do: "s"} not on a pallet
+                {number(length(@containers.loose_shippers))} shipper SSCC{if length(
+                                                                               @containers.loose_shippers
+                                                                             ) != 1,
+                                                                             do: "s"} not on a pallet
               </h2>
               <p class="text-sm text-td-ink-2">Each ships from and to its own addresses.</p>
             </div>
@@ -357,7 +358,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
                 >
                   <.icon name="hero-document-check" class="size-4 text-td-success" /> Loaded
                   <span class="font-semibold text-td-ink">{@csv_name}</span>
-                  · {length(@csv_rows)} row{if length(@csv_rows) != 1, do: "s"}
+                  · {number(length(@csv_rows))} row{if length(@csv_rows) != 1, do: "s"}
                 </p>
               </div>
               <.td_button
@@ -381,7 +382,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-td-hairline p-5">
               <div>
                 <h2 class="font-bold text-td-ink">Ready to upload</h2>
-                <p class="text-sm text-td-ink-2">{@csv_name} · {length(@csv_rows)} rows</p>
+                <p class="text-sm text-td-ink-2">{@csv_name} · {number(length(@csv_rows))} rows</p>
               </div>
               <.td_button
                 id="submit-data-upload"
@@ -450,12 +451,13 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
               {if(@result.gtins == 0,
                 do: "Nothing was uploaded",
                 else:
-                  "Uploaded #{@result.gtins} GTIN#{if @result.gtins != 1, do: "s"} with their batches, SSCCs and serials"
+                  "Uploaded #{number(@result.gtins)} GTIN#{if @result.gtins != 1, do: "s"} with their batches, SSCCs and serials"
               )}
             </p>
             <div :if={@result.skipped != []} id="data-upload-skipped" class="mt-2">
               <p>
-                Skipped {length(@result.skipped)} GTIN{if length(@result.skipped) != 1, do: "s"}:
+                Skipped {number(length(@result.skipped))} GTIN{if length(@result.skipped) != 1,
+                  do: "s"}:
               </p>
               <ul class="mt-1 list-disc space-y-1 pl-5">
                 <li :for={line <- skipped_lines(@result.skipped)}>{line}</li>
@@ -485,7 +487,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
           @icon
         } /></span>
       </div>
-      <p class="mt-1 truncate text-2xl font-black tracking-tight text-td-ink">{@count}</p>
+      <p class="mt-1 truncate text-2xl font-black tracking-tight text-td-ink">{number(@count)}</p>
     </article>
     """
   end

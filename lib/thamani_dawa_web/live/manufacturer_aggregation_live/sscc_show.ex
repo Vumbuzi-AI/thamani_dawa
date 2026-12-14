@@ -84,7 +84,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
            |> reload()
            |> put_flash(
              :info,
-             "Moved #{length(destination.packed_serials)} serials into shipper #{destination.code}."
+             "Moved #{number(length(destination.packed_serials))} serials into shipper #{destination.code}."
            )}
 
         {:error, reason} ->
@@ -322,7 +322,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
     socket = socket |> assign(:mode, nil) |> reload()
 
     if failures == 0,
-      do: {:noreply, put_flash(socket, :info, "#{length(serials)} serials added.")},
+      do: {:noreply, put_flash(socket, :info, "#{number(length(serials))} serials added.")},
       else:
         {:noreply,
          put_flash(socket, :error, "#{failures} serials could not be added (usually duplicates).")}
@@ -654,7 +654,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
                 <td class="td-mono">{batch.batch_no}</td>
                 <td>{ThamaniDawaWeb.TimeFormat.date(batch.production_date)}</td>
                 <td>{ThamaniDawaWeb.TimeFormat.date(batch.expiry_date)}</td>
-                <td class="is-num">{serial_count(batch, @sscc.id)}</td>
+                <td class="is-num">{number(serial_count(batch, @sscc.id))}</td>
                 <td class="td-row-actions">
                   <.td_button
                     id={"sscc-batch-#{batch.id}-serials"}
@@ -981,7 +981,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
               <div class="td-ban is-warning">
                 <.td_icon name="warning" />
                 <span>
-                  All {length(@sscc.packed_serials || [])} serials move to the new SSCC, and the unpack and new pack are reported to PPB.
+                  All {number(length(@sscc.packed_serials || []))} serials move to the new SSCC, and the unpack and new pack are reported to PPB.
                   This uses one serialisation-plan unit. Shipper {@sscc.code} stays on record, empty, and cannot be shipped.
                 </span>
               </div>

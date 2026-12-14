@@ -326,11 +326,11 @@ defmodule ThamaniDawaWeb.ProductLive.Show do
             </div>
             <div>
               <dt class="mb-1 text-sm text-thamani-pewter">Price</dt>
-              <dd class="font-medium text-thamani-forest">{@product.price}</dd>
+              <dd class="font-medium text-thamani-forest">{number(@product.price)}</dd>
             </div>
             <div>
               <dt class="mb-1 text-sm text-thamani-pewter">Reorder level</dt>
-              <dd class="font-medium text-thamani-forest">{@product.reorder_level || "—"}</dd>
+              <dd class="font-medium text-thamani-forest">{number(@product.reorder_level || "—")}</dd>
             </div>
             <div>
               <dt class="mb-1 text-sm text-thamani-pewter">OTC</dt>
@@ -398,7 +398,7 @@ defmodule ThamaniDawaWeb.ProductLive.Show do
             </h2>
             <p class="mb-4 text-sm text-thamani-pewter">
               Batch / lot <span class="font-mono">{@dispatch_batch.batch_no}</span>
-              · {@dispatch_batch.remaining_quantity} units available.
+              · {number(@dispatch_batch.remaining_quantity)} units available.
             </p>
             <.form for={@dispatch_form} id="dispatch-batch-form" phx-submit="dispatch">
               <.input
@@ -495,7 +495,7 @@ defmodule ThamaniDawaWeb.ProductLive.Show do
                       </h3>
                     </div>
                     <span class="shrink-0 rounded-full bg-td-accent-tint px-3 py-1 text-sm font-semibold tabular-nums text-thamani-forest">
-                      {batch.remaining_quantity} units
+                      {number(batch.remaining_quantity)} units
                     </span>
                   </div>
 
@@ -536,7 +536,7 @@ defmodule ThamaniDawaWeb.ProductLive.Show do
               >
                 <:col :let={{_id, batch}} label="Batch / lot">{batch.batch_no}</:col>
                 <:col :let={{_id, batch}} label="Available stock">
-                  {batch.remaining_quantity} units
+                  {number(batch.remaining_quantity)} units
                 </:col>
                 <:col :let={{_id, batch}} label="Expiry">{batch.expiry_date}</:col>
                 <:col :let={{_id, batch}} label="Supplier">
@@ -593,7 +593,7 @@ defmodule ThamaniDawaWeb.ProductLive.Show do
               </:col>
               <:col :let={{_id, batch}} label="Expiry">{batch.expiry_date}</:col>
               <:col :let={{_id, batch}} label="Stock">
-                {batch.remaining_quantity} / {batch.quantity}
+                {number(batch.remaining_quantity)} / {number(batch.quantity)}
               </:col>
               <:col :let={{_id, batch}} label="Received by" mobile="hidden">
                 {user_display(batch.approver)}

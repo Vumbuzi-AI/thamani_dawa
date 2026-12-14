@@ -132,7 +132,7 @@ defmodule ThamaniDawaWeb.PharmacyDashboardLive do
   end
 
   defp phrase(1, one, _many), do: "1 #{one}"
-  defp phrase(count, _one, many), do: "#{count} #{many}"
+  defp phrase(count, _one, many), do: "#{number(count)} #{many}"
 
   defp paid_label(true), do: "Paid"
   defp paid_label(_), do: "Unpaid"
@@ -286,7 +286,7 @@ defmodule ThamaniDawaWeb.PharmacyDashboardLive do
               <:col :let={{product, _total}} label="Reorder level">
                 {product && product.reorder_level}
               </:col>
-              <:col :let={{_product, total}} label="Remaining">{total}</:col>
+              <:col :let={{_product, total}} label="Remaining">{number(total)}</:col>
               <:empty_state>
                 <.td_empty
                   title="Nothing out of stock"
@@ -312,7 +312,7 @@ defmodule ThamaniDawaWeb.PharmacyDashboardLive do
               <:col :let={{product, _total}} label="Reorder level">
                 {product && product.reorder_level}
               </:col>
-              <:col :let={{_product, total}} label="Remaining">{total}</:col>
+              <:col :let={{_product, total}} label="Remaining">{number(total)}</:col>
               <:empty_state>
                 <.td_empty
                   title="No products are low on stock"
@@ -341,7 +341,7 @@ defmodule ThamaniDawaWeb.PharmacyDashboardLive do
                 <span class="td-mono">{batch.batch_no}</span>
               </:col>
               <:col :let={batch} label="Expiry">{batch.expiry_date}</:col>
-              <:col :let={batch} label="Remaining">{batch.remaining_quantity}</:col>
+              <:col :let={batch} label="Remaining">{number(batch.remaining_quantity)}</:col>
               <:empty_state>
                 <.td_empty
                   title="No batches expiring soon"

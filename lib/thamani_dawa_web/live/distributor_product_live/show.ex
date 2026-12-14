@@ -139,7 +139,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Show do
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Price
                 </dt><dd class="mt-1 text-sm text-thamani-ink">
-                  {if @product.price, do: "KES #{@product.price}", else: "—"}
+                  {if @product.price, do: "KES #{number(@product.price)}", else: "—"}
                 </dd>
               </div>
               <div>
@@ -152,7 +152,9 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Show do
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Reorder level
-                </dt><dd class="mt-1 text-sm text-thamani-ink">{@product.reorder_level || "—"}</dd>
+                </dt><dd class="mt-1 text-sm text-thamani-ink">
+                  {number(@product.reorder_level || "—")}
+                </dd>
               </div>
             </dl>
           </section>
@@ -175,7 +177,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Show do
               <span :if={batch.serials == []} class="text-sm text-thamani-subtle">—</span>
               <details :if={batch.serials != []} class="group">
                 <summary class="flex w-fit cursor-pointer list-none items-center gap-1 text-sm font-semibold text-thamani-forest">
-                  {length(batch.serials)}
+                  {number(length(batch.serials))}
                   <.icon
                     name="hero-chevron-down"
                     class="size-3.5 transition-transform duration-200 group-open:rotate-180"
@@ -198,7 +200,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Show do
             <:col :let={{_id, batch}} label="Expires">{date_or_dash(batch.expiry_date)}</:col>
             <:col :let={{_id, batch}} label="Supplier">{supplier_name(batch.supplier)}</:col>
             <:col :let={{_id, batch}} label="Remaining / received">
-              {batch.remaining_quantity} / {batch.quantity}
+              {number(batch.remaining_quantity)} / {number(batch.quantity)}
             </:col>
             <:col :let={{_id, batch}} label="Status">
               <.status_badge status={if batch.approver_id, do: :active, else: :pending} />

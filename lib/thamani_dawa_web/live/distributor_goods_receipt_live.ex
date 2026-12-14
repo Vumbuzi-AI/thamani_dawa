@@ -375,7 +375,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
       </td>
       <td class="td-mono">{@batch.batch_no || "—"}</td>
       <td>{format_expiry(@batch.expiry)}</td>
-      <td class="is-num">{@received_qty}</td>
+      <td class="is-num">{number(@received_qty)}</td>
     </tr>
     <tr :if={@show_main and @open} id={"receipt-serials-#{@key}"} class="td-sscc-serials">
       <td colspan="5">
@@ -435,7 +435,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
             phx-value-status={status}
           />
         </div>
-        <span :if={!line.resolvable}>{line.quantity}</span>
+        <span :if={!line.resolvable}>{number(line.quantity)}</span>
       </td>
     </tr>
     """
@@ -469,7 +469,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
           <.td_badge
             :if={@open_count > 0}
             tone="warning"
-            label={"#{@open_count} open #{if @open_count == 1, do: "discrepancy", else: "discrepancies"}"}
+            label={"#{number(@open_count)} open #{if @open_count == 1, do: "discrepancy", else: "discrepancies"}"}
           />
         </div>
       </:status>
@@ -505,7 +505,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
           <.td_glance_cell
             id="receipt-total-ssccs"
             caption="SSCCs"
-            value={to_string(sscc_count(@groups))}
+            value={number(sscc_count(@groups))}
           >
             <:icon><.td_icon name="package" /></:icon>
           </.td_glance_cell>
@@ -519,7 +519,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
           <.td_glance_cell
             id="receipt-total-products"
             caption="Products"
-            value={"#{receipt_product_count(@groups)} · #{receipt_batch_count(@groups)} #{if receipt_batch_count(@groups) == 1, do: "batch", else: "batches"}"}
+            value={"#{number(receipt_product_count(@groups))} · #{number(receipt_batch_count(@groups))} #{if receipt_batch_count(@groups) == 1, do: "batch", else: "batches"}"}
           >
             <:icon><.td_icon name="barcode" /></:icon>
           </.td_glance_cell>
@@ -793,13 +793,13 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
             <td class="td-paper-mono">{line.gtin || "—"}</td>
             <td>{line.batch_no || "—"}</td>
             <td>{format_expiry(line.expiry)}</td>
-            <td class="is-num">{line.quantity}</td>
+            <td class="is-num">{number(line.quantity)}</td>
           </tr>
         </tbody>
         <tfoot>
           <tr>
             <td colspan="6">Total units</td>
-            <td class="is-num">{Enum.sum(Enum.map(@lines, & &1.quantity))}</td>
+            <td class="is-num">{number(Enum.sum(Enum.map(@lines, & &1.quantity)))}</td>
           </tr>
         </tfoot>
       </table>
@@ -917,7 +917,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
 
   defp documents_subtitle([]), do: "Delivery note, invoice, CoA"
   defp documents_subtitle([_]), do: "1 attached"
-  defp documents_subtitle(list), do: "#{length(list)} attached"
+  defp documents_subtitle(list), do: "#{number(length(list))} attached"
 
   defp document_short_kind(%{content_type: "application/pdf"}), do: "PDF"
   defp document_short_kind(%{content_type: "image/" <> _}), do: "IMG"
@@ -1011,7 +1011,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
                   <td>{format_expiry(batch.expiry)}</td>
                   <td>{batch.location}</td>
                   <td class="is-num">
-                    {batch.quantity} {Products.unit_label(batch.uom)}
+                    {number(batch.quantity)} {Products.unit_label(batch.uom)}
                   </td>
                 </tr>
               </tbody>
@@ -1242,13 +1242,13 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
                       </div>
                       <div>
                         <span>Shippers</span>
-                        <strong>{shipper_count(@receipt_groups, @receipt)}</strong>
+                        <strong>{number(shipper_count(@receipt_groups, @receipt))}</strong>
                       </div>
                       <div>
                         <span>Products</span>
                         <strong>
-                          {receipt_product_count(@receipt_groups)}<small>· {receipt_batch_count(
-                            @receipt_groups
+                          {number(receipt_product_count(@receipt_groups))}<small>· {number(
+                            receipt_batch_count(@receipt_groups)
                           )} {if receipt_batch_count(@receipt_groups) == 1,
                             do: "batch",
                             else: "batches"}</small>
@@ -1316,11 +1316,11 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
                               </span>
                             </td>
                             <td class="td-sscc-sub">
-                              {shipper_count(@receipt_groups, @receipt)} shippers
+                              {number(shipper_count(@receipt_groups, @receipt))} shippers
                             </td>
                             <td></td>
                             <td></td>
-                            <td class="is-num">{received_units(@receipt)}</td>
+                            <td class="is-num">{number(received_units(@receipt))}</td>
                           </tr>
                           <%= for {group, gi} <- Enum.with_index(@receipt_groups), {batch, bi} <- Enum.with_index(group.batches) do %>
                             <.receipt_row

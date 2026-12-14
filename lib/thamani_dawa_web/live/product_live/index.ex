@@ -441,7 +441,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
      socket
      |> put_flash(
        :info,
-       "Synced #{count} product#{if count == 1, do: "", else: "s"} from GS1."
+       "Synced #{number(count)} product#{if count == 1, do: "", else: "s"} from GS1."
      )
      |> assign(:sync_error, nil)
      |> assign(:syncing?, false)
@@ -890,7 +890,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
 
               <div :if={@onboarding_products != []} id="onboarding-products-list" class="mt-6">
                 <h3 class="mb-2 text-sm font-semibold text-thamani-forest">
-                  Products ({length(@onboarding_products)})
+                  Products ({number(length(@onboarding_products))})
                 </h3>
 
                 <div class="overflow-hidden rounded-2xl border border-[var(--thamani-stone)]">
@@ -1225,13 +1225,13 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
               <td data-label="Org-wide stock" class="is-num">
                 <span
                   id={"stock-total-#{row.product.id}"}
-                  aria-label={"#{row.total_stock} #{uom_label(row.total_stock, row.product.uom)} in stock"}
+                  aria-label={"#{number(row.total_stock)} #{uom_label(row.total_stock, row.product.uom)} in stock"}
                   class={row.total_stock == 0 && "td-danger"}
                 >
-                  {row.total_stock} {uom_label(row.total_stock, row.product.uom)}
+                  {number(row.total_stock)} {uom_label(row.total_stock, row.product.uom)}
                 </span>
               </td>
-              <td data-label="Batches" class="is-num">{row.batch_count}</td>
+              <td data-label="Batches" class="is-num">{number(row.batch_count)}</td>
               <td data-label="Status">
                 <.status_badge status={if row.product.is_active, do: :active, else: :inactive} />
               </td>
@@ -1694,7 +1694,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
           </p>
           <p class="mt-1 truncate text-xs text-thamani-pewter" title={@filename}>{@filename}</p>
           <p class="text-xs text-thamani-pewter">
-            {length(@rows)} rows &bull; {length(@headers)} columns
+            {number(length(@rows))} rows &bull; {number(length(@headers))} columns
           </p>
 
           <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone bg-td-surface">
@@ -1716,7 +1716,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
             </table>
           </div>
           <p :if={length(@rows) > 10} class="mt-1.5 text-xs text-thamani-pewter">
-            + {length(@rows) - 10} more rows
+            + {number(length(@rows) - 10)} more rows
           </p>
         </div>
 
@@ -1771,19 +1771,19 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
         <div class="grid grid-cols-3 gap-3" id="onboarding-import-summary">
           <div class="rounded-xl border border-green-200 bg-green-50 px-4 py-3">
             <p class="text-2xl font-semibold tabular-nums text-green-800">
-              {import_valid_count(@preview)}
+              {number(import_valid_count(@preview))}
             </p>
             <p class="text-xs font-medium text-green-700">Ready</p>
           </div>
           <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
             <p class="text-2xl font-semibold tabular-nums text-red-800">
-              {import_issue_count(@preview)}
+              {number(import_issue_count(@preview))}
             </p>
             <p class="text-xs font-medium text-red-700">Have issues</p>
           </div>
           <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
             <p class="text-2xl font-semibold tabular-nums text-amber-800">
-              {import_skipped_count(@preview)}
+              {number(import_skipped_count(@preview))}
             </p>
             <p class="text-xs font-medium text-amber-700">Skipped</p>
           </div>
@@ -1802,7 +1802,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
             >
               <span>{message}</span>
               <span class="shrink-0 font-medium tabular-nums">
-                {count} {if(count == 1, do: "row", else: "rows")}
+                {number(count)} {if(count == 1, do: "row", else: "rows")}
               </span>
             </li>
           </ul>
@@ -1821,8 +1821,8 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
               </p>
             </div>
             <span class="shrink-0 text-xs font-medium text-red-700">
-              Showing {min(import_issue_count(@preview), import_preview_limit())} of {import_issue_count(
-                @preview
+              Showing {number(min(import_issue_count(@preview), import_preview_limit()))} of {number(
+                import_issue_count(@preview)
               )}
             </span>
           </div>
@@ -1856,7 +1856,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
         <div class="flex items-center justify-between gap-4">
           <h3 class="text-sm font-semibold text-thamani-forest">File sample</h3>
           <span class="text-xs text-thamani-pewter">
-            First {min(length(@preview), import_preview_limit())} of {length(@preview)} rows
+            First {number(min(length(@preview), import_preview_limit()))} of {number(length(@preview))} rows
           </span>
         </div>
 
@@ -1897,7 +1897,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
             phx-click="onboarding_confirm_import"
             disabled={import_valid_count(@preview) == 0}
           >
-            Import {import_valid_count(@preview)} products
+            Import {number(import_valid_count(@preview))} products
           </.button>
           <.button type="button" variant="ghost" phx-click="onboarding_back_to_map">Back</.button>
         </div>
@@ -1906,7 +1906,7 @@ defmodule ThamaniDawaWeb.ProductLive.Index do
       <div :if={@step == :done} class="mt-6 space-y-4">
         <div class="rounded-xl border border-green-200 bg-green-50 p-4">
           <p class="text-sm font-medium text-green-800">
-            Imported {@summary.created} of {@summary.total} rows.
+            Imported {number(@summary.created)} of {number(@summary.total)} rows.
           </p>
         </div>
         <button

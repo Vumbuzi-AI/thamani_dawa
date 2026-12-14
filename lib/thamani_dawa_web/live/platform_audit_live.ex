@@ -127,7 +127,7 @@ defmodule ThamaniDawaWeb.PlatformAuditLive do
   defp changed_fields_summary(fields) do
     {shown, rest} = Enum.split(fields, 3)
     label = Enum.map_join(shown, ", ", &Phoenix.Naming.humanize/1)
-    if rest == [], do: label, else: label <> " +#{length(rest)} more"
+    if rest == [], do: label, else: label <> " +#{number(length(rest))} more"
   end
 
   defp format_time(timestamp), do: ThamaniDawaWeb.TimeFormat.datetime(timestamp)

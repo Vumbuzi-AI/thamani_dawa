@@ -156,7 +156,7 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Show do
                       <td>
                         {product_name(@products_by_id, @requisition.product_id)}
                       </td>
-                      <td>{@requisition.quantity}</td>
+                      <td>{number(@requisition.quantity)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -172,8 +172,8 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Show do
                       {product_name(@products_by_id, line.product_id)}
                     </p>
                     <div class="flex items-center gap-3 text-xs text-thamani-pewter">
-                      <span>Requested {line.requested_quantity}</span>
-                      <span>Approved {line.approved_quantity || "—"}</span>
+                      <span>Requested {number(line.requested_quantity)}</span>
+                      <span>Approved {number(line.approved_quantity || "—")}</span>
                       <.status_badge status={line.status} />
                     </div>
                   </div>
@@ -190,9 +190,9 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Show do
                         <td class="td-mono">
                           {fulfillment.dispatched_batch && fulfillment.dispatched_batch.batch_no}
                         </td>
-                        <td>{fulfillment.dispatched_quantity}</td>
+                        <td>{number(fulfillment.dispatched_quantity)}</td>
                         <td>
-                          {fulfillment.received_quantity || "Awaiting receipt"}
+                          {number(fulfillment.received_quantity || "Awaiting receipt")}
                         </td>
                       </tr>
                     </tbody>

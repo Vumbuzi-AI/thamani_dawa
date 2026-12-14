@@ -5,6 +5,8 @@ defmodule ThamaniDawaWeb.DashboardComponents do
   """
   use Phoenix.Component
 
+  import ThamaniDawa.NumberFormat, only: [display: 1]
+
   alias Phoenix.LiveView.JS
 
   @doc """
@@ -25,7 +27,7 @@ defmodule ThamaniDawaWeb.DashboardComponents do
     ~H"""
     <div id={@id} class={["td-stat", @class]}>
       <span class="td-stat-label">{@label}</span>
-      <span class="td-stat-value">{@value}</span>
+      <span class="td-stat-value">{display(@value)}</span>
       <span :if={@sublabel} class="td-stat-sub">{@sublabel}</span>
     </div>
     """

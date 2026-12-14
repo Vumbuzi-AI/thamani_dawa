@@ -681,14 +681,14 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
             </.td_segmented>
             <div class="flex items-center gap-3">
               <span class="td-hint" id="shipment-unit-count">
-                {length(@visible)} not yet shipped
+                {number(length(@visible))} not yet shipped
               </span>
               <span
                 :if={@chosen != []}
                 id="shipment-selected-count"
                 class="flex items-center gap-2 rounded-td-badge bg-td-accent-tint py-1 pl-3 pr-1 text-sm"
               >
-                {length(@chosen)} selected
+                {number(length(@chosen))} selected
                 <.td_button
                   id="shipment-clear-selection"
                   label="Clear"
@@ -843,10 +843,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
                 id="shipment-show-more"
                 class="flex items-center justify-between gap-3 border-t border-td-hairline px-4 py-3"
               >
-                <span class="td-hint">Showing {@limit} of {length(@visible)}</span>
+                <span class="td-hint">Showing {number(@limit)} of {number(length(@visible))}</span>
                 <.td_button
                   id="shipment-show-more-button"
-                  label={"Show #{min(@page_size, length(@visible) - @limit)} more"}
+                  label={"Show #{number(min(@page_size, length(@visible) - @limit))} more"}
                   phx-click="show_more"
                 />
               </div>
@@ -874,7 +874,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
                     {count_phrase(pallet_total(@chosen), "pallet")} · {count_phrase(
                       shipper_total(@chosen),
                       "shipper"
-                    )} · {pack_total(@chosen)} packs
+                    )} · {number(pack_total(@chosen))} packs
                   </div>
                   <div class="td-ship-rail-muted" id="summary-batch">
                     {batch_label(chosen_batches(@chosen))}
@@ -1029,7 +1029,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
             {count_phrase(pallet_total(@chosen), "pallet")} and {count_phrase(
               shipper_total(@chosen),
               "shipper"
-            )} · {pack_total(@chosen)} packs
+            )} · {number(pack_total(@chosen))} packs
           </p>
         </:body>
         <:footer>
@@ -1166,9 +1166,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   defp type_label(:shipper), do: "Shipper"
 
   defp contents(%{type: :pallet} = unit),
-    do: "#{count_phrase(unit.shipper_count, "shipper")} · #{unit.packs} packs"
+    do: "#{count_phrase(unit.shipper_count, "shipper")} · #{number(unit.packs)} packs"
 
-  defp contents(unit), do: "#{unit.packs} packs"
+  defp contents(unit), do: "#{number(unit.packs)} packs"
 
   defp pallet_total(units), do: Enum.count(units, &(&1.type == :pallet))
   defp shipper_total(units), do: units |> Enum.map(& &1.shipper_count) |> Enum.sum()
@@ -1178,7 +1178,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   defp dispatch_label(units), do: "Dispatch #{count_phrase(length(units), "unit")}"
 
   defp count_phrase(1, noun), do: "1 #{noun}"
-  defp count_phrase(count, noun), do: "#{count} #{noun}s"
+  defp count_phrase(count, noun), do: "#{number(count)} #{noun}s"
 
   defp changeset_error(changeset) do
     Enum.map_join(changeset.errors, ". ", fn {field, {message, _}} ->

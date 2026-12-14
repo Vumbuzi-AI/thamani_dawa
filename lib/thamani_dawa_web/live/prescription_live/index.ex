@@ -533,7 +533,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
                           options={
                             Enum.map(
                               @products,
-                              &{"#{&1.generic_name}#{if &1.brand_name, do: " (" <> &1.brand_name <> ")"} · KES #{&1.price} · #{&1.stock} in stock",
+                              &{"#{&1.generic_name}#{if &1.brand_name, do: " (" <> &1.brand_name <> ")"} · KES #{number(&1.price)} · #{number(&1.stock)} in stock",
                                &1.id}
                             )
                           }
@@ -571,7 +571,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
                         placeholder="Take after meals"
                       />
                       <p :if={over_stock?} class="td-field-error">
-                        Exceeds stock ({selected_product.stock})
+                        Exceeds stock ({number(selected_product.stock)})
                       </p>
                       <div class="td-rx-item-actions">
                         <.td_button
@@ -748,7 +748,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
               <td>
                 <.status_badge status={prescription.status} />
               </td>
-              <td class="is-num">{prescription.items_count}</td>
+              <td class="is-num">{number(prescription.items_count)}</td>
               <td class="is-num">{ThamaniDawaWeb.Money.ksh(prescription.total_amount)}</td>
               <td>{prescription.referring_doctor || "—"}</td>
               <td>{ThamaniDawaWeb.TimeFormat.short_datetime(prescription.inserted_at)} EAT</td>
@@ -784,7 +784,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Index do
 
   defp product_stock_hint(product) do
     unit = if product.stock == 1, do: "unit", else: "units"
-    "#{product.stock} #{unit} in stock · KES #{product.price} per unit"
+    "#{number(product.stock)} #{unit} in stock · KES #{number(product.price)} per unit"
   end
 
   defp item_summary(item_form) do

@@ -229,24 +229,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
     do: "Thamani couldn't reach GS1. Your products are unchanged. Try again in a moment."
 
   defp sync_flash(count, []),
-    do: "Synced #{count} product#{if count == 1, do: "", else: "s"} from GS1."
+    do: "Synced #{number(count)} product#{if count == 1, do: "", else: "s"} from GS1."
 
   defp sync_flash(count, skipped),
     do:
       sync_flash(count, []) <>
-        " #{length(skipped)} couldn't be saved; see the list above the table."
+        " #{number(length(skipped))} couldn't be saved; see the list above the table."
 
   defp inactive_product_message(product),
     do:
       "#{product.name} (#{product.gtin}) is inactive in GS1, so serials can't be generated for it. Ask GS1 Kenya to reactivate it."
 
   defp issued_stock_flash(count) do
-    "#{count} primary serial#{if count == 1, do: "", else: "s"} generated."
+    "#{number(count)} primary serial#{if count == 1, do: "", else: "s"} generated."
   end
 
   defp issued_order_flash(serial_count, shipper_count) do
-    "#{serial_count} primary serial#{if serial_count == 1, do: "", else: "s"} and " <>
-      "#{shipper_count} shipper SSCC#{if shipper_count == 1, do: "", else: "s"} generated."
+    "#{number(serial_count)} primary serial#{if serial_count == 1, do: "", else: "s"} and " <>
+      "#{number(shipper_count)} shipper SSCC#{if shipper_count == 1, do: "", else: "s"} generated."
   end
 
   defp maybe_fetch_products(socket) do
@@ -522,7 +522,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
             />
           </div>
           <p id="manufacturer-product-result-count" class="td-note whitespace-nowrap">
-            {@page_info.total_entries} {if @page_info.total_entries == 1,
+            {number(@page_info.total_entries)} {if @page_info.total_entries == 1,
               do: "product",
               else: "products"}
           </p>
@@ -550,7 +550,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
           <summary>
             <.td_icon name="warning" class="size-4" />
             <b>
-              {length(@skipped)} GS1 product{if length(@skipped) == 1, do: "", else: "s"} couldn't be loaded.
+              {number(length(@skipped))} GS1 product{if length(@skipped) == 1, do: "", else: "s"} couldn't be loaded.
             </b>
             Fix the details on the GS1 Kenya portal, then sync again.
           </summary>
@@ -588,15 +588,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                 <p class="td-empty-title">No {@status_tab} products here</p>
 
                 <p class="td-note">
-                  {@tab_counts[other_tab(@status_tab)]} {other_tab(@status_tab)} {if @tab_counts[
-                                                                                       other_tab(
-                                                                                         @status_tab
-                                                                                       )
-                                                                                     ] == 1,
-                                                                                     do:
-                                                                                       "product matches",
-                                                                                     else:
-                                                                                       "products match"}.
+                  {number(@tab_counts[other_tab(@status_tab)])} {other_tab(@status_tab)} {if @tab_counts[
+                                                                                               other_tab(
+                                                                                                 @status_tab
+                                                                                               )
+                                                                                             ] == 1,
+                                                                                             do:
+                                                                                               "product matches",
+                                                                                             else:
+                                                                                               "products match"}.
                 </p>
                 <.td_button
                   id="products-switch-tab"
@@ -710,7 +710,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                           {product.brand_owner}
                         </:row>
 
-                        <:row label="Serials generated">{serials}</:row>
+                        <:row label="Serials generated">{number(serials)}</:row>
 
                         <:row label="Added">
                           {ThamaniDawaWeb.TimeFormat.date(product.inserted_at)}
@@ -739,9 +739,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Index do
                     id={"product-#{product.id}-serial-count"}
                     navigate={~p"/manufacturer/products/#{product.gtin}/serials"}
                     class="td-link"
-                    aria-label={"View #{serials} serials generated for #{product.name}"}
+                    aria-label={"View #{number(serials)} serials generated for #{product.name}"}
                   >
-                    {serials}
+                    {number(serials)}
                   </.link>
                   <span :if={serials == 0} id={"product-#{product.id}-serial-count"}>0</span>
                 </td>

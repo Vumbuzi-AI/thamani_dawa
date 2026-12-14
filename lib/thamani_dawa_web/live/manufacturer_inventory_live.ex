@@ -131,7 +131,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
         </:filters>
 
         <.td_glance_strip id="inventory-summary">
-          <.td_glance_cell value={to_string(@summary.batches)} caption="Batches" tone="neutral">
+          <.td_glance_cell value={number(@summary.batches)} caption="Batches" tone="neutral">
             <:icon><.td_icon name="stack" /></:icon>
           </.td_glance_cell>
           <.td_glance_cell
@@ -141,10 +141,10 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
           >
             <:icon><.td_icon name="barcode" /></:icon>
           </.td_glance_cell>
-          <.td_glance_cell value={to_string(@summary.shippers)} caption="Shippers" tone="success">
+          <.td_glance_cell value={number(@summary.shippers)} caption="Shippers" tone="success">
             <:icon><.td_icon name="package" /></:icon>
           </.td_glance_cell>
-          <.td_glance_cell value={to_string(@summary.pallets)} caption="Pallets" tone="neutral">
+          <.td_glance_cell value={number(@summary.pallets)} caption="Pallets" tone="neutral">
             <:icon><.td_icon name="squares-four" /></:icon>
           </.td_glance_cell>
         </.td_glance_strip>
@@ -542,11 +542,14 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
   defp humanize_status(status), do: status |> String.replace("_", " ") |> String.capitalize()
 
   defp pallet_composition(row) do
-    parts = ["#{row.shipper_count} shipper#{if row.shipper_count == 1, do: "", else: "s"}"]
+    parts = [
+      "#{number(row.shipper_count)} shipper#{if row.shipper_count == 1, do: "", else: "s"}"
+    ]
 
     parts =
       if row.product_count > 0 do
-        parts ++ ["#{row.product_count} product#{if row.product_count == 1, do: "", else: "s"}"]
+        parts ++
+          ["#{number(row.product_count)} product#{if row.product_count == 1, do: "", else: "s"}"]
       else
         parts
       end

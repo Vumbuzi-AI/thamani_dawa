@@ -223,7 +223,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
               <:col :let={{batch, _serial_count}} label="Expiry">
                 {ThamaniDawaWeb.TimeFormat.date(batch.expiry_date)}
               </:col>
-              <:col :let={{_batch, serial_count}} label="Serials">{serial_count}</:col>
+              <:col :let={{_batch, serial_count}} label="Serials">{number(serial_count)}</:col>
               <:empty>
                 <.td_empty
                   icon="stack"
@@ -282,7 +282,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
                     </.link>
                   </span>
                 </:col>
-                <:col :let={%{serial_count: serial_count}} label="Units">{serial_count}</:col>
+                <:col :let={%{serial_count: serial_count}} label="Units">{number(serial_count)}</:col>
                 <:col :let={%{sscc: sscc}} label="Pallet">
                   <.link
                     :if={sscc.pallet}
@@ -338,7 +338,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Show do
                 navigate={~p"/manufacturer/products/#{@product.gtin}/ssccs"}
                 class="td-table-link text-sm"
               >
-                View all {@shipper_count} shippers
+                View all {number(@shipper_count)} shippers
               </.link>
             </div>
           </section>

@@ -137,7 +137,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
 
   defp product_name(product), do: product.generic_name || product.brand_name || "(unnamed)"
   defp money(nil), do: "—"
-  defp money(value), do: "KES #{value}"
+  defp money(value), do: "KES #{number(value)}"
 
   def render(assigns) do
     ~H"""
@@ -234,7 +234,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
               {row.product.strength || "—"}
             </:col>
             <:col :let={{_id, row}} label="Price">{money(row.product.price)}</:col>
-            <:col :let={{_id, row}} label="Batches">{row.batch_count}</:col>
+            <:col :let={{_id, row}} label="Batches">{number(row.batch_count)}</:col>
             <:col :let={{_id, row}} label="Status">
               <.status_badge status={if row.product.is_active, do: :active, else: :inactive} />
             </:col>
@@ -242,7 +242,9 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
               <span class="font-mono">{row.product.gtin}</span>
             </:col>
             <:col :let={{_id, row}} label="Unit">{Products.unit_label(row.product.uom)}</:col>
-            <:col :let={{_id, row}} label="Reorder level">{row.product.reorder_level || "—"}</:col>
+            <:col :let={{_id, row}} label="Reorder level">
+              {number(row.product.reorder_level || "—")}
+            </:col>
             <:empty_state>
               <.blank_state icon="hero-cube" title="No distributor products yet">
                 {if @search == "",

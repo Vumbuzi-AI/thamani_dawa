@@ -291,7 +291,7 @@ defmodule ThamaniDawaWeb.SupplierLive.Index do
 
         <div :if={@onboarding_suppliers != []} id="onboarding-suppliers-list" class="mt-8">
           <h3 class="mb-3 text-sm font-semibold text-thamani-forest">
-            Suppliers ({length(@onboarding_suppliers)})
+            Suppliers ({number(length(@onboarding_suppliers))})
           </h3>
 
           <div class="overflow-hidden rounded-2xl border border-[var(--thamani-stone)]">

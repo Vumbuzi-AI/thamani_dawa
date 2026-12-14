@@ -363,16 +363,16 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
             </thead>
             <tbody>
               <tr :for={item <- @items}>
-                <td class="py-2 align-top">{item.quantity_dispensed}</td>
+                <td class="py-2 align-top">{number(item.quantity_dispensed)}</td>
                 <td class="receipt-medicine py-2 align-top">
                   <strong class="block">{product_name(item)}</strong>
                   <small :if={item.product.brand_name} class="mt-0.5 block text-thamani-pewter">
                     {item.product.brand_name}
                   </small>
                 </td>
-                <td class="py-2 text-right align-top">KES {item.product.price}</td>
+                <td class="py-2 text-right align-top">KES {number(item.product.price)}</td>
                 <td class="py-2 text-right align-top">
-                  KES {Decimal.mult(item.product.price, item.quantity_dispensed)}
+                  KES {number(Decimal.mult(item.product.price, item.quantity_dispensed))}
                 </td>
               </tr>
             </tbody>
@@ -381,7 +381,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
           <section class="receipt-payment space-y-1 border-t border-dashed border-thamani-stone pt-3">
             <div class="receipt-total flex justify-between border-b border-dashed border-thamani-stone pb-2 text-base font-semibold text-thamani-forest">
               <span>Total</span>
-              <strong>KES {@prescription.total_amount}</strong>
+              <strong>KES {number(@prescription.total_amount)}</strong>
             </div>
             <div class="flex justify-between gap-2">
               <span>Payment method</span>
@@ -572,7 +572,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
                 Total amount
               </dt>
               <dd class="mt-1.5 text-sm font-medium text-td-ink">
-                KES {@prescription.total_amount || "—"}
+                KES {number(@prescription.total_amount || "—")}
               </dd>
             </div>
             <div class="border-r border-thamani-stone px-5 py-4">
@@ -588,7 +588,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
                 Medication items
               </dt>
               <dd class="mt-1.5 text-sm text-td-ink">
-                {length(@items)} {if length(@items) == 1, do: "item", else: "items"}
+                {number(length(@items))} {if length(@items) == 1, do: "item", else: "items"}
               </dd>
             </div>
           </dl>
@@ -624,7 +624,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
               </p>
             </div>
             <span class="self-start rounded-full bg-td-accent-tint px-3 py-1 text-xs font-medium text-thamani-forest">
-              {Enum.count(@items, & &1.is_verified)} of {length(@items)} verified
+              {number(Enum.count(@items, & &1.is_verified))} of {number(length(@items))} verified
             </span>
           </div>
 
@@ -674,7 +674,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
                         Prescribed
                       </dt>
                       <dd class="mt-1 text-lg font-medium text-td-ink">
-                        {item.quantity_prescribed}
+                        {number(item.quantity_prescribed)}
                       </dd>
                     </div>
                     <div class="border-b border-thamani-stone px-3 py-3.5 sm:border-b-0 sm:border-r sm:px-4">
@@ -685,7 +685,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
                         id={"dispensed-quantity-#{item.id}"}
                         class="mt-1 text-lg font-medium text-td-ink"
                       >
-                        {item.quantity_dispensed}
+                        {number(item.quantity_dispensed)}
                       </dd>
                     </div>
                     <div class="border-r border-thamani-stone px-3 py-3.5 sm:px-4">
@@ -697,7 +697,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
                         stock < outstanding_quantity(item) && "text-rose-600",
                         stock >= outstanding_quantity(item) && "text-emerald-600"
                       ]}>
-                        {stock}
+                        {number(stock)}
                       </dd>
                     </div>
                     <div class="px-3 py-3.5 sm:px-4">
@@ -706,9 +706,9 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
                       </dt>
                       <dd class="mt-1 text-lg font-medium text-td-ink">
                         <%= if item.product && item.product.price do %>
-                          KES {item.product.price * item.quantity_prescribed}
+                          KES {number(item.product.price * item.quantity_prescribed)}
                           <span class="text-xs font-normal text-thamani-subtle">
-                            ({item.product.price}/unit)
+                            ({number(item.product.price)}/unit)
                           </span>
                         <% else %>
                           —
@@ -838,7 +838,7 @@ defmodule ThamaniDawaWeb.PrescriptionLive.Show do
                           )}
                         </span>
                       </span>
-                      <span class="font-medium">{dispense.quantity} units</span>
+                      <span class="font-medium">{number(dispense.quantity)} units</span>
                     </li>
                   </ul>
                 </div>
