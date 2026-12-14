@@ -187,73 +187,60 @@ defmodule ThamaniDawaWeb.RolesLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/roles"}>
-      <div
-        id="roles-page"
-        class="mx-auto w-full max-w-[1500px] [&_.td-page-header]:min-h-[72px] [&_.td-page-header]:px-5 [&_.td-page-header]:py-4 [&_.td-page-title]:gap-1.5"
+      <.td_list_page
+        title="Roles and permissions"
+        subtitle="Give people only the access their job needs. A user's permissions are the union of their roles."
       >
-        <.td_list_page
-          title="Roles and permissions"
-          subtitle="Give people only the access their job needs. A user's permissions are the union of their roles."
-        >
-          <:actions>
-            <.td_button
-              id="new-role"
-              variant="primary"
-              label="New role"
-              glyph="plus"
-              patch={~p"/org/roles/new"}
-            />
-          </:actions>
+        <:actions>
+          <.td_button
+            id="new-role"
+            variant="primary"
+            label="New role"
+            glyph="plus"
+            patch={~p"/org/roles/new"}
+          />
+        </:actions>
 
-          <div class="td-card mt-3 shadow-sm sm:mt-4">
-            <div class="td-table overflow-x-auto">
-              <table class="td-rows min-w-[760px]">
-                <thead>
-                  <tr>
-                    <th class="w-[44%]">Role</th>
-                    <th class="w-[20%]">Permissions</th>
-                    <th class="w-[12%]">Members</th>
-                    <th class="w-[24%]"><span class="sr-only">Actions</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr :for={role <- @roles} id={"role-#{role.id}"}>
-                    <td class="py-3!">
-                      <div class="flex min-w-0 items-center gap-3">
-                        <b class="truncate font-medium">{role.name}</b>
-                        <span :if={role.protected} class="td-badge is-neutral shrink-0">
-                          Protected preset
-                        </span>
-                      </div>
-                    </td>
-                    <td class="td-note">
-                      {number(length(role.capabilities || []))} permissions
-                    </td>
-                    <td>{number(role.member_count)}</td>
-                    <td class="py-2!">
-                      <div class="flex items-center justify-end gap-2">
-                        <.td_button
-                          variant="secondary"
-                          label="Edit"
-                          patch={~p"/org/roles/#{role.id}/edit"}
-                        />
-                        <.td_button
-                          :if={not role.protected}
-                          id={"delete-role-#{role.id}"}
-                          variant="danger"
-                          label="Delete"
-                          phx-click="request_delete"
-                          phx-value-id={role.id}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </.td_list_page>
-      </div>
+        <div class="td-list-table">
+          <table class="td-rows">
+            <thead>
+              <tr>
+                <th>Role</th>
+                <th>Permissions</th>
+                <th>Members</th>
+                <th><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={role <- @roles} id={"role-#{role.id}"}>
+                <td>
+                  {role.name}
+                  <.td_badge :if={role.protected} tone="neutral" label="Protected preset" />
+                </td>
+                <td class="is-num">
+                  {number(length(role.capabilities || []))} permissions
+                </td>
+                <td class="is-num">{number(role.member_count)}</td>
+                <td class="td-row-actions">
+                  <.td_button
+                    variant="secondary"
+                    label="Edit"
+                    patch={~p"/org/roles/#{role.id}/edit"}
+                  />
+                  <.td_button
+                    :if={not role.protected}
+                    id={"delete-role-#{role.id}"}
+                    variant="danger"
+                    label="Delete"
+                    phx-click="request_delete"
+                    phx-value-id={role.id}
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </.td_list_page>
 
       <.td_modal
         :if={@live_action in [:new, :edit]}

@@ -239,6 +239,9 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
     end)
   end
 
+  defp verification_badge(:verified), do: {"success", "GS1 verified"}
+  defp verification_badge(_status), do: {"neutral", "Pending"}
+
   def render(assigns) do
     assigns =
       assign(assigns,
@@ -255,178 +258,183 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
       current_path={index_path_for(assigns)}
       crumb="Customers"
     >
-      <div id="customers-page" class="mx-auto w-full max-w-[1500px] space-y-4 sm:space-y-5">
-        <header class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-[0.18em] text-thamani-forest">
-              Sales address book
-            </p><h1 class="mt-1 text-3xl font-semibold tracking-tight text-thamani-ink">Customers</h1><p class="mt-2 text-sm text-thamani-pewter">
-              Save the names you use for customers and verify their destination GLNs with GS1.
-            </p>
-          </div>
-          <.link
-            patch={new_path(assigns)}
-            id="new-customer"
-            class="inline-flex items-center justify-center gap-2 rounded-xl bg-thamani-forest px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
-          ><.icon name="hero-plus" class="size-4" /> Add customer</.link>
-        </header>
+      <section id="customers-page" class="td-recipe td-list-page">
+        <.td_page_header
+          title="Customers"
+          subtitle="Save the names you use for customers and verify their destination GLNs with GS1."
+        >
+          <:actions>
+            <.td_button
+              id="new-customer"
+              variant="primary"
+              glyph="plus"
+              label="Add customer"
+              patch={new_path(assigns)}
+            />
+          </:actions>
+        </.td_page_header>
 
-        <section class="overflow-hidden rounded-2xl border border-thamani-stone bg-td-surface shadow-sm">
-          <div class="border-b border-thamani-stone p-4">
-            <.input
-              name="query"
-              value={@query}
-              type="search"
-              label="Search customers"
-              placeholder="Name, GLN, or address"
-              phx-keyup="search"
-              phx-debounce="250"
-            />
-          </div>
-          <div id="customers" class="divide-y divide-thamani-stone">
-            <div
-              :if={@rows == []}
-              id="customers-empty"
-              class="p-10 text-center text-sm text-thamani-pewter"
-            >
-              No customers found. Add one to make outbound shipments faster.
-            </div>
-            <article
-              :for={customer <- @rows}
-              id={"customer-#{customer.id}"}
-              class="flex flex-col gap-4 p-4 transition hover:bg-td-hover sm:flex-row sm:items-center"
-            >
-              <div class="grid size-11 shrink-0 place-items-center rounded-xl bg-td-accent-tint text-thamani-forest">
-                <.icon name="hero-building-storefront" class="size-5" />
-              </div>
-              <div class="min-w-0 flex-1">
-                <h2 class="font-semibold text-thamani-ink">{customer.name}</h2><p class="mt-0.5 truncate text-sm text-thamani-pewter">
-                  {customer.address || "No address"}
-                </p>
-                <p
-                  :if={is_nil(@site_id) or is_nil(customer.site_id)}
-                  id={"customer-site-#{customer.id}"}
-                  class="mt-0.5 text-xs text-thamani-pewter"
-                >
-                  {if customer.site, do: customer.site.name, else: "All sites"}
-                </p>
-              </div>
-              <div class="sm:text-right">
-                <p class="font-mono text-sm font-semibold text-thamani-ink">
-                  {customer.gln || "No GLN"}
-                </p><span
-                  :if={customer.verification_status == :verified}
-                  class="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-thamani-forest"
-                ><.icon name="hero-check-badge" class="size-4" /> GS1 verified</span>
-              </div>
-              <div class="flex gap-1">
-                <.link
-                  patch={edit_path(assigns, customer.id)}
-                  id={"edit-customer-#{customer.id}"}
-                  class="grid size-9 place-items-center rounded-lg text-thamani-pewter transition hover:bg-td-accent-tint hover:text-thamani-forest"
-                  aria-label="Edit customer"
-                ><.icon name="hero-pencil-square" class="size-4" /></.link><button
-                  id={"delete-customer-#{customer.id}"}
-                  phx-click="delete"
-                  phx-value-id={customer.id}
-                  data-confirm="Delete this customer?"
-                  class="grid size-9 place-items-center rounded-lg text-thamani-pewter transition hover:bg-red-50 hover:text-red-700"
-                  aria-label="Delete customer"
-                ><.icon name="hero-trash" class="size-4" /></button>
-              </div>
-            </article>
-          </div>
-        </section>
-      </div>
+        <div class="td-toolbar">
+          <.td_table_search
+            id="customers-search"
+            name="query"
+            value={@query}
+            event="search"
+            debounce="250"
+            placeholder="Name, GLN, or address"
+            label="Search customers"
+            class="is-full"
+          />
+        </div>
 
-      <.td_modal
-        :if={@form_open?}
-        id="customer-form-modal"
-        show
-        title={if @customer, do: "Edit customer", else: "Add customer"}
-        subtitle="Find the customer's GLN in GS1, then save the name your team uses."
-        on_cancel={JS.patch(index_path_for(assigns))}
-      >
-        <:body>
-          <.form
-            for={@form}
-            id="customer-form"
-            phx-change="validate"
-            phx-submit="save"
-            class="td-modal-form is-spacious"
-          >
-            <.td_select
-              :if={is_nil(@site_id)}
-              field={@form[:site_id]}
-              label="Site"
-              prompt="Choose a site"
-              options={Enum.map(@sites, &{&1.name, &1.id})}
-              required
-            />
-            <.td_input
-              field={@form[:name]}
-              label="Customer name"
-              placeholder="e.g. Westlands Pharmacy"
-              required
-            />
-            <div>
-              <.live_component
-                module={GlnField}
-                id="customer-gln"
-                name="customer[gln]"
-                label="Destination GLN"
-                hint="Search the GS1 directory and pick the customer's location."
-                scope={:gs1}
-                organization_id={@current_scope.organization_id}
-                api_token={ThamaniDawa.Organizations.gs1_api_key(@current_scope.organization_id)}
-                selected={@selected_party}
-                readonly_selected
+        <div :if={@rows == []} id="customers-empty" class="td-pad td-empty-wrap">
+          <div class="td-card td-empty-card">
+            <p class="td-empty-title">No customers found</p>
+            <p class="td-note">Add one to make outbound shipments faster.</p>
+          </div>
+        </div>
+
+        <div :if={@rows != []} class="td-list-table">
+          <table class="td-rows">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>GLN</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="customers">
+              <tr :for={customer <- @rows} id={"customer-#{customer.id}"}>
+                <td class="is-wrap">
+                  {customer.name}
+                  <span class="td-sub">{customer.address || "No address"}</span>
+                  <span
+                    :if={is_nil(@site_id) or is_nil(customer.site_id)}
+                    id={"customer-site-#{customer.id}"}
+                    class="td-sub"
+                  >
+                    {if customer.site, do: customer.site.name, else: "All sites"}
+                  </span>
+                </td>
+                <td class="td-mono">{customer.gln || "No GLN"}</td>
+                <td>
+                  <% {tone, label} = verification_badge(customer.verification_status) %>
+                  <.td_badge tone={tone} label={label} />
+                </td>
+                <td class="td-row-actions">
+                  <.td_button
+                    id={"edit-customer-#{customer.id}"}
+                    variant="secondary"
+                    label="Edit"
+                    patch={edit_path(assigns, customer.id)}
+                    aria-label="Edit customer"
+                  />
+                  <.td_button
+                    id={"delete-customer-#{customer.id}"}
+                    type="button"
+                    variant="danger"
+                    label="Delete"
+                    phx-click="delete"
+                    phx-value-id={customer.id}
+                    data-confirm="Delete this customer?"
+                    aria-label="Delete customer"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <.td_modal
+          :if={@form_open?}
+          id="customer-form-modal"
+          show
+          title={if @customer, do: "Edit customer", else: "Add customer"}
+          subtitle="Find the customer's GLN in GS1, then save the name your team uses."
+          on_cancel={JS.patch(index_path_for(assigns))}
+        >
+          <:body>
+            <.form
+              for={@form}
+              id="customer-form"
+              phx-change="validate"
+              phx-submit="save"
+              class="td-modal-form is-spacious"
+            >
+              <.td_select
+                :if={is_nil(@site_id)}
+                field={@form[:site_id]}
+                label="Site"
+                prompt="Choose a site"
+                options={Enum.map(@sites, &{&1.name, &1.id})}
+                required
               />
-              <p :if={@gln_error} id="customer-gln-error" class="td-field-error mt-2" role="alert">
-                {@gln_error}
-              </p>
-            </div>
-            <.td_input
-              field={@form[:address]}
-              label="Address"
-              placeholder="Filled from GS1"
-              optional
+              <.td_input
+                field={@form[:name]}
+                label="Customer name"
+                placeholder="e.g. Westlands Pharmacy"
+                required
+              />
+              <div>
+                <.live_component
+                  module={GlnField}
+                  id="customer-gln"
+                  name="customer[gln]"
+                  label="Destination GLN"
+                  hint="Search the GS1 directory and pick the customer's location."
+                  scope={:gs1}
+                  organization_id={@current_scope.organization_id}
+                  api_token={ThamaniDawa.Organizations.gs1_api_key(@current_scope.organization_id)}
+                  selected={@selected_party}
+                  readonly_selected
+                />
+                <p :if={@gln_error} id="customer-gln-error" class="td-field-error mt-2" role="alert">
+                  {@gln_error}
+                </p>
+              </div>
+              <.td_input
+                field={@form[:address]}
+                label="Address"
+                placeholder="Filled from GS1"
+                optional
+              />
+              <.td_select
+                field={@form[:customer_type]}
+                label="Customer type"
+                options={[
+                  {"Pharmacy", :pharmacy},
+                  {"Wholesaler", :wholesaler},
+                  {"Hospital", :hospital},
+                  {"Other", :other}
+                ]}
+                required
+              />
+              <div class="td-fgrid is-2">
+                <.td_input field={@form[:contact_name]} label="Contact name" optional />
+                <.td_input field={@form[:contact_phone]} type="tel" label="Contact phone" optional />
+              </div>
+              <.td_input field={@form[:contact_email]} type="email" label="Contact email" optional />
+            </.form>
+          </:body>
+          <:footer>
+            <.td_button
+              id="cancel-customer"
+              type="button"
+              variant="secondary"
+              label="Cancel"
+              phx-click={JS.patch(index_path_for(assigns))}
             />
-            <.td_select
-              field={@form[:customer_type]}
-              label="Customer type"
-              options={[
-                {"Pharmacy", :pharmacy},
-                {"Wholesaler", :wholesaler},
-                {"Hospital", :hospital},
-                {"Other", :other}
-              ]}
-              required
+            <.td_button
+              id="save-customer"
+              type="submit"
+              variant="primary"
+              label="Save customer"
+              form="customer-form"
             />
-            <div class="td-fgrid is-2">
-              <.td_input field={@form[:contact_name]} label="Contact name" optional />
-              <.td_input field={@form[:contact_phone]} type="tel" label="Contact phone" optional />
-            </div>
-            <.td_input field={@form[:contact_email]} type="email" label="Contact email" optional />
-          </.form>
-        </:body>
-        <:footer>
-          <.td_button
-            id="cancel-customer"
-            type="button"
-            variant="secondary"
-            label="Cancel"
-            phx-click={JS.patch(index_path_for(assigns))}
-          />
-          <.td_button
-            id="save-customer"
-            type="submit"
-            variant="primary"
-            label="Save customer"
-            form="customer-form"
-          />
-        </:footer>
-      </.td_modal>
+          </:footer>
+        </.td_modal>
+      </section>
     </Layouts.portal_shell>
     """
   end

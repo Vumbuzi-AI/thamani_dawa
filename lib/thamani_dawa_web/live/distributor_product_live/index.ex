@@ -224,7 +224,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
             row_click={fn {_id, row} -> JS.navigate(~p"/distributor/products/#{row.product.id}") end}
           >
             <:col :let={{_id, product}} label="Product">
-              <span class="font-medium text-thamani-forest">
+              <span class="font-medium">
                 {product_name(product.product)}
               </span>
             </:col>

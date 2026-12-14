@@ -3471,6 +3471,7 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-card-header-row h2 { margin: 0; min-width: 0; }
 .td-card-header h2 { margin: 0; font-size: 14px; font-weight: var(--weight-td-medium); line-height: 1.3; color: var(--color-td-ink); }
 .td-card-header p { margin: 0; font-size: 12px; line-height: 1.3; color: var(--color-td-ink-2); }
+.td-card > .td-card-header:last-child { border-bottom: 0; }
 .td-header-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 
 /* Compact shipment parties summary in the create-shippers page header. */

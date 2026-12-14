@@ -273,53 +273,44 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
             Add the missing GTIN, batch number, production date or expiry date before synchronizing.
           </div>
 
-          <section class="rounded-2xl border border-td-hairline bg-td-surface p-6 shadow-sm lg:p-8">
-            <div class="flex flex-wrap items-start justify-between gap-6">
-              <div class="max-w-2xl">
-                <p class="text-xs font-bold uppercase tracking-[0.16em] text-td-success">
-                  Current stock
-                </p>
-                <h2 class="mt-1 text-xl font-bold text-td-ink">
-                  Synchronize Thamani Dawa inventory
-                </h2>
-                <p class="mt-2 text-sm leading-6 text-td-ink-2">
-                  Sends GTINs first, then batches and their serials. Records already present at GS1 are safely skipped.
-                </p>
-              </div>
-              <.td_button
-                id="sync-distributor-inventory"
-                label={
-                  if(@syncing == :inventory, do: "Synchronizing…", else: "Synchronize inventory")
-                }
-                variant="primary"
-                phx-click="sync-inventory"
-                disabled={not is_nil(@syncing)}
-              />
-            </div>
+          <section class="td-card">
+            <.td_card_header
+              title="Synchronize Thamani Dawa inventory"
+              subtitle="Sends GTINs first, then batches and their serials. Records already present at GS1 are safely skipped."
+            >
+              <:actions>
+                <.td_button
+                  id="sync-distributor-inventory"
+                  label={
+                    if(@syncing == :inventory, do: "Synchronizing…", else: "Synchronize inventory")
+                  }
+                  variant="primary"
+                  phx-click="sync-inventory"
+                  disabled={not is_nil(@syncing)}
+                />
+              </:actions>
+            </.td_card_header>
           </section>
 
-          <section class="rounded-2xl border border-td-hairline bg-td-surface p-6 shadow-sm lg:p-8">
-            <div class="flex flex-wrap items-start justify-between gap-6">
-              <div class="max-w-2xl">
-                <p class="text-xs font-bold uppercase tracking-[0.16em] text-td-accent">
-                  Spreadsheet
-                </p>
-                <h2 class="mt-1 text-xl font-bold text-td-ink">Upload distributor data</h2>
-                <p class="mt-2 text-sm leading-6 text-td-ink-2">
-                  Declare each shipper SSCC first, optionally with its pallet SSCC and from/to parties. Then add GTIN, batch and serial rows using that shipper SSCC so GS1 records the contents inside it. Dates use YYYY-MM-DD.
-                </p>
-              </div>
-              <a
-                id="download-data-upload-template"
-                href={template_href()}
-                download="distributor-data-upload.csv"
-                class="inline-flex items-center gap-2 rounded-xl border border-td-accent bg-td-accent-tint px-4 py-2 text-sm font-bold text-td-accent transition hover:bg-td-hover"
-              >
-                <.icon name="hero-arrow-down-tray" class="size-4" /> Download template
-              </a>
-            </div>
+          <section class="td-card">
+            <.td_card_header
+              title="Upload distributor data"
+              subtitle="Declare each shipper SSCC first, optionally with its pallet SSCC and from/to parties. Then add GTIN, batch and serial rows using that shipper SSCC so GS1 records the contents inside it. Dates use YYYY-MM-DD."
+            >
+              <:actions>
+                <.td_button
+                  id="download-data-upload-template"
+                  variant="secondary"
+                  glyph="download-simple"
+                  label="Download template"
+                  href={template_href()}
+                  download="distributor-data-upload.csv"
+                />
+              </:actions>
+            </.td_card_header>
 
-            <ol class="mt-6 grid gap-3 text-sm sm:grid-cols-3" aria-label="GS1 upload order">
+            <div class="td-pad">
+            <ol class="grid gap-3 text-sm sm:grid-cols-3" aria-label="GS1 upload order">
               <li class="rounded-xl bg-td-wash p-4">
                 <span class="font-bold text-td-success">1. Containers</span>
                 <p class="mt-1 text-td-ink-2">Declare the shipper and optional pallet SSCC.</p>
@@ -338,7 +329,7 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
               id="distributor-data-upload-form"
               phx-change="validate-file"
               phx-submit="preview-file"
-              class="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end"
+              class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end"
             >
               <div class="min-w-64 flex-1">
                 <label
@@ -369,9 +360,10 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
               />
             </form>
 
-            <p :for={error <- upload_errors(@uploads.data_file)} class="mt-3 text-sm text-td-danger">
+            <p :for={error <- upload_errors(@uploads.data_file)} class="text-sm text-td-danger">
               {upload_error(error)}
             </p>
+            </div>
           </section>
 
           <section
