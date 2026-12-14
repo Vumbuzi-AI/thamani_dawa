@@ -260,7 +260,10 @@ defmodule ThamaniDawaWeb.Layouts do
 
   def org_shell(assigns) do
     nav_groups =
-      [{nil, org_items(multi_site?(assigns.current_scope))} | org_management_groups(assigns.current_scope)]
+      [
+        {nil, org_items(multi_site?(assigns.current_scope))}
+        | org_management_groups(assigns.current_scope)
+      ]
       |> filter_nav_groups(assigns.current_scope)
 
     assigns = assign(assigns, :org_nav_groups, nav_groups)

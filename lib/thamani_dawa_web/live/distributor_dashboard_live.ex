@@ -64,6 +64,11 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
     do: {:noreply, SerialisationBalance.assign_result(socket, result)}
 
   defp assign_pipeline(socket, %{status_counts: counts}) do
+    scope = socket.assigns.current_scope
+
+    dispatched =
+      Distributor.dispatched_count(scope.organization_id, SiteScoping.default_site_id(scope))
+
     socket
     |> assign(:pipeline_total, counts |> Map.values() |> Enum.sum())
     |> assign(:pipeline_stages, [
@@ -82,11 +87,18 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
         count: counts["submitted"] || 0
       },
       %{
-        status: "approved",
-        label: "Approved",
-        caption: "SSCCs issued",
+        status: "awaiting_dispatch",
+        label: "Awaiting dispatch",
+        caption: "Approved, SSCCs issued",
+        tone: "info",
+        count: max((counts["approved"] || 0) - dispatched, 0)
+      },
+      %{
+        status: "dispatched",
+        label: "Dispatched",
+        caption: "Left the warehouse",
         tone: "success",
-        count: counts["approved"] || 0
+        count: dispatched
       },
       %{
         status: "rejected",
@@ -156,7 +168,13 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
       datasets: [
         %{
           data: Enum.map(stages, & &1.count),
-          backgroundColor: [@chart_grey, @chart_amber, @chart_green, @chart_red],
+          backgroundColor: [
+            @chart_grey,
+            @chart_amber,
+            @chart_green_muted,
+            @chart_green,
+            @chart_red
+          ],
           borderWidth: 0
         }
       ]

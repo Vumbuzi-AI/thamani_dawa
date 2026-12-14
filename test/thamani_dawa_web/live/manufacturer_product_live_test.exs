@@ -44,6 +44,54 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     view
   end
 
+  defp customer_fixture(organization_id, name, gln) do
+    {:ok, customer} =
+      ThamaniDawa.Customers.create_customer(organization_id, %{
+        "name" => name,
+        "gln" => gln,
+        "address" => "Nairobi, Kenya",
+        "customer_type" => "wholesaler"
+      })
+
+    customer
+  end
+
+  defp customer_option(gln), do: ~s(#serial-generation-customer-input option[value="#{gln}"])
+
+  defp choose_customer(view, gln) do
+    view
+    |> form("#manufacturer-serial-generation-form", %{"serial_generation" => %{"to_gln" => gln}})
+    |> render_change()
+  end
+
+  test "serial wizard lists a customer added in another tab", %{conn: conn} do
+    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
+
+    {:ok, lv, _} =
+      conn |> log_in_user(user) |> live(~p"/manufacturer/products/#{product.gtin}/serials/new")
+
+    lv
+    |> form("#manufacturer-serial-generation-form", %{
+      "serial_generation" => %{
+        "batch_no" => "LOTNEWCUSTOMER",
+        "production_date" => "2026-11-20",
+        "expiry_date" => "2027-11-20",
+        "primary_quantity" => "4",
+        "shipper_quantity" => "2"
+      }
+    })
+    |> render_submit()
+
+    render_async(lv)
+    assert has_element?(lv, "#serial-generation-no-customers")
+
+    customer_fixture(organization.id, "New Customer", "0614141000784")
+    lv |> with_target("#manufacturer-serial-wizard") |> render_hook("refresh_customers")
+
+    refute has_element?(lv, "#serial-generation-no-customers")
+    assert has_element?(lv, customer_option("0614141000784"), "New Customer")
+  end
+
   test "a non-manufacturer user is redirected away from the manufacturer portal", %{conn: conn} do
     user = staff_fixture(%{role: :pharmacist})
     conn = log_in_user(conn, user)
@@ -541,7 +589,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(lv, "#serial-generation-order-intent")
     refute has_element?(lv, "#serial-generation-order-intent-stock")
     assert has_element?(lv, "#serial-generation-order-number")
-    assert has_element?(lv, "#serial-generation-destination-gln-input")
+    assert has_element?(lv, "#serial-generation-add-customer")
     refute has_element?(lv, "#serial-wizard-mode-stock")
 
     # A crafted stock submission bypasses the hidden radio and is forced back
@@ -552,7 +600,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     )
 
     assert has_element?(lv, "#serial-generation-order-number")
-    assert has_element?(lv, "#serial-generation-destination-gln-input")
+    assert has_element?(lv, "#serial-generation-add-customer")
     assert Manufacturing.list_batches(organization.id, product.id) == []
   end
 
@@ -601,7 +649,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(lv, "#serial-wizard-prev-order", "Back")
     assert has_element?(lv, "#serial-wizard-next-order", "Next")
     assert has_element?(lv, "#serial-generation-order-number")
-    assert has_element?(lv, "#serial-generation-destination-gln-input")
+    assert has_element?(lv, "#serial-generation-add-customer")
     refute has_element?(lv, "#serial-generation-shipper-later")
     refute has_element?(lv, "#serial-generation-summary")
     refute has_element?(lv, ~s(input[name="serial_generation[from_gln]"]))
@@ -809,6 +857,10 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       }
     ])
 
+    customer_fixture(organization.id, "Afya Customer", destination_gln)
+    customer_fixture(organization.id, "Own site", site.gln)
+    customer_fixture(manufacturer_organization_fixture().id, "Other", "0614141000791")
+
     conn = log_in_user(conn, user)
 
     {:ok, lv, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/serials/new")
@@ -832,87 +884,33 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     refute has_element?(lv, ~s(input[name="serial_generation[from_gln]"]))
 
     assert has_element?(lv, "#serial-generation-order-number")
-    assert has_element?(lv, "#serial-generation-destination-gln-input")
+    assert has_element?(lv, "#serial-generation-add-customer")
 
     assert has_element?(lv, ~s(input[name="serial_generation[order_intent]"][value="order"]))
     refute has_element?(lv, "#serial-generation-order-intent-stock")
-    refute has_element?(lv, "#serial-generation-destination-gln-results")
-
-    lv
-    |> element("#serial-generation-destination-gln-input")
-    |> render_keyup(%{"value" => "c"})
 
     assert has_element?(
              lv,
-             "#serial-generation-destination-gln-hint",
+             "#serial-generation-destination",
              "Required if you want to print shipper labels now."
            )
 
-    lv
-    |> element("#serial-generation-destination-gln-input")
-    |> render_keyup(%{"value" => destination_gln})
+    # Only this organization's customers are offered, never the ship-from site.
+    assert has_element?(lv, customer_option(destination_gln), "Afya Customer")
+    refute has_element?(lv, customer_option(site.gln))
+    refute has_element?(lv, customer_option("0614141000791"))
 
-    render_async(lv)
-
-    assert has_element?(lv, "#serial-generation-destination-gln-results")
-
-    assert has_element?(
-             lv,
-             "#serial-generation-destination-gln-option-#{destination_gln}",
-             "Afya Test Org"
-           )
-
-    lv
-    |> element("#serial-generation-destination-gln-option-#{destination_gln}")
-    |> render_click()
-
-    assert has_element?(
-             lv,
-             "#serial-generation-destination-gln-selected",
-             "Afya Test Org"
-           )
-
-    assert has_element?(
-             lv,
-             "#serial-generation-destination-gln-selected",
-             "Nairobi, Kenya"
-           )
-
-    assert has_element?(
-             lv,
-             ~s(input[name="serial_generation[to_gln]"][value="#{destination_gln}"])
-           )
+    choose_customer(lv, destination_gln)
+    assert has_element?(lv, "#serial-generation-destination", "GLN #{destination_gln}")
+    assert has_element?(lv, customer_option(destination_gln) <> "[selected]")
 
     refute has_element?(lv, ~s(input[name="serial_generation[to_company_name]"]))
     refute has_element?(lv, ~s(input[name="serial_generation[to_address]"]))
 
-    lv
-    |> element("#serial-generation-destination-gln-change")
-    |> render_click()
+    choose_customer(lv, "")
+    refute has_element?(lv, customer_option(destination_gln) <> "[selected]")
 
-    assert has_element?(lv, "#serial-generation-destination-gln-input")
-    refute has_element?(lv, "#serial-generation-destination-gln-selected")
-
-    refute has_element?(
-             lv,
-             ~s(input[name="serial_generation[to_gln]"][value="#{destination_gln}"])
-           )
-
-    lv
-    |> element("#serial-generation-destination-gln-input")
-    |> render_keyup(%{"value" => destination_gln})
-
-    render_async(lv)
-
-    lv
-    |> element("#serial-generation-destination-gln-option-#{destination_gln}")
-    |> render_click()
-
-    assert has_element?(
-             lv,
-             "#serial-generation-destination-gln-selected",
-             "Afya Test Org"
-           )
+    choose_customer(lv, destination_gln)
 
     lv
     |> element("#serial-wizard-prev-order")
@@ -931,11 +929,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(lv, "#serial-wizard-step-order.is-current")
 
-    assert has_element?(
-             lv,
-             "#serial-generation-destination-gln-selected",
-             "Afya Test Org"
-           )
+    assert has_element?(lv, customer_option(destination_gln) <> "[selected]")
 
     lv
     |> form("#manufacturer-serial-generation-form", %{
@@ -1018,6 +1012,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       }
     ])
 
+    customer_fixture(organization.id, "Afya Customer", destination_gln)
+
     conn = log_in_user(conn, user)
     {:ok, lv, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/serials/new")
 
@@ -1067,15 +1063,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_change()
 
-    lv
-    |> element("#serial-generation-destination-gln-input")
-    |> render_keyup(%{"value" => destination_gln})
-
-    render_async(lv)
-
-    lv
-    |> element("#serial-generation-destination-gln-option-#{destination_gln}")
-    |> render_click()
+    choose_customer(lv, destination_gln)
 
     lv
     |> form("#manufacturer-serial-generation-form")
@@ -1089,7 +1077,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(
              lv,
              "#serial-generation-summary",
-             "1,000 serials · 20 shippers of 50 units · to Afya Test Org"
+             "1,000 serials · 20 shippers of 50 units · to Afya Customer"
            )
 
     redirect =
@@ -1140,7 +1128,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
   test "print now accepts an uneven batch and fills the last shipper partially", %{
     conn: conn
   } do
-    %{user: user, product: product} = manufacturer_session(conn)
+    %{organization: organization, user: user, product: product} = manufacturer_session(conn)
 
     destination_gln = "0614141000784"
 
@@ -1153,6 +1141,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
         "company" => "Afya Test Org"
       }
     ])
+
+    customer_fixture(organization.id, "Afya Customer", destination_gln)
 
     conn = log_in_user(conn, user)
     {:ok, lv, _html} = live(conn, ~p"/manufacturer/products/#{product.gtin}/serials/new")
@@ -1190,15 +1180,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_change()
 
-    lv
-    |> element("#serial-generation-destination-gln-input")
-    |> render_keyup(%{"value" => destination_gln})
-
-    render_async(lv)
-
-    lv
-    |> element("#serial-generation-destination-gln-option-#{destination_gln}")
-    |> render_click()
+    choose_customer(lv, destination_gln)
 
     lv
     |> form("#manufacturer-serial-generation-form")

@@ -75,6 +75,7 @@ defmodule ThamaniDawaWeb.ManufacturerScanShipperTest do
 
     assert_push_event(view, "print_scan_label", %{selector: "#scan-print-label-content-" <> _})
     assert has_element?(view, "#scan-last-shipper")
+    assert has_element?(view, "#scan-ship-last[href*='shipper_id=']")
     assert has_element?(view, "#scan-print-sheet .printable-sscc-label")
     refute has_element?(view, "#scan-row-SCAN1")
 

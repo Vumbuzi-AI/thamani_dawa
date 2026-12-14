@@ -5487,12 +5487,13 @@ td.td-row-actions > * + * { margin-left: 8px; }
 }
 
 .td-shipments-table { width: 100%; table-layout: fixed; }
-.td-shipments-col-order { width: 23%; }
-.td-shipments-col-customer { width: 30%; }
-.td-shipments-col-status { width: 10%; }
-.td-shipments-col-units { width: 12%; }
-.td-shipments-col-packer { width: 15%; }
+.td-shipments-col-order { width: 18%; }
+.td-shipments-col-customer { width: auto; }
+.td-shipments-col-status { width: 160px; }
+.td-shipments-col-units { width: 10%; }
+.td-shipments-col-packer { width: 14%; }
 .td-shipments-col-updated { width: 150px; }
+.td-shipments-col-actions { width: 136px; }
 .td-shipments-table .td-sub { line-height: 16px; }
 .td-shipment-customer, .td-shipment-customer-name, .td-shipment-customer .td-pid-wrap { min-width: 0; max-width: 100%; }
 .td-shipment-customer-name, .td-shipment-customer .td-pid { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

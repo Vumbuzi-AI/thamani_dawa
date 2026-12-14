@@ -1,6 +1,7 @@
 defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
   use ThamaniDawaWeb, :live_component
 
+  alias ThamaniDawa.Customers
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Manufacturing.Operations
@@ -8,23 +9,9 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
   alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnField
 
-  @destination_field_id "serial-generation-destination-gln"
   @batch_number_max_length 20
   @batch_number_characters ~r/\A[A-Za-z0-9!"%&'()*+,\-.\/:;<=>?_]+\z/
   @idle_batch_check %{number: "", status: :idle, existing: nil, batch_id: nil}
-
-  def update(%{gln_selected: {id, party}}, socket) when id == @destination_field_id do
-    params =
-      socket.assigns.form_params
-      |> apply_destination(party)
-      |> clear_label_selection_when_destination_removed(party)
-      |> restore_shipper_intent(socket.assigns[:wants_shippers_now], party)
-
-    {:ok,
-     socket
-     |> assign(:destination, party)
-     |> assign_form(params, current_errors(socket, params))}
-  end
 
   def update(assigns, socket) do
     {:ok,
@@ -35,17 +22,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
      |> assign_new(:batch_check, fn -> @idle_batch_check end)
      |> assign_new(:next_pending, fn -> false end)
      |> assign_new(:wants_shippers_now, fn -> false end)
-     |> assign_new(:destination, fn ->
-       destination_from_params(Map.get(assigns, :form_params, default_params(assigns.site)))
-     end)
+     |> assign_new(:destination, fn -> nil end)
+     |> assign_new(:customers, fn -> customers_with_gln(assigns.organization_id, assigns.site) end)
      |> assign_new(:stock_serialization_enabled, fn ->
        Organizations.stock_serialization_enabled?(
          Organizations.get_organization!(assigns.organization_id)
        )
      end)
      |> assign_new(:form_params, fn -> default_params(assigns.site) end)
-     |> assign_new(:form, fn -> to_form(default_params(assigns.site), as: :serial_generation) end)
-     |> assign(:destination_field_id, @destination_field_id)}
+     |> assign_new(:form, fn -> to_form(default_params(assigns.site), as: :serial_generation) end)}
   end
 
   defp default_params(site) do
@@ -90,7 +75,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
   def handle_event("next_step", %{"serial_generation" => params}, socket) do
     raw_params = params
-    params = trusted_params(params, socket)
+    {socket, params} = accept_params(socket, raw_params)
 
     socket =
       socket
@@ -135,6 +120,12 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
      |> assign_form(params, [])}
   end
 
+  # Customers are added in another tab, so the list is reloaded on return.
+  def handle_event("refresh_customers", _params, socket) do
+    %{organization_id: organization_id, site: site} = socket.assigns
+    {:noreply, assign(socket, :customers, customers_with_gln(organization_id, site))}
+  end
+
   def handle_event("add_destination_for_shippers", _params, socket) do
     {:noreply, socket |> assign(:wants_shippers_now, true) |> assign(:step, 1)}
   end
@@ -157,7 +148,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
   def handle_event("validate", %{"serial_generation" => params}, socket) do
     raw_params = params
-    params = trusted_params(raw_params, socket)
+    {socket, params} = accept_params(socket, raw_params)
     socket = check_batch_number(socket, params)
 
     {:noreply, assign_form(socket, params, current_errors(socket, params, raw_params))}
@@ -165,7 +156,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
   def handle_event("save", %{"serial_generation" => params}, socket) do
     raw_params = params
-    params = trusted_params(raw_params, socket)
+    {socket, params} = accept_params(socket, raw_params)
 
     socket = socket |> check_batch_number(params) |> refresh_local_batch_check()
 
@@ -344,6 +335,60 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
     do:
       "Batch #{existing} already exists for this product. Batch numbers can't differ only by letter case."
 
+  # The submitted GLN only counts when it belongs to one of the saved customers.
+  defp accept_params(socket, raw_params) do
+    previous = socket.assigns.destination
+    destination = chosen_destination(socket, raw_params)
+    socket = assign(socket, :destination, destination)
+    params = trusted_params(raw_params, socket)
+
+    params =
+      if destination == previous do
+        params
+      else
+        params
+        |> clear_label_selection_when_destination_removed(destination)
+        |> restore_shipper_intent(socket.assigns.wants_shippers_now, destination)
+      end
+
+    {socket, params}
+  end
+
+  defp chosen_destination(%{assigns: %{destination: %{gln: gln} = current}}, %{"to_gln" => gln}),
+    do: current
+
+  defp chosen_destination(socket, %{"to_gln" => gln}) do
+    case Enum.find(socket.assigns.customers, &(&1.gln == gln)) do
+      nil -> nil
+      customer -> %{gln: customer.gln, company: customer.name, address: customer.address}
+    end
+  end
+
+  defp chosen_destination(socket, _params), do: socket.assigns.destination
+
+  # The site the batch ships from can't also be its customer.
+  defp customers_with_gln(organization_id, site) do
+    organization_id
+    |> Customers.list_customers()
+    |> Enum.reject(&(blank?(&1.gln) or &1.gln == site.gln))
+  end
+
+  defp customer_options(customers) do
+    Enum.map(customers, fn customer ->
+      {customer.name, customer.gln, gln_and_address(customer)}
+    end)
+  end
+
+  defp gln_and_address(%{gln: gln, address: address}) do
+    if blank?(address), do: "GLN #{gln}", else: "GLN #{gln} · #{address}"
+  end
+
+  defp customer_hint(%{gln: _gln} = destination, _create_shippers?),
+    do: gln_and_address(destination)
+
+  defp customer_hint(nil, true), do: nil
+  defp customer_hint(nil, false), do: "Required if you want to print shipper labels now."
+
   defp trusted_params(params, socket) do
     if address_mode?(params) or address_mode?(socket.assigns.form_params) do
       trusted_address_params(params, socket)
@@ -468,7 +513,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
   defp destination_error(params) do
     if create_shippers?(params),
       do: shipper_destination_error(),
-      else: "could not be verified"
+      else: "This customer's GLN could not be verified with GS1."
   end
 
   defp destination_error_for_shipper_labels(errors, params) do
@@ -477,7 +522,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
       else: errors
   end
 
-  defp shipper_destination_error, do: "A destination GLN is needed to create shipper labels."
+  defp shipper_destination_error, do: "Choose a customer to create shipper labels."
 
   defp clear_order_fields_when_stock(%{"order_intent" => "stock"} = params),
     do: clear_order_fields(params)
@@ -511,18 +556,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
       clear_destination(params)
     end
   end
-
-  defp destination_from_params(%{"to_gln" => gln} = params) when is_binary(gln) and gln != "" do
-    %{
-      gln: gln,
-      company: Map.get(params, "to_company_name"),
-      address: Map.get(params, "to_address"),
-      source: :gs1,
-      gs1_verified: true
-    }
-  end
-
-  defp destination_from_params(_params), do: nil
 
   defp put_to_party(params, party) do
     params
@@ -954,7 +987,21 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
   defp render_order_details(assigns) do
     ~H"""
-    <div id="serial-wizard-step-order-panel">
+    <div
+      id="serial-wizard-step-order-panel"
+      phx-hook=".RefreshCustomers"
+    >
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".RefreshCustomers">
+        export default {
+          mounted() {
+            this.onFocus = () => this.pushEventTo(this.el, "refresh_customers", {})
+            window.addEventListener("focus", this.onFocus)
+          },
+          destroyed() {
+            window.removeEventListener("focus", this.onFocus)
+          }
+        }
+      </script>
       <.form
         for={@form}
         id="manufacturer-serial-generation-form"
@@ -1007,27 +1054,30 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
 
           <input type="hidden" name="serial_generation[to_mode]" value={@form[:to_mode].value} />
           <div :if={@form[:to_mode].value != "address"} id="serial-generation-destination">
-            <.live_component
-              module={GlnField}
-              id="serial-generation-destination-gln"
+            <.td_select
+              :if={@customers != []}
+              id="serial-generation-customer"
               name="serial_generation[to_gln]"
-              label="Destination"
-              organization_id={@organization_id}
-              api_token={Organizations.gs1_api_key(@organization_id)}
-              selected={@destination}
-              notify={{__MODULE__, @id}}
-              readonly_selected
-              required={false}
+              label="Customer"
+              prompt="Choose a customer"
+              value={@form[:to_gln].value}
+              options={customer_options(@customers)}
               optional={not create_shippers?(@form.params)}
-              hint={
-                if(
-                  create_shippers?(@form.params) or
-                    not destination_blank?(%{destination: @destination}),
-                  do: "",
-                  else: "Required if you want to print shipper labels now."
-                )
-              }
+              hint={customer_hint(@destination, create_shippers?(@form.params))}
             />
+            <div :if={@customers == []} id="serial-generation-no-customers" class="td-field">
+              <input type="hidden" name="serial_generation[to_gln]" value="" />
+              <span class="td-field-label">Customer</span>
+              <span class="td-field-hint">You have no customers with a GLN yet.</span>
+            </div>
+            <.link
+              id="serial-generation-add-customer"
+              href={~p"/manufacturer/customers/new"}
+              target="_blank"
+              class="td-link mt-2 inline-block text-sm"
+            >
+              Add a customer
+            </.link>
             <span
               :for={error <- field_errors(@form[:to_gln])}
               id="serial-generation-to-gln-error"
@@ -1155,7 +1205,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
             >
               <span class="td-option-title">Print shipper labels now</span>
               <span class="td-note">
-                Needs a destination GLN. GS1 requires one to create shipper labels.
+                Needs a customer. GS1 requires their GLN to create shipper labels.
               </span>
               <button
                 type="button"
@@ -1164,7 +1214,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
                 phx-click="add_destination_for_shippers"
                 phx-target={@myself}
               >
-                Add destination
+                Choose customer
               </button>
             </div>
           </div>

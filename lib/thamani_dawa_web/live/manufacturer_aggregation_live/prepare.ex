@@ -926,6 +926,18 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign_serial_page(socket.assigns[:serial_page] || 1)
   end
 
+  # The shipment form opens with this unit already selected and returns here on "back".
+  defp ship_path(assigns, unit),
+    do: ~p"/manufacturer/shipments/new?#{unit ++ [return_to: prepare_path(assigns)]}"
+
+  defp prepare_path(%{local_batch?: true} = assigns),
+    do:
+      ~p"/manufacturer/aggregations/batches/#{assigns.batch.id}/prepare?#{[return_to: assigns.return_to]}"
+
+  defp prepare_path(assigns),
+    do:
+      ~p"/manufacturer/aggregations/prepare?#{[gtin: assigns.product.gtin, batch: assigns.batch.batch_no, return_to: assigns.return_to]}"
+
   defp shipper_sort_key(shipper),
     do: {Map.get(shipper, :inserted_at) |> sort_time(), Map.get(shipper, :id) || 0}
 
@@ -955,6 +967,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     socket
     |> assign(:pallets, pallets)
     |> assign(:pallet_eligible_shippers, eligible)
+    |> assign(
+      :shippable_ids,
+      Manufacturing.available_sscc_ids(
+        socket.assigns.current_scope.organization_id,
+        Enum.map(eligible, & &1.id)
+      )
+    )
   end
 
   defp assign_serial_page(%{assigns: %{local_batch?: true}} = socket, page) do
@@ -1776,13 +1795,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             </:actions>
           </.td_card_header>
 
-          <div class="td-table">
-            <table id="unpacked-serials-table">
+          <div class="td-list-table">
+            <table id="unpacked-serials-table" class="td-rows">
               <thead>
                 <tr>
-                  <th class="w-12">Pack</th>
-                  <th class="w-16">#</th>
-                  <th class="w-24">DataMatrix</th>
+                  <th class="w-12"><span class="sr-only">Select</span></th>
+                  <th class="w-16 is-num">#</th>
+                  <th class="w-32">DataMatrix</th>
                   <th>Serial</th>
                 </tr>
               </thead>
@@ -1790,43 +1809,42 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 <tr
                   :for={{serial, index} <- Enum.with_index(@paged_serial_rows, @serial_offset + 1)}
                   id={"serial-row-#{dom_key(serial.serial)}"}
-                  class="td-row-clickable"
+                  class={[
+                    "td-row-clickable",
+                    MapSet.member?(@selected_serials, serial.serial) && "is-selected"
+                  ]}
                   title="Preview label"
                   phx-click="preview_serial"
                   phx-value-serial={serial.serial}
                 >
                   <td>
-                    <input
-                      id={"select-serial-#{dom_key(serial.serial)}"}
-                      type="radio"
-                      name={"serial-#{dom_key(serial.serial)}"}
-                      class="radio radio-sm cursor-pointer"
-                      aria-label={"Select serial #{serial.serial}"}
-                      phx-click="toggle_serial"
-                      phx-value-serial={serial.serial}
-                      checked={MapSet.member?(@selected_serials, serial.serial)}
-                      disabled={
-                        is_nil(@packs_per_shipper) or
-                          (not MapSet.member?(@selected_serials, serial.serial) and
-                             MapSet.size(@selected_serials) >= @packs_per_shipper)
-                      }
-                    />
+                    <span class="td-cb">
+                      <input
+                        id={"select-serial-#{dom_key(serial.serial)}"}
+                        type="checkbox"
+                        aria-label={"Select serial #{serial.serial}"}
+                        phx-click="toggle_serial"
+                        phx-value-serial={serial.serial}
+                        checked={MapSet.member?(@selected_serials, serial.serial)}
+                        disabled={
+                          is_nil(@packs_per_shipper) or
+                            (not MapSet.member?(@selected_serials, serial.serial) and
+                               MapSet.size(@selected_serials) >= @packs_per_shipper)
+                        }
+                      />
+                    </span>
                   </td>
-                  <td class="td-mono text-xs">{index}</td>
+                  <td class="is-num td-sub">{index}</td>
                   <td>
-                    <div class="flex items-center gap-4">
-                      <div class="flex size-16 shrink-0 items-center justify-center rounded-lg border border-td-hairline bg-white p-1.5 shadow-sm">
-                        <canvas
-                          id={"serial-datamatrix-#{dom_key(serial.serial)}"}
-                          phx-hook="DataMatrix"
-                          phx-update="ignore"
-                          data-gs1-text={serial_gs1_text(@product, serial, @batch)}
-                          class="block size-full"
-                          role="img"
-                          aria-label={"GS1 DataMatrix for serial #{serial.serial}"}
-                        ></canvas>
-                      </div>
-                    </div>
+                    <canvas
+                      id={"serial-datamatrix-#{dom_key(serial.serial)}"}
+                      phx-hook="DataMatrix"
+                      phx-update="ignore"
+                      data-gs1-text={serial_gs1_text(@product, serial, @batch)}
+                      class="td-serial-dm"
+                      role="img"
+                      aria-label={"GS1 DataMatrix for serial #{serial.serial}"}
+                    ></canvas>
                   </td>
                   <td class="td-mono">
                     <button
@@ -1939,6 +1957,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                         <span class="td-expand-hide">Hide</span>
                       </.td_button>
                     </span>
+                    <.td_button
+                      :if={MapSet.member?(@shippable_ids, shipper.id)}
+                      id={"ship-shipper-#{shipper.id}"}
+                      variant="primary"
+                      glyph="truck"
+                      label="Ship"
+                      navigate={ship_path(assigns, shipper_id: shipper.id)}
+                    />
                     <.td_button
                       id={"print-shipper-#{shipper.id}"}
                       glyph="printer"
@@ -2095,6 +2121,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   </td>
                   <td><.td_badge tone="success" label={humanize_status(pallet.status)} /></td>
                   <td class="td-row-actions">
+                    <.td_button
+                      :if={pallet.status == "completed"}
+                      id={"ship-pallet-#{pallet.id}"}
+                      variant="primary"
+                      glyph="truck"
+                      label="Ship"
+                      navigate={ship_path(assigns, pallet_id: pallet.id)}
+                    />
                     <.td_button
                       id={"open-prepared-pallet-#{pallet.id}"}
                       variant="secondary"
@@ -2358,15 +2392,24 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               {@scan_last_shipper.code} · {@scan_last_shipper.count_of_trade_items} packs
             </span>
           </div>
-          <.td_button
-            id="scan-reprint-label"
-            type="button"
-            glyph="printer"
-            label="Reprint label"
-            phx-hook="LabelPrint"
-            data-print-target={scan_label_selector(@scan_last_shipper)}
-            data-label-size="100mm auto"
-          />
+          <div class="flex items-center gap-td-2">
+            <.td_button
+              id="scan-reprint-label"
+              type="button"
+              glyph="printer"
+              label="Reprint label"
+              phx-hook="LabelPrint"
+              data-print-target={scan_label_selector(@scan_last_shipper)}
+              data-label-size="100mm auto"
+            />
+            <.td_button
+              :if={MapSet.member?(@shippable_ids, @scan_last_shipper.id)}
+              id="scan-ship-last"
+              glyph="truck"
+              label="Ship"
+              navigate={ship_path(assigns, shipper_id: @scan_last_shipper.id)}
+            />
+          </div>
         </div>
 
         <div
@@ -2458,12 +2501,24 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     """
   end
 
-  defp serial_gs1_text(product, serial) do
-    "(01)#{gtin14(product)}(10)#{serial.batch}(11)#{date_ai(serial.production_date)}(17)#{date_ai(serial.expiry_date)}(21)#{serial.serial}"
-  end
+  defp serial_gs1_text(product, serial),
+    do: serial_text(product, serial.batch, serial.production_date, serial.expiry_date, serial)
 
-  defp serial_gs1_text(product, serial, batch) do
-    "(01)#{gtin14(product)}(10)#{batch.batch_no}(11)#{date_ai(batch.production_date)}(17)#{date_ai(batch.expiry_date)}(21)#{serial.serial}"
+  defp serial_gs1_text(product, serial, batch),
+    do: serial_text(product, batch.batch_no, batch.production_date, batch.expiry_date, serial)
+
+  # An AI with no value makes the encoder reject the whole code, so a missing
+  # date is left out.
+  defp serial_text(product, batch_no, production_date, expiry_date, serial) do
+    [
+      {"01", gtin14(product)},
+      {"10", batch_no},
+      {"11", date_ai(production_date)},
+      {"17", date_ai(expiry_date)},
+      {"21", serial.serial}
+    ]
+    |> Enum.reject(fn {_ai, value} -> value in [nil, ""] end)
+    |> Enum.map_join(fn {ai, value} -> "(#{ai})#{value}" end)
   end
 
   defp gtin14(product), do: String.pad_leading(product.gtin, 14, "0")

@@ -5391,6 +5391,18 @@ defmodule ThamaniDawa.Manufacturing do
     |> Repo.all()
   end
 
+  @doc "The ids among `ids` of shippers that can be put on a new shipment right now."
+  def available_sscc_ids(_organization_id, []), do: MapSet.new()
+
+  def available_sscc_ids(organization_id, ids) when is_list(ids) do
+    organization_id
+    |> available_sscc_query()
+    |> where([s], s.id in ^ids)
+    |> select([s], s.id)
+    |> Repo.all()
+    |> MapSet.new()
+  end
+
   defp count_available_ssccs(organization_id) do
     organization_id
     |> available_sscc_query()

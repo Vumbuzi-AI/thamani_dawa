@@ -483,6 +483,14 @@ defmodule ThamaniDawa.Distributor do
     Map.new(Shipment.statuses(), &{&1, Map.get(counts, &1, 0)})
   end
 
+  @doc "How many approved shipments have already been dispatched."
+  def dispatched_count(organization_id, origin_site_id \\ nil) do
+    from(s in Shipment, where: s.organization_id == ^organization_id)
+    |> filter_status("dispatched")
+    |> filter_origin_site(origin_site_id)
+    |> Repo.aggregate(:count, :id)
+  end
+
   @doc """
   Free-text search over shipments, using `exists()` subqueries so a match on
   a scanned unit or shipper doesn't duplicate shipment rows.
@@ -531,6 +539,13 @@ defmodule ThamaniDawa.Distributor do
     from sh in Shipper,
       where: sh.shipment_id == parent_as(:shipment).id and ilike(sh.sscc, ^pattern)
   end
+
+  # `approved` covers both of these; `shipped_at` tells them apart.
+  defp filter_status(query, "awaiting_dispatch"),
+    do: from(s in query, where: s.status == "approved" and is_nil(s.shipped_at))
+
+  defp filter_status(query, "dispatched"),
+    do: from(s in query, where: s.status == "approved" and not is_nil(s.shipped_at))
 
   defp filter_status(query, status) when status in ["draft", "submitted", "approved", "rejected"],
     do: from(s in query, where: s.status == ^status)

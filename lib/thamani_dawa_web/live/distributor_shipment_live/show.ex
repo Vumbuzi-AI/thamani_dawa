@@ -18,7 +18,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
   alias ThamaniDawa.Distributor.Reports
   alias ThamaniDawa.Distributor.Shipper
-  alias ThamaniDawaWeb.DistributorShipmentLive.Document
+  alias ThamaniDawa.GS1Encoder
+  alias ThamaniDawaWeb.DistributorShipmentLive.{DispatchModal, Document}
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
@@ -439,12 +440,14 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
          |> load(shipment.id)
          |> put_flash(
            :info,
-           "Marked as shipped. The shipping event is #{shipping_event_status(socket.assigns.epcis_automatic?)} PPB."
+           DispatchModal.success_message(socket.assigns.epcis_automatic?)
          )}
 
       {:error, :already_shipped} ->
         {:noreply,
-         socket |> put_flash(:info, "This shipment is already shipped.") |> load(shipment.id)}
+         socket
+         |> put_flash(:info, "This shipment has already been dispatched.")
+         |> load(shipment.id)}
 
       {:error, :forbidden} ->
         LiveAuthorization.deny(socket)
@@ -454,7 +457,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
         {:noreply,
          socket
-         |> put_flash(:error, "Shipment could not be marked as shipped.")
+         |> put_flash(:error, "Shipment could not be dispatched.")
          |> load(shipment.id)}
     end
   end
@@ -793,8 +796,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       case {assigns.status, assigns[:shipped_at]} do
         {"draft", _} -> {"neutral", "Draft"}
         {"submitted", _} -> {"warning", "Submitted"}
-        {"approved", nil} -> {"info", "Awaiting ship-out"}
-        {"approved", _} -> {"success", "Shipped"}
+        {"approved", nil} -> {"info", "Awaiting dispatch"}
+        {"approved", _} -> {"success", "Dispatched"}
         {"rejected", _} -> {"danger", "Rejected"}
         {other, _} -> {"neutral", Phoenix.Naming.humanize(other)}
       end
@@ -808,7 +811,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
   defp header_sub(%{status: "approved", shipped_at: %DateTime{}} = s),
     do:
-      "Order #{s.order_number} · Shipped by #{user_name(s.shipped_by)} on #{date_time(s.shipped_at)} EAT"
+      "Order #{s.order_number} · Dispatched by #{user_name(s.shipped_by)} on #{date_time(s.shipped_at)} EAT"
 
   defp header_sub(%{status: "approved"} = s),
     do:
@@ -946,24 +949,23 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp count_phrase(1, word), do: "1 #{word}"
   defp count_phrase(count, word), do: "#{count} #{word}s"
 
-  defp shipping_event_status(true), do: "sent to"
-  defp shipping_event_status(false), do: "queued for"
-
   defp label_gs1_date(nil), do: "—"
   defp label_gs1_date(%Date{} = date), do: Calendar.strftime(date, "%y%m%d")
 
+  # A batch or order number GS1 can't encode (a space, say) would blank the
+  # whole barcode. It stays in the printed fields above and is left out here.
   defp label_ai_pairs(label) do
     [
       {"00", label.sscc},
       {"02", not label.mixed && label.gtin},
-      {"10", not label.mixed && label.batch},
+      {"10", not label.mixed && GS1Encoder.encodable(label.batch)},
       {"17",
        not label.mixed && label.expiry_date && Calendar.strftime(label.expiry_date, "%y%m%d")},
       {"11",
        not label.mixed && label.production_date &&
          Calendar.strftime(label.production_date, "%y%m%d")},
       {"37", not label.mixed && label.unit_count},
-      {"400", label.order_number}
+      {"400", GS1Encoder.encodable(label.order_number)}
     ]
     |> Enum.filter(fn {_ai, value} -> value not in [nil, false, ""] end)
   end
@@ -973,7 +975,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp palletise_error(:invalid_shipper),
     do: "Only shippers with an SSCC that are not already on a pallet can be palletised."
 
-  defp palletise_error(:already_shipped), do: "This shipment has already shipped."
+  defp palletise_error(:already_shipped), do: "This shipment has already been dispatched."
   defp palletise_error(:not_approved), do: "Approve the shipment first."
   defp palletise_error({:billing, _}), do: "Not enough SSCC allowance left for a pallet SSCC."
 
@@ -1109,17 +1111,17 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     [
       {"00", code},
       {"01", meta.gtin14},
-      {"10", present_ai(meta.batch)},
+      {"10", meta.batch |> present_ai() |> GS1Encoder.encodable()},
       {"17", present_ai(meta.expiry)},
       {"11", present_ai(meta.production)},
       {"37", meta.shipper_count && to_string(meta.shipper_count)},
-      {"400", meta.order_number}
+      {"400", GS1Encoder.encodable(meta.order_number)}
     ]
     |> ai_text()
   end
 
   defp pallet_gs1_text(code, meta) do
-    [{"00", code}, {"400", meta.order_number}] |> ai_text()
+    [{"00", code}, {"400", GS1Encoder.encodable(meta.order_number)}] |> ai_text()
   end
 
   defp ai_text(pairs) do
@@ -1261,7 +1263,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp event_label("released"), do: "Released on the mobile app"
   defp event_label("submitted"), do: "Submitted for approval"
   defp event_label("approved"), do: "Approved · SSCCs issued"
-  defp event_label("shipped"), do: "Shipped out · reported to PPB"
+  defp event_label("shipped"), do: "Dispatched · reported to PPB"
   defp event_label("rejected"), do: "Rejected"
   defp event_label("reopened"), do: "Reopened as a draft"
   defp event_label("item_removed"), do: "Unit removed"
@@ -1363,7 +1365,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             <.td_button
               :if={@shipment.status == "approved"}
               id="delivery-note"
-              variant="primary"
               glyph="file-text"
               label="Delivery note"
               phx-click="open_delivery_note"
@@ -1373,7 +1374,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
               id="ship-distributor-shipment"
               variant="primary"
               glyph="truck"
-              label="Mark as shipped"
+              label="Dispatch"
               phx-click="open_ship"
             />
             <.td_button
@@ -1444,7 +1445,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
             <.td_icon name="truck" />
             <span>
               {count_phrase(@new_sscc_count, "new SSCC")} issued. Print the labels and the delivery note,
-              then mark it as shipped once it leaves {@shipment.origin_company || "the site"}. Nothing
+              then dispatch it when it leaves {@shipment.origin_company || "the site"}. Nothing
               is reported to PPB until then.
             </span>
           </div>
@@ -1456,7 +1457,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
           >
             <.td_icon name="check-circle" />
             <span>
-              Shipped out. The shipping event is {shipping_event_status(@epcis_automatic?)} PPB.
+              Dispatched. The shipping event is {DispatchModal.event_status(@epcis_automatic?)} PPB.
             </span>
           </div>
 
@@ -2430,7 +2431,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
         <p :if={not @serial_shortage?} class="td-note">
           SSCCs can't be withdrawn once issued. The stock is taken out of {@shipment.origin_company ||
-            "the ship-from site"}. Events go to PPB when you mark it as shipped.
+            "the ship-from site"}. Events go to PPB when you dispatch it.
         </p>
 
         <:footer>
@@ -2461,39 +2462,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
         </:footer>
       </.modal>
 
-      <.modal
+      <DispatchModal.dispatch_modal
         :if={@ship_confirming?}
-        id="distributor-ship-modal"
-        show
-        title={"Mark #{@shipment.reference} as shipped?"}
-        subtitle="Confirm the goods have left the warehouse."
-        on_cancel={JS.push("close_ship")}
-      >
-        <dl class="td-kv-grid is-2">
-          <div class="td-kv">
-            <dt class="td-kv-label">Customer</dt>
-            <dd class="td-kv-value">{@shipment.destination_company || "—"}</dd>
-          </div>
-          <div class="td-kv">
-            <dt class="td-kv-label">Units</dt>
-            <dd class="td-kv-value">{@unit_count}</dd>
-          </div>
-        </dl>
-        <p class="td-note">
-          The packing and shipping events are {shipping_event_status(@epcis_automatic?)} PPB. This can't be undone.
-        </p>
-        <:footer>
-          <.td_button id="cancel-ship-shipment" type="button" label="Cancel" phx-click="close_ship" />
-          <.td_button
-            id="confirm-ship-shipment"
-            variant="primary"
-            glyph="truck"
-            label="Mark as shipped"
-            phx-click="ship"
-            phx-disable-with="Shipping…"
-          />
-        </:footer>
-      </.modal>
+        shipment={@shipment}
+        unit_count={@unit_count}
+        epcis_automatic?={@epcis_automatic?}
+      />
 
       <.td_modal
         :if={@doc}

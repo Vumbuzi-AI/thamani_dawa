@@ -115,18 +115,19 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
     batch: batch,
     product: product
   } do
-    %ShipperSscc{
-      organization_id: batch.organization_id,
-      manufacturer_batch_id: batch.id,
-      code: "106141410007817643",
-      gtin: product.gtin,
-      batch: batch.batch_no,
-      production_date: batch.production_date,
-      expiry_date: batch.expiry_date,
-      count_of_trade_items: 6,
-      status: "completed"
-    }
-    |> Repo.insert!()
+    shipper =
+      %ShipperSscc{
+        organization_id: batch.organization_id,
+        manufacturer_batch_id: batch.id,
+        code: "106141410007817643",
+        gtin: product.gtin,
+        batch: batch.batch_no,
+        production_date: batch.production_date,
+        expiry_date: batch.expiry_date,
+        count_of_trade_items: 6,
+        status: "completed"
+      }
+      |> Repo.insert!()
 
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
 
@@ -134,6 +135,21 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
 
     assert has_element?(view, "#prepared-shippers-table td", "106141410007817643")
     refute has_element?(view, "#prepared-shippers-table canvas")
+
+    {:ok, shipment_view, _html} =
+      view
+      |> element("#ship-shipper-#{shipper.id}")
+      |> render_click()
+      |> follow_redirect(conn)
+
+    assert has_element?(shipment_view, "#unit-shipper-#{shipper.id}-check[checked]")
+
+    Repo.update!(Ecto.Changeset.change(shipper, status: "in_transit"))
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
+    assert has_element?(view, "#prepared-shipper-#{shipper.id}")
+    refute has_element?(view, "#ship-shipper-#{shipper.id}")
+    Repo.update!(Ecto.Changeset.change(Repo.reload!(shipper), status: "completed"))
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
 
     view |> element("#prepare-tab-pallets") |> render_click()
 
