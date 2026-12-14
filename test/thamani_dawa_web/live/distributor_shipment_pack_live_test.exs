@@ -158,6 +158,48 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     refute has_element?(pack, "#pack-units button[phx-value-sscc='#{contents.sscc}']")
   end
 
+  test "one field filters received units and adds a scanned SSCC", ctx do
+    org_id = ctx.distributor.organization_id
+    amoxil = ProductsFixtures.product_fixture(%{organization_id: org_id, generic_name: "Amoxil"})
+    brufen = ProductsFixtures.product_fixture(%{organization_id: org_id, generic_name: "Brufen"})
+    first = receive_pallet(ctx, amoxil, [["F1", "F2"]])
+    second = receive_pallet(ctx, brufen, [["G1", "G2"]])
+
+    {:ok, pack, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}/pack")
+    assert has_element?(pack, "#pack-picked-empty")
+
+    pack |> form("#pack-sscc-form", units: %{q: "amox"}) |> render_change()
+    assert has_element?(pack, "#pack-units-ready", first.sscc)
+    refute has_element?(pack, "#pack-units-ready", second.sscc)
+
+    pack |> form("#pack-sscc-form", units: %{q: amoxil.gtin}) |> render_submit()
+    assert has_element?(pack, "#pack-sscc-error", "not an SSCC")
+
+    pack |> form("#pack-sscc-form", units: %{q: "00" <> first.sscc}) |> render_submit()
+    refute has_element?(pack, "#pack-sscc-error")
+    assert has_element?(pack, "#pack-picked", first.sscc)
+    assert has_element?(pack, "#pack-units-ready", second.sscc)
+  end
+
+  test "an opened unit breaks bulk straight into its product", ctx do
+    product =
+      ProductsFixtures.product_fixture(%{organization_id: ctx.distributor.organization_id})
+
+    contents = receive_pallet(ctx, product, [["O1", "O2"], ["O3", "O4"]])
+    pallet_id = unit_id(contents.sscc)
+
+    ThamaniDawa.Repo.update_all(
+      from(u in ThamaniDawa.Batches.LogisticUnit, where: u.id == ^pallet_id),
+      set: [status: :disaggregated]
+    )
+
+    {:ok, pack, _html} = live(ctx.conn, ~p"/distributor/shipments/#{ctx.shipment.id}/pack")
+    refute has_element?(pack, "#pack-unit-add-#{pallet_id}")
+    pack |> element("#pack-units-opened #pack-unit-bulk-#{pallet_id}") |> render_click()
+    assert has_element?(pack, "#pack-product")
+    assert has_element?(pack, "#pack-stock", contents.sscc)
+  end
+
   test "scanning adds directly and repeats are refused", ctx do
     product =
       ProductsFixtures.product_fixture(%{organization_id: ctx.distributor.organization_id})
@@ -277,7 +319,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     end
 
     assert has_element?(pack, "#pack-picked", "3 loose packs")
-    assert has_element?(pack, "#pack-picked-units tr", "Loose packs")
+    assert has_element?(pack, "#pack-picked-units li", "Loose packs")
 
     pack |> form("#pack-search-form", search: %{q: "L4"}) |> render_change()
     assert has_element?(pack, "#pack-serial-hit", "L4")

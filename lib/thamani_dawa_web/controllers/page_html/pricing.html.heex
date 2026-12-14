@@ -1,5 +1,5 @@
 <%!-- ============================================================
-     PRICING (proposal) — prepaid credit, no bands
+     PRICING (proposal) — prepaid credit, yearly volume rates
      ============================================================ --%>
 
 <section
@@ -20,8 +20,8 @@
       Simple pricing
     </h1>
     <p class="max-w-2xl text-lg leading-relaxed" style="color: var(--color-td-ink-2);">
-      No bands, no contracts, no monthly bills. Top up any amount by M-Pesa and your credit is used
-      up as you work. Credit never expires. All prices exclude 16% VAT.
+      The more you handle in a year, the less each extra unit costs. Top up any amount by M-Pesa
+      and your credit is used up as you work. Credit never expires. All prices exclude 16% VAT.
     </p>
   </div>
 </section>
@@ -31,128 +31,269 @@
   style="background: var(--color-td-canvas); color: var(--color-td-ink); padding: 64px 24px 96px;"
 >
   <div class="max-w-5xl mx-auto space-y-16">
-    <%!-- Price cards --%>
-    <div class="grid gap-6 md:grid-cols-2">
-      <div
-        id="pricing-manufacturer"
-        class="rounded-2xl border p-8 transition hover:-translate-y-0.5 hover:shadow-lg"
-        style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
-      >
-        <div class="flex items-center gap-3 mb-6">
-          <span style="color: var(--thamani-accent);">
-            <.icon name="hero-building-office-2" class="w-6 h-6" />
-          </span>
-          <h2 class="text-xl font-semibold" style="color: var(--color-td-ink);">
-            Manufacturers
-          </h2>
-        </div>
-        <dl class="space-y-4">
-          <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--color-td-ink-2);">Serialisation</dt>
-            <dd class="text-lg font-semibold">
-              KES 0.15 <span class="text-sm font-normal">/ unit</span>
-            </dd>
-          </div>
-          <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--color-td-ink-2);">Serialisation + Track &amp; Trace</dt>
-            <dd class="text-lg font-semibold">
-              KES 0.20 <span class="text-sm font-normal">/ unit</span>
-            </dd>
-          </div>
-          <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--color-td-ink-2);">Shipper &amp; pallet labels</dt>
-            <dd class="font-semibold">Included</dd>
-          </div>
-        </dl>
-        <p class="mt-6 text-sm leading-relaxed" style="color: var(--color-td-ink-3);">
-          Serialisation gives each unit a unique GS1 serial and DataMatrix code. Track &amp; Trace
-          reports every unit to the national system when it is commissioned, packed and shipped.
-          Credit is shown as units left.
-        </p>
-      </div>
+    <%!-- Calculator. Rates are in KES per million units and must match the price cards below. --%>
+    <div
+      id="pricing-calculator"
+      phx-hook=".PricingCalculator"
+      data-tiers={
+        Jason.encode!(%{
+          manufacturer: [[1, 200_000], [5, 125_000], [20, 60_000], [100, 30_000], [nil, 20_000]],
+          distributor: [[5, 100_000], [20, 50_000], [100, 20_000], [nil, 15_000]]
+        })
+      }
+      class="rounded-2xl border p-6 sm:p-8"
+      style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
+    >
+      <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
+        What will I pay?
+      </h2>
+      <div class="grid gap-8 md:grid-cols-2 md:items-center">
+        <div class="space-y-7">
+          <fieldset>
+            <legend class="text-sm mb-2" style="color: var(--color-td-ink-2);">I am a</legend>
+            <div class="grid grid-cols-2 gap-2">
+              <label
+                :for={
+                  {value, label} <- [
+                    {"manufacturer", "Manufacturer"},
+                    {"distributor", "Distributor"}
+                  ]
+                }
+                class="cursor-pointer rounded-xl border border-[var(--color-td-hairline)] px-3 py-3 text-center text-sm font-semibold transition has-[:checked]:border-[var(--thamani-accent)] has-[:checked]:bg-[var(--thamani-accent)] has-[:checked]:text-[var(--thamani-on-accent)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2"
+              >
+                <input
+                  type="radio"
+                  id={"calculator-#{value}"}
+                  name="calculator_type"
+                  value={value}
+                  checked={value == "manufacturer"}
+                  class="sr-only"
+                />
+                {label}
+              </label>
+            </div>
+          </fieldset>
 
-      <div
-        id="pricing-distributor"
-        class="rounded-2xl border p-8 transition hover:-translate-y-0.5 hover:shadow-lg"
-        style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
-      >
-        <div class="flex items-center gap-3 mb-6">
-          <span style="color: var(--thamani-accent);"><.icon name="hero-truck" class="w-6 h-6" /></span>
-          <h2 class="text-xl font-semibold" style="color: var(--color-td-ink);">
-            Distributors
-          </h2>
+          <div>
+            <div class="flex items-baseline justify-between gap-3 mb-3">
+              <label for="calculator-units" class="text-sm" style="color: var(--color-td-ink-2);">
+                Units a year
+              </label>
+              <span id="calculator-units-value" class="text-xl font-semibold tabular-nums">
+                1,000,000
+              </span>
+            </div>
+            <input
+              type="range"
+              id="calculator-units"
+              min="0"
+              max="16"
+              step="1"
+              value="3"
+              aria-valuetext="1,000,000 units"
+              class="w-full h-6 cursor-pointer"
+              style="accent-color: var(--thamani-accent);"
+            />
+            <div class="flex justify-between text-xs mt-1" style="color: var(--color-td-ink-2);">
+              <span>100,000</span><span>200 million</span>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-3 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              id="calculator-full"
+              checked
+              class="w-5 h-5 cursor-pointer"
+              style="accent-color: var(--thamani-accent);"
+            />
+            <span id="calculator-full-label">Include Track &amp; Trace</span>
+          </label>
         </div>
-        <dl class="space-y-4">
-          <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--color-td-ink-2);">
-              Shipping (reported to Track &amp; Trace)
-            </dt>
-            <dd class="text-lg font-semibold">
-              KES 0.05 <span class="text-sm font-normal">/ unit</span>
-            </dd>
-          </div>
-          <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--color-td-ink-2);">New shipper / pallet label</dt>
-            <dd class="text-lg font-semibold">
-              KES 2 <span class="text-sm font-normal">/ label</span>
-            </dd>
-          </div>
-          <div class="flex justify-between items-baseline gap-4">
-            <dt style="color: var(--color-td-ink-2);">Receiving, unpacking, reprints</dt>
-            <dd class="font-semibold">Free</dd>
-          </div>
-        </dl>
-        <p class="mt-6 text-sm leading-relaxed" style="color: var(--color-td-ink-3);">
-          Charged per unit inside each shipment: a shipper with 1,000 units counts as 1,000.
-          Credit is shown in KES, and every action shows its cost before it is confirmed.
-        </p>
+
+        <div class="rounded-2xl p-6 sm:p-8" style="background: var(--color-td-canvas);">
+          <p class="text-sm mb-1" style="color: var(--color-td-ink-2);">You pay per year</p>
+          <p
+            id="calculator-total"
+            aria-live="polite"
+            class="text-3xl sm:text-4xl font-semibold tabular-nums whitespace-nowrap"
+          >
+            KES 200,000
+          </p>
+          <p class="mt-4 text-sm" style="color: var(--color-td-ink-2);">
+            <span id="calculator-vat">KES 232,000</span> with 16% VAT
+          </p>
+          <p class="mt-1 text-sm" style="color: var(--color-td-ink-2);">
+            About <span id="calculator-average">KES 0.20</span> per unit
+          </p>
+        </div>
       </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCalculator">
+        const STOPS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
+
+        export default {
+          mounted() {
+            this.tiers = JSON.parse(this.el.dataset.tiers)
+            this.el.addEventListener("input", () => this.update())
+            this.update()
+          },
+          update() {
+            const find = id => this.el.querySelector(`#calculator-${id}`)
+            const kes = amount => `KES ${Math.round(amount).toLocaleString("en-US")}`
+            const type = this.el.querySelector("[name=calculator_type]:checked").value
+            const millions = STOPS[Number(find("units").value)]
+            let total = 0
+            let from = 0
+
+            // Each rate covers only the units inside its own range.
+            for (const [upTo, rate] of this.tiers[type]) {
+              const end = Math.min(millions, upTo ?? Infinity)
+              if (end > from) total += (end - from) * rate
+              from = upTo
+              if (upTo === null || millions <= upTo) break
+            }
+            if (!find("full").checked) total *= 0.75
+
+            const units = Math.round(millions * 1_000_000).toLocaleString("en-US")
+            find("units-value").textContent = units
+            find("units").setAttribute("aria-valuetext", `${units} units`)
+            find("full-label").textContent =
+              type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
+            find("total").textContent = kes(total)
+            find("vat").textContent = kes(total * 1.16)
+            find("average").textContent = `KES ${(total / (millions * 1_000_000)).toFixed(3).replace(/0$/, "")}`
+          }
+        }
+      </script>
+    </div>
+
+    <%!-- Price cards --%>
+    <div>
+      <div class="grid gap-6 lg:grid-cols-2">
+        <div
+          :for={
+            card <- [
+              %{
+                id: "pricing-manufacturer",
+                icon: "hero-building-office-2",
+                title: "Manufacturers",
+                columns: {"Serialisation + Track & Trace", "Serialisation only"},
+                rates: [
+                  {"First 1M", "0.20", "0.15"},
+                  {"1M to 5M", "0.125", "0.09375"},
+                  {"5M to 20M", "0.06", "0.045"},
+                  {"20M to 100M", "0.03", "0.0225"},
+                  {"Above 100M", "0.02", "0.015"}
+                ],
+                note:
+                  "Every unit gets a unique GS1 serial and DataMatrix code. Track & Trace reports each unit to the national system when it is commissioned, packed and shipped. Shipper and pallet labels are included."
+              },
+              %{
+                id: "pricing-distributor",
+                icon: "hero-truck",
+                title: "Distributors",
+                columns: {"Labels + shipping", "Shipping only"},
+                rates: [
+                  {"First 5M", "0.10", "0.075"},
+                  {"5M to 20M", "0.05", "0.0375"},
+                  {"20M to 100M", "0.02", "0.015"},
+                  {"Above 100M", "0.015", "0.01125"}
+                ],
+                note:
+                  "Charged per unit inside each shipment, reported to Track & Trace. Labels + shipping applies to shippers you give a new label; shipping only applies to shippers sent on as received. Receiving, unpacking and reprints are free."
+              }
+            ]
+          }
+          id={card.id}
+          class="rounded-2xl border p-6 sm:p-8 transition hover:-translate-y-0.5 hover:shadow-lg"
+          style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
+        >
+          <div class="flex items-center gap-3 mb-6">
+            <span style="color: var(--thamani-accent);">
+              <.icon name={card.icon} class="w-6 h-6" />
+            </span>
+            <h2 class="text-xl font-semibold" style="color: var(--color-td-ink);">
+              {card.title}
+            </h2>
+          </div>
+          <table class="w-full text-sm">
+            <thead>
+              <tr class="text-left align-bottom" style="color: var(--color-td-ink-2);">
+                <th class="pb-3 pr-3 font-medium">Units in the year</th>
+                <th class="pb-3 pr-3 font-medium">{elem(card.columns, 0)}</th>
+                <th class="pb-3 font-medium">{elem(card.columns, 1)}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={{units, full, partial} <- card.rates}
+                class="border-t"
+                style="border-color: var(--color-td-hairline);"
+              >
+                <td class="py-3 pr-3">{units}</td>
+                <td class="py-3 pr-3 font-semibold whitespace-nowrap">KES {full}</td>
+                <td class="py-3 whitespace-nowrap">KES {partial}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="mt-6 text-sm leading-relaxed" style="color: var(--color-td-ink-3);">
+            {card.note}
+          </p>
+        </div>
+      </div>
+      <p class="mt-4 text-sm leading-relaxed" style="color: var(--color-td-ink-2);">
+        Prices are per unit. Each rate applies only to the units within that range, counted across
+        the whole year, so the size of each top-up never changes what you pay.
+      </p>
     </div>
 
     <%!-- Examples --%>
     <div id="pricing-examples">
       <h2 class="text-2xl font-semibold mb-2" style="color: var(--color-td-ink);">
-        Examples: 1,000,000 units
+        Examples
       </h2>
       <p class="mb-8" style="color: var(--color-td-ink-2);">
-        Packed 100 units per shipper (10,000 shippers) and 40 shippers per pallet (250 pallets).
+        What a year of work costs at each rate.
       </p>
 
       <div class="grid gap-6 lg:grid-cols-3">
         <%= for ex <- [
               %{
                 id: "example-manufacturer",
-                title: "Manufacturer",
+                title: "Manufacturer, 10M units",
                 note: "Serialisation + Track & Trace",
                 lines: [
-                  {"1,000,000 units × KES 0.20", "200,000"},
-                  {"10,250 shipper & pallet labels", "Included"}
+                  {"First 1M × KES 0.20", "200,000"},
+                  {"Next 4M × KES 0.125", "500,000"},
+                  {"Next 5M × KES 0.06", "300,000"},
+                  {"Shipper & pallet labels", "Included"}
                 ],
-                total: "200,000",
-                vat: "232,000"
+                total: "1,000,000",
+                vat: "1,160,000"
+              },
+              %{
+                id: "example-distributor-labels",
+                title: "Distributor, 1M units",
+                note: "Repacks into newly labelled shippers",
+                lines: [
+                  {"Receiving", "Free"},
+                  {"1M × KES 0.10", "100,000"},
+                  {"New shipper & pallet labels", "Included"}
+                ],
+                total: "100,000",
+                vat: "116,000"
               },
               %{
                 id: "example-distributor-direct",
-                title: "Distributor",
+                title: "Distributor, 10M units",
                 note: "Ships shippers on as received",
                 lines: [
-                  {"Receive 10,000 shippers", "Free"},
-                  {"Ship 1,000,000 units × KES 0.05", "50,000"}
+                  {"Receiving", "Free"},
+                  {"First 5M × KES 0.075", "375,000"},
+                  {"Next 5M × KES 0.0375", "187,500"}
                 ],
-                total: "50,000",
-                vat: "58,000"
-              },
-              %{
-                id: "example-distributor-repack",
-                title: "Distributor",
-                note: "Repacks into 20,000 smaller shippers",
-                lines: [
-                  {"Receive 10,000 shippers", "Free"},
-                  {"20,000 new labels × KES 2", "40,000"},
-                  {"Ship 1,000,000 units × KES 0.05", "50,000"}
-                ],
-                total: "90,000",
-                vat: "104,400"
+                total: "562,500",
+                vat: "652,500"
               }
             ] do %>
           <div
@@ -181,10 +322,10 @@
       </div>
     </div>
 
-    <%!-- Manufacturer quick table --%>
-    <div id="pricing-manufacturer-table">
+    <%!-- Yearly cost table --%>
+    <div id="pricing-volume-table">
       <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
-        Manufacturer cost by volume
+        Yearly cost by volume
       </h2>
       <div
         class="overflow-x-auto rounded-2xl border"
@@ -193,37 +334,44 @@
         <table class="w-full text-sm">
           <thead style="background: var(--color-td-wash);">
             <tr class="text-left">
-              <th class="px-5 py-3">Units</th>
-              <th class="px-5 py-3">Serialisation</th>
-              <th class="px-5 py-3">+ Track &amp; Trace</th>
-              <th class="px-5 py-3">Track &amp; Trace adds</th>
+              <th class="px-5 pt-3" rowspan="2">Units a year</th>
+              <th class="px-5 pt-3" colspan="2">Manufacturer</th>
+              <th class="px-5 pt-3" colspan="2">Distributor</th>
+            </tr>
+            <tr class="text-left" style="color: var(--color-td-ink-2);">
+              <th class="px-5 pb-3 font-medium">Serialisation + Track &amp; Trace</th>
+              <th class="px-5 pb-3 font-medium">Serialisation only</th>
+              <th class="px-5 pb-3 font-medium">Labels + shipping</th>
+              <th class="px-5 pb-3 font-medium">Shipping only</th>
             </tr>
           </thead>
           <tbody style="background: var(--color-td-raised);">
             <tr
               :for={
-                {units, serial, tnt, diff} <- [
-                  {"10,000", "1,500", "2,000", "500"},
-                  {"50,000", "7,500", "10,000", "2,500"},
-                  {"100,000", "15,000", "20,000", "5,000"},
-                  {"250,000", "37,500", "50,000", "12,500"},
-                  {"500,000", "75,000", "100,000", "25,000"},
-                  {"1,000,000", "150,000", "200,000", "50,000"}
+                {units, costs} <- [
+                  {"1,000,000", ["200,000", "150,000", "100,000", "75,000"]},
+                  {"5,000,000", ["700,000", "525,000", "500,000", "375,000"]},
+                  {"10,000,000", ["1,000,000", "750,000", "750,000", "562,500"]},
+                  {"20,000,000", ["1,600,000", "1,200,000", "1,250,000", "937,500"]},
+                  {"50,000,000", ["2,500,000", "1,875,000", "1,850,000", "1,387,500"]},
+                  {"100,000,000", ["4,000,000", "3,000,000", "2,850,000", "2,137,500"]}
                 ]
               }
               class="border-t"
               style="border-color: var(--color-td-hairline);"
             >
               <td class="px-5 py-3 font-medium">{units}</td>
-              <td class="px-5 py-3">KES {serial}</td>
-              <td class="px-5 py-3">KES {tnt}</td>
-              <td class="px-5 py-3" style="color: var(--color-td-ink-3);">KES {diff}</td>
+              <td :for={cost <- costs} class="px-5 py-3 whitespace-nowrap">KES {cost}</td>
             </tr>
           </tbody>
         </table>
       </div>
       <p class="mt-3 text-sm" style="color: var(--color-td-ink-3);">
-        Same price per unit at any volume. Splitting purchases into small top-ups never changes the price.
+        Handling more than 20 million units a year? <.link
+          id="pricing-contact-link"
+          href={~p"/contact"}
+          class="underline"
+        >Talk to us</.link>.
       </p>
     </div>
 
