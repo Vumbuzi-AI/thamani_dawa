@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.SignupLive do
 
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Accounts.User
+  alias ThamaniDawa.Gs1Sso
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Grp.Licence
   alias ThamaniDawa.GS1.GlnLocation
@@ -21,9 +22,13 @@ defmodule ThamaniDawaWeb.SignupLive do
     administrator: "Administrator"
   }
 
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
+    identity = Gs1Sso.open(session["gs1_sso_pending"])
+
     socket =
       socket
+      |> assign(:gs1_identity, identity)
+      |> assign(:gs1_sso?, Gs1Sso.enabled?())
       |> assign(
         :org_form,
         to_form(
@@ -36,10 +41,7 @@ defmodule ThamaniDawaWeb.SignupLive do
       |> assign(
         :admin_form,
         to_form(
-          User.registration_changeset(%User{}, %{},
-            hash_password: false,
-            require_legal_consent: true
-          ),
+          admin_changeset(identity, %{}),
           as: :user
         )
       )
@@ -54,11 +56,11 @@ defmodule ThamaniDawaWeb.SignupLive do
       |> assign(:gs1_key_check, :idle)
       |> assign(:gln_verification_source, nil)
       |> assign(:gln_check, :idle)
-      |> assign(:admin_first_name, "")
-      |> assign(:admin_last_name, "")
+      |> assign(:admin_first_name, if(identity, do: identity.given_name, else: ""))
+      |> assign(:admin_last_name, if(identity, do: identity.family_name, else: ""))
       |> assign(:trigger_login, false)
 
-    {:ok, socket}
+    {:ok, if(identity && connected?(socket), do: check_gs1_key(socket), else: socket)}
   end
 
   def handle_event("validate_operating_model", params, socket) do
@@ -141,9 +143,16 @@ defmodule ThamaniDawaWeb.SignupLive do
        |> assign(:step, :gs1_key)
        |> assign(:organization_params, org_params)
        |> assign(:org_form, to_form(org_changeset, as: :organization))
-       |> assign(:site_form, to_form(site_changeset, as: :site))}
+       |> assign(:site_form, to_form(site_changeset, as: :site))
+       |> skip_gs1_key_step()}
     end
   end
+
+  def handle_event("retry_gs1_connection", _params, %{assigns: %{gs1_identity: %{}}} = socket),
+    do: {:noreply, check_gs1_key(socket)}
+
+  def handle_event("verify_gs1_key", _params, %{assigns: %{gs1_identity: %{}}} = socket),
+    do: {:noreply, socket}
 
   def handle_event("verify_gs1_key", %{"gs1" => %{"api_key" => key}}, socket) do
     key = key |> to_string() |> String.trim()
@@ -158,12 +167,7 @@ defmodule ThamaniDawaWeb.SignupLive do
        socket
        |> assign(:gs1_key_check, :checking)
        |> assign(:gs1_form, to_form(%{"api_key" => key}, as: :gs1))
-       |> start_async(:gs1_key_check, fn ->
-         with {:ok, prefixes} <- MemberApi.get_company_prefixes(api_token: key),
-              {:ok, glns} <- MemberApi.list_glns(api_token: key) do
-           {:ok, prefixes, glns}
-         end
-       end)}
+       |> start_gs1_key_check(key)}
     end
   end
 
@@ -295,11 +299,8 @@ defmodule ThamaniDawaWeb.SignupLive do
     admin_params = compose_admin_name(admin_params)
 
     changeset =
-      %User{}
-      |> User.registration_changeset(admin_params,
-        hash_password: false,
-        require_legal_consent: true
-      )
+      socket.assigns.gs1_identity
+      |> admin_changeset(admin_params)
       |> Map.put(:action, :validate)
 
     {:noreply,
@@ -310,8 +311,9 @@ defmodule ThamaniDawaWeb.SignupLive do
   end
 
   def handle_event("back", %{"from" => from}, socket) do
-    index = Enum.find_index(@steps, &(Atom.to_string(&1) == from))
-    previous = if index && index > 0, do: Enum.at(@steps, index - 1), else: hd(@steps)
+    steps = steps(socket.assigns.gs1_identity)
+    index = Enum.find_index(steps, &(Atom.to_string(&1) == from))
+    previous = if index && index > 0, do: Enum.at(steps, index - 1), else: hd(steps)
     {:noreply, assign(socket, :step, previous)}
   end
 
@@ -323,7 +325,7 @@ defmodule ThamaniDawaWeb.SignupLive do
         {:noreply,
          socket
          |> assign(:step, :gs1_key)
-         |> put_flash(:error, "Please verify your GS1 API key again before continuing.")}
+         |> put_flash(:error, "We need to check your GS1 account again before continuing.")}
 
       socket.assigns.gln_check == :checking ->
         {:noreply,
@@ -342,6 +344,52 @@ defmodule ThamaniDawaWeb.SignupLive do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  defp admin_changeset(nil, params),
+    do:
+      User.registration_changeset(%User{}, params,
+        hash_password: false,
+        require_legal_consent: true
+      )
+
+  defp admin_changeset(identity, params),
+    do: User.gs1_registration_changeset(%User{}, params, identity)
+
+  # Registering with GS1 Kenya brings the key along; nobody types one.
+  defp check_gs1_key(socket) do
+    key = socket.assigns.gs1_identity.api_key
+    socket |> assign(:gs1_key_check, :checking) |> start_gs1_key_check(key)
+  end
+
+  defp start_gs1_key_check(socket, key) do
+    start_async(socket, :gs1_key_check, fn ->
+      with {:ok, prefixes} <- MemberApi.get_company_prefixes(api_token: key),
+           {:ok, glns} <- MemberApi.list_glns(api_token: key) do
+        {:ok, key, prefixes, glns}
+      end
+    end)
+  end
+
+  # With GS1 Kenya the key step only shows while we wait, or if it failed.
+  defp skip_gs1_key_step(%{assigns: %{gs1_identity: %{}, step: :gs1_key}} = socket) do
+    case socket.assigns.gs1_key_check do
+      {:verified, company, _prefixes, _glns} ->
+        params = Map.put(socket.assigns.organization_params, "name", company)
+
+        socket
+        |> assign(:organization_params, params)
+        |> assign(
+          :org_form,
+          to_form(Organization.signup_changeset(%Organization{}, params), as: :organization)
+        )
+        |> assign(:step, :main_location)
+
+      _ ->
+        socket
+    end
+  end
+
+  defp skip_gs1_key_step(socket), do: socket
+
   defp complete_signup(socket, admin_params) do
     case Organizations.signup(
            socket.assigns.organization_params,
@@ -351,17 +399,28 @@ defmodule ThamaniDawaWeb.SignupLive do
              api_key: socket.assigns.gs1_key,
              prefixes: socket.assigns.gs1_prefixes,
              primary_prefix: socket.assigns.primary_prefix
-           }
+           },
+           gs1_identity: socket.assigns.gs1_identity
          ) do
       {:ok, result} ->
-        Accounts.deliver_user_confirmation_instructions(result.user, fn token ->
-          url(~p"/confirm/#{token}")
-        end)
+        unless result.user.confirmed_at do
+          Accounts.deliver_user_confirmation_instructions(result.user, fn token ->
+            url(~p"/confirm/#{token}")
+          end)
+        end
 
         {:noreply,
          socket
          |> push_event("clear_signup_draft", %{})
          |> assign(:trigger_login, true)}
+
+      {:error, :member_taken} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Your company is already on Thamani Dawa. Ask your administrator to invite you."
+         )}
 
       {:error, %Ecto.Changeset{data: %Organization{}} = changeset} ->
         {:noreply,
@@ -450,18 +509,19 @@ defmodule ThamaniDawaWeb.SignupLive do
     end
   end
 
-  def handle_async(:gs1_key_check, {:ok, {:ok, prefixes, glns}}, socket) do
-    company_name = company_name_from_glns(glns)
+  def handle_async(:gs1_key_check, {:ok, {:ok, key, prefixes, glns}}, socket) do
+    company_name = company_name(socket.assigns.gs1_identity, glns)
     prefixes = prefixes |> Enum.map(&to_string/1) |> Enum.reject(&blank?/1) |> Enum.uniq()
 
     {:noreply,
      socket
-     |> assign(:gs1_key, socket.assigns.gs1_form[:api_key].value)
+     |> assign(:gs1_key, key)
      |> assign(:gs1_prefixes, prefixes)
      |> assign(:gs1_glns, glns)
      |> assign(:gs1_company_name, company_name)
      |> assign(:primary_prefix, List.first(prefixes))
-     |> assign(:gs1_key_check, {:verified, company_name, prefixes, glns})}
+     |> assign(:gs1_key_check, {:verified, company_name, prefixes, glns})
+     |> skip_gs1_key_step()}
   end
 
   def handle_async(:gs1_key_check, {:ok, {:error, reason}}, socket)
@@ -692,6 +752,9 @@ defmodule ThamaniDawaWeb.SignupLive do
     |> Enum.join(" · ")
   end
 
+  defp company_name(%{company: company}, _glns) when company not in [nil, ""], do: company
+  defp company_name(_identity, glns), do: company_name_from_glns(glns)
+
   defp company_name_from_glns(glns) do
     glns
     |> Enum.map(&Map.get(&1, "company", ""))
@@ -854,14 +917,23 @@ defmodule ThamaniDawaWeb.SignupLive do
     MapSet.new(choice.activities) == current
   end
 
-  defp step_index(step), do: Enum.find_index(@steps, &(&1 == step)) + 1
-  defp step_label(step), do: Map.fetch!(@step_labels, step)
-  defp steps, do: @steps
+  # Registering with GS1 Kenya has no key step; while we wait for GS1 the
+  # wizard still counts as being on the first one.
+  defp step_index(:gs1_key, %{}), do: 1
 
-  defp step_state(current, step) do
+  defp step_index(step, identity),
+    do: Enum.find_index(steps(identity), &(&1 == step)) + 1
+
+  defp step_label(step), do: Map.fetch!(@step_labels, step)
+  defp steps(nil), do: @steps
+  defp steps(_identity), do: @steps -- [:gs1_key]
+
+  defp step_state(current, step, identity) do
+    current = step_index(current, identity)
+
     cond do
-      step_index(step) < step_index(current) -> "done"
-      step == current -> "current"
+      step_index(step, identity) < current -> "done"
+      step_index(step, identity) == current -> "current"
       true -> "upcoming"
     end
   end
@@ -1072,16 +1144,45 @@ defmodule ThamaniDawaWeb.SignupLive do
         <.td_auth_card title={signup_title(@step)} subtitle={signup_subtitle(@step)}>
           <:steps>
             <.td_step
-              :for={step <- steps()}
-              number={step_index(step)}
+              :for={step <- steps(@gs1_identity)}
+              number={step_index(step, @gs1_identity)}
               label={step_label(step)}
-              state={step_state(@step, step)}
+              state={step_state(@step, step, @gs1_identity)}
             />
           </:steps>
+
+          <div :if={@gs1_identity} id="gs1-identity" class="td-org-badge mb-6">
+            <.td_icon name="check-circle" class="size-5 shrink-0" />
+            <span class="min-w-0 grow">
+              <span>Registering with GS1 Kenya</span>
+              <b>{@gs1_identity.company || @gs1_identity.email}</b>
+            </span>
+            <.link
+              id="gs1-identity-cancel"
+              href={~p"/auth/gs1/pending"}
+              method="delete"
+              class="shrink-0 text-xs font-semibold underline underline-offset-4"
+            >
+              Not you?
+            </.link>
+          </div>
 
           <div id={"step-panel-#{@step}"} class="thamani-step-enter">
             <%= case @step do %>
               <% :operating_model -> %>
+                <div :if={@gs1_sso? and is_nil(@gs1_identity)} id="gs1-register" class="td-auth-gs1">
+                  <.td_button
+                    id="gs1-register-button"
+                    variant="primary"
+                    size="lg"
+                    label="Register with GS1 Kenya"
+                    href={~p"/auth/gs1"}
+                  />
+                  <p class="td-note">
+                    Use your GS1 Kenya member login. We connect your prefixes, GLNs and products for you, with no API key or new password.
+                  </p>
+                  <p class="td-note td-auth-or">Or register with an email and a GS1 API key</p>
+                </div>
                 <.form
                   for={@org_form}
                   id="organization-setup-form"
@@ -1125,6 +1226,27 @@ defmodule ThamaniDawaWeb.SignupLive do
                     label="Continue"
                   />
                 </.form>
+              <% :gs1_key when not is_nil(@gs1_identity) -> %>
+                <div id="gs1-connecting" class="td-stack">
+                  <%= if @gs1_key_check == :checking do %>
+                    <p class="inline-flex items-center gap-2 text-sm">
+                      <.td_icon name="arrows-clockwise" class="size-4 animate-spin" />
+                      Connecting to your GS1 Kenya account
+                    </p>
+                  <% else %>
+                    <p class="text-sm" style="color: var(--color-td-danger)">
+                      We couldn't read your GS1 Kenya account. Try again in a moment.
+                    </p>
+                    <.td_button
+                      id="gs1-connect-retry"
+                      type="button"
+                      variant="primary"
+                      size="lg"
+                      label="Try again"
+                      phx-click="retry_gs1_connection"
+                    />
+                  <% end %>
+                </div>
               <% :gs1_key -> %>
                 <.form for={@gs1_form} id="gs1-key-form" phx-submit="verify_gs1_key">
                   <div class="mb-8">
@@ -1404,7 +1526,7 @@ defmodule ThamaniDawaWeb.SignupLive do
                   phx-submit="save"
                   phx-change="validate_administrator"
                   phx-trigger-action={@trigger_login}
-                  action={~p"/login"}
+                  action={if @gs1_identity, do: ~p"/auth/gs1/complete", else: ~p"/login"}
                   method="post"
                   id="signup-form"
                 >
@@ -1439,6 +1561,18 @@ defmodule ThamaniDawaWeb.SignupLive do
                   </p>
 
                   <.td_input
+                    :if={@gs1_identity}
+                    id="user_gs1_email"
+                    name="gs1_email"
+                    value={@gs1_identity.email}
+                    label="Email address"
+                    hint="From your GS1 Kenya account. You will sign in with GS1 Kenya."
+                    errors={Enum.map(@admin_form[:email].errors, &translate_error/1)}
+                    readonly
+                  />
+
+                  <.td_input
+                    :if={is_nil(@gs1_identity)}
                     field={@admin_form[:email]}
                     type="email"
                     label="Email address"
@@ -1449,6 +1583,7 @@ defmodule ThamaniDawaWeb.SignupLive do
                   />
 
                   <.td_input
+                    :if={is_nil(@gs1_identity)}
                     field={@admin_form[:password]}
                     type="password"
                     label="Password"
@@ -1460,6 +1595,7 @@ defmodule ThamaniDawaWeb.SignupLive do
                   />
 
                   <.td_input
+                    :if={is_nil(@gs1_identity)}
                     field={@admin_form[:password_confirmation]}
                     type="password"
                     label="Confirm password"

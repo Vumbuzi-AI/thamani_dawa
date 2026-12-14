@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.SessionController do
   alias ThamaniDawa.LoginRateLimiter
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Sites
+  alias ThamaniDawaWeb.Gs1SsoController
   alias ThamaniDawaWeb.Portals
 
   import Phoenix.Component, only: [to_form: 2]
@@ -63,6 +64,7 @@ defmodule ThamaniDawaWeb.SessionController do
                 is_nil(user.last_logged_in_at)
 
             conn
+            |> connect_pending_gs1(user)
             |> log_in_user(user, remember: remember?)
             |> redirect(to: login_redirect_path(user, start_tour?, first_staff_login?))
 
@@ -78,6 +80,19 @@ defmodule ThamaniDawaWeb.SessionController do
           "password" => "",
           "remember_me" => remember_value(remember?)
         })
+    end
+  end
+
+  # Came from "Continue with GS1 Kenya" with an email we already know. The
+  # password just proved the account is theirs, so link the two.
+  defp connect_pending_gs1(conn, user) do
+    with %{} = identity <- Gs1SsoController.pending_identity(conn),
+         true <- identity.email == user.email |> String.trim() |> String.downcase(),
+         {:ok, user} <- Accounts.link_gs1_identity(user, identity) do
+      Organizations.refresh_gs1_connection(user, identity)
+      put_flash(conn, :info, "Connected. You can sign in with GS1 Kenya from now on.")
+    else
+      _ -> conn
     end
   end
 
@@ -112,7 +127,8 @@ defmodule ThamaniDawaWeb.SessionController do
   # tour. Returning admins also resume the checklist while database-backed
   # setup tasks remain; invited staff continue to their own portal tour.
   # Demo logins skip that screen and land on their portal.
-  defp login_redirect_path(user, start_tour?, first_staff_login?) do
+  @doc false
+  def login_redirect_path(user, start_tour?, first_staff_login?) do
     if Accounts.demo_login_account?(user) do
       redirect_path_for(user)
     else
@@ -154,6 +170,7 @@ defmodule ThamaniDawaWeb.SessionController do
     render(conn, :new,
       form: to_form(params, as: nil),
       remember: remember?(params),
+      gs1_sso?: ThamaniDawa.Gs1Sso.enabled?(),
       demo_accounts: demo_accounts()
     )
   end

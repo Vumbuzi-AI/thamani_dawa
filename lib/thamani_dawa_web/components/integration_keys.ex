@@ -352,6 +352,13 @@ defmodule ThamaniDawaWeb.IntegrationKeys do
     """
   end
 
+  defp gs1_card_subtitle(%{gs1_member_id: nil}),
+    do: "Connects your GS1 account. Get your key from the GS1 Portal."
+
+  defp gs1_card_subtitle(_organization),
+    do:
+      "GS1 Kenya gave us this key when you signed in. It updates when an administrator signs in with GS1 Kenya."
+
   attr :organization, :map, required: true
   attr :editing_gs1, :boolean, required: true
   attr :gs1_check, :any, required: true
@@ -366,9 +373,16 @@ defmodule ThamaniDawaWeb.IntegrationKeys do
             else: "Add your GS1 member API key"
           )
         }
-        subtitle="Connects your GS1 account. Get your key from the GS1 Portal."
+        subtitle={gs1_card_subtitle(@organization)}
       >
         <:actions>
+          <.td_button
+            :if={ThamaniDawa.Gs1Sso.enabled?()}
+            id="connect-gs1"
+            variant={if(@organization.gs1_member_id, do: "secondary", else: "primary")}
+            label={if(@organization.gs1_member_id, do: "Reconnect", else: "Connect with GS1 Kenya")}
+            href="/auth/gs1?connect=1"
+          />
           <.td_button
             variant="secondary"
             label="GS1 Portal"
@@ -421,12 +435,17 @@ defmodule ThamaniDawaWeb.IntegrationKeys do
           class={["td-key-row-value", is_nil(@organization.gs1_api_key_last4) && "is-empty"]}
         >
           <%= if @organization.gs1_api_key_last4 do %>
-            Key ending <code>{@organization.gs1_api_key_last4}</code>
+            {if @organization.gs1_member_id,
+              do: "Connected through GS1 Kenya, key ending",
+              else: "Key ending"} <code>{@organization.gs1_api_key_last4}</code>
           <% else %>
             No key saved
           <% end %>
         </div>
-        <div :if={!@editing_gs1} class="td-key-row-actions">
+        <div
+          :if={!@editing_gs1 and is_nil(@organization.gs1_member_id)}
+          class="td-key-row-actions"
+        >
           <.td_button
             type="button"
             id="edit-gs1-key"

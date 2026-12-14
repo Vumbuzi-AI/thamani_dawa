@@ -43,6 +43,16 @@ if config_env() == :dev do
   end
 end
 
+# "Continue with GS1 Kenya". Off until the client ID and secret are set.
+if config_env() != :test do
+  config :thamani_dawa, ThamaniDawa.Gs1Sso,
+    enabled: System.get_env("GS1_OIDC_ENABLED", "true") in ~w(true 1 yes),
+    issuer: System.get_env("GS1_OIDC_ISSUER", "https://gs1kenya.org"),
+    client_id: System.get_env("GS1_OIDC_CLIENT_ID"),
+    client_secret: System.get_env("GS1_OIDC_CLIENT_SECRET"),
+    redirect_uri: System.get_env("GS1_OIDC_REDIRECT_URI")
+end
+
 email_asset_base_url =
   case System.get_env("EMAIL_ASSET_BASE_URL") do
     url when is_binary(url) and url != "" -> String.trim_trailing(url, "/")

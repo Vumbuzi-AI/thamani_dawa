@@ -34,6 +34,13 @@ config :thamani_dawa, ThamaniDawa.GtinLookup,
   # just burn the test's timeout budget on backoff.
   retry: false
 
+config :thamani_dawa, ThamaniDawa.Gs1Sso,
+  issuer: "https://gs1.example",
+  client_id: "test-client",
+  client_secret: "test-secret",
+  redirect_uri: "https://app.example/auth/gs1/callback",
+  plug: {Req.Test, ThamaniDawa.Gs1Sso}
+
 config :thamani_dawa, ThamaniDawa.Gln, company_prefix: "0614141"
 
 # The GS1 registry is stubbed out so tests never reach the network.

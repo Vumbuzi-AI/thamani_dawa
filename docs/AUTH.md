@@ -24,6 +24,17 @@ The `:browser` pipeline runs `fetch_current_scope_for_user/2`. That loads the se
 
 Logout deletes the session token and renews/clears the session.
 
+## GS1 Kenya Sign-In
+
+`Gs1SsoController` and `ThamaniDawa.Gs1Sso` implement "Continue with GS1 Kenya" (OAuth authorization code flow with PKCE). Set the `GS1_OIDC_*` variables; the buttons are hidden until they are set.
+
+- **Register:** an unknown GS1 identity goes to `/signup` with no key or password step. The organization stores `gs1_member_id` and the API key GS1 Kenya issued. Between GS1 and the end of signup the identity is kept encrypted in the session.
+- **Existing account, same email:** the person logs in with their password once, then the two are linked by `users.gs1_sso_sub`. Email alone never links an account.
+- **Later sign-ins:** matched on `gs1_sso_sub`. When an admin signs in, the organization's key is refreshed. A pasted key is left alone until an admin presses Connect with GS1 Kenya in settings.
+- **Second person from the same GS1 member:** told to ask for an invitation.
+
+In GS1 Admin, under AI Ops > SSO Websites, tick these services for this app: `get_company_prefixes`, `list_glns`, `search_glns`, `get_serialisation_balance`, `get_barcode_batches`, `get_batch_serials`, `create_serialised_datamatrix`, `create_sscc`, `create_shipper_sscc`, `unpack_shipper_sscc`, `create_pallet_sscc`, `list_pallet_ssccs`, `get_pallet_shippers`, `get_sscc_contents`, `data_upload`, and the five healthcare mobile user services.
+
 ## Route Guards
 
 LiveView route groups use `ThamaniDawaWeb.UserAuth.on_mount/4`:

@@ -33,6 +33,30 @@ mix phx.server
 
 Open http://localhost:4000. The runtime `PORT` env var can override the port; dev defaults to `4000`.
 
+## Continue with GS1 Kenya
+
+Companies can register and sign in with their GS1 Kenya account. Their API key
+is fetched automatically. The buttons stay hidden until this is set up:
+
+1. In GS1 Admin, open AI Ops > SSO Websites and add this app with the callback
+   `http://localhost:5780/auth/gs1/callback`. Tick the API services listed in
+   [docs/AUTH.md](docs/AUTH.md).
+2. Set these in `.env`, using the client ID and secret you were given:
+
+   ```
+   GS1_OIDC_ISSUER=http://localhost:8000
+   GS1_OIDC_CLIENT_ID=
+   GS1_OIDC_CLIENT_SECRET=
+   GS1_OIDC_REDIRECT_URI=http://localhost:5780/auth/gs1/callback
+   GS1_MEMBER_API_BASE_URL=http://localhost:8000/activate
+   ```
+
+3. Run `mix ecto.migrate` and restart.
+
+The issuer and the member API must be the same GS1 Admin: keys issued locally
+do not work on the live site. In production use `https://gs1kenya.org` and
+`https://gs1kenya.org/activate`, with that site's own client ID and secret.
+
 ## Seeded Demo Care Logins
 
 `priv/repo/seeds.exs` creates the rerunnable **Demo Care Pharmacy and Diagnostics**

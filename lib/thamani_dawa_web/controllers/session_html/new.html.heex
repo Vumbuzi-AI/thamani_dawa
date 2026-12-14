@@ -46,6 +46,16 @@
         <.td_button id="login-submit" type="submit" variant="primary" size="lg" label="Log in" />
       </.form>
 
+      <div :if={@gs1_sso?} class="td-auth-gs1">
+        <.td_button
+          id="gs1-sso-login"
+          variant="secondary"
+          size="lg"
+          label="Continue with GS1 Kenya"
+          href={~p"/auth/gs1"}
+        />
+      </div>
+
       <p class="td-auth-switch">
         <span>New to Thamani Dawa?</span>
         <.link navigate={~p"/signup"}>Create an account</.link>

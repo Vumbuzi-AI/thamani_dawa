@@ -51,6 +51,9 @@ defmodule ThamaniDawa.Organizations.Organization do
 
     field :gs1_api_key, ThamaniDawa.Encrypted.Binary
     field :gs1_api_key_last4, :string
+    # The GS1 Kenya member this organization is connected to. Set means the key
+    # above came from GS1 Kenya sign-in and is kept up to date by it.
+    field :gs1_member_id, :string
 
     field :onboarding_checklist_dismissed_at, :utc_datetime
 
@@ -207,6 +210,14 @@ defmodule ThamaniDawa.Organizations.Organization do
           gs1_api_key_last4: String.slice(present, -4, 4)
         })
     end
+  end
+
+  @doc "Changeset that connects the organization to a GS1 Kenya member and its key."
+  def gs1_connection_changeset(organization, member_id, key) do
+    organization
+    |> gs1_api_key_changeset(key)
+    |> put_change(:gs1_member_id, member_id)
+    |> unique_constraint(:gs1_member_id)
   end
 
   @doc """

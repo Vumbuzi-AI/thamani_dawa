@@ -46,6 +46,26 @@ defmodule ThamaniDawa.Accounts do
     )
   end
 
+  @doc "Gets the user who signs in with this GS1 Kenya identity."
+  def get_user_by_gs1_sub(sub) when is_binary(sub), do: Repo.get_by(User, gs1_sso_sub: sub)
+
+  @doc """
+  Links a user to a GS1 Kenya identity. The caller must already have proved who
+  the user is; a matching email is not enough.
+  """
+  def link_gs1_identity(%User{gs1_sso_sub: sub} = user, %{sub: sub}), do: {:ok, user}
+
+  def link_gs1_identity(%User{} = user, %{sub: sub}) do
+    user
+    |> Ecto.Changeset.change(gs1_sso_sub: sub)
+    |> Ecto.Changeset.unique_constraint(:gs1_sso_sub)
+    |> Repo.update()
+    |> case do
+      {:ok, user} -> {:ok, user}
+      {:error, _changeset} -> {:error, :identity_taken}
+    end
+  end
+
   @doc """
   Gets a user by email and password, across the whole platform.
   Returns `nil` if the user is not found, deactivated, or the password is incorrect.
@@ -152,6 +172,18 @@ defmodule ThamaniDawa.Accounts do
 
     %User{}
     |> User.registration_changeset(attrs, require_legal_consent: true)
+    |> Ecto.Changeset.put_change(:organization_id, organization_id)
+    |> Ecto.Changeset.put_change(:roles, roles)
+    |> Repo.insert()
+  end
+
+  @doc "Like `register_user/3`, for someone registering with GS1 Kenya."
+  def register_gs1_user(organization_id, attrs, operating_models, identity)
+      when is_integer(organization_id) do
+    roles = Enum.uniq([:admin | operational_roles(operating_models)])
+
+    %User{}
+    |> User.gs1_registration_changeset(attrs, identity)
     |> Ecto.Changeset.put_change(:organization_id, organization_id)
     |> Ecto.Changeset.put_change(:roles, roles)
     |> Repo.insert()
