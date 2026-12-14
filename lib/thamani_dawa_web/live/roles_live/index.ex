@@ -186,7 +186,10 @@ defmodule ThamaniDawaWeb.RolesLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={~p"/org/roles"}>
-      <div id="roles-page" class="mx-auto w-full max-w-[1500px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      <div
+        id="roles-page"
+        class="mx-auto w-full max-w-[1500px] [&_.td-page-header]:min-h-[72px] [&_.td-page-header]:px-5 [&_.td-page-header]:py-4 [&_.td-page-title]:gap-1.5"
+      >
         <.td_list_page
           title="Roles and permissions"
           subtitle="Give people only the access their job needs. A user's permissions are the union of their roles."
@@ -201,7 +204,7 @@ defmodule ThamaniDawaWeb.RolesLive.Index do
             />
           </:actions>
 
-          <div class="td-card mt-6 shadow-sm">
+          <div class="td-card mt-3 shadow-sm sm:mt-4">
             <div class="td-table overflow-x-auto">
               <table class="td-rows min-w-[760px]">
                 <thead>
