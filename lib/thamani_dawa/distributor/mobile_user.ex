@@ -40,10 +40,21 @@ defmodule ThamaniDawa.Distributor.MobileUser do
     |> update_change(:username, &normalize_username/1)
     |> update_change(:email, &trim/1)
     |> update_change(:capabilities, fn capabilities ->
-      capabilities
-      |> List.wrap()
-      |> Enum.reject(&(&1 in [nil, ""]))
-      |> Enum.map(&Catalog.key_string/1)
+      capabilities =
+        capabilities
+        |> List.wrap()
+        |> Enum.reject(&(&1 in [nil, ""]))
+
+      normalized = Enum.map(capabilities, &Catalog.normalize/1)
+
+      if Enum.all?(normalized, &is_atom/1) do
+        normalized
+        |> Catalog.expand()
+        |> Enum.map(&Catalog.key_string/1)
+        |> Enum.sort()
+      else
+        capabilities
+      end
     end)
     |> validate_required([:name, :username, :email])
     |> validate_capabilities()

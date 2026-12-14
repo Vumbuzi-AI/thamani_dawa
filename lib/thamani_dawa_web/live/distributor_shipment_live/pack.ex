@@ -67,19 +67,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
     do: handle_event("find", %{"search" => %{"q" => q}}, socket)
 
   def handle_event("find", %{"search" => %{"q" => q}}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_find(socket, String.trim(q)),
       else: LiveAuthorization.deny(socket)
   end
 
   def handle_event("search", %{"search" => %{"q" => q}}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_search(socket, q),
       else: LiveAuthorization.deny(socket)
   end
 
   def handle_event("select_product", %{"id" => product_id}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_select_product(socket, product_id),
       else: LiveAuthorization.deny(socket)
   end
@@ -111,13 +111,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
     do: {:noreply, socket |> assign(:product, nil) |> assign(:stock, [])}
 
   def handle_event("add_unit", %{"sscc" => sscc}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_add_unit(socket, sscc),
       else: LiveAuthorization.deny(socket)
   end
 
   def handle_event("take_packs", %{"take" => take}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_take_packs(socket, take),
       else: LiveAuthorization.deny(socket)
   end
@@ -162,31 +162,31 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
     do: {:noreply, update(socket, :open_shippers, &toggle(&1, String.to_integer(id)))}
 
   def handle_event("to_pallet", %{"target" => target}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_aggregate_pallet),
       do: do_to_pallet(socket, target),
       else: LiveAuthorization.deny(socket)
   end
 
   def handle_event("take_off", %{"id" => shipper_id}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_aggregate_pallet),
       do: do_take_off(socket, shipper_id),
       else: LiveAuthorization.deny(socket)
   end
 
   def handle_event("move_packs", %{"target" => target}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_move_packs(socket, target),
       else: LiveAuthorization.deny(socket)
   end
 
   def handle_event("unwrap", %{"id" => pallet_id}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_aggregate_pallet),
       do: do_unwrap(socket, pallet_id),
       else: LiveAuthorization.deny(socket)
   end
 
   def handle_event("remove_packs", %{"ids" => ids}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_remove_packs(socket, String.split(ids, ",", trim: true)),
       else: LiveAuthorization.deny(socket)
   end
@@ -195,13 +195,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
     do: {:noreply, update(socket, :open_groups, &toggle(&1, key))}
 
   def handle_event("remove", %{"id" => shipper_id}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_remove(socket, shipper_id),
       else: LiveAuthorization.deny(socket)
   end
 
   def handle_event("submit", _params, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_shipment_dispatch),
       do: do_submit(socket),
       else: LiveAuthorization.deny(socket)
   end

@@ -524,7 +524,12 @@ defmodule ThamaniDawaWeb.DistributorRoutesTest do
 
       view
       |> form("#distributor-mobile-user-form",
-        mobile_user: %{name: "Jane Packer", username: "jane.packer", email: "jane@example.com"}
+        mobile_user: %{
+          name: "Jane Packer",
+          username: "jane.packer",
+          email: "jane@example.com",
+          capabilities: ["dist.pack.shipper"]
+        }
       )
       |> render_submit()
 

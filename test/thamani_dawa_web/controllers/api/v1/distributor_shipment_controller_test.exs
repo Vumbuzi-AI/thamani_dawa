@@ -37,7 +37,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentControllerTest do
       })
 
     caps =
-      [:dist_view, :dist_shipment_prepare, :dist_shipment_dispatch]
+      [:dist_view, :dist_shipment_prepare, :dist_pack_shipper, :dist_shipment_dispatch]
       |> Enum.map(&Catalog.key_string/1)
 
     mobile =

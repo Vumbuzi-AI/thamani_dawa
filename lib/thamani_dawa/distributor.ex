@@ -1543,7 +1543,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def pack_unit(%Scope{} = scope, organization_id, shipment_id, sscc, pack_as)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       pack_unit(organization_id, shipment_id, sscc, pack_as)
     end
   end
@@ -1574,7 +1574,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def pack_unit_on_pallet(%Scope{} = scope, organization_id, shipment_id, sscc, target)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       pack_unit_on_pallet(organization_id, shipment_id, sscc, target)
     end
   end
@@ -1703,7 +1703,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def break_bulk_lookup(%Scope{} = scope, organization_id, shipment_id, code)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       break_bulk_lookup(organization_id, shipment_id, code)
     end
   end
@@ -1747,7 +1747,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def create_break_bulk_shipper(%Scope{} = scope, organization_id, shipment_id, packs)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       create_break_bulk_shipper(organization_id, shipment_id, packs)
     end
   end
@@ -1824,7 +1824,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def search_pack_products(%Scope{} = scope, organization_id, shipment_id, term)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
       {:ok, Packing.search_products(shipment, term)}
     end
@@ -1833,7 +1833,7 @@ defmodule ThamaniDawa.Distributor do
   @doc "Received pallets and shippers with free stock at the shipment's origin site."
   def pack_received_units(%Scope{} = scope, organization_id, shipment_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
       {:ok, Packing.received_units(shipment)}
     end
@@ -1842,7 +1842,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def pack_product_stock(%Scope{} = scope, organization_id, shipment_id, product_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
       {:ok, Packing.product_stock(shipment, product_id)}
     end
@@ -1851,7 +1851,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def find_pack_product_by_gtin(%Scope{} = scope, organization_id, shipment_id, gtin)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
 
       case Packing.product_by_gtin(shipment, gtin) do
@@ -1864,7 +1864,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def find_pack_by_serial(%Scope{} = scope, organization_id, shipment_id, serial)
       when scope.organization_id == organization_id and is_binary(serial) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
 
       from(s in StockSerial,
@@ -1894,7 +1894,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def add_scanned_pack(%Scope{} = scope, organization_id, shipment_id, code, target)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       add_scanned_pack(organization_id, shipment_id, code, target)
     end
   end
@@ -1930,7 +1930,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def add_packs(%Scope{} = scope, organization_id, shipment_id, source, count, target)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       add_packs(organization_id, shipment_id, source, count, target)
     end
   end
@@ -2032,7 +2032,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def remove_packed_unit(%Scope{} = scope, organization_id, shipment_id, shipper_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       remove_packed_unit(organization_id, shipment_id, shipper_id)
     end
   end
@@ -2056,7 +2056,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def remove_packs(%Scope{} = scope, organization_id, shipment_id, item_ids)
       when scope.organization_id == organization_id and is_list(item_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       result =
         edit_portal_draft(organization_id, shipment_id, fn shipment ->
           ids = item_ids |> Enum.map(&to_id/1) |> Enum.uniq()
@@ -2086,7 +2086,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def move_shippers_to_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_ids, target)
       when scope.organization_id == organization_id and is_list(shipper_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       result =
         edit_portal_draft(organization_id, shipment_id, fn shipment ->
           ids = shipper_ids |> Enum.map(&to_id/1) |> Enum.uniq()
@@ -2120,7 +2120,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def take_off_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       result =
         edit_portal_draft(organization_id, shipment_id, fn shipment ->
           shipper = Repo.get_by(Shipper, id: to_id(shipper_id), shipment_id: shipment.id)
@@ -2144,7 +2144,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def move_packs(%Scope{} = scope, organization_id, shipment_id, item_ids, target)
       when scope.organization_id == organization_id and is_list(item_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       move_packs(organization_id, shipment_id, item_ids, target)
     end
   end
@@ -2207,7 +2207,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def submit_packed_shipment(%Scope{} = scope, organization_id, user, shipment_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_dispatch) do
       submit_packed_shipment(organization_id, user, shipment_id)
     end
   end
@@ -2298,7 +2298,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def wrap_shippers_on_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_ids)
       when scope.organization_id == organization_id and is_list(shipper_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       result =
         edit_portal_draft(organization_id, shipment_id, &wrap_shippers!(&1, shipper_ids, %{}))
 
@@ -2309,7 +2309,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def unwrap_shipment_pallet(%Scope{} = scope, organization_id, shipment_id, pallet_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       result =
         edit_portal_draft(organization_id, shipment_id, fn shipment ->
           case Repo.get_by(Shipper,
@@ -3146,7 +3146,7 @@ defmodule ThamaniDawa.Distributor do
   """
   def palletise_approved(%Scope{} = scope, organization_id, user, shipment_id, shipper_ids)
       when scope.organization_id == organization_id and is_list(shipper_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       palletise_approved_as(organization_id, [user: user], shipment_id, shipper_ids)
     end
   end

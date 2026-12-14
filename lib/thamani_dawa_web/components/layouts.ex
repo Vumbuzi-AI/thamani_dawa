@@ -1112,7 +1112,12 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Inventory", "stack-simple", ~p"/distributor/inventory"},
          {"Products", "package", ~p"/distributor/products"}
        ]},
-      {"Team", [{"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}]},
+      {"Team",
+       [
+         {"Web team", "users", ~p"/org/team"},
+         {"Roles & permissions", "shield-check", ~p"/org/roles"},
+         {"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}
+       ]},
       {"Account",
        [
          {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
@@ -1142,7 +1147,12 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Shipments", "truck", ~p"/manufacturer/shipments"},
          {"Customers", "users", ~p"/manufacturer/customers"}
        ]},
-      {"Team", [{"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}]},
+      {"Team",
+       [
+         {"Web team", "users", ~p"/org/team"},
+         {"Roles & permissions", "shield-check", ~p"/org/roles"},
+         {"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}
+       ]},
       {"Account",
        [
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},

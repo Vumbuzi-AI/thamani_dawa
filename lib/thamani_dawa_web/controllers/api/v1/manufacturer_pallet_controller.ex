@@ -6,8 +6,23 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletController do
   alias ThamaniDawaWeb.Api.FallbackController
   alias ThamaniDawaWeb.Api.Response
   alias ThamaniDawaWeb.Api.V1.Helpers
+  alias ThamaniDawaWeb.Plugs.RequirePackerCapability
 
   action_fallback FallbackController
+
+  plug RequirePackerCapability,
+       %{
+         destinations: :mfg_aggregate_pallet,
+         current: :mfg_aggregate_pallet,
+         open: :mfg_aggregate_pallet,
+         ready: :mfg_shipment_prepare,
+         show: :mfg_aggregate_pallet,
+         scan: :mfg_aggregate_pallet,
+         mint: :mfg_aggregate_pallet,
+         release: :mfg_aggregate_pallet,
+         verify: :mfg_aggregate_pallet,
+         ship: :mfg_shipment_dispatch
+       }
 
   def destinations(conn, params) do
     mobile_user = conn.assigns.current_mobile_user

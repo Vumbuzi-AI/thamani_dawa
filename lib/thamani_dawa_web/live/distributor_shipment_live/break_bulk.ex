@@ -43,7 +43,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
 
   @impl true
   def handle_event("scan", %{"scan" => %{"code" => code}}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: {:noreply, add_code(socket, String.trim(code))},
       else: LiveAuthorization.deny(socket)
   end
@@ -54,7 +54,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
   def handle_event("clear", _params, socket), do: {:noreply, assign(socket, :packs, [])}
 
   def handle_event("create", _params, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_create(socket),
       else: LiveAuthorization.deny(socket)
   end

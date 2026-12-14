@@ -252,7 +252,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   def resolve_outbound_stock(%MobileUser{} = mobile_user, raw) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_pack_shipper),
          %Site{id: site_id} <- site!(mobile_user) do
       resolve_stock_at(mobile_user.organization_id, site_id, raw)
     end
@@ -272,7 +272,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   def import_stock_sscc(%MobileUser{} = mobile_user, shipment_id, sscc) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_pack_shipper),
          %Site{id: site_id} <- site!(mobile_user),
          {:ok, stock} <- resolve_sscc_stock(mobile_user.organization_id, site_id, sscc),
          {:ok, shipment} <- ensure_draft_shipment(mobile_user, shipment_id) do
@@ -285,7 +285,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   in a draft shipment, for the "Ship received SSCC" choice.
   """
   def received_units(%MobileUser{} = mobile_user, shipment_id) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_pack_shipper),
          {:ok, shipment} <- ensure_draft_shipment(mobile_user, shipment_id) do
       units =
         shipment
@@ -306,7 +306,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   def import_pallet_sscc(%MobileUser{} = mobile_user, shipment_id, sscc) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_pack_shipper),
          %Site{id: site_id} <- site!(mobile_user),
          {:ok, %{kind: "pallet", shippers: children}} <-
            resolve_sscc_stock(mobile_user.organization_id, site_id, sscc),

@@ -1,9 +1,6 @@
 defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   @moduledoc """
-  Distributor mobile scanning accounts for this organization. New users
-  receive every distribution mobile permission automatically; the form
-  does not expose capability selection. Resend PIN emails only; deactivate
-  signs the user out everywhere.
+  Distributor mobile scanning accounts with explicit task permissions.
   """
 
   use ThamaniDawaWeb, :live_view
@@ -28,6 +25,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
      |> assign(:page_title, "Mobile users")
      |> assign(:app_download_url, app_download_url())
      |> assign(:sites, sites)
+     |> assign(:permission_entries, Catalog.mobile_capability_entries([:distributor]))
      |> assign(:search, "")
      |> assign(:resend_user, nil)
      |> assign(:revealed_pins, MapSet.new())
@@ -40,9 +38,11 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   end
 
   defp apply_action(socket, :new, _params) do
+    mobile_user = %MobileUser{capabilities: Catalog.default_mobile_capabilities(:distributor)}
+
     socket
-    |> assign(:mobile_user, %MobileUser{})
-    |> assign(:form, to_form(Distributor.change_mobile_user(%MobileUser{}), as: :mobile_user))
+    |> assign(:mobile_user, mobile_user)
+    |> assign(:form, to_form(Distributor.change_mobile_user(mobile_user), as: :mobile_user))
   end
 
   defp apply_action(socket, :edit, %{"id" => id}) do
@@ -70,11 +70,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
     result =
       case socket.assigns.live_action do
         :new ->
-          Distributor.create_mobile_user(
-            scope,
-            scope.organization_id,
-            assign_portal_capabilities(params)
-          )
+          Distributor.create_mobile_user(scope, scope.organization_id, params)
 
         :edit ->
           Distributor.update_mobile_user(scope, socket.assigns.mobile_user, params)
@@ -208,10 +204,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
     end
   end
 
-  defp assign_portal_capabilities(params) do
-    Map.put(params, "capabilities", Catalog.default_mobile_capabilities(:distributor))
-  end
-
   defp load_users(socket) do
     organization_id = socket.assigns.current_scope.organization_id
 
@@ -245,6 +237,21 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   end
 
   defp activity(activity, mobile_user, key), do: get_in(activity, [mobile_user.id, key]) || 0
+
+  defp capability_checked?(form, entry) do
+    Catalog.key_string(entry.key) in List.wrap(form[:capabilities].value)
+  end
+
+  defp capability_labels(mobile_user) do
+    mobile_user.capabilities
+    |> List.wrap()
+    |> Enum.flat_map(fn capability ->
+      case Catalog.normalize(capability) do
+        nil -> []
+        key -> [Catalog.get(key).label]
+      end
+    end)
+  end
 
   def render(assigns) do
     ~H"""
@@ -347,6 +354,32 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
               options={Enum.map(@sites, &{&1.name, &1.id, &1.gln})}
               prompt="Leave blank to allow this account to see shipments from any of your warehouses."
             />
+            <fieldset
+              id="distributor-mobile-user-permissions"
+              class="mb-4 space-y-3 rounded-xl border border-thamani-stone bg-thamani-canvas/60 p-4"
+            >
+              <legend class="px-1 text-sm font-semibold text-thamani-ink">
+                Mobile app permissions
+              </legend>
+              <p class="text-xs leading-5 text-thamani-pewter">
+                Choose only the tasks this person performs. Permission changes sign them out so the app reloads access.
+              </p>
+              <input type="hidden" name="mobile_user[capabilities][]" value="" />
+              <label
+                :for={entry <- @permission_entries}
+                class="flex cursor-pointer items-start gap-3 rounded-xl border border-thamani-mist bg-white px-4 py-3 transition hover:border-thamani-forest/30 hover:bg-thamani-ivory"
+              >
+                <input
+                  id={"distributor-mobile-permission-#{entry.key}"}
+                  type="checkbox"
+                  name="mobile_user[capabilities][]"
+                  value={Catalog.key_string(entry.key)}
+                  checked={capability_checked?(@form, entry)}
+                  class="mt-0.5 size-4 rounded border-thamani-mist text-thamani-forest focus:ring-thamani-forest/30"
+                />
+                <span class="text-sm font-medium text-thamani-charcoal">{entry.label}</span>
+              </label>
+            </fieldset>
             <.button id="save-distributor-mobile-user" class="mt-3 w-full" variant="primary">
               {if @live_action == :new, do: "Add and email PIN", else: "Save changes"}
             </.button>
@@ -445,6 +478,10 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
                 · {activity(@activity, mobile_user, "approved")} approved
               </span>
             </span>
+          </:col>
+
+          <:col :let={{_id, mobile_user}} label="Permissions">
+            <span class="text-sm text-thamani-pewter">{Enum.join(capability_labels(mobile_user), ", ")}</span>
           </:col>
 
           <:action :let={{_id, mobile_user}}>
