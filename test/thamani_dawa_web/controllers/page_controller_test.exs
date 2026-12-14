@@ -116,7 +116,10 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "#pricing-calculator[phx-hook]",
           "#calculator-manufacturer[checked]",
           "#calculator-distributor",
-          "#calculator-units[type=range]",
+          "#calculator-units[inputmode=numeric]",
+          "#calculator-scale[type=range]",
+          "#calculator-minus",
+          "#calculator-plus",
           "#calculator-full",
           "#calculator-total"
         ] do

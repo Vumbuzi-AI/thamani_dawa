@@ -86,21 +86,55 @@
           </label>
 
           <div>
-            <div class="flex items-baseline justify-between gap-3 mb-3">
-              <label for="calculator-units" class="text-sm" style="color: var(--color-td-ink-2);">
+            <div class="flex items-center justify-between gap-3 mb-3">
+              <label
+                for="calculator-units"
+                class="text-sm whitespace-nowrap"
+                style="color: var(--color-td-ink-2);"
+              >
                 Units a year
               </label>
-              <span id="calculator-units-value" class="text-xl font-semibold tabular-nums">
-                1,000,000
-              </span>
+              <div
+                class="flex items-center rounded-xl border"
+                style="border-color: var(--color-td-hairline); background: var(--color-td-canvas);"
+              >
+                <button
+                  type="button"
+                  id="calculator-minus"
+                  data-step="-1"
+                  aria-label="One unit less"
+                  class="w-10 h-11 text-xl cursor-pointer transition hover:opacity-70"
+                >
+                  −
+                </button>
+                <input
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  maxlength="13"
+                  id="calculator-units"
+                  value="1,000,000"
+                  class="w-32 h-11 border-0 bg-transparent p-0 text-center text-lg font-semibold tabular-nums"
+                />
+                <button
+                  type="button"
+                  id="calculator-plus"
+                  data-step="1"
+                  aria-label="One unit more"
+                  class="w-10 h-11 text-xl cursor-pointer transition hover:opacity-70"
+                >
+                  +
+                </button>
+              </div>
             </div>
             <input
               type="range"
-              id="calculator-units"
+              id="calculator-scale"
               min="0"
-              max="17"
-              step="1"
-              value="4"
+              max="19"
+              step="0.01"
+              value="6"
+              aria-label="Units a year"
               aria-valuetext="1,000,000 units"
               class="w-full h-6 cursor-pointer"
               style="accent-color: var(--thamani-accent);"
@@ -129,19 +163,65 @@
         </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCalculator">
-        const STOPS = [0, 0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
+        // The scale is stretched so small and large volumes are both easy to reach.
+        const STOPS = [
+          0, 1e3, 1e4, 1e5, 2.5e5, 5e5, 1e6, 2e6, 3e6, 5e6, 7.5e6, 1e7, 1.5e7, 2e7, 3e7, 5e7,
+          7.5e7, 1e8, 1.5e8, 2e8
+        ]
+
+        const unitsAt = position => {
+          const i = Math.min(Math.floor(position), STOPS.length - 2)
+          const units = STOPS[i] + (position - i) * (STOPS[i + 1] - STOPS[i])
+          return Math.round(Number(units.toPrecision(3)))
+        }
+
+        const positionOf = units => {
+          const next = STOPS.findIndex(stop => stop >= units)
+          if (next === -1) return STOPS.length - 1
+          if (next === 0) return 0
+          return next - 1 + (units - STOPS[next - 1]) / (STOPS[next] - STOPS[next - 1])
+        }
 
         export default {
           mounted() {
             this.tiers = JSON.parse(this.el.dataset.tiers)
-            this.el.addEventListener("input", () => this.update())
+            this.units = 1_000_000
+
+            this.el.addEventListener("input", ({target}) => {
+              if (target === this.find("scale")) this.units = unitsAt(Number(target.value))
+              if (target === this.find("units")) {
+                this.units = Number(target.value.replace(/\D/g, ""))
+              }
+              this.update(target)
+            })
+            this.el.addEventListener("click", ({target}) => {
+              const button = target.closest("[data-step]")
+              if (button) this.step(Number(button.dataset.step))
+            })
+            this.find("units").addEventListener("keydown", event => {
+              const step = {ArrowUp: 1, ArrowDown: -1}[event.key]
+              if (!step) return
+              event.preventDefault()
+              this.step(step)
+            })
+            // Add the thousands separators once typing is finished.
+            this.find("units").addEventListener("blur", () => this.update())
             this.update()
           },
-          update() {
-            const find = id => this.el.querySelector(`#calculator-${id}`)
-            const kes = amount => `KES ${Math.round(amount).toLocaleString("en-US")}`
+          find(id) {
+            return this.el.querySelector(`#calculator-${id}`)
+          },
+          step(amount) {
+            this.units = Math.max(this.units + amount, 0)
+            this.update()
+          },
+          update(source) {
+            const kes = amount => {
+              const digits = amount > 0 && amount < 1000 ? 2 : 0
+              return `KES ${amount.toLocaleString("en-US", {minimumFractionDigits: digits, maximumFractionDigits: digits})}`
+            }
             const type = this.el.querySelector("[name=calculator_type]:checked").value
-            const millions = STOPS[Number(find("units").value)]
+            const millions = this.units / 1_000_000
             let total = 0
             let from = 0
 
@@ -152,17 +232,18 @@
               from = upTo
               if (upTo === null || millions <= upTo) break
             }
-            if (!find("full").checked) total *= 0.75
+            if (!this.find("full").checked) total *= 0.75
 
-            const units = Math.round(millions * 1_000_000).toLocaleString("en-US")
-            find("units-value").textContent = units
-            find("units").setAttribute("aria-valuetext", `${units} units`)
-            find("full-label").textContent =
+            const units = this.units.toLocaleString("en-US")
+            if (source !== this.find("units")) this.find("units").value = units
+            if (source !== this.find("scale")) this.find("scale").value = positionOf(this.units)
+            this.find("scale").setAttribute("aria-valuetext", `${units} units`)
+            this.find("full-label").textContent =
               type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
-            find("total").textContent = kes(total)
-            find("vat").textContent = kes(total * 1.16)
-            const average = millions === 0 ? 0 : total / (millions * 1_000_000)
-            find("average").textContent = `KES ${average.toFixed(3).replace(/0$/, "")}`
+            this.find("total").textContent = kes(total)
+            this.find("vat").textContent = kes(total * 1.16)
+            const average = this.units === 0 ? 0 : total / this.units
+            this.find("average").textContent = `KES ${average.toFixed(3).replace(/0$/, "")}`
           }
         }
       </script>
