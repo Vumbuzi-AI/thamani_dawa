@@ -2882,8 +2882,6 @@ html.is-td-tip-js .td-tip::before {
 }
 .td-table { width: 100%; border-collapse: collapse; overflow: hidden; }
 .td-table table { width: 100%; border-collapse: collapse; }
-#inventory-batches .td-table,
-#inventory-shippers .td-data { overflow-x: auto; }
 #aggregation-active-batches-table { overflow-x: auto; }
 .td-table th {
   height: 40px; background: var(--color-td-wash); font-size: 14px; font-weight: 500;
@@ -4562,6 +4560,8 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-list-page > .td-tabs { gap: var(--spacing-td-1); padding-inline: var(--spacing-td-2); }
 .td-list-page > .td-tabs .td-tab { padding-inline: var(--spacing-td-3); }
 .td-list-page > .td-toolbar { gap: var(--spacing-td-3); padding: var(--spacing-td-4) var(--spacing-td-6); }
+/* The page frame already draws the sides, so the strip only needs its rule. */
+.td-list-page > .td-glance { flex: none; border-width: 0 0 1px; border-radius: 0; }
 
 @media (max-width: 640px) {
   .td-recipe > .td-page-header,

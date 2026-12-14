@@ -8,6 +8,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
 
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawaWeb.DistributorPagination
+  alias ThamaniDawaWeb.TimeFormat
 
   @batch_sorts ~w(newest oldest expiry_soonest expiry_latest)
   @pallet_sorts ~w(newest oldest)
@@ -60,10 +61,6 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
 
   def handle_event("set_filter", _params, socket), do: {:noreply, socket}
 
-  def handle_event("open_batch", %{"id" => id}, socket) do
-    {:noreply, push_navigate(socket, to: ~p"/manufacturer/batches/#{id}")}
-  end
-
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   def render(assigns) do
@@ -106,63 +103,67 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
         <:filters>
           <.td_table_search
             id="inventory-search"
-            class="is-grow"
+            class="is-full"
             value={@search}
             placeholder={search_placeholder(@tab)}
             debounce="300"
           />
-          <.td_filter_menu
-            :if={@tab == "batches"}
-            id="inventory-status"
-            field="status"
-            label="Status"
-            value={@status_filter}
-            options={batch_status_options()}
-          />
-          <.td_filter_menu
-            id="inventory-sort"
-            field="sort"
-            label="Sort"
-            value={@sort}
-            options={sort_options(@tab)}
-          />
+          <div class="td-filter-row" id="inventory-filters">
+            <.td_filter_menu
+              :if={@tab == "batches"}
+              id="inventory-status"
+              field="status"
+              label="Status"
+              value={@status_filter}
+              options={batch_status_options()}
+            />
+            <.td_filter_menu
+              id="inventory-sort"
+              field="sort"
+              label="Sort"
+              value={@sort}
+              options={sort_options(@tab)}
+            />
+          </div>
+          <p id="inventory-result-count" class="td-note whitespace-nowrap">
+            {result_count(@tab, @page_info.total_entries)}
+          </p>
         </:filters>
 
-        <div class="flex flex-col gap-4">
-          <.td_glance_strip id="inventory-summary">
-            <.td_glance_cell value={to_string(@summary.batches)} caption="Batches" tone="neutral">
-              <:icon><.td_icon name="stack" /></:icon>
-            </.td_glance_cell>
-            <.td_glance_cell
-              value={to_string(@summary.generated_serials)}
-              caption="Generated serials"
-              tone="info"
-            >
-              <:icon><.td_icon name="barcode" /></:icon>
-            </.td_glance_cell>
-            <.td_glance_cell value={to_string(@summary.shippers)} caption="Shippers" tone="success">
-              <:icon><.td_icon name="package" /></:icon>
-            </.td_glance_cell>
-            <.td_glance_cell value={to_string(@summary.pallets)} caption="Pallets" tone="neutral">
-              <:icon><.td_icon name="squares-four" /></:icon>
-            </.td_glance_cell>
-          </.td_glance_strip>
+        <.td_glance_strip id="inventory-summary">
+          <.td_glance_cell value={to_string(@summary.batches)} caption="Batches" tone="neutral">
+            <:icon><.td_icon name="stack" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            value={number(@summary.generated_serials)}
+            caption="Generated serials"
+            tone="info"
+          >
+            <:icon><.td_icon name="barcode" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell value={to_string(@summary.shippers)} caption="Shippers" tone="success">
+            <:icon><.td_icon name="package" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell value={to_string(@summary.pallets)} caption="Pallets" tone="neutral">
+            <:icon><.td_icon name="squares-four" /></:icon>
+          </.td_glance_cell>
+        </.td_glance_strip>
 
-          <.batches_table
-            :if={@tab == "batches"}
-            rows={@visible_rows}
-            search={@search}
-            status_filter={@status_filter}
-          />
-          <.shippers_table :if={@tab == "shippers"} rows={@visible_rows} search={@search} />
-          <.pallets_table :if={@tab == "pallets"} rows={@visible_rows} search={@search} />
-        </div>
+        <.batches_table
+          :if={@tab == "batches"}
+          rows={@visible_rows}
+          search={@search}
+          status_filter={@status_filter}
+        />
+        <.shippers_table :if={@tab == "shippers"} rows={@visible_rows} search={@search} />
+        <.pallets_table :if={@tab == "pallets"} rows={@visible_rows} search={@search} />
       </.td_list_page>
       <.pagination
         :if={@page_info.total_entries > 0}
         id="inventory-pagination"
         page={@page_info}
         path={inventory_path(assigns, %{})}
+        noun={@tab}
         patch
       />
     </Layouts.manufacturer_shell>
@@ -171,68 +172,57 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
 
   defp batches_table(assigns) do
     ~H"""
-    <section id="inventory-batches" class="td-card">
-      <div id="inventory-batches-table" class="td-table">
-        <table class="td-rows is-static">
-          <thead>
-            <tr>
-              <th>Batch</th>
-              <th>Product</th>
-              <th>GTIN</th>
-              <th>Production</th>
-              <th>Expiry</th>
-              <th>Generated</th>
-              <th>Packed</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              :for={row <- @rows}
-              id={"inventory-batch-#{row.batch.id}"}
-              phx-click="open_batch"
-              phx-value-id={row.batch.id}
-            >
-              <td>
-                <.link
-                  id={"inventory-batch-serials-#{row.batch.id}"}
-                  class="td-table-link"
-                  navigate={~p"/manufacturer/batches/#{row.batch.id}"}
-                >
-                  <span class="td-mono font-medium text-td-ink">{row.batch.batch_no}</span>
-                </.link>
-              </td>
-              <td>
-                <.link
-                  id={"inventory-batch-product-#{row.batch.id}"}
-                  class="td-table-link"
-                  navigate={~p"/manufacturer/batches/#{row.batch.id}"}
-                >
-                  <span>{row.product.name}</span>
-                </.link>
-              </td>
-              <td id={"inventory-batch-gtin-#{row.batch.id}"} class="td-mono">{row.product.gtin}</td>
-              <td>{ThamaniDawaWeb.TimeFormat.date(row.batch.production_date)}</td>
-              <td>{ThamaniDawaWeb.TimeFormat.date(row.batch.expiry_date)}</td>
-              <td>{row.generated_count}</td>
-              <td>{row.packed_count}</td>
-              <td>
-                <span id={"inventory-batch-lifecycle-#{row.batch.id}"}>
-                  <.td_badge
-                    tone={lifecycle_tone(row.lifecycle)}
-                    label={lifecycle_label(row.lifecycle)}
-                  />
-                </span>
-                <span :if={row.needs_attention?} id={"inventory-batch-attention-#{row.batch.id}"}>
-                  <.td_badge tone="warning" label="Needs attention" />
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+    <div :if={@rows != []} id="inventory-batches" class="td-list-table">
+      <table class="td-rows" id="inventory-batches-table">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Batch</th>
+            <th>Production</th>
+            <th>Expiry</th>
+            <th class="is-num">Generated</th>
+            <th class="is-num">Packed</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            :for={row <- @rows}
+            id={"inventory-batch-#{row.batch.id}"}
+            class="is-link"
+            phx-click={JS.navigate(~p"/manufacturer/batches/#{row.batch.id}")}
+          >
+            <td>{row.product.name} <span class="td-mono td-sub">{row.product.gtin}</span></td>
+            <td class="td-mono">
+              <.link
+                id={"inventory-batch-serials-#{row.batch.id}"}
+                class="td-link"
+                navigate={~p"/manufacturer/batches/#{row.batch.id}"}
+              >
+                {row.batch.batch_no}
+              </.link>
+            </td>
+            <td>{TimeFormat.date(row.batch.production_date)}</td>
+            <td>{TimeFormat.date(row.batch.expiry_date)}</td>
+            <td class="is-num">{number(row.generated_count)}</td>
+            <td class="is-num">{number(row.packed_count)}</td>
+            <td>
+              <span id={"inventory-batch-lifecycle-#{row.batch.id}"}>
+                <.td_badge
+                  tone={lifecycle_tone(row.lifecycle)}
+                  label={lifecycle_label(row.lifecycle)}
+                />
+              </span>
+              <span :if={row.needs_attention?} id={"inventory-batch-attention-#{row.batch.id}"}>
+                <.td_badge tone="warning" label="Needs attention" />
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div :if={@rows == []} id="inventory-batches-empty" class="td-pad td-empty-wrap">
       <.td_empty
-        :if={@rows == []}
         icon="stack"
         title={
           if(@search != "" or @status_filter != "all", do: "No batches found", else: "No batches yet")
@@ -255,58 +245,61 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
           />
         </:action>
       </.td_empty>
-    </section>
+    </div>
     """
   end
 
   defp shippers_table(assigns) do
     ~H"""
-    <section id="inventory-shippers" class="td-card">
-      <.td_data_table
-        id="inventory-shippers-table"
-        rows={@rows}
-        row_id={fn row -> "inventory-shipper-#{row.shipper.id}" end}
-        row_click={
-          fn row ->
-            JS.navigate(
-              ~p"/manufacturer/aggregations/ssccs/#{row.shipper.id}?#{%{return_to: ~p"/manufacturer/inventory?tab=shippers"}}"
-            )
-          end
-        }
-      >
-        <:col :let={row} label="SSCC">
-          <.link
-            id={"inventory-shipper-detail-#{row.shipper.id}"}
-            navigate={
-              ~p"/manufacturer/aggregations/ssccs/#{row.shipper.id}?#{%{return_to: ~p"/manufacturer/inventory?tab=shippers"}}"
-            }
-            class="td-table-link font-mono text-sm text-td-ink"
+    <div :if={@rows != []} id="inventory-shippers" class="td-list-table">
+      <table class="td-rows" id="inventory-shippers-table">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>SSCC</th>
+            <th>Batch</th>
+            <th class="is-num">Packs</th>
+            <th>Pallet</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            :for={row <- @rows}
+            id={"inventory-shipper-#{row.shipper.id}"}
+            class="is-link"
+            phx-click={JS.navigate(shipper_path(row))}
           >
-            {row.shipper.code}
-          </.link>
-        </:col>
-        <:col :let={row} label="Product">
-          <span class="font-medium text-td-ink">{row.product_name || "Unknown product"}</span>
-        </:col>
-        <:col :let={row} label="GTIN">
-          <span class="td-mono">{row.product_gtin || "—"}</span>
-        </:col>
-        <:col :let={row} label="Batch">
-          <span id={"inventory-shipper-batch-#{row.shipper.id}"} class="td-mono">
-            {row.shipper.batch || "—"}
-          </span>
-        </:col>
-        <:col :let={row} label="Packs">{row.shipper.count_of_trade_items || 0}</:col>
-        <:col :let={row} label="Pallet">{row.pallet_code || "Not on a pallet"}</:col>
-        <:col :let={row} label="Status">
-          <.td_badge
-            tone={shipper_status_tone(row.shipper.status)}
-            label={humanize_status(row.shipper.status)}
-          />
-        </:col>
-      </.td_data_table>
+            <td>
+              {row.product_name || "Unknown product"}
+              <span :if={row.product_gtin} class="td-mono td-sub">{row.product_gtin}</span>
+            </td>
+            <td class="td-mono">
+              <.link
+                id={"inventory-shipper-detail-#{row.shipper.id}"}
+                class="td-link"
+                navigate={shipper_path(row)}
+              >
+                {row.shipper.code}
+              </.link>
+            </td>
+            <td class="td-mono">{row.shipper.batch || "—"}</td>
+            <td class="is-num">{number(row.shipper.count_of_trade_items || 0)}</td>
+            <td class={if(row.pallet_code, do: "td-mono", else: "td-sub")}>
+              {row.pallet_code || "Not on a pallet"}
+            </td>
+            <td>
+              <.td_badge
+                tone={shipper_status_tone(row.shipper.status)}
+                label={humanize_status(row.shipper.status)}
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div :if={@rows == []} id="inventory-shippers-empty" class="td-pad td-empty-wrap">
       <.td_empty
-        :if={@rows == []}
         icon="package"
         title={if(@search != "", do: "No shippers found", else: "No shippers yet")}
         hint={
@@ -316,47 +309,52 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
           )
         }
       />
-    </section>
+    </div>
     """
   end
 
   defp pallets_table(assigns) do
     ~H"""
-    <section id="inventory-pallets" class="td-card">
-      <.td_data_table
-        id="inventory-pallets-table"
-        rows={@rows}
-        row_id={fn row -> "inventory-pallet-#{row.pallet.id}" end}
-        row_click={
-          fn row ->
-            JS.navigate(
-              ~p"/manufacturer/aggregations/pallets/#{row.pallet.id}?#{%{return_to: "/manufacturer/inventory?tab=pallets"}}"
-            )
-          end
-        }
-      >
-        <:col :let={row} label="SSCC">
-          <.link
-            id={"inventory-pallet-link-#{row.pallet.id}"}
-            class="td-table-link font-mono text-sm text-td-ink"
-            navigate={
-              ~p"/manufacturer/aggregations/pallets/#{row.pallet.id}?#{%{return_to: "/manufacturer/inventory?tab=pallets"}}"
-            }
+    <div :if={@rows != []} id="inventory-pallets" class="td-list-table">
+      <table class="td-rows" id="inventory-pallets-table">
+        <thead>
+          <tr>
+            <th>SSCC</th>
+            <th class="is-num">Shippers</th>
+            <th>Composition</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            :for={row <- @rows}
+            id={"inventory-pallet-#{row.pallet.id}"}
+            class="is-link"
+            phx-click={JS.navigate(pallet_path(row))}
           >
-            {row.pallet.code}
-          </.link>
-        </:col>
-        <:col :let={row} label="Shippers">{row.shipper_count}</:col>
-        <:col :let={row} label="Composition">{pallet_composition(row)}</:col>
-        <:col :let={row} label="Status">
-          <.td_badge
-            tone={pallet_status_tone(row.pallet.status)}
-            label={humanize_status(row.pallet.status)}
-          />
-        </:col>
-      </.td_data_table>
+            <td class="td-mono">
+              <.link
+                id={"inventory-pallet-link-#{row.pallet.id}"}
+                class="td-link"
+                navigate={pallet_path(row)}
+              >
+                {row.pallet.code}
+              </.link>
+            </td>
+            <td class="is-num">{number(row.shipper_count)}</td>
+            <td>{pallet_composition(row)}</td>
+            <td>
+              <.td_badge
+                tone={pallet_status_tone(row.pallet.status)}
+                label={humanize_status(row.pallet.status)}
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div :if={@rows == []} id="inventory-pallets-empty" class="td-pad td-empty-wrap">
       <.td_empty
-        :if={@rows == []}
         icon="squares-four"
         title={if(@search != "", do: "No pallets found", else: "No pallets yet")}
         hint={
@@ -366,9 +364,24 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLive do
           )
         }
       />
-    </section>
+    </div>
     """
   end
+
+  defp shipper_path(row) do
+    return_to = ~p"/manufacturer/inventory?tab=shippers"
+    ~p"/manufacturer/aggregations/ssccs/#{row.shipper.id}?#{%{return_to: return_to}}"
+  end
+
+  defp pallet_path(row) do
+    return_to = ~p"/manufacturer/inventory?tab=pallets"
+    ~p"/manufacturer/aggregations/pallets/#{row.pallet.id}?#{%{return_to: return_to}}"
+  end
+
+  defp result_count("batches", 1), do: "1 batch"
+  defp result_count("shippers", 1), do: "1 shipper"
+  defp result_count("pallets", 1), do: "1 pallet"
+  defp result_count(tab, count), do: "#{number(count)} #{tab}"
 
   defp ensure_inventory(socket) do
     organization_id = socket.assigns.current_scope.organization_id
