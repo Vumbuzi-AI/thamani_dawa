@@ -9,7 +9,27 @@ defmodule ThamaniDawaWeb.PageHTML do
   # Display rate for the pricing page only. Customers are charged in KES.
   @kes_per_usd 129
 
+  # What each service costs as a share of the price for both together.
+  @service_shares %{
+    manufacturer: %{serialisation: 0.75, track_and_trace: 0.5, both: 1},
+    distributor: %{serialisation: 0.5, track_and_trace: 0.75, both: 1}
+  }
+
   embed_templates "page_html/*"
+
+  @doc "The services on the pricing page, in display order."
+  def services do
+    [
+      serialisation: "Serialisation only",
+      track_and_trace: "Track & Trace only",
+      both: "Both"
+    ]
+  end
+
+  def service_shares, do: @service_shares
+
+  @doc "The price of one service, given the price of both together."
+  def service_price(full_price, type, service), do: full_price * @service_shares[type][service]
 
   def kes_per_usd, do: @kes_per_usd
 
