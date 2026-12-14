@@ -640,7 +640,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
                 <th>Batch</th>
                 <th>Production</th>
                 <th>Expiry</th>
-                <th class="td-num">Serials</th>
+                <th class="is-num">Serials</th>
                 <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -654,8 +654,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow do
                 <td class="td-mono">{batch.batch_no}</td>
                 <td>{ThamaniDawaWeb.TimeFormat.date(batch.production_date)}</td>
                 <td>{ThamaniDawaWeb.TimeFormat.date(batch.expiry_date)}</td>
-                <td class="td-num">{serial_count(batch, @sscc.id)}</td>
-                <td class="text-right">
+                <td class="is-num">{serial_count(batch, @sscc.id)}</td>
+                <td class="td-row-actions">
                   <.td_button
                     id={"sscc-batch-#{batch.id}-serials"}
                     variant="secondary"

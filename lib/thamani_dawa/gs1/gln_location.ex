@@ -60,6 +60,9 @@ defmodule ThamaniDawa.GS1.GlnLocation do
 
   def address(_row), do: nil
 
+  @doc "The description GS1 holds for this GLN, or nil when blank or a placeholder."
+  def description(%{} = row), do: text(row["description"])
+
   defp name(row) do
     first_text(row, ["description", "company", "company_name"]) || digits(row["gln"])
   end

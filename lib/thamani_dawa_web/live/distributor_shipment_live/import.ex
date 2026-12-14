@@ -247,39 +247,31 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Import do
                 </div>
               </div>
 
-              <div class="overflow-hidden rounded-2xl border border-thamani-stone bg-td-surface">
-                <table class="w-full text-left text-sm">
-                  <thead class="bg-thamani-canvas text-xs uppercase tracking-wide text-thamani-pewter">
+              <div class="overflow-x-auto rounded-2xl border border-thamani-stone bg-td-surface">
+                <table class="td-rows">
+                  <thead>
                     <tr>
-                      <th class="px-4 py-2">Order</th>
-                      <th class="px-4 py-2">Destination</th>
-                      <th :if={@format == :full} class="px-4 py-2">Pick lines</th>
-                      <th class="px-4 py-2">Status</th>
+                      <th>Order</th>
+                      <th>Destination</th>
+                      <th :if={@format == :full}>Pick lines</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-thamani-stone">
+                  <tbody>
                     <tr
                       :for={{order, i} <- Enum.with_index(@orders)}
                       id={"import-order-#{i}"}
-                      class="align-top"
                     >
-                      <td class="px-4 py-3">
-                        <p class="font-medium text-thamani-ink">{order.order_number}</p>
-                        <p class="text-xs text-thamani-pewter">
-                          Rows {Enum.join(order.rows, ", ")}
-                        </p>
+                      <td>
+                        {order.order_number}
+                        <span class="td-sub">Rows {Enum.join(order.rows, ", ")}</span>
                       </td>
-                      <td class="px-4 py-3 text-thamani-ink">{order.destination}</td>
-                      <td :if={@format == :full} class="px-4 py-3 tabular-nums">
+                      <td>{order.destination}</td>
+                      <td :if={@format == :full} class="is-num">
                         {order.pick_count}
                       </td>
-                      <td class="px-4 py-3">
-                        <span
-                          :if={order.errors == []}
-                          class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700"
-                        >
-                          Ready
-                        </span>
+                      <td class="is-wrap">
+                        <.td_badge :if={order.errors == []} tone="success" label="Ready" />
                         <ul :if={order.errors != []} class="space-y-0.5 text-xs text-red-600">
                           <li :for={error <- order.errors}>{error}</li>
                         </ul>

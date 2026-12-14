@@ -250,7 +250,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
                   <th>GTIN</th>
                   <th>Packing progress</th>
                   <th>Status</th>
-                  <th class="td-num"><span class="sr-only">Actions</span></th>
+                  <th class="td-row-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -305,10 +305,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
                 <tr>
                   <th>Customer</th>
                   <th>Location</th>
-                  <th class="td-num">Shippers</th>
+                  <th class="is-num">Shippers</th>
                   <th>Last changed</th>
                   <th>Status</th>
-                  <th class="td-num"><span class="sr-only">Actions</span></th>
+                  <th class="td-row-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -318,7 +318,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
                     <span class="block">{draft.to_name || "Not chosen yet"}</span>
                     <span :if={draft.to_gln} class="td-note td-mono">{draft.to_gln}</span>
                   </td>
-                  <td class="td-num">{draft.shipper_count}</td>
+                  <td class="is-num">{draft.shipper_count}</td>
                   <td>{ThamaniDawaWeb.TimeFormat.datetime(draft.updated_at)}</td>
                   <td><.td_badge tone="warning" label="Draft" /></td>
                   <td class="td-row-actions">

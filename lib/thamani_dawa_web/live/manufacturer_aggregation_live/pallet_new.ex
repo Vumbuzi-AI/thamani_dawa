@@ -1416,23 +1416,31 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               title="Nothing scanned yet"
               hint="Scan each shipper label as it goes on the pallet."
             />
-            <table :if={@scanned != []} id="pallet-scanned" class="w-full text-sm">
+            <table :if={@scanned != []} id="pallet-scanned" class="td-rows">
+              <thead>
+                <tr>
+                  <th>Shipper SSCC</th>
+                  <th class="hidden sm:table-cell">Product · batch</th>
+                  <th class="is-num">Units</th>
+                  <th class="td-row-actions"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
               <tbody>
                 <tr
                   :for={shipper <- Enum.reverse(@scanned)}
                   id={"pallet-scanned-#{shipper.id}"}
-                  class="border-t border-td-hairline transition-colors hover:bg-td-hover"
+                  class="transition-colors hover:bg-td-hover"
                 >
-                  <td class="px-4 py-2.5">
+                  <td>
                     <.shipper_code shipper={shipper} prefix="pallet-scanned-label" />
                   </td>
-                  <td class="td-note hidden px-4 py-2.5 sm:table-cell">
+                  <td class="td-note hidden sm:table-cell">
                     {shipper.product} · {shipper.batch || "—"}
                   </td>
-                  <td class="is-num whitespace-nowrap px-4 py-2.5 text-right">
+                  <td class="is-num">
                     {pluralize(shipper.count, "unit")}
                   </td>
-                  <td class="w-12 pr-3 text-right">
+                  <td class="w-12 td-row-actions">
                     <button
                       id={"pallet-remove-#{shipper.id}"}
                       type="button"
@@ -1709,7 +1717,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                   {group.units} units
                 </span>
               </div>
-              <table :if={!MapSet.member?(@collapsed, group.key)} class="w-full text-sm">
+              <table :if={!MapSet.member?(@collapsed, group.key)} class="td-rows">
                 <tbody>
                   <tr
                     :for={shipper <- group.rows}
@@ -1719,7 +1727,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                       shipper.selected? && "bg-td-accent-tint"
                     ]}
                   >
-                    <td class="w-11 py-2.5 pl-11">
+                    <td class="w-11">
                       <input
                         id={"pallet-select-#{shipper.id}"}
                         type="checkbox"
@@ -1730,16 +1738,16 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                         phx-value-id={shipper.id}
                       />
                     </td>
-                    <td class="px-4 py-2.5">
+                    <td>
                       <.shipper_code shipper={shipper} prefix="pallet-shipper-label" />
                     </td>
-                    <td class="td-note hidden px-4 py-2.5 sm:table-cell">
+                    <td class="td-note hidden sm:table-cell">
                       {if(@group_by == "order",
                         do: "#{shipper.product} · #{shipper.batch || "—"}",
                         else: po_label(shipper.order_number)
                       )}
                     </td>
-                    <td class="is-num whitespace-nowrap px-4 py-2.5 text-right">
+                    <td class="is-num">
                       {pluralize(shipper.count, "unit")}
                     </td>
                   </tr>
@@ -1863,17 +1871,17 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
               <thead>
                 <tr>
                   <th>Pallet SSCC</th>
-                  <th class="td-num">Shippers</th>
-                  <th class="td-num">Units</th>
+                  <th class="is-num">Shippers</th>
+                  <th class="is-num">Units</th>
                   <th>Contents</th>
-                  <th class="td-num"><span class="sr-only">Actions</span></th>
+                  <th class="td-row-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody :for={pallet <- @route_pallets} id={"pallet-created-#{pallet.id}"}>
                 <tr>
                   <td><.sscc code={pallet.code} /></td>
-                  <td class="td-num">{length(pallet.shipper_ssccs)}</td>
-                  <td class="td-num">{pallet_units(pallet)}</td>
+                  <td class="is-num">{length(pallet.shipper_ssccs)}</td>
+                  <td class="is-num">{pallet_units(pallet)}</td>
                   <td>
                     <.td_badge :if={pallet_mixed?(pallet)} tone="warning" label="Mixed" />
                     <.td_badge :if={!pallet_mixed?(pallet)} tone="success" label="Single batch" />
@@ -1923,7 +1931,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                                     <th>Shipper SSCC</th>
                                     <th>Product</th>
                                     <th>Batch</th>
-                                    <th class="td-num">Units</th>
+                                    <th class="is-num">Units</th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -1931,7 +1939,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
                                     <td><.sscc code={shipper.code} /></td>
                                     <td>{shipper_product(shipper)}</td>
                                     <td class="td-mono">{shipper.batch || "—"}</td>
-                                    <td class="td-num">{shipper.count_of_trade_items || 0}</td>
+                                    <td class="is-num">{shipper.count_of_trade_items || 0}</td>
                                   </tr>
                                 </tbody>
                               </table>

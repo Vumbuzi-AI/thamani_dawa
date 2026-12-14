@@ -2,6 +2,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.GS1.MemberApi
@@ -252,7 +253,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               <p :if={@usage == []} id="billing-usage-empty" class="td-note">
                 Nothing issued here this cycle.
               </p>
-              <table :if={@usage != []} class="td-rows is-tight">
+              <table :if={@usage != []} class="td-rows">
                 <thead>
                   <tr>
                     <th>Product</th>
@@ -792,6 +793,21 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               label="General"
               active={@tab == :general}
               patch={@current_path}
+            />
+            <.td_tab
+              :if={Authorization.can?(@current_scope, :org_team_view)}
+              id="settings-tab-web-team"
+              label="Web team"
+              navigate={~p"/org/team"}
+            />
+            <.td_tab
+              :if={
+                Scope.admin?(@current_scope) and
+                  Authorization.can?(@current_scope, :org_roles_manage)
+              }
+              id="settings-tab-roles"
+              label="Roles & permissions"
+              navigate={~p"/org/roles"}
             />
             <.td_tab
               id="settings-tab-integrations"

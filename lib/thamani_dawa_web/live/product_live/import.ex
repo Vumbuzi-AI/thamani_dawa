@@ -133,10 +133,10 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
   defp status_label(:duplicate_in_file), do: "Duplicate in file"
   defp status_label(:exists_in_catalogue), do: "Already in catalogue, skipped"
 
-  defp status_classes(:valid), do: "bg-green-50 text-green-700 border-green-200"
+  defp status_tone(:valid), do: "success"
 
-  defp status_classes(status) when status in [:duplicate_in_file, :exists_in_catalogue],
-    do: "bg-amber-50 text-amber-700 border-amber-200"
+  defp status_tone(status) when status in [:duplicate_in_file, :exists_in_catalogue],
+    do: "warning"
 
   defp row_name(attrs), do: attrs["generic_name"] || attrs["brand_name"] || "(unnamed)"
 
@@ -395,20 +395,17 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                   </p>
 
                   <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone bg-td-surface">
-                    <table class="text-xs">
-                      <thead class="bg-thamani-stone/40 text-left font-medium text-thamani-forest">
+                    <table class="td-rows">
+                      <thead>
                         <tr>
-                          <th :for={header <- @headers} class="whitespace-nowrap px-2.5 py-1.5">
+                          <th :for={header <- @headers}>
                             {header}
                           </th>
                         </tr>
                       </thead>
-                      <tbody class="divide-y divide-thamani-stone">
+                      <tbody>
                         <tr :for={row <- Enum.take(@rows, 10)}>
-                          <td
-                            :for={cell <- row}
-                            class="max-w-32 truncate px-2.5 py-1.5 text-thamani-pewter"
-                          >
+                          <td :for={cell <- row}>
                             {cell}
                           </td>
                         </tr>
@@ -422,20 +419,20 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
 
                 <form id="mapping-form" phx-submit="confirm_mapping">
                   <div class="overflow-hidden rounded-xl border border-thamani-stone">
-                    <table class="w-full text-sm">
-                      <thead class="bg-thamani-stone/40 text-left text-xs font-medium uppercase tracking-wide text-thamani-subtle">
+                    <table class="td-rows">
+                      <thead>
                         <tr>
-                          <th class="px-4 py-2.5">Product field (in system)</th>
-                          <th class="px-4 py-2.5">Column from your file</th>
+                          <th>Product field (in system)</th>
+                          <th>Column from your file</th>
                         </tr>
                       </thead>
-                      <tbody class="divide-y divide-thamani-stone bg-td-surface">
+                      <tbody>
                         <tr :for={field <- Importer.fields()}>
-                          <td class="px-4 py-2.5 text-sm font-medium text-thamani-forest">
+                          <td>
                             {field.label}
                             <span :if={field.required} class="text-red-600">&nbsp;*</span>
                           </td>
-                          <td class="px-4 py-2.5">
+                          <td class="is-wrap">
                             <select
                               name={"mapping[#{field.key}]"}
                               class="thamani-input w-full"
@@ -524,24 +521,24 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                   </span>
                 </div>
 
-                <div class="overflow-x-auto rounded-xl border border-red-200">
-                  <table class="w-full text-sm">
-                    <thead class="bg-red-50/70 text-left text-xs font-medium uppercase tracking-wide text-red-800">
+                <div class="overflow-x-auto rounded-xl border border-thamani-stone">
+                  <table class="td-rows">
+                    <thead>
                       <tr>
-                        <th class="px-3 py-2">Row number</th>
-                        <th class="px-3 py-2">Product</th>
-                        <th class="px-3 py-2">GTIN</th>
-                        <th class="px-3 py-2">Issue</th>
+                        <th>Row number</th>
+                        <th>Product</th>
+                        <th>GTIN</th>
+                        <th>Issue</th>
                       </tr>
                     </thead>
-                    <tbody id="import-issue-rows" class="divide-y divide-red-100 bg-td-surface">
+                    <tbody id="import-issue-rows">
                       <tr :for={row <- issue_rows(@preview)}>
-                        <td class="px-3 py-2 tabular-nums text-thamani-pewter">{row.index + 1}</td>
-                        <td class="px-3 py-2 text-thamani-forest">{row_name(row.attrs)}</td>
-                        <td class="px-3 py-2 tabular-nums text-thamani-pewter">
+                        <td class="is-num">{row.index + 1}</td>
+                        <td>{row_name(row.attrs)}</td>
+                        <td class="is-num">
                           {row.attrs["gtin"] || "—"}
                         </td>
-                        <td class="max-w-56 px-3 py-2 text-xs font-medium leading-5 text-red-700">
+                        <td class="is-wrap is-danger">
                           {row_errors(row.changeset)}
                         </td>
                       </tr>
@@ -558,36 +555,29 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
               </div>
 
               <div class="overflow-x-auto rounded-xl border border-thamani-stone">
-                <table class="w-full text-sm">
-                  <thead class="bg-thamani-canvas text-left text-xs font-medium uppercase tracking-wide text-thamani-subtle">
+                <table class="td-rows">
+                  <thead>
                     <tr>
-                      <th class="px-3 py-2">Row</th>
-                      <th class="px-3 py-2">Name</th>
-                      <th class="px-3 py-2">GTIN</th>
-                      <th class="px-3 py-2">Status</th>
+                      <th>Row</th>
+                      <th>Name</th>
+                      <th>GTIN</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
-                  <tbody id="import-preview-rows" class="divide-y divide-thamani-stone">
+                  <tbody id="import-preview-rows">
                     <tr :for={row <- Enum.take(@preview, preview_limit())}>
-                      <td class="px-3 py-2 tabular-nums text-thamani-pewter">{row.index}</td>
-                      <td class="px-3 py-2 text-thamani-forest">{row_name(row.attrs)}</td>
-                      <td class="px-3 py-2 tabular-nums text-thamani-forest">{row.attrs["gtin"]}</td>
-                      <td class="px-3 py-2">
-                        <p
-                          :if={row.status == :invalid}
-                          class="max-w-48 text-xs font-medium leading-5 text-red-700"
-                        >
+                      <td class="is-num">{row.index}</td>
+                      <td>{row_name(row.attrs)}</td>
+                      <td class="is-num">{row.attrs["gtin"]}</td>
+                      <td class={["is-wrap", row.status == :invalid && "is-danger"]}>
+                        <p :if={row.status == :invalid}>
                           {row_errors(row.changeset)}
                         </p>
-                        <span
+                        <.td_badge
                           :if={row.status != :invalid}
-                          class={[
-                            "inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium",
-                            status_classes(row.status)
-                          ]}
-                        >
-                          {status_label(row.status)}
-                        </span>
+                          tone={status_tone(row.status)}
+                          label={status_label(row.status)}
+                        />
                       </td>
                     </tr>
                   </tbody>

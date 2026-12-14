@@ -1130,13 +1130,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
             </div>
 
             <div :if={@mode == "break_bulk" and @product} class="overflow-x-auto" id="pack-stock">
-              <table class="td-rows is-tight">
+              <table class="td-rows">
                 <thead>
                   <tr>
                     <th>Stock</th>
-                    <th class="td-num">Packs</th>
-                    <th class="text-right">Add whole</th>
-                    <th class="text-right">Break bulk</th>
+                    <th class="is-num">Packs</th>
+                    <th class="td-row-actions">Add whole</th>
+                    <th class="td-row-actions">Break bulk</th>
                   </tr>
                 </thead>
                 <%= for batch <- @stock do %>
@@ -1186,9 +1186,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                     />
                     <tr :if={batch.loose > 0} id={"pack-loose-#{batch.batch_id}"}>
                       <td>Loose packs</td>
-                      <td class="td-num">{batch.loose}</td>
+                      <td class="is-num">{batch.loose}</td>
                       <td></td>
-                      <td class="text-right">
+                      <td class="td-row-actions">
                         <.take_form :if={batch.sscc_ok?} batch={batch} unit_id="" max={batch.loose} />
                       </td>
                     </tr>
@@ -1222,12 +1222,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
               </:actions>
             </.td_card_header>
             <div class="overflow-x-auto">
-              <table class="td-rows is-tight" id="pack-picked-units">
+              <table class="td-rows" id="pack-picked-units">
                 <thead>
                   <tr>
                     <th>Picked</th>
                     <th>Product · batch</th>
-                    <th class="td-num">Packs</th>
+                    <th class="is-num">Packs</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -1240,8 +1240,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                     <td class="max-w-[28rem] truncate" title={contents_line(unit)}>
                       {contents_line(unit)}
                     </td>
-                    <td class="td-num">{length(unit.items)}</td>
-                    <td class="text-right">
+                    <td class="is-num">{length(unit.items)}</td>
+                    <td class="td-row-actions">
                       <.td_button
                         id={"remove-packed-unit-#{unit.id}"}
                         label="Remove"
@@ -1263,7 +1263,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                       <td class="max-w-[28rem] truncate" title={group.product_name}>
                         {group.product_name} · {group.batch}
                       </td>
-                      <td class="td-num">
+                      <td class="is-num">
                         <button
                           type="button"
                           id={"toggle-group-#{group.key}"}
@@ -1281,7 +1281,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                           } />
                         </button>
                       </td>
-                      <td class="text-right">
+                      <td class="td-row-actions">
                         <.td_button
                           id={"remove-group-#{group.key}"}
                           label="Remove"
@@ -1296,7 +1296,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                       id={"picked-item-#{item.id}"}
                     >
                       <td colspan="3" class="pl-8 font-mono text-td-12">{item.serial}</td>
-                      <td class="text-right">
+                      <td class="td-row-actions">
                         <.td_button
                           id={"remove-item-#{item.id}"}
                           label="Remove"
@@ -1377,7 +1377,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
             </div>
 
             <div :if={@top_units != []} class="overflow-x-auto">
-              <table class="td-rows is-tight" id="pack-units">
+              <table class="td-rows" id="pack-units">
                 <thead>
                   <tr>
                     <th class="w-8">
@@ -1398,7 +1398,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                     </th>
                     <th>Unit</th>
                     <th>Product · batch</th>
-                    <th class="td-num">Packs</th>
+                    <th class="is-num">Packs</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -1414,8 +1414,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
                         <td class="td-note">
                           {plural(length(children(@shipment, unit)), "shipper")}
                         </td>
-                        <td class="td-num">{unit_total(@shipment, unit)}</td>
-                        <td class="text-right whitespace-nowrap">
+                        <td class="is-num">{unit_total(@shipment, unit)}</td>
+                        <td class="td-row-actions">
                           <.td_button
                             id={"unwrap-pallet-#{unit.id}"}
                             label="Unpack"
@@ -1487,7 +1487,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
       <td class="max-w-[28rem] truncate" title={contents_line(@shipper)}>
         {contents_line(@shipper)}
       </td>
-      <td class="td-num">
+      <td class="is-num">
         <button
           :if={@shipper.kind == "new_shipper"}
           type="button"
@@ -1502,7 +1502,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
         </button>
         <span :if={@shipper.kind != "new_shipper"}>{length(@shipper.items)}</span>
       </td>
-      <td class="text-right whitespace-nowrap">
+      <td class="td-row-actions">
         <.td_button
           :if={@on_pallet}
           id={"take-off-#{@shipper.id}"}
@@ -1572,8 +1572,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
         <.td_badge :if={@unit.status == :disaggregated} tone="info" label="Opened" />
         <.td_badge :if={@unit.in_shipment?} tone="success" label="In shipment" />
       </td>
-      <td class="td-num">{@unit.packs}</td>
-      <td class="text-right">
+      <td class="is-num">{@unit.packs}</td>
+      <td class="td-row-actions">
         <.td_button
           :if={@whole? and @batch.sscc_ok? and addable?(@unit)}
           id={"pack-add-#{@batch.batch_id}-#{@unit.id}"}
@@ -1582,7 +1582,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
           phx-value-sscc={@unit.sscc}
         />
       </td>
-      <td class="text-right">
+      <td class="td-row-actions">
         <.take_form
           :if={@take? and @batch.sscc_ok? and not @unit.in_shipment?}
           batch={@batch}

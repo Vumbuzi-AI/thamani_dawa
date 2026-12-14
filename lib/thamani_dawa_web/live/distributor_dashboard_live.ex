@@ -406,7 +406,7 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
                 View all
               </.link>
             </:actions>
-            <table :if={@analytics.recent_shipments != []} class="td-rows is-tight is-fixed">
+            <table :if={@analytics.recent_shipments != []} class="td-rows is-fixed">
               <thead>
                 <tr>
                   <th class="td-col-order">Order</th>

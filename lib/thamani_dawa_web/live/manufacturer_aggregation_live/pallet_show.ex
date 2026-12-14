@@ -138,7 +138,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
                 <th>Product</th>
                 <th>GTIN</th>
                 <th>Batch</th>
-                <th style="text-align: right">Units</th>
+                <th class="is-num">Units</th>
                 <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -169,7 +169,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
                 <td id={"pallet-shipper-#{sscc.id}-batches"} class="td-mono">
                   {batch_numbers(sscc)}
                 </td>
-                <td class="text-right tabular-nums">{sscc.count_of_trade_items || 0}</td>
+                <td class="is-num">{sscc.count_of_trade_items || 0}</td>
                 <td>
                   <div class="td-key-row-actions justify-end">
                     <.td_button

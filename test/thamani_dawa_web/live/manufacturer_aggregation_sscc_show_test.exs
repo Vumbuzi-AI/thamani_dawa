@@ -36,7 +36,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationSsccShowTest do
     {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/ssccs/#{shipper.id}")
 
     assert has_element?(view, "#sscc-contents")
-    assert has_element?(view, "#sscc-batch-#{batch.id} .td-num", "1")
+    assert has_element?(view, "#sscc-batch-#{batch.id} .is-num", "1")
     assert has_element?(view, "h1", "Shipper #{shipper.code}")
     assert has_element?(view, "#shipper-sscc-summary", "Shipper SSCC")
     assert has_element?(view, "#shipper-sscc-code", shipper.code)

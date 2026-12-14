@@ -149,28 +149,28 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Show do
           <section class="mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6">
             <h2 class="text-sm font-semibold uppercase tracking-wide text-thamani-subtle">Items</h2>
 
-            <div class="mt-3 overflow-hidden rounded-lg border border-thamani-stone">
-              <table class="w-full table-fixed text-left text-sm">
-                <thead class="bg-thamani-canvas text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+            <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone">
+              <table class="td-rows">
+                <thead>
                   <tr>
-                    <th class="px-3 py-2">Product</th>
-                    <th class="px-3 py-2">Batch</th>
-                    <th :if={@disposal.kind == :returned} class="px-3 py-2">Supplier</th>
-                    <th class="px-3 py-2 text-right">Available</th>
-                    <th class="px-3 py-2 text-right">Requested</th>
+                    <th>Product</th>
+                    <th>Batch</th>
+                    <th :if={@disposal.kind == :returned}>Supplier</th>
+                    <th class="is-num">Available</th>
+                    <th class="is-num">Requested</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-thamani-stone">
+                <tbody>
                   <tr :for={item <- @disposal.items}>
-                    <td class="px-3 py-2 font-medium text-thamani-forest">
+                    <td>
                       {product_name(@products_by_id, item.batch && item.batch.product_id)}
                     </td>
-                    <td class="px-3 py-2 font-mono text-xs">{item.batch && item.batch.batch_no}</td>
-                    <td :if={@disposal.kind == :returned} class="px-3 py-2">
+                    <td class="td-mono">{item.batch && item.batch.batch_no}</td>
+                    <td :if={@disposal.kind == :returned}>
                       {supplier_name(item)}
                     </td>
-                    <td class="px-3 py-2 text-right tabular-nums">{item.available_quantity}</td>
-                    <td class="px-3 py-2 text-right tabular-nums">{item.quantity}</td>
+                    <td class="is-num">{item.available_quantity}</td>
+                    <td class="is-num">{item.quantity}</td>
                   </tr>
                 </tbody>
               </table>

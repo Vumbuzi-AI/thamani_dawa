@@ -122,7 +122,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
               />
             </:actions>
 
-            <table :if={@summary.recent_jobs != []} class="td-rows is-tight">
+            <table :if={@summary.recent_jobs != []} class="td-rows">
               <thead>
                 <tr>
                   <th>Product</th>

@@ -131,26 +131,26 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Show do
           <section class="mt-5 rounded-2xl border border-thamani-stone bg-td-surface p-5 sm:p-6">
             <h2 class="text-sm font-semibold uppercase tracking-wide text-thamani-subtle">Items</h2>
 
-            <div class="mt-3 overflow-hidden rounded-lg border border-thamani-stone">
-              <table class="w-full table-fixed text-left text-sm">
-                <thead class="bg-thamani-canvas text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+            <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone">
+              <table class="td-rows">
+                <thead>
                   <tr>
-                    <th class="px-3 py-2">Product</th>
-                    <th class="px-3 py-2">Batch</th>
-                    <th class="px-3 py-2 text-right">Expected</th>
-                    <th class="px-3 py-2 text-right">Counted</th>
-                    <th class="px-3 py-2 text-right">Variance</th>
+                    <th>Product</th>
+                    <th>Batch</th>
+                    <th class="is-num">Expected</th>
+                    <th class="is-num">Counted</th>
+                    <th class="is-num">Variance</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-thamani-stone">
+                <tbody>
                   <tr :for={item <- @stock_take.items}>
-                    <td class="px-3 py-2 font-medium text-thamani-forest">
+                    <td>
                       {product_name(@products_by_id, item.batch && item.batch.product_id)}
                     </td>
-                    <td class="px-3 py-2 font-mono text-xs">{item.batch && item.batch.batch_no}</td>
-                    <td class="px-3 py-2 text-right tabular-nums">{item.expected_quantity}</td>
-                    <td class="px-3 py-2 text-right tabular-nums">{item.counted_quantity || "—"}</td>
-                    <td class={["px-3 py-2 text-right tabular-nums", variance_class(item.variance)]}>
+                    <td class="td-mono">{item.batch && item.batch.batch_no}</td>
+                    <td class="is-num">{item.expected_quantity}</td>
+                    <td class="is-num">{item.counted_quantity || "—"}</td>
+                    <td class={["is-num", variance_class(item.variance)]}>
                       {if item.variance,
                         do: if(item.variance >= 0, do: "+#{item.variance}", else: "#{item.variance}"),
                         else: "—"}

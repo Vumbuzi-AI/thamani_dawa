@@ -1892,9 +1892,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <thead>
                 <tr>
                   <th>SSCC</th>
-                  <th class="td-num">Units</th>
+                  <th class="is-num">Units</th>
                   <th>Status</th>
-                  <th class="td-num"><span class="sr-only">Actions</span></th>
+                  <th class="td-row-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody :for={shipper <- @shippers} id={"prepared-shipper-group-#{shipper.id}"}>
@@ -1908,7 +1908,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                       <.td_badge tone="success" label="Just created" />
                     </span>
                   </td>
-                  <td class="td-num">{shipper.count_of_trade_items || 0}</td>
+                  <td class="is-num">{shipper.count_of_trade_items || 0}</td>
                   <td>
                     <.td_badge
                       tone={label_tone(shipper.status)}
@@ -2082,7 +2082,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <thead>
                 <tr>
                   <th>Pallet SSCC</th>
-                  <th class="td-num">Shippers</th>
+                  <th class="is-num">Shippers</th>
                   <th>Status</th>
                   <th><span class="sr-only">Actions</span></th>
                 </tr>
@@ -2090,7 +2090,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               <tbody>
                 <tr :for={pallet <- @pallets} id={"prepared-pallet-#{pallet.id}"}>
                   <td class="td-mono">{pallet.code}</td>
-                  <td class="td-num">
+                  <td class="is-num">
                     {Enum.count(@shippers, &(&1.manufacturer_pallet_id == pallet.id))}
                   </td>
                   <td><.td_badge tone="success" label={humanize_status(pallet.status)} /></td>

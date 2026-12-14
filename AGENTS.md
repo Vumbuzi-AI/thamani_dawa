@@ -36,6 +36,19 @@ custom classes must fully style the input
   - You must import the vendor deps into app.js and app.css to use them
   - **Never write inline <script>custom js</script> tags within templates**
 
+### Tables
+
+Every in-app table looks like Serialised batches (`manufacturer_batch_live/index.ex`). The style is defined once, under "The table standard" at the end of `assets/css/app.css`.
+
+- Use `<table class="td-rows">` inside `<div class="td-list-table">`, or `<.table>` / `<.td_data_table>`. On a list page, wrap it in `<.td_list_page>` with `<.td_table_search class="is-full">`, then a `td-filter-row` of `<.td_filter_menu>`s and the result count in `:filters`, and `<.pagination>` below
+- **Never** set padding, height, font size, weight, header colour, borders or text alignment on `<table>`, `<thead>`, `<tr>`, `<th>` or `<td>`, and never add a compact or per-page variant
+- Everything is left-aligned, numbers included. Only a trailing cell of buttons (`td-row-actions`) sits on the right
+- Cell classes: `is-num` for numbers, `td-mono` for batch numbers, GTINs and serials, `td-sub` for a muted second line or a muted date, `is-wrap` for sentences that must not be clipped
+- Put the product name first with its GTIN under it: `{name} <span class="td-mono td-sub">{gtin}</span>`
+- Status is always `<.td_badge tone={...} label={...} />`. Format dates with `TimeFormat.date/1`
+- Rows that open something use `<tr class="is-link" phx-click={JS.navigate(...)}>` plus a real `<.link class="td-link">` in one cell
+- Printed documents, receipts, lab reports and the public site keep their own table styles
+
 ### UI/UX & design guidelines
 
 - **Produce world-class UI designs** with a focus on usability, aesthetics, and modern design principles

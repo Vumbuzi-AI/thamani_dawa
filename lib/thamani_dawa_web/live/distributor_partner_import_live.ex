@@ -204,7 +204,7 @@ defmodule ThamaniDawaWeb.DistributorPartnerImportLive do
           </a>
         </div>
         <div :if={@rows != []} class="overflow-x-auto">
-          <table id="partner-manifest-results" class="w-full text-left text-sm">
+          <table id="partner-manifest-results" class="td-rows">
             <thead>
               <tr>
                 <th scope="col">Row</th><th scope="col">Order</th><th scope="col">Shipment</th><th scope="col">
@@ -214,9 +214,9 @@ defmodule ThamaniDawaWeb.DistributorPartnerImportLive do
             </thead>
             <tbody>
               <tr :for={row <- @rows}>
-                <td class="py-2">{row["row"]}</td><td>{row["external_order_id"]}</td>
+                <td>{row["row"]}</td><td>{row["external_order_id"]}</td>
                 <td>{row["external_shipment_id"]}</td><td>{row["state"]}</td>
-                <td>{details(row)}</td>
+                <td class="is-wrap">{details(row)}</td>
               </tr>
             </tbody>
           </table>

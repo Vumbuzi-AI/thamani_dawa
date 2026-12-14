@@ -143,20 +143,20 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Show do
             <h2 class="text-sm font-semibold uppercase tracking-wide text-thamani-subtle">Items</h2>
 
             <%= if @requisition.lines == [] do %>
-              <div class="mt-3 overflow-hidden rounded-lg border border-thamani-stone">
-                <table class="w-full table-fixed text-left text-sm">
-                  <thead class="bg-thamani-canvas text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+              <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone">
+                <table class="td-rows">
+                  <thead>
                     <tr>
-                      <th class="px-3 py-2">Product</th>
-                      <th class="px-3 py-2">Quantity</th>
+                      <th>Product</th>
+                      <th>Quantity</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
-                      <td class="px-3 py-2 font-medium text-thamani-forest">
+                      <td>
                         {product_name(@products_by_id, @requisition.product_id)}
                       </td>
-                      <td class="px-3 py-2">{@requisition.quantity}</td>
+                      <td>{@requisition.quantity}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -165,7 +165,7 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Show do
               <div class="mt-3 flex flex-col gap-4">
                 <div
                   :for={line <- @requisition.lines}
-                  class="overflow-hidden rounded-xl border border-thamani-stone"
+                  class="overflow-x-auto rounded-xl border border-thamani-stone"
                 >
                   <div class="flex flex-wrap items-center justify-between gap-2 bg-thamani-canvas px-4 py-3">
                     <p class="text-sm font-medium text-thamani-forest">
@@ -177,21 +177,21 @@ defmodule ThamaniDawaWeb.RequisitionQueueLive.Show do
                       <.status_badge status={line.status} />
                     </div>
                   </div>
-                  <table :if={line.fulfillments != []} class="w-full table-fixed text-left text-sm">
-                    <thead class="text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+                  <table :if={line.fulfillments != []} class="td-rows">
+                    <thead>
                       <tr>
-                        <th class="px-4 py-2">Batch</th>
-                        <th class="px-4 py-2">Dispatched</th>
-                        <th class="px-4 py-2">Received</th>
+                        <th>Batch</th>
+                        <th>Dispatched</th>
+                        <th>Received</th>
                       </tr>
                     </thead>
-                    <tbody class="divide-y divide-thamani-stone">
+                    <tbody>
                       <tr :for={fulfillment <- line.fulfillments}>
-                        <td class="px-4 py-2 font-mono text-xs">
+                        <td class="td-mono">
                           {fulfillment.dispatched_batch && fulfillment.dispatched_batch.batch_no}
                         </td>
-                        <td class="px-4 py-2">{fulfillment.dispatched_quantity}</td>
-                        <td class="px-4 py-2">
+                        <td>{fulfillment.dispatched_quantity}</td>
+                        <td>
                           {fulfillment.received_quantity || "Awaiting receipt"}
                         </td>
                       </tr>

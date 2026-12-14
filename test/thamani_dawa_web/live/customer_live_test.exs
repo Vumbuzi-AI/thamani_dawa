@@ -16,14 +16,16 @@ defmodule ThamaniDawaWeb.CustomerLiveTest do
   test "adds a named customer after selecting a GLN verified by GS1", %{conn: conn, user: user} do
     party = %{
       "gln" => "6164005056753",
-      "description" => "Registered GS1 Facility",
+      "company_name" => "Test GS1 company Ltd",
+      "description" => "Test Distributor Site",
       "address" => "Enterprise Road, Nairobi"
     }
 
     MemberApiStub.put_glns([party])
 
     {:ok, view, _html} = live(conn, ~p"/distributor/customers/new")
-    assert has_element?(view, "#customer-form")
+    assert has_element?(view, "#customer-form-modal .td-modal-bd #customer-form")
+    assert has_element?(view, "#customer-form-modal .td-modal-ft #save-customer")
 
     view
     |> element("#customer-gln-input")
@@ -31,9 +33,17 @@ defmodule ThamaniDawaWeb.CustomerLiveTest do
 
     render_async(view)
 
+    assert has_element?(
+             view,
+             "#customer-gln-option-#{party["gln"]}",
+             "Test GS1 company Ltd · Test Distributor Site"
+           )
+
     view
     |> element("#customer-gln-option-#{party["gln"]}")
     |> render_click()
+
+    assert has_element?(view, "#customer-gln-selected", party["gln"])
 
     view
     |> form("#customer-form", %{
@@ -53,6 +63,40 @@ defmodule ThamaniDawaWeb.CustomerLiveTest do
     assert customer.verification_status == :verified
     assert customer.verified_by_id == user.id
     assert customer.verified_at
+  end
+
+  test "saving without picking a GLN shows the error in the pop-up", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/distributor/customers/new")
+
+    view |> form("#customer-form", %{customer: %{name: "No GLN"}}) |> render_submit()
+
+    assert has_element?(view, "#customer-form-modal #customer-gln-error")
+  end
+
+  test "a GLN already saved as a customer shows the error in the pop-up", %{
+    conn: conn,
+    user: user
+  } do
+    gln = "6164005056753"
+
+    {:ok, _customer} =
+      Customers.create_customer(user.organization_id, %{
+        "name" => "Existing",
+        "gln" => gln,
+        "customer_type" => "pharmacy"
+      })
+
+    MemberApiStub.put_glns([
+      %{"gln" => gln, "description" => "Facility", "address" => "Nairobi"}
+    ])
+
+    {:ok, view, _html} = live(conn, ~p"/distributor/customers/new")
+    view |> element("#customer-gln-input") |> render_keyup(%{"value" => gln})
+    render_async(view)
+    view |> element("#customer-gln-option-#{gln}") |> render_click()
+    view |> form("#customer-form", %{customer: %{name: "Duplicate"}}) |> render_submit()
+
+    assert has_element?(view, "#customer-gln-error")
   end
 
   test "customers render inside the distributor portal sidebar", %{conn: conn} do

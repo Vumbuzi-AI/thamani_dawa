@@ -230,28 +230,24 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
               </p>
             </div>
 
-            <table
-              :if={@shipper.lines != []}
-              id="upload-shipper-lines"
-              class="min-w-full text-left text-sm"
-            >
-              <thead class="bg-td-wash text-td-ink-2">
+            <table :if={@shipper.lines != []} id="upload-shipper-lines" class="td-rows">
+              <thead>
                 <tr>
-                  <th class="px-6 py-3">GTIN</th>
-                  <th class="px-6 py-3">Batch</th>
-                  <th class="px-6 py-3">Production</th>
-                  <th class="px-6 py-3">Expiry</th>
-                  <th class="px-6 py-3">Serials</th>
-                  <th class="px-6 py-3"><span class="sr-only">Actions</span></th>
+                  <th>GTIN</th>
+                  <th>Batch</th>
+                  <th>Production</th>
+                  <th>Expiry</th>
+                  <th>Serials</th>
+                  <th><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-td-hairline">
+              <tbody>
                 <tr :for={line <- @shipper.lines} id={"upload-line-#{line.id}"}>
-                  <td class="px-6 py-3 font-semibold text-td-ink">{line.gtin}</td>
-                  <td class="px-6 py-3">{line.batch}</td>
-                  <td class="px-6 py-3">{line.production_date}</td>
-                  <td class="px-6 py-3">{line.expiry_date}</td>
-                  <td class="px-6 py-3">
+                  <td>{line.gtin}</td>
+                  <td>{line.batch}</td>
+                  <td>{line.production_date}</td>
+                  <td>{line.expiry_date}</td>
+                  <td>
                     {length(line.serials)}
                     <span
                       :if={UploadContainers.pending_serials(line) != []}
@@ -260,7 +256,7 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
                       ({length(UploadContainers.pending_serials(line))} to upload)
                     </span>
                   </td>
-                  <td class="px-6 py-3 text-right">
+                  <td class="td-row-actions">
                     <button
                       :if={is_nil(line.uploaded_at) and line.uploaded_serials == []}
                       id={"delete-upload-line-#{line.id}"}

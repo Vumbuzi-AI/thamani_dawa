@@ -1628,7 +1628,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                 </div>
                 <table
                   :if={@shipment.shippers != []}
-                  class="td-rows is-tight"
+                  class="td-rows"
                   id="shipment-shippers-table"
                 >
                   <thead>

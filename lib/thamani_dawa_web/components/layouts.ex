@@ -259,6 +259,12 @@ defmodule ThamaniDawaWeb.Layouts do
   slot :inner_block, required: true
 
   def org_shell(assigns) do
+    nav_groups =
+      [{nil, org_items(multi_site?(assigns.current_scope))} | org_management_groups(assigns.current_scope)]
+      |> filter_nav_groups(assigns.current_scope)
+
+    assigns = assign(assigns, :org_nav_groups, nav_groups)
+
     ~H"""
     <.sidebar_shell
       table_search={@table_search}
@@ -272,6 +278,7 @@ defmodule ThamaniDawaWeb.Layouts do
       title="Thamani Dawa"
       section_label="Organization"
       base_path="/org"
+      nav_groups={@org_nav_groups}
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
       <:tools>{render_slot(@tools)}</:tools>
@@ -1149,8 +1156,6 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Team",
        [
-         {"Web team", "users", ~p"/org/team"},
-         {"Roles & permissions", "shield-check", ~p"/org/roles"},
          {"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}
        ]},
       {"Account",
@@ -1184,8 +1189,6 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Team",
        [
-         {"Web team", "users", ~p"/org/team"},
-         {"Roles & permissions", "shield-check", ~p"/org/roles"},
          {"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}
        ]},
       {"Account",
@@ -1268,8 +1271,8 @@ defmodule ThamaniDawaWeb.Layouts do
     [
       {"People",
        [
-         {"Team", "hero-user-group", ~p"/org/team"},
-         {"Roles", "hero-shield-check", ~p"/org/roles"}
+         {"Web team", "hero-user-group", ~p"/org/team"},
+         {"Roles & permissions", "hero-shield-check", ~p"/org/roles"}
        ]},
       {"Reference data",
        [
@@ -1292,8 +1295,8 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Sites", "hero-building-office-2", ~p"/org/sites"},
          {"Products", "hero-cube", ~p"/org/products"},
          {"Suppliers", "hero-truck", ~p"/org/suppliers"},
-         {"Team", "hero-user-group", ~p"/org/team"},
-         {"Roles", "hero-shield-check", ~p"/org/roles"}
+         {"Web team", "hero-user-group", ~p"/org/team"},
+         {"Roles & permissions", "hero-shield-check", ~p"/org/roles"}
        ]},
       {"Account",
        [

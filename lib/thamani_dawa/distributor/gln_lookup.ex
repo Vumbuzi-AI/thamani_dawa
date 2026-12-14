@@ -20,6 +20,7 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
   alias ThamaniDawa.Sites.Site
 
   @type resolved :: %{
+          optional(:description) => String.t() | nil,
           gln: String.t(),
           company: String.t(),
           address: String.t() | nil,
@@ -125,6 +126,19 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
 
   def resolve_destination(_api_token, _gln), do: {:error, :not_found}
 
+  @doc """
+  Names a party as "Company · Description". One company can hold many GLNs, so
+  the GS1 description (such as "Test Distributor Site") tells them apart. It is
+  left out when GS1 has none or it only repeats the company name.
+  """
+  @spec party_label(map()) :: String.t()
+  def party_label(party) do
+    [Map.get(party, :company), Map.get(party, :description)]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.uniq_by(&(&1 |> String.trim() |> String.downcase()))
+    |> Enum.join(" · ")
+  end
+
   defp token_fingerprint(token) when is_binary(token) do
     token |> then(fn value -> :crypto.hash(:sha256, value) end) |> binary_part(0, 8)
   end
@@ -154,6 +168,7 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
     %{
       gln: (location && location.gln) || gln_code(row["gln"]),
       company: row["company_name"] || row["company"] || row["description"] || "",
+      description: GlnLocation.description(row),
       address: (location && location.address) || row["address"] || row["location"],
       po_box: row["po_box"],
       site_id: nil

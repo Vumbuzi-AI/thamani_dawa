@@ -11,6 +11,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
   alias ThamaniDawaWeb.LiveAuthorization
+  alias ThamaniDawaWeb.MobileUserPermissions
 
   def mount(_params, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -28,6 +29,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
      |> assign(:permission_entries, Catalog.mobile_capability_entries([:distributor]))
      |> assign(:search, "")
      |> assign(:resend_user, nil)
+     |> assign(:permissions_user, nil)
      |> assign(:revealed_pins, MapSet.new())
      |> assign(:deactivate_user, nil)
      |> load_users()}
@@ -50,6 +52,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
 
     socket
     |> assign(:mobile_user, mobile_user)
+    |> assign(:permissions_user, nil)
     |> assign(:form, to_form(Distributor.change_mobile_user(mobile_user), as: :mobile_user))
   end
 
@@ -124,6 +127,15 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
      socket
      |> assign(:revealed_pins, revealed)
      |> stream_insert(:mobile_users, mobile_user)}
+  end
+
+  def handle_event("show_permissions", %{"id" => id}, socket) do
+    mobile_user = Distributor.get_mobile_user!(socket.assigns.current_scope.organization_id, id)
+    {:noreply, assign(socket, :permissions_user, mobile_user)}
+  end
+
+  def handle_event("close_permissions", _params, socket) do
+    {:noreply, assign(socket, :permissions_user, nil)}
   end
 
   def handle_event("ask_resend", %{"id" => id}, socket) do
@@ -240,17 +252,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
 
   defp capability_checked?(form, entry) do
     Catalog.key_string(entry.key) in List.wrap(form[:capabilities].value)
-  end
-
-  defp capability_labels(mobile_user) do
-    mobile_user.capabilities
-    |> List.wrap()
-    |> Enum.flat_map(fn capability ->
-      case Catalog.normalize(capability) do
-        nil -> []
-        key -> [Catalog.get(key).label]
-      end
-    end)
   end
 
   def render(assigns) do
@@ -481,7 +482,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           </:col>
 
           <:col :let={{_id, mobile_user}} label="Permissions">
-            <span class="text-sm text-thamani-pewter">{Enum.join(capability_labels(mobile_user), ", ")}</span>
+            <MobileUserPermissions.summary mobile_user={mobile_user} />
           </:col>
 
           <:action :let={{_id, mobile_user}}>
@@ -541,6 +542,12 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           </:empty_state>
         </.table>
       </.td_list_page>
+
+      <MobileUserPermissions.details
+        :if={@permissions_user}
+        mobile_user={@permissions_user}
+        edit_path={~p"/distributor/mobile-users/#{@permissions_user.id}/edit"}
+      />
     </Layouts.distributor_shell>
     """
   end

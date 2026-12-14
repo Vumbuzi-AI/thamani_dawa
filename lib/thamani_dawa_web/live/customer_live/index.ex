@@ -3,7 +3,7 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
 
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Customers.Customer
-  alias ThamaniDawaWeb.GlnSearchField
+  alias ThamaniDawaWeb.GlnField
 
   def mount(_params, _session, socket) do
     {:ok,
@@ -12,6 +12,7 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
      |> assign(:selected_party, nil)
      |> assign(:customer, nil)
      |> assign(:form, nil)
+     |> assign(:gln_error, nil)
      |> load_customers()}
   end
 
@@ -23,6 +24,7 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
      |> assign(:customer, customer)
      |> assign(:selected_party, selected_party(customer))
      |> assign(:form, form_for(customer))
+     |> assign(:gln_error, nil)
      |> load_customers()}
   end
 
@@ -66,10 +68,14 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
 
       {:error, :unverified} ->
         {:noreply,
-         put_flash(socket, :error, "Search for the GLN and select a verified GS1 result.")}
+         assign(socket, :gln_error, "Search for the GLN and select a verified GS1 result.")}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, :form, to_form(changeset, as: :customer))}
+        {:noreply,
+         assign(socket,
+           form: to_form(changeset, as: :customer),
+           gln_error: gln_error(changeset)
+         )}
     end
   end
 
@@ -98,7 +104,7 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
         socket.assigns.form
       end
 
-    {:noreply, assign(socket, selected_party: party, form: form)}
+    {:noreply, assign(socket, selected_party: party, form: form, gln_error: nil)}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -117,6 +123,16 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
     do: to_form(Customers.change_customer(%Customer{}, %{customer_type: :other}), as: :customer)
 
   defp form_for(customer), do: to_form(Customers.change_customer(customer), as: :customer)
+
+  # The unique index on organization and GLN reports its error on
+  # :organization_id, which has no field in the form.
+  defp gln_error(changeset) do
+    cond do
+      changeset.errors[:organization_id] -> "You already have a customer with this GLN."
+      error = changeset.errors[:gln] -> translate_error(error)
+      true -> nil
+    end
+  end
 
   defp selected_party(nil), do: nil
   defp selected_party(%Customer{gln: nil}), do: nil
@@ -271,85 +287,88 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
             </article>
           </div>
         </section>
+      </div>
 
-        <div
-          :if={@form_open?}
-          id="customer-form-panel"
-          class="fixed inset-0 z-50 grid place-items-end bg-thamani-ink/35 p-0 backdrop-blur-sm sm:place-items-center sm:p-6"
-        >
-          <section class="max-h-[92vh] w-full overflow-y-auto rounded-t-3xl bg-td-surface p-5 shadow-2xl sm:max-w-xl sm:rounded-3xl sm:p-7">
-            <div class="mb-6 flex items-start justify-between">
-              <div>
-                <h2 class="text-xl font-semibold text-thamani-ink">
-                  {if @customer, do: "Edit customer", else: "Add customer"}
-                </h2><p class="mt-1 text-sm text-thamani-pewter">
-                  Find and verify the official destination GLN, then save the name your team uses.
-                </p>
-              </div><.link
-                patch={index_path_for(assigns)}
-                id="close-customer-form"
-                class="grid size-9 place-items-center rounded-full hover:bg-td-hover"
-              ><.icon name="hero-x-mark" class="size-5" /></.link>
-            </div>
-            <.form
-              for={@form}
-              id="customer-form"
-              phx-change="validate"
-              phx-submit="save"
-              class="space-y-5"
-            >
-              <.input
-                field={@form[:name]}
-                label="Customer name"
-                placeholder="e.g. Westlands Pharmacy"
-                required
-              />
+      <.td_modal
+        :if={@form_open?}
+        id="customer-form-modal"
+        show
+        title={if @customer, do: "Edit customer", else: "Add customer"}
+        subtitle="Find the customer's GLN in GS1, then save the name your team uses."
+        on_cancel={JS.patch(index_path_for(assigns))}
+      >
+        <:body>
+          <.form
+            for={@form}
+            id="customer-form"
+            phx-change="validate"
+            phx-submit="save"
+            class="td-modal-form is-spacious"
+          >
+            <.td_input
+              field={@form[:name]}
+              label="Customer name"
+              placeholder="e.g. Westlands Pharmacy"
+              required
+            />
+            <div>
               <.live_component
-                module={GlnSearchField}
+                module={GlnField}
                 id="customer-gln"
                 name="customer[gln]"
-                label="Verified destination GLN"
+                label="Destination GLN"
+                hint="Search the GS1 directory and pick the customer's location."
+                scope={:gs1}
+                organization_id={@current_scope.organization_id}
                 api_token={ThamaniDawa.Organizations.gs1_api_key(@current_scope.organization_id)}
                 selected={@selected_party}
-                required
+                readonly_selected
               />
-              <.input
-                field={@form[:address]}
-                label="Address"
-                placeholder="Filled from GS1; add delivery detail if needed"
-              />
-              <.input
-                field={@form[:customer_type]}
-                type="select"
-                label="Customer type"
-                options={[
-                  {"Pharmacy", :pharmacy},
-                  {"Wholesaler", :wholesaler},
-                  {"Hospital", :hospital},
-                  {"Other", :other}
-                ]}
-                required
-              />
-              <div class="grid gap-4 sm:grid-cols-2">
-                <.input field={@form[:contact_name]} label="Contact name" /><.input
-                  field={@form[:contact_phone]}
-                  label="Contact phone"
-                />
-              </div>
-              <.input field={@form[:contact_email]} type="email" label="Contact email" />
-              <div class="flex justify-end gap-3 pt-2">
-                <.link
-                  patch={index_path_for(assigns)}
-                  class="rounded-xl px-4 py-2.5 text-sm font-semibold text-thamani-pewter hover:bg-td-hover"
-                >Cancel</.link><button
-                  id="save-customer"
-                  class="rounded-xl bg-thamani-forest px-5 py-2.5 text-sm font-semibold text-white transition hover:-translate-y-0.5 hover:shadow-md"
-                >Save customer</button>
-              </div>
-            </.form>
-          </section>
-        </div>
-      </div>
+              <p :if={@gln_error} id="customer-gln-error" class="td-field-error mt-2" role="alert">
+                {@gln_error}
+              </p>
+            </div>
+            <.td_input
+              field={@form[:address]}
+              label="Address"
+              placeholder="Filled from GS1"
+              optional
+            />
+            <.td_select
+              field={@form[:customer_type]}
+              label="Customer type"
+              options={[
+                {"Pharmacy", :pharmacy},
+                {"Wholesaler", :wholesaler},
+                {"Hospital", :hospital},
+                {"Other", :other}
+              ]}
+              required
+            />
+            <div class="td-fgrid is-2">
+              <.td_input field={@form[:contact_name]} label="Contact name" optional />
+              <.td_input field={@form[:contact_phone]} type="tel" label="Contact phone" optional />
+            </div>
+            <.td_input field={@form[:contact_email]} type="email" label="Contact email" optional />
+          </.form>
+        </:body>
+        <:footer>
+          <.td_button
+            id="cancel-customer"
+            type="button"
+            variant="secondary"
+            label="Cancel"
+            phx-click={JS.patch(index_path_for(assigns))}
+          />
+          <.td_button
+            id="save-customer"
+            type="submit"
+            variant="primary"
+            label="Save customer"
+            form="customer-form"
+          />
+        </:footer>
+      </.td_modal>
     </Layouts.portal_shell>
     """
   end

@@ -528,14 +528,14 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                         <span class="font-mono text-[12px]">{delivery["event_type"]}</span>
                         <p class="td-note text-[11px]">{delivery["created_at"]}</p>
                       </td>
-                      <td>
+                      <td class="is-wrap">
                         <.td_badge tone={delivery_tone(delivery["state"])} label={delivery["state"]} />
                         <p :if={delivery["last_error"]} class="td-note text-[11px]">
                           {delivery["last_error"]}
                         </p>
                       </td>
                       <td>{delivery["attempts"]}</td>
-                      <td class="text-right">
+                      <td class="td-row-actions">
                         <button
                           :if={delivery["state"] != "pending"}
                           id={"redeliver-#{delivery["id"]}"}

@@ -106,7 +106,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
     } do
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/team")
 
-      assert has_element?(lv, "a[aria-current='page']", "Team")
+      assert has_element?(lv, "a[aria-current='page']", "Web team")
       refute has_element?(lv, "a[aria-current='page']", "Sites")
     end
 
@@ -159,7 +159,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
 
       assert has_element?(
                lv,
-               "a.td-nav-item[aria-label='Team'][data-tooltip='Team'][href='/org/team']"
+               "a.td-nav-item[aria-label='Web team'][data-tooltip='Web team'][href='/org/team']"
              )
 
       assert has_element?(lv, "#site-switch-trigger[data-tooltip]")
@@ -209,6 +209,8 @@ defmodule ThamaniDawaWeb.LayoutsTest do
 
       refute has_element?(lv, "#sidebar-app-promo .td-app-promo-stores")
       assert has_element?(lv, "#account-org-settings[href='/manufacturer/settings']")
+      refute has_element?(lv, "a.td-nav-item[href='/org/team']")
+      refute has_element?(lv, "a.td-nav-item[href='/org/roles']")
       assert has_element?(lv, "#td-command-palette a[href='/manufacturer/mobile-users']")
 
       assert has_element?(
@@ -277,7 +279,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
     test "an admin keeps every management link and Org settings", %{conn: conn, admin: admin} do
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/dashboard")
 
-      for path <- ~w(/org/team /org/epcis /org/settings) do
+      for path <- ~w(/org/team /org/roles /org/epcis /org/settings) do
         assert has_element?(lv, "a.td-nav-item[href='#{path}']")
       end
 

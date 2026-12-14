@@ -2235,7 +2235,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                   </.link>
                   <span :if={!shipper.manufacturer_pallet_id} class="td-note">—</span>
                 </td>
-                <td class="text-right">
+                <td class="td-row-actions">
                   <.td_button
                     id={"batch-shipper-label-#{shipper.id}"}
                     variant="secondary"
@@ -2371,7 +2371,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 <td colspan="6" class="!p-0">
                   <div class="bg-[var(--color-td-wash)] px-6 py-4">
                     <p class="td-note mb-2">Shipper SSCCs on this pallet</p>
-                    <table class="td-rows is-tight">
+                    <table class="td-rows">
                       <thead>
                         <tr>
                           <th>Shipper SSCC</th>

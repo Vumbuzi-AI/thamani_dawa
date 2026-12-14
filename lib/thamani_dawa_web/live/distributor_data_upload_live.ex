@@ -392,28 +392,28 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
               />
             </div>
             <div class="max-h-80 overflow-auto">
-              <table class="min-w-full text-left text-sm">
-                <thead class="sticky top-0 bg-td-wash text-td-ink-2">
+              <table class="td-rows">
+                <thead class="sticky top-0">
                   <tr>
-                    <th class="px-5 py-3">GTIN</th><th class="px-5 py-3">Batch</th><th class="px-5 py-3">
+                    <th>GTIN</th><th>Batch</th><th>
                       Expiry
-                    </th><th class="px-5 py-3">Serial</th><th class="px-5 py-3">
+                    </th><th>Serial</th><th>
                       Shipper SSCC
-                    </th><th class="px-5 py-3">
+                    </th><th>
                       Pallet SSCC
                     </th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-td-hairline">
+                <tbody>
                   <tr :for={row <- Enum.take(@csv_rows, 200)}>
-                    <td class="px-5 py-3 font-medium">{row["gtin"]}</td><td class="px-5 py-3">
+                    <td>{row["gtin"]}</td><td>
                       {row["batch"]}
                     </td>
-                    <td class="px-5 py-3">{row["expiry_date"]}</td><td class="px-5 py-3">
+                    <td>{row["expiry_date"]}</td><td>
                       {row["serial"] || "—"}
-                    </td><td class="px-5 py-3">
+                    </td><td>
                       {row["shipper_sscc"] || "—"}
-                    </td><td class="px-5 py-3">
+                    </td><td>
                       {row["pallet_sscc"] || "—"}
                     </td>
                   </tr>

@@ -431,22 +431,22 @@ defmodule ThamaniDawaWeb.RequisitionLive.Index do
             class="mt-5 rounded-xl border border-thamani-stone bg-thamani-canvas p-4"
           >
             <h3 class="text-sm font-semibold text-thamani-forest">Items in this requisition</h3>
-            <div class="mt-3 overflow-hidden rounded-lg border border-thamani-stone bg-td-surface">
-              <table class="w-full table-fixed text-left text-sm">
-                <thead class="bg-thamani-canvas text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+            <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone bg-td-surface">
+              <table class="td-rows">
+                <thead>
                   <tr>
-                    <th class="w-[55%] px-3 py-2">Product</th>
-                    <th class="w-[20%] px-3 py-2">Quantity</th>
-                    <th class="w-[25%] px-3 py-2 text-right">Actions</th>
+                    <th>Product</th>
+                    <th>Quantity</th>
+                    <th class="td-row-actions">Actions</th>
                   </tr>
                 </thead>
-                <tbody class="divide-y divide-thamani-stone">
+                <tbody>
                   <tr :for={item <- @draft_items} id={"draft-item-#{item.id}"}>
-                    <td class="truncate px-3 py-2 font-medium text-thamani-forest">
+                    <td>
                       {product_name(@products_by_id, item.product_id)}
                     </td>
-                    <td class="px-3 py-2 whitespace-nowrap">{item.requested_quantity}</td>
-                    <td class="px-3 py-2">
+                    <td>{item.requested_quantity}</td>
+                    <td>
                       <div class="flex justify-end gap-2">
                         <button
                           type="button"

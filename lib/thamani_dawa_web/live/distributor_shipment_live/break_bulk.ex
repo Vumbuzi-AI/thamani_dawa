@@ -185,12 +185,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
                 subtitle="What stays behind in each opened shipper."
               />
               <div class="overflow-x-auto">
-                <table class="td-rows is-tight">
+                <table class="td-rows">
                   <thead>
                     <tr>
                       <th>Shipper SSCC</th>
-                      <th class="td-num">Taken</th>
-                      <th class="td-num">Left</th>
+                      <th class="is-num">Taken</th>
+                      <th class="is-num">Left</th>
                       <th>After approval</th>
                     </tr>
                   </thead>
@@ -200,8 +200,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
                     </tr>
                     <tr :for={source <- sources(@packs)} id={"break-bulk-source-#{source.sscc}"}>
                       <td class="td-mono">{source.sscc}</td>
-                      <td class="td-num">{source.taken}</td>
-                      <td class="td-num">{source.left}</td>
+                      <td class="is-num">{source.taken}</td>
+                      <td class="is-num">{source.left}</td>
                       <td>
                         <.td_badge
                           tone={if source.left > 0, do: "info", else: "neutral"}
@@ -239,19 +239,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
                   </button>
                 </span>
               </div>
-              <table :if={@packs != []} class="td-rows is-tight">
+              <table :if={@packs != []} class="td-rows">
                 <thead>
                   <tr>
                     <th>Product</th>
                     <th>Batch</th>
-                    <th class="td-num">Packs</th>
+                    <th class="is-num">Packs</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr :for={group <- groups(@packs)}>
                     <td>{group.product || "—"}</td>
                     <td class="td-mono">{group.batch}</td>
-                    <td class="td-num">{group.count}</td>
+                    <td class="is-num">{group.count}</td>
                   </tr>
                 </tbody>
               </table>
