@@ -18,6 +18,9 @@ defmodule ThamaniDawa.Customers.Customer do
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
 
+    # nil only for customers from before site scoping: every site sees those.
+    belongs_to :site, ThamaniDawa.Sites.Site
+
     timestamps(type: :utc_datetime)
   end
 
@@ -44,6 +47,7 @@ defmodule ThamaniDawa.Customers.Customer do
     |> validate_gln_format()
     |> foreign_key_constraint(:organization_id)
     |> unique_constraint([:organization_id, :gln])
+    |> unique_constraint([:organization_id, :site_id, :gln])
   end
 
   defp validate_gln_format(changeset) do

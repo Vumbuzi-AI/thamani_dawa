@@ -52,7 +52,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
      |> assign(:address_mode?, false)
      |> assign(:address_field_map, @address_fields)
      |> assign(:destination_candidates, destination_candidates(organization_id))
-     |> assign(:customers, customers_with_gln(organization_id))
+     |> assign(:customers, customers_with_gln(socket.assigns.current_scope))
      |> assign(:destination_result, nil)
      |> assign(:scan_notice, nil)
      |> assign(:confirming?, false)
@@ -1118,8 +1118,11 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
     end
   end
 
-  defp customers_with_gln(organization_id),
-    do: Enum.reject(Customers.list_customers(organization_id), &is_nil(&1.gln))
+  defp customers_with_gln(scope) do
+    scope.organization_id
+    |> Customers.list_customers(SiteScoping.default_site_id(scope))
+    |> Enum.reject(&is_nil(&1.gln))
+  end
 
   defp origin_name(origins, form) do
     gln = form_value(form, :origin_gln)

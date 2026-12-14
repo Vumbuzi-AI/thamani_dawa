@@ -25,7 +25,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
     {:ok,
      socket
-     |> assign(:customers, Customers.list_customers(organization_id))
+     |> assign(
+       :customers,
+       Customers.list_customers(
+         organization_id,
+         SiteScoping.default_site_id(socket.assigns.current_scope)
+       )
+     )
      |> assign(:summaries, %{})
      |> assign(:can_dispatch?, LiveAuthorization.can?(socket, :dist_shipment_dispatch))
      |> assign(:epcis_automatic?, Organizations.epcis_submission_automatic?(organization_id))

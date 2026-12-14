@@ -278,7 +278,7 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
   end
 
   defp choose_destination(organization_id, box, site, to_gln, mode \\ :ready) do
-    customer_id = customer_id_for_gln(organization_id, to_gln)
+    customer_id = customer_id_for_gln(organization_id, to_gln, site.id)
 
     cond do
       box.scans != [] ->
@@ -622,7 +622,8 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
              verified_at: now,
              completed_at: now,
              trackiq_status: "pending",
-             customer_id: box.customer_id || customer_id_for_gln(organization_id, box.to_gln),
+             customer_id:
+               box.customer_id || customer_id_for_gln(organization_id, box.to_gln, site.id),
              business_location_gln: site.gln
            }
          ) do
@@ -810,7 +811,7 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
           box
           |> PalletBox.changeset(%{
             to_gln: shipper.to_gln,
-            customer_id: customer_id_for_gln(box.organization_id, shipper.to_gln)
+            customer_id: customer_id_for_gln(box.organization_id, shipper.to_gln, box.site_id)
           })
           |> Repo.update!()
         end
@@ -915,14 +916,14 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
     end
   end
 
-  defp customer_id_for_gln(organization_id, gln) when is_binary(gln) do
-    case Customers.get_by_gln(organization_id, String.trim(gln)) do
+  defp customer_id_for_gln(organization_id, gln, site_id) when is_binary(gln) do
+    case Customers.get_by_gln(organization_id, String.trim(gln), site_id) do
       nil -> nil
       customer -> customer.id
     end
   end
 
-  defp customer_id_for_gln(_organization_id, _gln), do: nil
+  defp customer_id_for_gln(_organization_id, _gln, _site_id), do: nil
 
   defp customer_name(nil), do: nil
 

@@ -32,7 +32,10 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
      socket
      |> assign(:page_title, "Customer returns")
      |> assign(:sites, sites)
-     |> assign(:customers, Customers.list_customers(organization_id))
+     |> assign(
+       :customers,
+       Customers.list_customers(organization_id, socket.assigns.current_scope.current_site_id)
+     )
      |> assign(:products, Products.list_products(organization_id))
      |> assign(:detail_id, nil)
      |> assign(:customer_return, nil)
@@ -223,7 +226,8 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
   end
 
   def handle_event("select_customer", %{"id" => id}, socket) do
-    customer = Customers.get_customer!(socket.assigns.current_scope.organization_id, id)
+    scope = socket.assigns.current_scope
+    customer = Customers.get_customer!(scope.organization_id, id, scope.current_site_id)
 
     {:noreply,
      socket
@@ -572,7 +576,6 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         {:noreply,
          socket
          |> put_flash(:info, "Draft return started.")
-         |> assign(:customers, Customers.list_customers(scope.organization_id))
          |> push_navigate(to: ~p"/distributor/returns/customer/#{customer_return.id}")}
 
       {:error, %Ecto.Changeset{data: %ThamaniDawa.Customers.Customer{}} = changeset} ->
@@ -598,7 +601,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     name = String.trim(params["customer_name"] || socket.assigns.customer_query || "")
     gln = String.trim(params["customer_gln"] || socket.assigns.customer_gln || "")
 
-    case customer_for_name(organization_id, socket, name, gln) do
+    case customer_for_name(organization_id, socket, name, gln, return_site_id(socket, attrs)) do
       {:ok, customer} ->
         attrs = Map.put(attrs, "customer_id", to_string(customer.id))
         CustomerReturns.create_return(organization_id, attrs)
@@ -608,12 +611,27 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
     end
   end
 
-  defp customer_for_name(_organization_id, _socket, "", _gln), do: {:error, :name_required}
+  # Only one of the org's own warehouses, whatever the form posted.
+  defp return_site_id(socket, attrs) do
+    Enum.find_value(
+      socket.assigns.sites,
+      &(to_string(&1.id) == to_string(attrs["site_id"]) && &1.id)
+    )
+  end
 
-  defp customer_for_name(organization_id, socket, name, gln) do
+  defp customer_for_name(_organization_id, _socket, "", _gln, _site_id),
+    do: {:error, :name_required}
+
+  defp customer_for_name(organization_id, socket, name, gln, site_id) do
     selected = retained_customer(socket.assigns.selected_customer, name)
-    by_name = Enum.find(socket.assigns.customers, &names_match?(&1.name, name))
-    by_gln = if gln == "", do: nil, else: Customers.get_by_gln(organization_id, gln)
+
+    by_name =
+      Enum.find(
+        socket.assigns.customers,
+        &(&1.site_id in [site_id, nil] and names_match?(&1.name, name))
+      )
+
+    by_gln = if gln == "", do: nil, else: Customers.get_by_gln(organization_id, gln, site_id)
 
     cond do
       selected ->
@@ -626,7 +644,7 @@ defmodule ThamaniDawaWeb.DistributorCustomerReturnLive.Index do
         {:ok, by_gln}
 
       true ->
-        Customers.create_customer(organization_id, new_customer_attrs(name, gln))
+        Customers.create_customer(organization_id, new_customer_attrs(name, gln), site_id)
     end
   end
 

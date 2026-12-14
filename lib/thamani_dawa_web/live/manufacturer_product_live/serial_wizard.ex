@@ -369,7 +369,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.SerialWizard do
   # The site the batch ships from can't also be its customer.
   defp customers_with_gln(organization_id, site) do
     organization_id
-    |> Customers.list_customers()
+    |> Customers.list_customers(site.id)
     |> Enum.reject(&(blank?(&1.gln) or &1.gln == site.gln))
   end
 

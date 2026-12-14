@@ -3,11 +3,18 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
 
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Customers.Customer
+  alias ThamaniDawa.Sites
   alias ThamaniDawaWeb.GlnField
+  alias ThamaniDawaWeb.SiteScoping
 
   def mount(_params, _session, socket) do
+    scope = socket.assigns.current_scope
+    site_id = SiteScoping.default_site_id(scope)
+
     {:ok,
      socket
+     |> assign(:site_id, site_id)
+     |> assign(:sites, if(site_id, do: [], else: active_sites(scope.organization_id)))
      |> assign(:query, "")
      |> assign(:selected_party, nil)
      |> assign(:customer, nil)
@@ -42,21 +49,29 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
 
   def handle_event("save", %{"customer" => params}, socket) do
     scope = socket.assigns.current_scope
+    customer = socket.assigns.customer
     party = socket.assigns.selected_party
+    site_id = chosen_site_id(socket, params)
 
     result =
-      case {socket.assigns.customer, party} do
-        {nil, nil} ->
+      cond do
+        is_nil(party) ->
           {:error, :unverified}
 
-        {%Customer{}, nil} ->
-          {:error, :unverified}
+        is_nil(socket.assigns.site_id) and is_nil(site_id) ->
+          {:error, site_required(customer || %Customer{}, params)}
 
-        {nil, party} ->
-          Customers.create_verified_customer(scope.organization_id, scope.user.id, params, party)
+        is_nil(customer) ->
+          Customers.create_verified_customer(
+            scope.organization_id,
+            scope.user.id,
+            params,
+            party,
+            site_id
+          )
 
-        {customer, party} ->
-          Customers.update_verified_customer(customer, scope.user.id, params, party)
+        true ->
+          Customers.update_verified_customer(customer, scope.user.id, params, party, site_id)
       end
 
     case result do
@@ -80,7 +95,7 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
   end
 
   def handle_event("delete", %{"id" => id}, socket) do
-    customer = Customers.get_customer!(socket.assigns.current_scope.organization_id, id)
+    customer = customer_for_action(socket, %{"id" => id})
     {:ok, _customer} = Customers.delete_customer(customer)
     {:noreply, load_customers(socket)}
   end
@@ -110,12 +125,40 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp load_customers(socket) do
-    customers = Customers.list_customers(socket.assigns.current_scope.organization_id)
+    customers =
+      Customers.list_customers(
+        socket.assigns.current_scope.organization_id,
+        socket.assigns.site_id
+      )
+
     assign(socket, :customers, customers)
   end
 
+  defp active_sites(organization_id),
+    do: organization_id |> Sites.list_sites() |> Enum.filter(& &1.is_active)
+
+  # At a site, new customers are that site's and edits never move one. The
+  # org-wide view picks the site in the form.
+  defp chosen_site_id(%{assigns: %{site_id: nil, sites: sites}}, params),
+    do: Enum.find_value(sites, &(to_string(&1.id) == params["site_id"] && &1.id))
+
+  defp chosen_site_id(%{assigns: %{customer: nil, site_id: site_id}}, _params), do: site_id
+  defp chosen_site_id(%{assigns: %{customer: customer}}, _params), do: customer.site_id
+
+  defp site_required(customer, params) do
+    customer
+    |> Customers.change_customer(params)
+    |> Ecto.Changeset.add_error(:site_id, "Choose a site")
+    |> Map.put(:action, :validate)
+  end
+
   defp customer_for_action(socket, %{"id" => id}),
-    do: Customers.get_customer!(socket.assigns.current_scope.organization_id, id)
+    do:
+      Customers.get_customer!(
+        socket.assigns.current_scope.organization_id,
+        id,
+        socket.assigns.site_id
+      )
 
   defp customer_for_action(_socket, _params), do: nil
 
@@ -128,7 +171,7 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
   # :organization_id, which has no field in the form.
   defp gln_error(changeset) do
     cond do
-      changeset.errors[:organization_id] -> "You already have a customer with this GLN."
+      changeset.errors[:organization_id] -> "This site already has a customer with this GLN."
       error = changeset.errors[:gln] -> translate_error(error)
       true -> nil
     end
@@ -260,6 +303,13 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
                 <h2 class="font-semibold text-thamani-ink">{customer.name}</h2><p class="mt-0.5 truncate text-sm text-thamani-pewter">
                   {customer.address || "No address"}
                 </p>
+                <p
+                  :if={is_nil(@site_id) or is_nil(customer.site_id)}
+                  id={"customer-site-#{customer.id}"}
+                  class="mt-0.5 text-xs text-thamani-pewter"
+                >
+                  {if customer.site, do: customer.site.name, else: "All sites"}
+                </p>
               </div>
               <div class="sm:text-right">
                 <p class="font-mono text-sm font-semibold text-thamani-ink">
@@ -305,6 +355,14 @@ defmodule ThamaniDawaWeb.CustomerLive.Index do
             phx-submit="save"
             class="td-modal-form is-spacious"
           >
+            <.td_select
+              :if={is_nil(@site_id)}
+              field={@form[:site_id]}
+              label="Site"
+              prompt="Choose a site"
+              options={Enum.map(@sites, &{&1.name, &1.id})}
+              required
+            />
             <.td_input
               field={@form[:name]}
               label="Customer name"

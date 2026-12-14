@@ -103,8 +103,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   end
 
   defp customers_by_gln(socket) do
-    socket.assigns.current_scope.organization_id
-    |> Customers.list_customers()
+    scope = socket.assigns.current_scope
+
+    scope.organization_id
+    |> Customers.list_customers(scope.current_site_id)
     |> Map.new(&{&1.gln, &1})
   end
 

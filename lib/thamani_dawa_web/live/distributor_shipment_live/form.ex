@@ -33,7 +33,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     socket =
       socket
       |> assign(:origins, origins)
-      |> assign(:customers, customers_with_gln(organization_id))
+      |> assign(:customers, customers_with_gln(socket.assigns.current_scope))
       |> assign(:origin_locked?, origin_gln != nil)
       |> assign(:referenceable_shipments, Distributor.list_approved_shipments(organization_id))
       |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))
@@ -1015,6 +1015,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     end
   end
 
-  defp customers_with_gln(organization_id),
-    do: Enum.reject(Customers.list_customers(organization_id), &is_nil(&1.gln))
+  defp customers_with_gln(scope) do
+    scope.organization_id
+    |> Customers.list_customers(SiteScoping.default_site_id(scope))
+    |> Enum.reject(&is_nil(&1.gln))
+  end
 end

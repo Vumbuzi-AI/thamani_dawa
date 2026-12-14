@@ -113,7 +113,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
     should_prompt =
       shipment.destination_gln &&
-        !Customers.get_by_gln(organization_id, shipment.destination_gln)
+        !Customers.get_by_gln(
+          organization_id,
+          shipment.destination_gln,
+          shipment.origin_site_id
+        )
 
     assign(socket, :prompt_save_customer, should_prompt)
   end
@@ -597,7 +601,11 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   def handle_event("save_customer", %{"customer" => params}, socket) do
     organization_id = socket.assigns.current_scope.organization_id
 
-    case Customers.create_customer(organization_id, params) do
+    case Customers.create_customer(
+           organization_id,
+           params,
+           socket.assigns.shipment.origin_site_id
+         ) do
       {:ok, customer} ->
         {:noreply,
          socket
