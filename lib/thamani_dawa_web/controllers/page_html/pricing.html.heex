@@ -31,22 +31,47 @@
   style="background: var(--color-td-canvas); color: var(--color-td-ink); padding: 64px 24px 96px;"
 >
   <div class="max-w-5xl mx-auto space-y-16">
-    <%!-- Calculator. Rates are in KES per million units and must match the price cards below. --%>
+    <%!-- Calculator. Its currency tabs switch every price on the page. Rates are in KES per million units and must match the price cards below.
+         Above 10M units it shows the custom plan instead of a price. --%>
     <div
       id="pricing-calculator"
       phx-hook=".PricingCalculator"
+      data-kes-per-usd={kes_per_usd()}
       data-tiers={
         Jason.encode!(%{
-          manufacturer: [[1, 200_000], [5, 125_000], [20, 60_000], [100, 30_000], [nil, 20_000]],
-          distributor: [[5, 100_000], [20, 50_000], [100, 20_000], [nil, 15_000]]
+          manufacturer: [[1, 200_000], [5, 125_000], [10, 60_000]],
+          distributor: [[5, 100_000], [10, 50_000]]
         })
       }
       class="rounded-2xl border p-6 sm:p-8"
       style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
     >
-      <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
-        What will I pay?
-      </h2>
+      <div class="flex items-center justify-between gap-4 mb-6">
+        <h2 class="text-2xl font-semibold" style="color: var(--color-td-ink);">
+          What will I pay?
+        </h2>
+        <fieldset
+          id="calculator-currency"
+          class="flex shrink-0 rounded-xl p-1"
+          style="background: var(--color-td-canvas);"
+        >
+          <legend class="sr-only">Currency</legend>
+          <label
+            :for={{value, label} <- [{"usd", "USD"}, {"kes", "KES"}]}
+            class="cursor-pointer rounded-lg px-4 py-2 text-sm font-semibold transition has-[:checked]:bg-[var(--thamani-accent)] has-[:checked]:text-[var(--thamani-on-accent)] has-[:focus-visible]:outline-2"
+          >
+            <input
+              type="radio"
+              id={"currency-#{value}"}
+              name="calculator_currency"
+              value={value}
+              checked={value == "usd"}
+              class="sr-only"
+            />
+            {label}
+          </label>
+        </fieldset>
+      </div>
       <div class="grid gap-8 md:grid-cols-2 md:items-center">
         <div class="space-y-7">
           <fieldset>
@@ -131,7 +156,7 @@
               type="range"
               id="calculator-scale"
               min="0"
-              max="19"
+              max="12"
               step="0.01"
               value="6"
               aria-label="Units a year"
@@ -140,34 +165,61 @@
               style="accent-color: var(--thamani-accent);"
             />
             <div class="flex justify-between text-xs mt-1" style="color: var(--color-td-ink-2);">
-              <span>0</span><span>200 million</span>
+              <span>0</span><span>Over 10 million</span>
             </div>
           </div>
         </div>
 
-        <div class="rounded-2xl p-6 sm:p-8" style="background: var(--color-td-canvas);">
-          <p class="text-sm mb-1" style="color: var(--color-td-ink-2);">You pay per year</p>
-          <p
-            id="calculator-total"
-            aria-live="polite"
-            class="text-3xl sm:text-4xl font-semibold tabular-nums whitespace-nowrap"
-          >
-            KES 200,000
-          </p>
-          <p class="mt-4 text-sm" style="color: var(--color-td-ink-2);">
-            <span id="calculator-vat">KES 232,000</span> with 16% VAT
-          </p>
-          <p class="mt-1 text-sm" style="color: var(--color-td-ink-2);">
-            About <span id="calculator-average">KES 0.20</span> per unit
-          </p>
+        <div
+          aria-live="polite"
+          class="rounded-2xl p-6 sm:p-8"
+          style="background: var(--color-td-canvas);"
+        >
+          <div id="calculator-price">
+            <p class="text-sm mb-1" style="color: var(--color-td-ink-2);">You pay per year</p>
+            <p
+              id="calculator-total"
+              class="text-3xl sm:text-4xl font-semibold tabular-nums whitespace-nowrap"
+            >
+              $1,550
+            </p>
+            <p class="mt-4 text-sm" style="color: var(--color-td-ink-2);">
+              <span id="calculator-vat">$1,798</span> with 16% VAT
+            </p>
+            <p class="mt-1 text-sm" style="color: var(--color-td-ink-2);">
+              About <span id="calculator-average">$1.55 per 1,000 units</span>
+            </p>
+            <p
+              data-currency="usd"
+              class="mt-4 text-xs leading-relaxed"
+              style="color: var(--color-td-ink-2);"
+            >
+              Dollar prices are approximate, at KES {kes_per_usd()} to $1. You pay in shillings.
+            </p>
+          </div>
+          <div id="calculator-custom" hidden>
+            <p class="text-sm mb-1" style="color: var(--color-td-ink-2);">
+              Over 10 million units
+            </p>
+            <p class="text-3xl sm:text-4xl font-semibold">Custom plan</p>
+            <p class="mt-4 text-sm leading-relaxed" style="color: var(--color-td-ink-2);">
+              At this volume we agree a price that fits your business.
+            </p>
+            <.link
+              id="calculator-sales-link"
+              href={~p"/contact"}
+              class="mt-6 inline-block rounded-xl px-5 py-3 text-sm font-semibold transition hover:opacity-90"
+              style="background: var(--thamani-accent); color: var(--thamani-on-accent);"
+            >
+              Talk to sales
+            </.link>
+          </div>
         </div>
       </div>
       <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCalculator">
         // The scale is stretched so small and large volumes are both easy to reach.
-        const STOPS = [
-          0, 1e3, 1e4, 1e5, 2.5e5, 5e5, 1e6, 2e6, 3e6, 5e6, 7.5e6, 1e7, 1.5e7, 2e7, 3e7, 5e7,
-          7.5e7, 1e8, 1.5e8, 2e8
-        ]
+        const STOPS = [0, 1e3, 1e4, 1e5, 2.5e5, 5e5, 1e6, 2e6, 3e6, 5e6, 7.5e6, 1e7, 2e7]
+        const CUSTOM_ABOVE = 1e7
 
         const unitsAt = position => {
           const i = Math.min(Math.floor(position), STOPS.length - 2)
@@ -185,6 +237,7 @@
         export default {
           mounted() {
             this.tiers = JSON.parse(this.el.dataset.tiers)
+            this.kesPerUsd = Number(this.el.dataset.kesPerUsd)
             this.units = 1_000_000
 
             this.el.addEventListener("input", ({target}) => {
@@ -216,10 +269,18 @@
             this.update()
           },
           update(source) {
-            const kes = amount => {
-              const digits = amount > 0 && amount < 1000 ? 2 : 0
-              return `KES ${amount.toLocaleString("en-US", {minimumFractionDigits: digits, maximumFractionDigits: digits})}`
+            const currency = this.el.querySelector("[name=calculator_currency]:checked").value
+            const usd = currency === "usd"
+            const money = amount => {
+              const value = usd ? amount / this.kesPerUsd : amount
+              if (usd && value > 0 && value < 0.01) return "Under $0.01"
+              const digits = value > 0 && value < (usd ? 100 : 1000) ? 2 : 0
+              const options = {minimumFractionDigits: digits, maximumFractionDigits: digits}
+              return `${usd ? "$" : "KES "}${value.toLocaleString("en-US", options)}`
             }
+            document.querySelectorAll("#pricing [data-currency]").forEach(el => {
+              el.hidden = el.dataset.currency !== currency
+            })
             const type = this.el.querySelector("[name=calculator_type]:checked").value
             const millions = this.units / 1_000_000
             let total = 0
@@ -227,10 +288,9 @@
 
             // Each rate covers only the units inside its own range.
             for (const [upTo, rate] of this.tiers[type]) {
-              const end = Math.min(millions, upTo ?? Infinity)
+              const end = Math.min(millions, upTo)
               if (end > from) total += (end - from) * rate
               from = upTo
-              if (upTo === null || millions <= upTo) break
             }
             if (!this.find("full").checked) total *= 0.75
 
@@ -240,10 +300,16 @@
             this.find("scale").setAttribute("aria-valuetext", `${units} units`)
             this.find("full-label").textContent =
               type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
-            this.find("total").textContent = kes(total)
-            this.find("vat").textContent = kes(total * 1.16)
+            const custom = this.units > CUSTOM_ABOVE
+            this.find("price").hidden = custom
+            this.find("custom").hidden = !custom
+            this.find("total").textContent = money(total)
+            this.find("vat").textContent = money(total * 1.16)
             const average = this.units === 0 ? 0 : total / this.units
-            this.find("average").textContent = `KES ${average.toFixed(3).replace(/0$/, "")}`
+            const shown = usd ? (average * 1000) / this.kesPerUsd : average
+            const price = shown.toFixed(3).replace(/0$/, "")
+            this.find("average").textContent =
+              usd ? `$${price} per 1,000 units` : `KES ${price} per unit`
           }
         }
       </script>
@@ -261,11 +327,9 @@
                 title: "Manufacturers",
                 columns: {"Serialisation + Track & Trace", "Serialisation only"},
                 rates: [
-                  {"First 1M", "0.20", "0.15"},
-                  {"1M to 5M", "0.125", "0.09375"},
-                  {"5M to 20M", "0.06", "0.045"},
-                  {"20M to 100M", "0.03", "0.0225"},
-                  {"Above 100M", "0.02", "0.015"}
+                  {"First 1M", 0.20, 0.15},
+                  {"1M to 5M", 0.125, 0.09375},
+                  {"5M to 10M", 0.06, 0.045}
                 ],
                 note:
                   "Every unit gets a unique GS1 serial and DataMatrix code. Track & Trace reports each unit to the national system when it is commissioned, packed and shipped. Shipper and pallet labels are included."
@@ -276,10 +340,8 @@
                 title: "Distributors",
                 columns: {"Labels + shipping", "Shipping only"},
                 rates: [
-                  {"First 5M", "0.10", "0.075"},
-                  {"5M to 20M", "0.05", "0.0375"},
-                  {"20M to 100M", "0.02", "0.015"},
-                  {"Above 100M", "0.015", "0.01125"}
+                  {"First 5M", 0.10, 0.075},
+                  {"5M to 10M", 0.05, 0.0375}
                 ],
                 note:
                   "Charged per unit inside each shipment, reported to Track & Trace. Labels + shipping applies to shippers you give a new label; shipping only applies to shippers sent on as received. Receiving, unpacking and reprints are free."
@@ -313,8 +375,16 @@
                 style="border-color: var(--color-td-hairline);"
               >
                 <td class="py-3 pr-3">{units}</td>
-                <td class="py-3 pr-3 font-semibold whitespace-nowrap">KES {full}</td>
-                <td class="py-3 whitespace-nowrap">KES {partial}</td>
+                <td class="py-3 pr-3 font-semibold whitespace-nowrap">
+                  <.price kes={full} rate />
+                </td>
+                <td class="py-3 whitespace-nowrap"><.price kes={partial} rate /></td>
+              </tr>
+              <tr class="border-t" style="border-color: var(--color-td-hairline);">
+                <td class="py-3 pr-3">Above 10M</td>
+                <td class="py-3 pr-3" colspan="2">
+                  Custom plan · <.link href={~p"/contact"} class="underline">Talk to sales</.link>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -324,7 +394,9 @@
         </div>
       </div>
       <p class="mt-4 text-sm leading-relaxed" style="color: var(--color-td-ink-2);">
-        Prices are per unit. Each rate applies only to the units within that range, counted across
+        <span data-currency="usd">Prices are per 1,000 units.</span>
+        <span data-currency="kes" hidden>Prices are per unit.</span>
+        Each rate applies only to the units within that range, counted across
         the whole year, so the size of each top-up never changes what you pay.
       </p>
     </div>
@@ -336,6 +408,7 @@
       </h2>
       <p class="mb-8" style="color: var(--color-td-ink-2);">
         What a year of work costs at each rate.
+        <span data-currency="usd">Rates are per 1,000 units.</span>
       </p>
 
       <div class="grid gap-6 lg:grid-cols-3">
@@ -345,37 +418,37 @@
                 title: "Manufacturer, 10M units",
                 note: "Serialisation + Track & Trace",
                 lines: [
-                  {"First 1M × KES 0.20", "200,000"},
-                  {"Next 4M × KES 0.125", "500,000"},
-                  {"Next 5M × KES 0.06", "300,000"},
-                  {"Shipper & pallet labels", "Included"}
+                  {"First 1M ×", 0.20, 200_000},
+                  {"Next 4M ×", 0.125, 500_000},
+                  {"Next 5M ×", 0.06, 300_000},
+                  {"Shipper & pallet labels", nil, "Included"}
                 ],
-                total: "1,000,000",
-                vat: "1,160,000"
+                total: 1_000_000,
+                vat: 1_160_000
               },
               %{
                 id: "example-distributor-labels",
                 title: "Distributor, 1M units",
                 note: "Repacks into newly labelled shippers",
                 lines: [
-                  {"Receiving", "Free"},
-                  {"1M × KES 0.10", "100,000"},
-                  {"New shipper & pallet labels", "Included"}
+                  {"Receiving", nil, "Free"},
+                  {"1M ×", 0.10, 100_000},
+                  {"New shipper & pallet labels", nil, "Included"}
                 ],
-                total: "100,000",
-                vat: "116,000"
+                total: 100_000,
+                vat: 116_000
               },
               %{
                 id: "example-distributor-direct",
                 title: "Distributor, 10M units",
                 note: "Ships shippers on as received",
                 lines: [
-                  {"Receiving", "Free"},
-                  {"First 5M × KES 0.075", "375,000"},
-                  {"Next 5M × KES 0.0375", "187,500"}
+                  {"Receiving", nil, "Free"},
+                  {"First 5M ×", 0.075, 375_000},
+                  {"Next 5M ×", 0.0375, 187_500}
                 ],
-                total: "562,500",
-                vat: "652,500"
+                total: 562_500,
+                vat: 652_500
               }
             ] do %>
           <div
@@ -386,17 +459,22 @@
             <p class="font-semibold" style="color: var(--color-td-ink);">{ex.title}</p>
             <p class="text-sm mb-5" style="color: var(--color-td-ink-3);">{ex.note}</p>
             <ul class="space-y-2 text-sm flex-1">
-              <li :for={{label, amount} <- ex.lines} class="flex justify-between gap-3">
-                <span style="color: var(--color-td-ink-2);">{label}</span>
-                <span class="font-medium whitespace-nowrap">{amount}</span>
+              <li :for={{label, rate, amount} <- ex.lines} class="flex justify-between gap-3">
+                <span style="color: var(--color-td-ink-2);">
+                  {label}
+                  <%= if rate do %>
+                    <.price kes={rate} rate />
+                  <% end %>
+                </span>
+                <span class="font-medium whitespace-nowrap"><.price kes={amount} /></span>
               </li>
             </ul>
             <div class="mt-5 pt-4 border-t" style="border-color: var(--color-td-hairline);">
               <div class="flex justify-between font-semibold">
-                <span>Total</span><span>KES {ex.total}</span>
+                <span>Total</span><span><.price kes={ex.total} /></span>
               </div>
               <div class="flex justify-between text-sm" style="color: var(--color-td-ink-3);">
-                <span>With 16% VAT</span><span>KES {ex.vat}</span>
+                <span>With 16% VAT</span><span><.price kes={ex.vat} /></span>
               </div>
             </div>
           </div>
@@ -431,29 +509,36 @@
             <tr
               :for={
                 {units, costs} <- [
-                  {"1,000,000", ["200,000", "150,000", "100,000", "75,000"]},
-                  {"5,000,000", ["700,000", "525,000", "500,000", "375,000"]},
-                  {"10,000,000", ["1,000,000", "750,000", "750,000", "562,500"]},
-                  {"20,000,000", ["1,600,000", "1,200,000", "1,250,000", "937,500"]},
-                  {"50,000,000", ["2,500,000", "1,875,000", "1,850,000", "1,387,500"]},
-                  {"100,000,000", ["4,000,000", "3,000,000", "2,850,000", "2,137,500"]}
+                  {"1,000,000", [200_000, 150_000, 100_000, 75_000]},
+                  {"5,000,000", [700_000, 525_000, 500_000, 375_000]},
+                  {"10,000,000", [1_000_000, 750_000, 750_000, 562_500]}
                 ]
               }
               class="border-t"
               style="border-color: var(--color-td-hairline);"
             >
               <td class="px-5 py-3 font-medium">{units}</td>
-              <td :for={cost <- costs} class="px-5 py-3 whitespace-nowrap">KES {cost}</td>
+              <td :for={cost <- costs} class="px-5 py-3 whitespace-nowrap">
+                <.price kes={cost} />
+              </td>
+            </tr>
+            <tr class="border-t" style="border-color: var(--color-td-hairline);">
+              <td class="px-5 py-3 font-medium">Over 10,000,000</td>
+              <td class="px-5 py-3" colspan="4">
+                Custom plan · <.link href={~p"/contact"} class="underline">Talk to sales</.link>
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
       <p class="mt-3 text-sm" style="color: var(--color-td-ink-3);">
-        Handling more than 20 million units a year? <.link
+        Handling more than 10 million units a year?
+        <.link
           id="pricing-contact-link"
           href={~p"/contact"}
           class="underline"
-        >Talk to us</.link>.
+        >Talk to sales</.link>
+        about a custom plan.
       </p>
     </div>
 

@@ -121,7 +121,11 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "#calculator-minus",
           "#calculator-plus",
           "#calculator-full",
-          "#calculator-total"
+          "#calculator-total",
+          "#calculator-custom[hidden]",
+          "#calculator-sales-link[href='/contact']",
+          "#currency-usd[checked]",
+          "#currency-kes:not([checked])"
         ] do
       assert document |> LazyHTML.query(selector) |> Enum.count() == 1
     end
