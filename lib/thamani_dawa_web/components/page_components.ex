@@ -16,7 +16,10 @@ defmodule ThamaniDawaWeb.PageComponents do
   """
 
   use Phoenix.Component
-  import ThamaniDawaWeb.CoreComponents
+
+  alias Phoenix.LiveView.JS
+
+  import ThamaniDawaWeb.TDComponents, only: [td_button: 1, td_icon: 1]
 
   alias ThamaniDawa.Accounts.Scope
 
@@ -67,8 +70,9 @@ defmodule ThamaniDawaWeb.PageComponents do
   @doc """
   Renders the shared site footer.
 
-  Accepts `active_link` to highlight the current page's link in the Legal column.
-  Pattern-matched to apply `font-weight: 500; color: var(--thamani-on-accent)` to the active link.
+  Accepts `active_link` to mark the current page's link in the Legal column.
+  The name is 16px medium ink. Labels, links, and the copyright use the
+  product type scale on a calm surface (`--color-td-surface`) with a hairline.
 
   ## Examples
 
@@ -81,94 +85,55 @@ defmodule ThamaniDawaWeb.PageComponents do
     default: :none,
     doc: "which legal link is the current page (highlights it in the footer)"
 
+  attr :theme_toggle, :boolean,
+    default: false,
+    doc: "show the system, light, and dark theme control beside the copyright"
+
   def page_footer(assigns) do
     ~H"""
-    <footer style="background: var(--thamani-forest); padding: 64px 24px 40px; border-top: 1px solid rgba(252,252,247,0.08);">
-      <div class="max-w-6xl mx-auto">
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-10 md:gap-16 mb-16">
+    <footer class="w-full border-t border-solid border-td-hairline bg-td-surface px-td-6 pt-td-8 pb-td-6 font-sans text-td-ink">
+      <div class="mx-auto max-w-6xl">
+        <div class="mb-td-8 grid grid-cols-2 gap-td-8 md:grid-cols-4">
           <%!-- Brand --%>
           <div class="col-span-2 md:col-span-1">
-            <a
-              href="/"
-              style="font-size: 18px; font-weight: 500; color: var(--thamani-on-accent); text-decoration: none; letter-spacing: -0.01em;"
-            >
+            <a href="/" class="text-td-16 font-td-medium tracking-td text-td-ink no-underline">
               Thamani Dawa
             </a>
-            <p
-              class="mt-3"
-              style="font-size: 14px; line-height: 1.65; color: rgba(252,252,247,0.45); max-width: 200px;"
-            >
+            <p class="mt-td-3 max-w-[200px] text-td-14 leading-normal text-td-ink-2">
               Seamless pharmacy management for Kenya.
             </p>
           </div>
 
           <%!-- Product --%>
           <div>
-            <p
-              class="mb-5"
-              style="font-size: 11px; font-weight: 500; color: rgba(252,252,247,0.35); letter-spacing: 0.1em; text-transform: uppercase;"
-            >
+            <p class="mb-td-4 text-td-12 font-td-medium tracking-td text-td-ink-2 normal-case">
               Product
             </p>
-            <ul class="space-y-3">
-              <li>
-                <a
-                  href="/login"
-                  style="font-size: 14px; color: rgba(252,252,247,0.6); text-decoration: none;"
-                >
-                  Log In
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/signup"
-                  style="font-size: 14px; color: rgba(252,252,247,0.6); text-decoration: none;"
-                >
-                  Sign Up
-                </a>
-              </li>
-              <li>
-                <a
-                  href="/#features"
-                  style="font-size: 14px; color: rgba(252,252,247,0.6); text-decoration: none;"
-                >
-                  Features
-                </a>
-              </li>
+            <ul class="m-0 flex list-none flex-col gap-td-3 p-0">
+              <li><a href="/login" class={footer_link_classes(false)}>Log In</a></li>
+              <li><a href="/signup" class={footer_link_classes(false)}>Sign Up</a></li>
+              <li><a href="/#features" class={footer_link_classes(false)}>Features</a></li>
             </ul>
           </div>
 
           <%!-- Company --%>
           <div>
-            <p
-              class="mb-5"
-              style="font-size: 11px; font-weight: 500; color: rgba(252,252,247,0.35); letter-spacing: 0.1em; text-transform: uppercase;"
-            >
+            <p class="mb-td-4 text-td-12 font-td-medium tracking-td text-td-ink-2 normal-case">
               Company
             </p>
-            <ul class="space-y-3">
-              <li>
-                <a
-                  href="/contact"
-                  style="font-size: 14px; color: rgba(252,252,247,0.6); text-decoration: none;"
-                >
-                  Contact
-                </a>
-              </li>
+            <ul class="m-0 flex list-none flex-col gap-td-3 p-0">
+              <li><a href="/contact" class={footer_link_classes(false)}>Contact</a></li>
             </ul>
           </div>
 
           <%!-- Legal — active link is pattern-matched --%>
           <div>
-            <p
-              class="mb-5"
-              style="font-size: 11px; font-weight: 500; color: rgba(252,252,247,0.35); letter-spacing: 0.1em; text-transform: uppercase;"
-            >
+            <p class="mb-td-4 text-td-12 font-td-medium tracking-td text-td-ink-2 normal-case">
               Legal
             </p>
-            <ul class="space-y-3">
+            <ul class="m-0 flex list-none flex-col gap-td-3 p-0">
               <li>
-                <a href="/privacy" style={footer_legal_link_style(@active_link == :privacy)}>
+                <a href="/privacy" class={footer_link_classes(@active_link == :privacy)}>
                   <%= if @active_link == :privacy do %>
                     Privacy Policy ←
                   <% else %>
@@ -177,7 +142,7 @@ defmodule ThamaniDawaWeb.PageComponents do
                 </a>
               </li>
               <li>
-                <a href="/terms" style={footer_legal_link_style(@active_link == :terms)}>
+                <a href="/terms" class={footer_link_classes(@active_link == :terms)}>
                   <%= if @active_link == :terms do %>
                     Terms of Service ←
                   <% else %>
@@ -189,23 +154,54 @@ defmodule ThamaniDawaWeb.PageComponents do
           </div>
         </div>
 
-        <div class="pt-8" style="border-top: 1px solid rgba(252,252,247,0.08);">
-          <p style="font-size: 13px; color: rgba(252,252,247,0.35);">
+        <div class={[
+          "border-t border-solid border-td-hairline pt-td-6",
+          @theme_toggle && "flex flex-wrap items-center justify-between gap-td-4"
+        ]}>
+          <p class="m-0 text-td-14 text-td-ink-2">
             © 2025 Thamani Dawa. All rights reserved. · Licensed healthcare software · Kenya
           </p>
+          <.footer_theme_toggle :if={@theme_toggle} />
         </div>
       </div>
     </footer>
     """
   end
 
-  # Pattern-matched helper: active link gets bright colour + weight; inactive is muted
-  defp footer_legal_link_style(true),
-    do:
-      "font-size: 14px; color: var(--thamani-on-accent); text-decoration: none; font-weight: 500;"
+  # Same preference store as the account menu (`phx:set-theme` in root.html.heex).
+  attr :id, :string, default: "footer-theme"
 
-  defp footer_legal_link_style(false),
-    do: "font-size: 14px; color: rgba(252,252,247,0.6); text-decoration: none;"
+  defp footer_theme_toggle(assigns) do
+    ~H"""
+    <div id={@id} class="td-theme" role="group" aria-label="Appearance">
+      <button
+        :for={
+          {pref, label, icon} <- [
+            {"system", "Use system theme", "desktop"},
+            {"light", "Use light theme", "sun"},
+            {"dark", "Use dark theme", "moon"}
+          ]
+        }
+        type="button"
+        id={"#{@id}-#{pref}"}
+        class="td-icon-btn"
+        phx-click={JS.dispatch("phx:set-theme")}
+        data-phx-theme={pref}
+        aria-label={label}
+        aria-pressed="false"
+      >
+        <.td_icon name={icon} />
+      </button>
+    </div>
+    """
+  end
+
+  # Current legal link is medium ink. The others stay muted body text.
+  defp footer_link_classes(true),
+    do: "text-td-14 font-td-medium tracking-td text-td-ink no-underline"
+
+  defp footer_link_classes(false),
+    do: "text-td-14 font-td-regular tracking-td text-td-ink-2 no-underline hover:text-td-ink"
 
   # ============================================================
   # legal_hero
@@ -393,100 +389,40 @@ defmodule ThamaniDawaWeb.PageComponents do
   # ============================================================
 
   @doc """
-  Renders the main pill-shaped navigation bar for the public pages.
-  Accepts `@current_scope` to determine authentication state and route
-  the avatar to the dashboard.
+  Full-width bar for public pages that use the app layout.
+  Accepts `@current_scope` to route Dashboard to the signed-in portal.
   """
   attr :current_scope, :map, default: nil, doc: "The current scope for the user, if authenticated"
 
   def page_navbar(assigns) do
     ~H"""
-    <div class="fixed top-6 left-0 w-full z-50 px-4 sm:px-8 pointer-events-none">
-      <header
-        class="max-w-5xl mx-auto flex items-center justify-between px-4 sm:px-6 h-[64px] pointer-events-auto shadow-sm"
-        style="background: var(--thamani-surface); border: 1.5px solid var(--thamani-stone); border-radius: 1000px;"
-      >
-        <%!-- Left side: Logo + Brand --%>
-        <div class="flex items-center gap-3">
-          <a
-            id="navbar-logo"
-            href="/"
-            class="flex items-center hover:opacity-80 transition-opacity"
-            aria-label="Thamani Dawa Home"
-          >
-            <img
-              src="/images/logo-transparent.png"
-              alt="Thamani Dawa"
-              class="h-[26px] sm:h-[30px] w-auto"
-            />
-          </a>
-        </div>
+    <header class="td-public-nav">
+      <div class="td-public-nav-row">
+        <a id="navbar-logo" href="/" class="td-public-nav-brand" aria-label="Thamani Dawa Home">
+          <img src="/images/logo-transparent.png" alt="Thamani Dawa" class="td-public-nav-mark" />
+        </a>
 
-        <%!-- Center: Nav Links --%>
-        <nav class="hidden md:flex items-center gap-8">
-          <a
-            href="/#features"
-            style="font-size: 14px; font-weight: 500; color: var(--thamani-forest); text-decoration: none;"
-          >Features</a>
-
-          <a
-            href="/developers"
-            style="font-size: 14px; font-weight: 500; color: var(--thamani-forest); text-decoration: none;"
-          >Developers</a>
-
-          <a
-            href="/contact"
-            style="font-size: 14px; font-weight: 500; color: var(--thamani-forest); text-decoration: none;"
-          >Contact</a>
+        <nav class="td-public-nav-links" aria-label="Primary">
+          <a href="/#features">Features</a>
+          <a href="/developers">Developers</a>
+          <a href="/contact">Contact</a>
         </nav>
 
-        <%!-- Right: Actions --%>
-        <div class="flex items-center gap-2 sm:gap-4">
+        <div class="td-public-nav-actions">
           <%= if @current_scope do %>
-            <div
-              class="flex items-center justify-center shrink-0 w-[36px] h-[36px] min-w-[36px] min-h-[36px] aspect-square rounded-full font-semibold text-sm transition-transform hover:scale-105"
-              style="background: var(--thamani-forest); color: var(--thamani-on-accent); border-radius: 9999px;"
-              title={@current_scope.user.name}
-            >
-              {String.at(@current_scope.user.name || "U", 0)}
-            </div>
-            <.thamani_btn
-              variant="primary"
-              href={dashboard_path(@current_scope)}
-              class="whitespace-nowrap"
-              style="padding: 8px 20px; font-size: 14px;"
-            >
+            <.td_button variant="primary" href={dashboard_path(@current_scope)}>
               Dashboard
-            </.thamani_btn>
-            <.link
-              href="/logout"
-              method="delete"
-              class="whitespace-nowrap hidden sm:inline"
-              style="font-size: 14px; font-weight: 500; color: var(--thamani-pewter); text-decoration: none;"
-            >
+            </.td_button>
+            <.link href="/logout" method="delete" class="td-public-nav-logout">
               Log out
             </.link>
           <% else %>
-            <.thamani_btn
-              variant="ghost"
-              href="/login"
-              class="whitespace-nowrap"
-              style="padding: 8px 18px; font-size: 14px;"
-            >
-              Log in
-            </.thamani_btn>
-            <.thamani_btn
-              variant="primary"
-              href="/signup"
-              class="whitespace-nowrap"
-              style="padding: 8px 20px; font-size: 14px;"
-            >
-              Sign up
-            </.thamani_btn>
+            <.td_button variant="secondary" href="/login">Log in</.td_button>
+            <.td_button variant="primary" href="/signup">Sign up</.td_button>
           <% end %>
         </div>
-      </header>
-    </div>
+      </div>
+    </header>
     """
   end
 

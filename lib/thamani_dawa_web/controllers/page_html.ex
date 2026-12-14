@@ -37,16 +37,17 @@ defmodule ThamaniDawaWeb.PageHTML do
   attr :rate, :boolean, default: false, doc: "the amount is a price per unit"
 
   @doc """
-  A price in both currencies. USD shows first; the pricing page's currency
-  tabs switch between the two. Per-unit USD prices are fractions of a cent,
-  so they are shown per 1,000 units.
+  A price in both currencies. The pricing page's currency control switches
+  which one is visible. Per-unit USD prices are fractions of a cent, so they
+  are shown per 1,000 units.
   """
-  def price(%{kes: text} = assigns) when is_binary(text), do: ~H"{@kes}"
+  def price(%{kes: text} = assigns) when is_binary(text) do
+    ~H"{@kes}"
+  end
 
   def price(assigns) do
     ~H"""
-    <span data-currency="usd">{usd(@kes, @rate)}</span>
-    <span data-currency="kes" hidden>{kes(@kes, @rate)}</span>
+    <span data-currency="usd">{usd(@kes, @rate)}</span><span data-currency="kes">{kes(@kes, @rate)}</span>
     """
   end
 

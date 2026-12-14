@@ -281,6 +281,9 @@ defmodule ThamaniDawaWeb.Router do
     post "/logout", DistributorSessionController, :logout
     get "/me", DistributorSessionController, :me
 
+    get "/returns", DistributorReturnController, :index
+    post "/returns", DistributorReturnController, :create
+
     get "/receiving/incoming", DistributorReceivingController, :incoming
     post "/receiving/sscc/resolve", DistributorReceivingController, :resolve_sscc
 

@@ -715,11 +715,31 @@ defmodule ThamaniDawa.Distributor do
   `"destination_gln"`. With a receipt, only units received on it can be
   packed. Errors: `:forbidden`, `:site_not_found`, `:receipt_not_found`,
   `:invalid_reason`, or a changeset.
+
+  A packer uses `create_supplier_return/2`. That checks `dist_returns` on the
+  mobile user and records the shipment event against them.
   """
   def create_supplier_return(%Scope{} = scope, organization_id, user, attrs)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_returns),
-         {:ok, site} <- return_site(organization_id, attrs["site_id"]),
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      start_supplier_return(organization_id, user, attrs)
+    end
+  end
+
+  def create_supplier_return(_scope, _organization_id, _user, _attrs), do: {:error, :forbidden}
+
+  @doc """
+  Starts the same supplier return as the portal form, for a packer who holds
+  `dist_returns`.
+  """
+  def create_supplier_return(%MobileUser{} = mobile_user, attrs) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_returns) do
+      start_supplier_return(mobile_user.organization_id, mobile_user, attrs)
+    end
+  end
+
+  defp start_supplier_return(organization_id, actor, attrs) do
+    with {:ok, site} <- return_site(organization_id, attrs["site_id"]),
          {:ok, receipt} <- return_receipt(organization_id, attrs["goods_receipt_id"]),
          {:ok, reason} <- return_reason(attrs["reason"]) do
       shipment_attrs = %{
@@ -734,7 +754,7 @@ defmodule ThamaniDawa.Distributor do
           organization_id: organization_id,
           status: "draft",
           participant_tier: "distributor",
-          created_by_id: user.id,
+          created_by_id: portal_user_id(actor),
           goods_receipt_id: receipt && receipt.id,
           return_reason: reason
         }
@@ -742,24 +762,33 @@ defmodule ThamaniDawa.Distributor do
         |> resolve_glns(organization_id)
         |> Ecto.Changeset.put_change(:reference, generate_reference())
 
-      fn -> insert_return!(changeset, user, reason) end
+      fn -> insert_return!(changeset, actor, reason) end
       |> Repo.transaction()
       |> tap_broadcast("created")
     end
   end
 
-  def create_supplier_return(_scope, _organization_id, _user, _attrs), do: {:error, :forbidden}
+  defp portal_user_id(%MobileUser{}), do: nil
+  defp portal_user_id(%{id: id}), do: id
 
-  defp insert_return!(changeset, user, reason) do
+  defp insert_return!(changeset, actor, reason) do
     case Repo.audited_insert(changeset) do
       {:ok, shipment} ->
-        log_event!(shipment, "created", user: user, details: %{return_reason: reason})
+        log_event!(
+          shipment,
+          "created",
+          event_actor(actor) ++ [details: %{return_reason: reason}]
+        )
+
         shipment
 
       {:error, changeset} ->
         Repo.rollback(changeset)
     end
   end
+
+  defp event_actor(%MobileUser{} = mobile_user), do: [mobile_user: mobile_user]
+  defp event_actor(user), do: [user: user]
 
   @doc "Approved and pending return shipments, newest first."
   def list_supplier_returns(organization_id) do

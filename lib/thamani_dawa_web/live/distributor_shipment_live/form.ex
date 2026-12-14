@@ -559,12 +559,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                       phx-change="select_customer"
                       required
                     />
-                    <p class="text-xs text-thamani-pewter">
-                      Missing someone? <.link
-                        navigate={~p"/distributor/customers/new"}
-                        class="font-semibold text-thamani-forest hover:underline"
-                      >Add and verify a customer</.link>.
-                    </p>
+                    <p class="td-note">Missing someone?</p>
+                    <.td_button
+                      variant="secondary"
+                      label="Add and verify a customer"
+                      navigate={~p"/distributor/customers/new"}
+                    />
                     <div class="hidden" aria-hidden="true">
                       <.live_component
                         module={GlnField}
@@ -709,16 +709,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                       No stock at the selected origin yet. Choose the origin first, or receive stock there.
                     </p>
                     <input type="hidden" name="shipment[pick_list_drop][]" />
-                    <button
+                    <.td_button
+                      id="add-pick-line"
                       type="button"
                       name="shipment[pick_list_sort][]"
                       value="new"
                       phx-click={JS.dispatch("change")}
-                      id="add-pick-line"
-                      class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-thamani-stone px-3 py-2 text-sm font-medium text-thamani-forest transition hover:border-thamani-forest/40 hover:bg-td-accent-tint"
-                    >
-                      <.icon name="hero-plus" class="size-4" /> Add item
-                    </button>
+                      variant="secondary"
+                      glyph="plus"
+                      label="Add item"
+                    />
                   </div>
                 </div>
 
@@ -951,27 +951,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
               </.form>
             </section>
 
-            <aside class="rounded-2xl border border-thamani-stone bg-td-surface p-4 lg:sticky lg:top-6">
-              <div class="mb-4">
-                <h2 class="text-sm font-semibold text-thamani-ink">Route summary</h2>
-                <p class="mt-1 text-xs leading-5 text-thamani-pewter">
-                  Updates as you complete the form.
-                </p>
-              </div>
-              <div class="space-y-3">
+            <aside class="td-card lg:sticky lg:top-6">
+              <.td_card_header
+                title="Route summary"
+                subtitle="Updates as you complete the form."
+              />
+              <div class="td-card-body">
                 <.gln_card
                   title="Ship from"
-                  icon="hero-building-office-2"
+                  icon="warehouse"
+                  origin?={true}
                   record={selected(@origins, @form[:origin_gln].value)}
                 />
-                <div class="ml-5 h-4 border-l border-dashed border-thamani-stone"></div>
                 <.gln_card
                   title="Ship to"
-                  icon="hero-building-storefront"
+                  icon="storefront"
                   record={destination_record(@destination_check, @form[:destination_gln].value)}
                 />
               </div>
-              <p class="mt-4 border-t border-thamani-stone pt-4 text-xs leading-5 text-thamani-pewter">
+              <p class="td-note border-t border-td-hairline px-5 py-4">
                 Destination details are saved as a snapshot for labels and shipment records.
               </p>
             </aside>
@@ -984,28 +982,26 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   attr :title, :string, required: true
   attr :icon, :string, required: true
+  attr :origin?, :boolean, default: false
   attr :record, :any, required: true
 
   defp gln_card(assigns) do
     ~H"""
-    <div class={[
-      "rounded-xl border p-4 transition-colors duration-200",
-      if(@record,
-        do: "border-thamani-forest/30 bg-td-accent-tint",
-        else: "border-dashed border-thamani-stone bg-thamani-canvas"
-      )
-    ]}>
-      <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
-        <.icon name={@icon} class="size-4" /> {@title}
+    <div class="td-receive-party">
+      <span class={["td-receive-party-icon", @origin? && "is-destination"]}>
+        <.td_icon name={@icon} />
+      </span>
+      <div>
+        <span>{@title}</span>
+        <%= if @record do %>
+          <strong>{@record.name}</strong>
+          <small :if={@record.address not in [nil, ""]}>{@record.address}</small>
+          <small :if={Map.get(@record, :po_box) not in [nil, ""]}>{Map.get(@record, :po_box)}</small>
+          <small :if={@record.gln not in [nil, ""]} class="td-mono">GLN {@record.gln}</small>
+        <% else %>
+          <small>Not selected yet</small>
+        <% end %>
       </div>
-      <%= if @record do %>
-        <p class="mt-2 font-medium text-thamani-forest">{@record.name}</p>
-        <p :if={@record.address} class="text-sm text-thamani-ink">{@record.address}</p>
-        <p :if={Map.get(@record, :po_box)} class="text-sm text-thamani-ink">{@record.po_box}</p>
-        <p class="mt-1 font-mono text-xs text-thamani-pewter">GLN {@record.gln}</p>
-      <% else %>
-        <p class="mt-2 text-sm text-thamani-pewter">Not selected yet.</p>
-      <% end %>
     </div>
     """
   end
