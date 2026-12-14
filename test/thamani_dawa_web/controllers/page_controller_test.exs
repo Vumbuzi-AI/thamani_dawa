@@ -108,4 +108,19 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert body =~ "securitySchemes"
     assert body =~ "scheme: bearer"
   end
+
+  test "GET /pricing shows the price calculator", %{conn: conn} do
+    document = conn |> get(~p"/pricing") |> html_response(200) |> LazyHTML.from_document()
+
+    for selector <- [
+          "#pricing-calculator[phx-hook]",
+          "#calculator-manufacturer[checked]",
+          "#calculator-distributor",
+          "#calculator-units[type=range]",
+          "#calculator-full",
+          "#calculator-total"
+        ] do
+      assert document |> LazyHTML.query(selector) |> Enum.count() == 1
+    end
+  end
 end

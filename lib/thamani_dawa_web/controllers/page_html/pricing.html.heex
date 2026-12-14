@@ -31,6 +31,142 @@
   style="background: var(--color-td-canvas); color: var(--color-td-ink); padding: 64px 24px 96px;"
 >
   <div class="max-w-5xl mx-auto space-y-16">
+    <%!-- Calculator. Rates are in KES per million units and must match the price cards below. --%>
+    <div
+      id="pricing-calculator"
+      phx-hook=".PricingCalculator"
+      data-tiers={
+        Jason.encode!(%{
+          manufacturer: [[1, 200_000], [5, 125_000], [20, 60_000], [100, 30_000], [nil, 20_000]],
+          distributor: [[5, 100_000], [20, 50_000], [100, 20_000], [nil, 15_000]]
+        })
+      }
+      class="rounded-2xl border p-6 sm:p-8"
+      style="border-color: var(--color-td-hairline); background: var(--color-td-raised);"
+    >
+      <h2 class="text-2xl font-semibold mb-6" style="color: var(--color-td-ink);">
+        What will I pay?
+      </h2>
+      <div class="grid gap-8 md:grid-cols-2 md:items-center">
+        <div class="space-y-7">
+          <fieldset>
+            <legend class="text-sm mb-2" style="color: var(--color-td-ink-2);">I am a</legend>
+            <div class="grid grid-cols-2 gap-2">
+              <label
+                :for={
+                  {value, label} <- [
+                    {"manufacturer", "Manufacturer"},
+                    {"distributor", "Distributor"}
+                  ]
+                }
+                class="cursor-pointer rounded-xl border border-[var(--color-td-hairline)] px-3 py-3 text-center text-sm font-semibold transition has-[:checked]:border-[var(--thamani-accent)] has-[:checked]:bg-[var(--thamani-accent)] has-[:checked]:text-[var(--thamani-on-accent)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2"
+              >
+                <input
+                  type="radio"
+                  id={"calculator-#{value}"}
+                  name="calculator_type"
+                  value={value}
+                  checked={value == "manufacturer"}
+                  class="sr-only"
+                />
+                {label}
+              </label>
+            </div>
+          </fieldset>
+
+          <div>
+            <div class="flex items-baseline justify-between gap-3 mb-3">
+              <label for="calculator-units" class="text-sm" style="color: var(--color-td-ink-2);">
+                Units a year
+              </label>
+              <span id="calculator-units-value" class="text-xl font-semibold tabular-nums">
+                1,000,000
+              </span>
+            </div>
+            <input
+              type="range"
+              id="calculator-units"
+              min="0"
+              max="16"
+              step="1"
+              value="3"
+              aria-valuetext="1,000,000 units"
+              class="w-full h-6 cursor-pointer"
+              style="accent-color: var(--thamani-accent);"
+            />
+            <div class="flex justify-between text-xs mt-1" style="color: var(--color-td-ink-2);">
+              <span>100,000</span><span>200 million</span>
+            </div>
+          </div>
+
+          <label class="flex items-center gap-3 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              id="calculator-full"
+              checked
+              class="w-5 h-5 cursor-pointer"
+              style="accent-color: var(--thamani-accent);"
+            />
+            <span id="calculator-full-label">Include Track &amp; Trace</span>
+          </label>
+        </div>
+
+        <div class="rounded-2xl p-6 sm:p-8" style="background: var(--color-td-canvas);">
+          <p class="text-sm mb-1" style="color: var(--color-td-ink-2);">You pay per year</p>
+          <p
+            id="calculator-total"
+            aria-live="polite"
+            class="text-3xl sm:text-4xl font-semibold tabular-nums whitespace-nowrap"
+          >
+            KES 200,000
+          </p>
+          <p class="mt-4 text-sm" style="color: var(--color-td-ink-2);">
+            <span id="calculator-vat">KES 232,000</span> with 16% VAT
+          </p>
+          <p class="mt-1 text-sm" style="color: var(--color-td-ink-2);">
+            About <span id="calculator-average">KES 0.20</span> per unit
+          </p>
+        </div>
+      </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".PricingCalculator">
+        const STOPS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 7.5, 10, 15, 20, 30, 50, 75, 100, 150, 200]
+
+        export default {
+          mounted() {
+            this.tiers = JSON.parse(this.el.dataset.tiers)
+            this.el.addEventListener("input", () => this.update())
+            this.update()
+          },
+          update() {
+            const find = id => this.el.querySelector(`#calculator-${id}`)
+            const kes = amount => `KES ${Math.round(amount).toLocaleString("en-US")}`
+            const type = this.el.querySelector("[name=calculator_type]:checked").value
+            const millions = STOPS[Number(find("units").value)]
+            let total = 0
+            let from = 0
+
+            // Each rate covers only the units inside its own range.
+            for (const [upTo, rate] of this.tiers[type]) {
+              const end = Math.min(millions, upTo ?? Infinity)
+              if (end > from) total += (end - from) * rate
+              from = upTo
+              if (upTo === null || millions <= upTo) break
+            }
+            if (!find("full").checked) total *= 0.75
+
+            const units = Math.round(millions * 1_000_000).toLocaleString("en-US")
+            find("units-value").textContent = units
+            find("units").setAttribute("aria-valuetext", `${units} units`)
+            find("full-label").textContent =
+              type === "manufacturer" ? "Include Track & Trace" : "Include new shipper labels"
+            find("total").textContent = kes(total)
+            find("vat").textContent = kes(total * 1.16)
+            find("average").textContent = `KES ${(total / (millions * 1_000_000)).toFixed(3).replace(/0$/, "")}`
+          }
+        }
+      </script>
+    </div>
+
     <%!-- Price cards --%>
     <div>
       <div class="grid gap-6 lg:grid-cols-2">
