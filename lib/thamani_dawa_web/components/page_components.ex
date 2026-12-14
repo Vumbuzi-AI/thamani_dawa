@@ -16,7 +16,10 @@ defmodule ThamaniDawaWeb.PageComponents do
   """
 
   use Phoenix.Component
-  import ThamaniDawaWeb.TDComponents, only: [td_button: 1]
+
+  alias Phoenix.LiveView.JS
+
+  import ThamaniDawaWeb.TDComponents, only: [td_button: 1, td_icon: 1]
 
   alias ThamaniDawa.Accounts.Scope
 
@@ -81,6 +84,10 @@ defmodule ThamaniDawaWeb.PageComponents do
     values: [:privacy, :terms, :contact, :none],
     default: :none,
     doc: "which legal link is the current page (highlights it in the footer)"
+
+  attr :theme_toggle, :boolean,
+    default: false,
+    doc: "show the system, light, and dark theme control beside the copyright"
 
   def page_footer(assigns) do
     ~H"""
@@ -147,13 +154,45 @@ defmodule ThamaniDawaWeb.PageComponents do
           </div>
         </div>
 
-        <div class="border-t border-solid border-td-hairline pt-td-6">
+        <div class={[
+          "border-t border-solid border-td-hairline pt-td-6",
+          @theme_toggle && "flex flex-wrap items-center justify-between gap-td-4"
+        ]}>
           <p class="m-0 text-td-14 text-td-ink-2">
             © 2025 Thamani Dawa. All rights reserved. · Licensed healthcare software · Kenya
           </p>
+          <.footer_theme_toggle :if={@theme_toggle} />
         </div>
       </div>
     </footer>
+    """
+  end
+
+  # Same preference store as the account menu (`phx:set-theme` in root.html.heex).
+  attr :id, :string, default: "footer-theme"
+
+  defp footer_theme_toggle(assigns) do
+    ~H"""
+    <div id={@id} class="td-theme" role="group" aria-label="Appearance">
+      <button
+        :for={
+          {pref, label, icon} <- [
+            {"system", "Use system theme", "desktop"},
+            {"light", "Use light theme", "sun"},
+            {"dark", "Use dark theme", "moon"}
+          ]
+        }
+        type="button"
+        id={"#{@id}-#{pref}"}
+        class="td-icon-btn"
+        phx-click={JS.dispatch("phx:set-theme")}
+        data-phx-theme={pref}
+        aria-label={label}
+        aria-pressed="false"
+      >
+        <.td_icon name={icon} />
+      </button>
+    </div>
     """
   end
 

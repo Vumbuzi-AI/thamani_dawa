@@ -1724,6 +1724,12 @@ select.thamani-input.border-red-600:not(.hidden):not([hidden]) {
   gap: 8px;
   min-width: 0;
 }
+.td-theme [aria-pressed="true"],
+:root:not([data-theme="dark"]) .td-theme [aria-pressed="true"] {
+  background-color: var(--color-td-selected);
+  color: var(--color-td-ink);
+  border-color: var(--color-td-border);
+}
 .td-tl form { display: contents; }
 
 .td-sd {

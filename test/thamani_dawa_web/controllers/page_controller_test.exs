@@ -167,7 +167,11 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "#calculator-total",
           "#pricing-currency",
           "#currency-usd",
-          "#currency-kes[checked]"
+          "#currency-kes[checked]",
+          "#footer-theme",
+          "#footer-theme-system[data-phx-theme='system']",
+          "#footer-theme-light[data-phx-theme='light']",
+          "#footer-theme-dark[data-phx-theme='dark']"
         ] do
       assert document |> LazyHTML.query(selector) |> Enum.count() == 1
     end
