@@ -798,7 +798,7 @@ defmodule ThamaniDawa.Organizations do
 
   defp add_gs1_prefixes(organization, prefixes) do
     prefixes
-    |> Enum.map(&to_string/1)
+    |> Enum.map(&(&1 |> to_string() |> String.trim()))
     |> Enum.reject(&(&1 == ""))
     |> Enum.uniq()
     |> Enum.reduce_while({:ok, []}, fn prefix, {:ok, added} ->

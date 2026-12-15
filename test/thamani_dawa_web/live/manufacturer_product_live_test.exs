@@ -1509,7 +1509,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       )
       |> response(200)
 
-    assert csv =~ "gtin,batch,production_date,expiry_date,serial,sscc,shipper_index"
+    assert csv =~ "gtin,batch,production_date,expiry_date,serial,status,sscc,shipper_index"
     assert csv =~ "#{product.gtin},#{batch.batch_no},"
     assert csv =~ ",0003,"
 

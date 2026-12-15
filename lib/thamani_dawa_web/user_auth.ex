@@ -130,6 +130,21 @@ defmodule ThamaniDawaWeb.UserAuth do
   end
 
   @doc """
+  Plug for controller routes only signed-in users may see (e.g. the
+  pricing page). Visitors without a session go to the login page.
+  """
+  def require_signed_in_user(conn, _opts) do
+    if match?(%Scope{user: %{}}, conn.assigns[:current_scope]) do
+      conn
+    else
+      conn
+      |> Phoenix.Controller.put_flash(:error, "Log in to see that page.")
+      |> Phoenix.Controller.redirect(to: ~p"/login")
+      |> halt()
+    end
+  end
+
+  @doc """
   Plug counterpart of `on_mount(:require_distributor_access, ...)` for plain
   controller routes (e.g. the shipment CSV export).
   """

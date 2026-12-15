@@ -80,7 +80,7 @@ defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
   end
 
   defp csv_rows(organization_id, product, batch) do
-    header = "gtin,batch,production_date,expiry_date,serial,sscc,shipper_index\r\n"
+    header = "gtin,batch,production_date,expiry_date,serial,status,sscc,shipper_index\r\n"
 
     Stream.concat(
       [header],
@@ -125,6 +125,7 @@ defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
       date(batch.production_date),
       date(batch.expiry_date),
       row.serial,
+      row.status,
       row.sscc,
       row.shipper_index
     ]

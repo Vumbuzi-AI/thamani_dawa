@@ -113,8 +113,14 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     refute body =~ "localhost"
   end
 
+  test "GET /pricing redirects visitors who are not signed in", %{conn: conn} do
+    assert conn |> get(~p"/pricing") |> redirected_to() == ~p"/login"
+  end
+
   test "GET /pricing shows prepaid tiers and the public nav", %{conn: conn} do
-    html = conn |> get(~p"/pricing") |> html_response(200)
+    html =
+      conn |> log_in_user(user_fixture()) |> get(~p"/pricing") |> html_response(200)
+
     document = LazyHTML.from_document(html)
 
     for heading <- [
@@ -164,8 +170,6 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "nav.td-public-nav-links a[href='/#features']",
           "nav.td-public-nav-links a[href='/developers']",
           "nav.td-public-nav-links a[href='/contact']",
-          "header.td-public-nav a[href='/login']",
-          "header.td-public-nav a[href='/signup']",
           "#pricing-calculator[phx-hook]",
           "#calculator-manufacturer[checked]",
           "#calculator-distributor",

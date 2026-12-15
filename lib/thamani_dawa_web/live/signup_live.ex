@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.SignupLive do
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
+  alias ThamaniDawa.Organizations.OrganizationGs1Prefix
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
 
@@ -443,6 +444,10 @@ defmodule ThamaniDawaWeb.SignupLive do
 
       {:error, %Ecto.Changeset{data: %User{}} = changeset} ->
         {:noreply, assign(socket, :admin_form, to_form(changeset, as: :user))}
+
+      {:error, %Ecto.Changeset{data: %OrganizationGs1Prefix{}} = changeset} ->
+        {:noreply,
+         put_flash(socket, :error, changeset_error_flash(changeset, "GS1 company prefix"))}
 
       {:error, _changeset} ->
         {:noreply,

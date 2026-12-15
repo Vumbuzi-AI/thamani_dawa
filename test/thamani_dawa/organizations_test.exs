@@ -284,7 +284,7 @@ defmodule ThamaniDawa.OrganizationsTest do
                Organizations.signup(org_attrs, site_attrs, valid_user_attributes(),
                  gs1: %{
                    api_key: "member-api-key",
-                   prefixes: ["6160001", "6160002"],
+                   prefixes: ["6160001", " 6160001 ", " ", "6160002"],
                    primary_prefix: "6160002"
                  }
                )

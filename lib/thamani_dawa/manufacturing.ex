@@ -3253,6 +3253,7 @@ defmodule ThamaniDawa.Manufacturing do
         offset: ^offset,
         select: %{
           serial: s.serial,
+          status: s.status,
           sscc: sscc.code,
           shipper_index: sscc.shipper_index
         }

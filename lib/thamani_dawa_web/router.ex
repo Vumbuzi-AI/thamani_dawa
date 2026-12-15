@@ -91,7 +91,6 @@ defmodule ThamaniDawaWeb.Router do
 
     get "/privacy", PageController, :privacy
     get "/terms", PageController, :terms
-    get "/pricing", PageController, :pricing
     get "/contact", PageController, :contact
     get "/developers", PageController, :partner_api_docs
     get "/developers/openapi.yaml", PageController, :partner_api_openapi
@@ -780,6 +779,13 @@ defmodule ThamaniDawaWeb.Router do
       ] do
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end
+  end
+
+  # Signed-in users only: pricing is not yet public.
+  scope "/", ThamaniDawaWeb do
+    pipe_through [:browser, :require_signed_in_user]
+
+    get "/pricing", PageController, :pricing
   end
 
   scope "/", ThamaniDawaWeb do
