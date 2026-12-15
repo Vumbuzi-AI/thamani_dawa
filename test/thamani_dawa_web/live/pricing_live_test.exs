@@ -12,6 +12,7 @@ defmodule ThamaniDawaWeb.PricingLiveTest do
   test "organization users see pricing inside their sidebar", %{conn: conn} do
     {:ok, view, _html} = live(log_in_user(conn, user_fixture()), ~p"/pricing")
 
+    assert has_element?(view, "#pricing-download[href='/pricing/download']")
     assert has_element?(view, "#sidebar-shell #pricing")
     assert has_element?(view, "#sidebar-nav a[href='/org/sites']")
     assert has_element?(view, "#nav-group-items-account a[href='/pricing']")
