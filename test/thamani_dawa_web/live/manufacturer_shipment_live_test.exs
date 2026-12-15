@@ -55,17 +55,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
   end
 
   defp linked_shipper(organization, batch) do
+    sites = ThamaniDawa.Sites.list_sites(organization.id)
+    origin = Enum.find(sites, &(:manufacturing in &1.activities))
+    destination = Enum.find(sites, &(:distribution in &1.activities))
+
     shipper =
       pallet_ready_shipper_fixture(organization.id,
         batch: batch.batch_no,
-        from_gln:
-          ThamaniDawa.Sites.list_sites(organization.id)
-          |> Enum.find(&(:manufacturing in &1.activities))
-          |> Map.fetch!(:gln),
-        to_gln:
-          ThamaniDawa.Sites.list_sites(organization.id)
-          |> Enum.find(&(:distribution in &1.activities))
-          |> then(&if(&1, do: &1.gln, else: "6164003000024"))
+        from_gln: origin.gln,
+        to_gln: if(destination, do: destination.gln, else: "6164003000024")
       )
 
     Repo.delete_all(
@@ -266,7 +264,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     refute has_element?(show, "#shipment-status", "EPCIS")
     assert has_element?(show, "#packed-shipment-epcis", "EPCIS shipping event")
-    assert has_element?(show, "#packed-shipment-epcis", "Pending")
+    assert has_element?(show, "#packed-shipment-epcis", "Sending")
   end
 
   test "scanning a pallet SSCC adds the whole pallet", %{conn: conn} do
