@@ -21,11 +21,37 @@ defmodule ThamaniDawaWeb.ErrorHTMLTest do
     refute html =~ "Internal Server Error"
   end
 
-  test "other HTML errors use the same page" do
+  test "renders 400.html" do
     html = render_to_string(ThamaniDawaWeb.ErrorHTML, "400", "html", [])
     assert html =~ "400"
-    assert html =~ "Bad Request"
+    assert html =~ "We could not process this request"
     assert html =~ "Back to home"
+  end
+
+  test "error pages never expose exception details" do
+    for status <- 400..599 do
+      code = Integer.to_string(status)
+
+      html =
+        render_to_string(ThamaniDawaWeb.ErrorHTML, code, "html",
+          reason: RuntimeError.exception("private exception detail"),
+          stack: [{SensitiveModule, :secret_function, 0, []}]
+        )
+
+      document = LazyHTML.from_fragment(html)
+      assert LazyHTML.query(document, "#error-title") |> LazyHTML.text() != ""
+      assert LazyHTML.query(document, "#error-home[href='/']") |> Enum.count() > 0
+      refute LazyHTML.text(document) =~ "private exception detail"
+      refute LazyHTML.text(document) =~ "SensitiveModule"
+    end
+  end
+
+  test "production explicitly disables debugging and code reloading" do
+    config = Config.Reader.read!(Path.expand("../../../config/prod.exs", __DIR__), env: :prod)
+    endpoint = config[:thamani_dawa][ThamaniDawaWeb.Endpoint]
+
+    assert endpoint[:debug_errors] == false
+    assert endpoint[:code_reloader] == false
   end
 
   test "an unknown address renders the not found page", %{conn: conn} do
