@@ -14,8 +14,13 @@ function isEditable(el) {
   return ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)
 }
 
+function awaitingBracketedLines(value) {
+  return value.startsWith("(") && !/\((00|21)\)/.test(value)
+}
+
 export const ScanCapture = {
   endDelayMs: 250,
+  bracketedLineDelayMs: 2000,
 
   mounted() {
     this.onKeydown = (event) => {
@@ -38,6 +43,10 @@ export const ScanCapture = {
 
     this.onDocumentKeydown = (event) => {
       if (event.target === this.el || isEditable(document.activeElement)) return
+      if ((event.key === "Enter" || event.key === " ") && this.el.dataset.scanGuard && event.target.closest?.(this.el.dataset.scanGuard)) {
+        event.preventDefault()
+        return
+      }
       if (event.metaKey || event.altKey || (event.ctrlKey && !isSeparator(event))) return
       if (event.key.length !== 1) return
 
@@ -67,7 +76,7 @@ export const ScanCapture = {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = undefined
       this.flush()
-    }, this.endDelayMs)
+    }, awaitingBracketedLines(this.el.value.trim()) ? this.bracketedLineDelayMs : this.endDelayMs)
   },
 
   cancelScheduledFlush() {

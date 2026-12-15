@@ -108,25 +108,13 @@ defmodule ThamaniDawaWeb.DistributorComponents do
         parts -> parts
       end
 
-    "KES " <> delimit(whole) <> "." <> String.pad_trailing(fraction, 2, "0")
+    "KES " <> number(String.to_integer(whole)) <> "." <> String.pad_trailing(fraction, 2, "0")
   end
 
   def kes(amount) when is_integer(amount), do: kes(Decimal.new(amount))
 
-  @doc "Formats an integer with thousands separators."
-  def number(nil), do: "0"
-  def number(value) when is_integer(value), do: value |> Integer.to_string() |> delimit()
-
-  defp delimit("-" <> digits), do: "-" <> delimit(digits)
-
-  defp delimit(digits) do
-    digits
-    |> String.reverse()
-    |> String.graphemes()
-    |> Enum.chunk_every(3)
-    |> Enum.map_join(",", &Enum.join/1)
-    |> String.reverse()
-  end
+  @doc "Formats a number with thousands separators."
+  defdelegate number(value), to: ThamaniDawa.NumberFormat
 
   @doc "Formats a date as `04 Nov 2026`, or an em dash."
   def short_date(nil), do: "—"
@@ -200,7 +188,7 @@ defmodule ThamaniDawaWeb.DistributorComponents do
             </div>
           </div>
           <span class={["shrink-0 text-sm font-semibold tabular-nums", pick_text_class(line.status)]}>
-            {line.packed} / {line.quantity}
+            {number(line.packed)} / {number(line.quantity)}
           </span>
         </li>
         <li
@@ -217,7 +205,7 @@ defmodule ThamaniDawaWeb.DistributorComponents do
             </p>
           </div>
           <span class="shrink-0 text-sm font-semibold tabular-nums text-red-700">
-            +{extra.count}
+            +{number(extra.count)}
           </span>
         </li>
       </ul>
@@ -287,8 +275,8 @@ defmodule ThamaniDawaWeb.DistributorComponents do
             {if group.number, do: "Shipper #{group.number}", else: "Any shipper"}
           </span>
           <span class="text-sm tabular-nums">
-            <span class="font-semibold text-thamani-ink">{group.packed}</span>
-            <span class="text-thamani-pewter">/ {group.quantity} packed</span>
+            <span class="font-semibold text-thamani-ink">{number(group.packed)}</span>
+            <span class="text-thamani-pewter">/ {number(group.quantity)} packed</span>
           </span>
         </header>
         <div class="h-1.5 overflow-hidden rounded-full bg-thamani-canvas">
@@ -310,7 +298,7 @@ defmodule ThamaniDawaWeb.DistributorComponents do
               </span>
             </span>
             <span class={["shrink-0 font-semibold tabular-nums", pick_text_class(line.status)]}>
-              {line.packed}/{line.quantity}
+              {number(line.packed)}/{number(line.quantity)}
             </span>
           </li>
         </ul>

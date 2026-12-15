@@ -467,10 +467,10 @@ defmodule ThamaniDawaWeb.LabOrderLive.Index do
 
   defp modal_subtitle(2, nil, _count), do: "Add the tests requested."
   defp modal_subtitle(2, patient, _count), do: "#{patient.full_name} · add the tests requested."
-  defp modal_subtitle(3, nil, count), do: "#{count} #{tests_word(count)}."
+  defp modal_subtitle(3, nil, count), do: "#{number(count)} #{tests_word(count)}."
 
   defp modal_subtitle(3, patient, count),
-    do: "#{patient.full_name} · #{count} #{tests_word(count)}."
+    do: "#{patient.full_name} · #{number(count)} #{tests_word(count)}."
 
   defp category_name(%{category: %{name: name}}), do: name
   defp category_name(_test), do: nil
@@ -812,7 +812,7 @@ defmodule ThamaniDawaWeb.LabOrderLive.Index do
               </div>
             </div>
             <div class="td-tot">
-              <span>{length(added)} {tests_word(length(added))}</span>
+              <span>{number(length(added))} {tests_word(length(added))}</span>
               <b>{ksh(@total_amount)}</b>
             </div>
           </section>

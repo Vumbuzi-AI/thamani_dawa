@@ -17,8 +17,13 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   @page_size 10
 
   def mount(_params, _session, socket) do
+    scope = socket.assigns.current_scope
+
+    # An admin working in a site keeps that site's manufacturer sidebar.
     epcis_portal =
-      if Scope.admin?(socket.assigns.current_scope), do: :organization, else: :manufacturer
+      if Scope.admin?(scope) and is_nil(scope.current_site_id),
+        do: :organization,
+        else: :manufacturer
 
     epcis_path =
       if epcis_portal == :organization, do: ~p"/org/epcis", else: ~p"/manufacturer/epcis"
@@ -134,7 +139,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
          |> assign(:confirm_action, nil)
          |> put_flash(
            :info,
-           "Sending #{count} pending event#{if count == 1, do: "", else: "s"} for this batch to TNT now."
+           "Sending #{number(count)} pending event#{if count == 1, do: "", else: "s"} for this batch to TNT now."
          )}
 
       _other ->

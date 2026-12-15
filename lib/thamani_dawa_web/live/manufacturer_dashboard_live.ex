@@ -122,7 +122,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
               />
             </:actions>
 
-            <table :if={@summary.recent_jobs != []} class="td-rows is-tight">
+            <table :if={@summary.recent_jobs != []} class="td-rows">
               <thead>
                 <tr>
                   <th>Product</th>
@@ -177,7 +177,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             <.td_tick_row
               id="pipeline-open-packing"
               label="Open packing"
-              caption={"#{@summary.open_packing} of #{@summary.packing_total} packing jobs open or finished in 7 days"}
+              caption={"#{number(@summary.open_packing)} of #{number(@summary.packing_total)} packing jobs open or finished in 7 days"}
               count={@summary.open_packing}
               max={@summary.packing_total}
               tone="warning"
@@ -186,7 +186,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             <.td_tick_row
               id="pipeline-ready-to-ship"
               label="Ready to ship"
-              caption={"#{phrase(@summary.ready_pallets, "pallet", "pallets")} · #{phrase(@summary.ready_shippers, "loose shipper", "loose shippers")}, of #{@summary.unshipped_units} unshipped"}
+              caption={"#{phrase(@summary.ready_pallets, "pallet", "pallets")} · #{phrase(@summary.ready_shippers, "loose shipper", "loose shippers")}, of #{number(@summary.unshipped_units)} unshipped"}
               count={@summary.ready_pallets + @summary.ready_shippers}
               max={@summary.unshipped_units}
               tone="success"
@@ -195,7 +195,7 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             <.td_tick_row
               id="pipeline-shipped"
               label="Shipped in last 7 days"
-              caption={"#{@summary.shipped_last_7_days} of #{@summary.dispatch_total} recently shipped or awaiting dispatch"}
+              caption={"#{number(@summary.shipped_last_7_days)} of #{number(@summary.dispatch_total)} recently shipped or awaiting dispatch"}
               count={@summary.shipped_last_7_days}
               max={@summary.dispatch_total}
               tone="success"

@@ -60,6 +60,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     assert body["user"]["id"] == to_string(packer.id)
     assert body["user"]["username"] == packer.username
     assert is_binary(body["user"]["organization_name"])
+    assert body["user"]["permissions"] == Enum.sort(packer.capabilities)
   end
 
   test "Expo web origin is allowed on login", %{conn: conn, packer: packer, pin: pin} do

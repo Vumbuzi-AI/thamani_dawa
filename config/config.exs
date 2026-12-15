@@ -66,7 +66,7 @@ config :thamani_dawa, ThamaniDawa.GtinLookup, base_url: "https://grp.gs1.org"
 config :thamani_dawa, ThamaniDawa.Manufacturing.Generation,
   combined_shipper_creation: true,
   gs1_idempotency: true,
-  serial_chunk_size: 5_000,
+  serial_chunk_size: 500,
   max_reconciliation_resends: 3,
   stuck_request_minutes: 5
 
@@ -107,7 +107,7 @@ config :esbuild,
   version: "0.25.4",
   thamani_dawa: [
     args:
-      ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --alias:@=.),
+      ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --external:path --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ],

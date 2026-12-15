@@ -2,11 +2,12 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Authorization
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
-  alias ThamaniDawa.Organizations.OrganizationGs1Prefix
+  alias ThamaniDawa.Organizations.{Organization, OrganizationGs1Prefix}
   alias ThamaniDawaWeb.IntegrationKeys
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.Portals
@@ -252,7 +253,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               <p :if={@usage == []} id="billing-usage-empty" class="td-note">
                 Nothing issued here this cycle.
               </p>
-              <table :if={@usage != []} class="td-rows is-tight">
+              <table :if={@usage != []} class="td-rows">
                 <thead>
                   <tr>
                     <th>Product</th>
@@ -276,7 +277,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 </tbody>
               </table>
               <p :if={@more_usage != []} id="billing-usage-more" class="td-note td-billing-usage-more">
-                + {length(@more_usage)} more {if length(@more_usage) == 1,
+                + {number(length(@more_usage))} more {if length(@more_usage) == 1,
                   do: "product",
                   else: "products"} · {SerialisationBalance.format(
                   Enum.reduce(@more_usage, 0, &(&1.serials + &2))
@@ -551,7 +552,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign_gs1_prefixes()
      |> put_flash(
        :info,
-       "Synced #{count} GS1 company #{if count == 1, do: "prefix", else: "prefixes"}."
+       "Synced #{number(count)} GS1 company #{if count == 1, do: "prefix", else: "prefixes"}."
      )}
   end
 
@@ -794,6 +795,21 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               patch={@current_path}
             />
             <.td_tab
+              :if={Authorization.can?(@current_scope, :org_team_view)}
+              id="settings-tab-web-team"
+              label="Web team"
+              navigate={~p"/org/team"}
+            />
+            <.td_tab
+              :if={
+                Scope.admin?(@current_scope) and
+                  Authorization.can?(@current_scope, :org_roles_manage)
+              }
+              id="settings-tab-roles"
+              label="Roles & permissions"
+              navigate={~p"/org/roles"}
+            />
+            <.td_tab
               id="settings-tab-integrations"
               label="Integrations"
               active={@tab == :integrations}
@@ -892,6 +908,34 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                   </label>
                   <p id="organization-stock-serialization-hint" class="td-hint pl-6">
                     Adds a “manufacturing for stock” option when generating serials, for batches without a customer order.
+                  </p>
+                </div>
+                <div :if={Organization.distributor?(@organization)}>
+                  <label class="td-cb">
+                    <input
+                      type="hidden"
+                      name={@form[:auto_approve_distributor_shipments].name}
+                      value="false"
+                    />
+                    <input
+                      type="checkbox"
+                      id="organization-auto-approve-distributor-shipments"
+                      name={@form[:auto_approve_distributor_shipments].name}
+                      value="true"
+                      aria-describedby="organization-auto-approve-distributor-shipments-hint"
+                      checked={
+                        Phoenix.HTML.Form.normalize_value(
+                          "checkbox",
+                          @form[:auto_approve_distributor_shipments].value
+                        )
+                      }
+                    /> Automatically approve mobile shipments
+                  </label>
+                  <p
+                    id="organization-auto-approve-distributor-shipments-hint"
+                    class="td-hint pl-6"
+                  >
+                    After a mobile packer submits a shipment, approve it immediately and issue its SSCC labels. Leave this off to require an administrator’s approval.
                   </p>
                 </div>
               </div>

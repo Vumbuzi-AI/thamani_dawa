@@ -29,6 +29,7 @@ defmodule ThamaniDawaWeb.Api.V1.MobileSessionJson do
       organization_name: organization && organization.name,
       organization_type: organization_type(user, organization),
       role: primary_capability_label(user),
+      permissions: Enum.sort(user.capabilities || []),
       site_id: user.site_id && to_string(user.site_id),
       site_name: site_name(user.site)
     }

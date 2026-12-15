@@ -19,7 +19,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.SerialsModal do
       id={@id}
       show
       title="Shipper serials"
-      subtitle={"SSCC #{@sscc.code} · Batch #{@sscc.batch || "—"} · #{@serial_count} #{if @serial_count == 1, do: "unit", else: "units"}"}
+      subtitle={"SSCC #{@sscc.code} · Batch #{@sscc.batch || "—"} · #{number(@serial_count)} #{if @serial_count == 1, do: "unit", else: "units"}"}
       on_cancel={@on_cancel}
     >
       <:body>
@@ -33,7 +33,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.SerialsModal do
           </span>
         </div>
         <p :if={@serial_count > @limit} id={"#{@id_prefix}-more"} class="td-note mt-3">
-          Showing {@limit} of {@serial_count}. Export the CSV to see the rest.
+          Showing {number(@limit)} of {number(@serial_count)}. Export the CSV to see the rest.
         </p>
       </:body>
       <:footer>

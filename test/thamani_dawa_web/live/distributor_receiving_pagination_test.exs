@@ -36,6 +36,10 @@ defmodule ThamaniDawaWeb.DistributorReceivingPaginationTest do
           received_by_id: admin.id
         })
         |> Ecto.Changeset.put_change(:organization_id, organization.id)
+        |> Ecto.Changeset.put_change(
+          :sscc,
+          "SSCC#{String.pad_leading(Integer.to_string(n), 6, "0")}"
+        )
         |> Repo.insert()
 
       {:ok, _batch} =
@@ -55,18 +59,18 @@ defmodule ThamaniDawaWeb.DistributorReceivingPaginationTest do
 
     {:ok, view, _html} = live(conn, ~p"/distributor/receiving")
 
-    assert view |> element("#receipts-table") |> render() =~ "GRN-000012"
-    refute has_element?(view, "#receipts-table .td-mono")
-    refute view |> element("#receipts-table") |> render() =~ "GRN-000001"
+    assert view |> element("#receipts-table") |> render() =~ "SSCC000012"
+    refute view |> element("#receipts-table") |> render() =~ "GRN-0000"
+    refute view |> element("#receipts-table") |> render() =~ "SSCC000001"
 
     {:ok, view, _html} = live(conn, ~p"/distributor/receiving?page=2")
 
     html = view |> element("#receipts-table") |> render()
-    grn_count = html |> String.split("GRN-0000") |> length() |> Kernel.-(1)
+    grn_count = html |> String.split("SSCC0000") |> length() |> Kernel.-(1)
 
     assert grn_count == 2, "expected 2 rows on page 2, got #{grn_count}"
-    assert html =~ "GRN-000002"
-    assert html =~ "GRN-000001"
-    refute html =~ "GRN-000012"
+    assert html =~ "SSCC000002"
+    assert html =~ "SSCC000001"
+    refute html =~ "SSCC000012"
   end
 end

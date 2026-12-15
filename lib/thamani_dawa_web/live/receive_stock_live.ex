@@ -270,7 +270,7 @@ defmodule ThamaniDawaWeb.ReceiveStockLive do
           <:col :let={{_id, batch}} label="Manufacture date">{batch.manufacture_date || "—"}</:col>
           <:col :let={{_id, batch}} label="Expiry">{batch.expiry_date}</:col>
           <:col :let={{_id, batch}} label="Expected">
-            <span class="tabular-nums">{batch.quantity}</span>
+            <span class="tabular-nums">{number(batch.quantity)}</span>
           </:col>
           <:col :let={{_id, batch}} label="Supplier">
             {supplier_name(@suppliers_by_id, batch.supplier_id)}

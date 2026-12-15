@@ -537,7 +537,7 @@ defmodule ThamaniDawaWeb.EarningsLive do
             <tbody>
               <tr :for={item <- @selected.items}>
                 <td>{item.name}</td>
-                <td class="is-num">{item.qty}</td>
+                <td class="is-num">{number(item.qty)}</td>
                 <td class="is-num">{ThamaniDawaWeb.Money.ksh(item.amount)}</td>
               </tr>
             </tbody>
@@ -708,7 +708,7 @@ defmodule ThamaniDawaWeb.EarningsLive do
         </div>
         <div class="td-rc-dash"></div>
         <div :for={item <- @selected.items} class="td-rc-ln">
-          <span>{item.name} × {item.qty}</span><span>{ThamaniDawaWeb.Money.ksh(item.amount)}</span>
+          <span>{item.name} × {number(item.qty)}</span><span>{ThamaniDawaWeb.Money.ksh(item.amount)}</span>
         </div>
         <div :if={@selected.items != []} class="td-rc-dash"></div>
         <div class="td-rc-ln is-total">

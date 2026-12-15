@@ -126,7 +126,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
             </.td_segmented>
 
             <p class="td-tnt-waiting">
-              <b>{@pending_count}</b> {if @pending_count == 1,
+              <b>{number(@pending_count)}</b> {if @pending_count == 1,
                 do: "event waiting",
                 else: "events waiting"}
             </p>
@@ -518,13 +518,13 @@ defmodule ThamaniDawaWeb.EpcisReporting do
           <div>
             <dt class="td-k">Events</dt>
 
-            <dd>{length(@group.events)}</dd>
+            <dd>{number(length(@group.events))}</dd>
           </div>
 
           <div>
             <dt class="td-k">Pending</dt>
 
-            <dd>{@group.pending_count}</dd>
+            <dd>{number(@group.pending_count)}</dd>
           </div>
         </dl>
 
@@ -704,7 +704,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
               <.td_badge
                 :if={@issue_count > 0}
                 tone={if @verdict.tone == "danger", do: "danger", else: "warning"}
-                label={"#{@issue_count} #{if @verdict.tone == "danger", do: "errors", else: "warnings"}"}
+                label={"#{number(@issue_count)} #{if @verdict.tone == "danger", do: "errors", else: "warnings"}"}
               />
               <span class="td-tnt-verdict-meta">{@verdict.meta}</span>
             </div>
@@ -748,7 +748,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
               <dt :if={@identifiers != [] or @batch}>What</dt>
               <dd :if={@identifiers != [] or @batch}>
                 <span :if={@identifiers != []} class="td-tnt-muted">
-                  {length(@identifiers)} {if length(@identifiers) == 1,
+                  {number(length(@identifiers))} {if length(@identifiers) == 1,
                     do: "identifier",
                     else: "identifiers"}{if @batch, do: " · batch #{@batch}"}
                 </span>
@@ -758,7 +758,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
                   <.copy_button value={id} label="Copy identifier" />
                 </span>
                 <span :if={length(@identifiers) > 5} class="td-tnt-muted">
-                  +{length(@identifiers) - 5} more in the payload
+                  +{number(length(@identifiers) - 5)} more in the payload
                 </span>
               </dd>
 
@@ -813,7 +813,7 @@ defmodule ThamaniDawaWeb.EpcisReporting do
                 </span>
                 <p>{issue.message}</p>
                 <p :if={issue.epcs != [] and issue.all?} class="td-tnt-muted">
-                  Applies to all {length(issue.epcs)} identifiers in this event.
+                  Applies to all {number(length(issue.epcs))} identifiers in this event.
                 </p>
                 <span :for={epc <- if(issue.all?, do: [], else: issue.epcs)} class="td-tnt-copyrow">
                   <span class="td-mono">{epc}</span>

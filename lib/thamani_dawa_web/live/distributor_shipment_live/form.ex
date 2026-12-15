@@ -9,9 +9,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.Customers
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.{GlnLookup, Shipment}
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
@@ -33,6 +33,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     socket =
       socket
       |> assign(:origins, origins)
+      |> assign(:customers, customers_with_gln(socket.assigns.current_scope))
       |> assign(:origin_locked?, origin_gln != nil)
       |> assign(:referenceable_shipments, Distributor.list_approved_shipments(organization_id))
       |> assign(:gs1_api_key, ThamaniDawa.Organizations.gs1_api_key(organization_id))
@@ -148,7 +149,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
       |> Enum.uniq()
       |> length()
 
-  defp split_summary([only]), do: "1 shipper of #{only.units} units"
+  defp split_summary([only]), do: "1 shipper of #{number(only.units)} units"
 
   defp split_summary(shippers) do
     last = List.last(shippers)
@@ -156,8 +157,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
     count = length(shippers)
 
     if last.units == first.units,
-      do: "#{count} shippers of #{first.units} units",
-      else: "#{count} shippers, last one has #{last.units} units"
+      do: "#{number(count)} shippers of #{number(first.units)} units",
+      else: "#{number(count)} shippers, last one has #{number(last.units)} units"
   end
 
   defp expiry_label(nil), do: "no expiry"
@@ -329,6 +330,27 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
      |> assign(:form, to_form(changeset, as: :shipment))}
   end
 
+  def handle_event("select_customer", %{"customer_id" => id}, socket) do
+    customer = Enum.find(socket.assigns.customers, &(to_string(&1.id) == id))
+
+    if customer do
+      params = Map.put(socket.assigns.form.params || %{}, "destination_gln", customer.gln)
+
+      form =
+        socket.assigns.shipment
+        |> Distributor.change_shipment(put_locked_origin(socket, params))
+        |> to_form(as: :shipment)
+
+      {:noreply,
+       assign(socket,
+         destination_check: {:matched, customer.name, customer.address},
+         form: form
+       )}
+    else
+      {:noreply, assign(socket, :destination_check, :idle)}
+    end
+  end
+
   def handle_event("save", %{"shipment" => attrs}, socket) do
     attrs =
       socket
@@ -418,11 +440,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
         attrs
     end
   end
-
-  defp destination_selection({:matched, company, address}, gln) when is_binary(gln),
-    do: %{gln: gln, company: company, address: address}
-
-  defp destination_selection(_check, _gln), do: nil
 
   def handle_info({:gln_selected, "destination-gln", party}, socket) do
     check = if party, do: {:matched, party.company, party.address}, else: :idle
@@ -520,42 +537,48 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                     <div>
                       <h2 class="text-sm font-semibold text-thamani-ink">Destination</h2>
                       <p class="mt-0.5 text-xs leading-5 text-thamani-pewter">
-                        Search your sites or the GS1 directory, or enter an address.
+                        Search your sites or the GS1 directory. A destination GLN is required.
                       </p>
                     </div>
                   </div>
 
                   <div class="space-y-3 pl-0 sm:pl-10">
-                    <.live_component
-                      :if={!@address_mode?}
-                      module={GlnField}
-                      id="destination-gln"
+                    <input
+                      type="hidden"
                       name="shipment[destination_gln]"
-                      label="Ship to"
-                      organization_id={@current_scope.organization_id}
-                      api_token={@gs1_api_key}
-                      exclude_gln={@form[:origin_gln].value}
-                      selected={
-                        destination_selection(@destination_check, @form[:destination_gln].value)
-                      }
-                      placeholder="Search by GLN, company, or address"
-                      readonly_selected
+                      value={@form[:destination_gln].value}
+                    />
+                    <.input
+                      id="shipment-customer"
+                      name="customer_id"
+                      type="select"
+                      label="Customer"
+                      prompt="Choose a saved customer"
+                      value={selected_customer_id(@customers, @form[:destination_gln].value)}
+                      options={Enum.map(@customers, &{"#{&1.name} · #{&1.gln}", &1.id})}
+                      phx-change="select_customer"
                       required
                     />
-
-                    <DestinationAddress.address_fields
-                      :if={@address_mode?}
-                      id="shipment-destination-address"
-                      form={@form}
-                      fields={@address_field_map}
+                    <p class="td-note">Missing someone?</p>
+                    <.td_button
+                      variant="secondary"
+                      label="Add and verify a customer"
+                      navigate={~p"/distributor/customers/new"}
                     />
-                    <DestinationAddress.address_toggle
-                      id="shipment-address-toggle"
-                      address_mode={@address_mode?}
-                    />
-                    <p :if={@address_mode?} class="td-note" id="address-destination-note">
-                      PPB needs a destination GLN, so the shipping event is recorded as blocked.
-                    </p>
+                    <div class="hidden" aria-hidden="true">
+                      <.live_component
+                        module={GlnField}
+                        id="destination-gln"
+                        name="shipment[destination_gln]"
+                        label="Destination GLN"
+                        organization_id={@current_scope.organization_id}
+                        api_token={@gs1_api_key}
+                        exclude_gln={@form[:origin_gln].value}
+                        selected={
+                          destination_record(@destination_check, @form[:destination_gln].value)
+                        }
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -655,7 +678,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                               >
                                 <span class="font-mono font-medium">{part.batch_no}</span>
                                 <span class="text-thamani-pewter">{expiry_label(part.expiry_date)}</span>
-                                <span class="font-semibold tabular-nums">× {part.quantity}</span>
+                                <span class="font-semibold tabular-nums">× {number(part.quantity)}</span>
                               </span>
                             <% true -> %>
                               <span class="text-thamani-pewter">
@@ -686,16 +709,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                       No stock at the selected origin yet. Choose the origin first, or receive stock there.
                     </p>
                     <input type="hidden" name="shipment[pick_list_drop][]" />
-                    <button
+                    <.td_button
+                      id="add-pick-line"
                       type="button"
                       name="shipment[pick_list_sort][]"
                       value="new"
                       phx-click={JS.dispatch("change")}
-                      id="add-pick-line"
-                      class="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-thamani-stone px-3 py-2 text-sm font-medium text-thamani-forest transition hover:border-thamani-forest/40 hover:bg-td-accent-tint"
-                    >
-                      <.icon name="hero-plus" class="size-4" /> Add item
-                    </button>
+                      variant="secondary"
+                      glyph="plus"
+                      label="Add item"
+                    />
                   </div>
                 </div>
 
@@ -717,13 +740,15 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                       class="flex items-baseline gap-1.5 rounded-xl bg-thamani-canvas px-3 py-2"
                     >
                       <span class="text-xl font-semibold tabular-nums text-thamani-ink">
-                        {@pick_plan.total}
+                        {number(@pick_plan.total)}
                       </span>
                       <span class="text-xs text-thamani-pewter">
-                        units · {plan_product_count(@pick_plan)} {if plan_product_count(@pick_plan) ==
-                                                                       1,
-                                                                     do: "product",
-                                                                     else: "products"}
+                        units · {number(plan_product_count(@pick_plan))} {if plan_product_count(
+                                                                               @pick_plan
+                                                                             ) ==
+                                                                               1,
+                                                                             do: "product",
+                                                                             else: "products"}
                       </span>
                     </div>
                   </div>
@@ -864,7 +889,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                             Shipper {shipper.number}
                           </span>
                           <span class="text-sm font-semibold tabular-nums text-thamani-ink">
-                            {shipper.units}
+                            {number(shipper.units)}
                             <span class="text-xs font-normal text-thamani-pewter">units</span>
                           </span>
                         </header>
@@ -886,7 +911,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
                                 {item.batch_no}
                               </span>
                             </span>
-                            <span class="shrink-0 font-semibold tabular-nums">× {item.quantity}</span>
+                            <span class="shrink-0 font-semibold tabular-nums">× {number(item.quantity)}</span>
                           </li>
                         </ul>
                       </article>
@@ -926,27 +951,25 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
               </.form>
             </section>
 
-            <aside class="rounded-2xl border border-thamani-stone bg-td-surface p-4 lg:sticky lg:top-6">
-              <div class="mb-4">
-                <h2 class="text-sm font-semibold text-thamani-ink">Route summary</h2>
-                <p class="mt-1 text-xs leading-5 text-thamani-pewter">
-                  Updates as you complete the form.
-                </p>
-              </div>
-              <div class="space-y-3">
+            <aside class="td-card lg:sticky lg:top-6">
+              <.td_card_header
+                title="Route summary"
+                subtitle="Updates as you complete the form."
+              />
+              <div class="td-card-body">
                 <.gln_card
                   title="Ship from"
-                  icon="hero-building-office-2"
+                  icon="warehouse"
+                  origin?={true}
                   record={selected(@origins, @form[:origin_gln].value)}
                 />
-                <div class="ml-5 h-4 border-l border-dashed border-thamani-stone"></div>
                 <.gln_card
                   title="Ship to"
-                  icon="hero-building-storefront"
+                  icon="storefront"
                   record={destination_record(@destination_check, @form[:destination_gln].value)}
                 />
               </div>
-              <p class="mt-4 border-t border-thamani-stone pt-4 text-xs leading-5 text-thamani-pewter">
+              <p class="td-note border-t border-td-hairline px-5 py-4">
                 Destination details are saved as a snapshot for labels and shipment records.
               </p>
             </aside>
@@ -959,29 +982,40 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Form do
 
   attr :title, :string, required: true
   attr :icon, :string, required: true
+  attr :origin?, :boolean, default: false
   attr :record, :any, required: true
 
   defp gln_card(assigns) do
     ~H"""
-    <div class={[
-      "rounded-xl border p-4 transition-colors duration-200",
-      if(@record,
-        do: "border-thamani-forest/30 bg-td-accent-tint",
-        else: "border-dashed border-thamani-stone bg-thamani-canvas"
-      )
-    ]}>
-      <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
-        <.icon name={@icon} class="size-4" /> {@title}
+    <div class="td-receive-party">
+      <span class={["td-receive-party-icon", @origin? && "is-destination"]}>
+        <.td_icon name={@icon} />
+      </span>
+      <div>
+        <span>{@title}</span>
+        <%= if @record do %>
+          <strong>{@record.name}</strong>
+          <small :if={@record.address not in [nil, ""]}>{@record.address}</small>
+          <small :if={Map.get(@record, :po_box) not in [nil, ""]}>{Map.get(@record, :po_box)}</small>
+          <small :if={@record.gln not in [nil, ""]} class="td-mono">GLN {@record.gln}</small>
+        <% else %>
+          <small>Not selected yet</small>
+        <% end %>
       </div>
-      <%= if @record do %>
-        <p class="mt-2 font-medium text-thamani-forest">{@record.name}</p>
-        <p :if={@record.address} class="text-sm text-thamani-ink">{@record.address}</p>
-        <p :if={Map.get(@record, :po_box)} class="text-sm text-thamani-ink">{@record.po_box}</p>
-        <p class="mt-1 font-mono text-xs text-thamani-pewter">GLN {@record.gln}</p>
-      <% else %>
-        <p class="mt-2 text-sm text-thamani-pewter">Not selected yet.</p>
-      <% end %>
     </div>
     """
+  end
+
+  defp selected_customer_id(customers, gln) do
+    case Enum.find(customers, &(&1.gln == gln)) do
+      nil -> nil
+      customer -> customer.id
+    end
+  end
+
+  defp customers_with_gln(scope) do
+    scope.organization_id
+    |> Customers.list_customers(SiteScoping.default_site_id(scope))
+    |> Enum.reject(&is_nil(&1.gln))
   end
 end

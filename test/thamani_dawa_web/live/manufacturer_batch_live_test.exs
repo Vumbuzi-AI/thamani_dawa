@@ -94,6 +94,52 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     refute has_element?(view, "#batch-print-labels")
   end
 
+  test "queues more serials for the existing batch", %{
+    conn: conn,
+    organization: organization,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+
+    view |> element("#batch-add-serials") |> render_click()
+    assert has_element?(view, "#batch-add-serials-modal")
+
+    view
+    |> form("#batch-add-serials-form", additional_serials: %{quantity: "3"})
+    |> render_submit()
+
+    updated_batch = Manufacturing.get_batch!(organization.id, batch.id)
+    operation = Repo.get_by!(GenerationOperation, manufacturer_batch_id: batch.id)
+
+    assert updated_batch.pack_quantity == 5
+    assert operation.serial_quantity == 3
+    assert operation.create_shippers == false
+    refute has_element?(view, "#batch-add-serials-modal")
+  end
+
+  test "opens shipment details editing from the batch header", %{
+    conn: conn,
+    organization: organization,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}")
+
+    assert has_element?(view, "#batch-edit-shipment", "Edit shipment details")
+
+    view |> element("#batch-edit-shipment") |> render_click()
+
+    edit_path =
+      ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare?#{[mode: "edit_shipment", return_to: ~p"/manufacturer/inventory?tab=batches"]}"
+
+    assert_redirect(view, edit_path)
+
+    {:ok, edit_view, _html} = live(conn, edit_path)
+    assert has_element?(edit_view, "#registry-shipper-setup-modal")
+    assert has_element?(edit_view, "#registry-shipper-setup-form")
+  end
+
   test "serials tab lists every serial and filters by state", %{
     conn: conn,
     organization: organization,

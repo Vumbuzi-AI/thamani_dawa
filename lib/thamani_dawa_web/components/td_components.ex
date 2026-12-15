@@ -5,6 +5,8 @@ defmodule ThamaniDawaWeb.TDComponents do
   """
   use Phoenix.Component
 
+  import ThamaniDawa.NumberFormat, only: [display: 1, number: 1]
+
   alias Phoenix.LiveView.JS
 
   attr :name, :string, required: true
@@ -181,7 +183,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <div :if={@total > 0} id={@id} class="td-tfoot">
       <span>
-        <b>{@from} to {@to}</b> of {@total} {@noun}
+        <b>{number(@from)} to {number(@to)}</b> of {number(@total)} {@noun}
       </span>
 
       <div class="td-tfoot-end">
@@ -333,7 +335,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   def td_count(assigns) do
     ~H"""
-    <span class="td-count">{@value}</span>
+    <span class="td-count">{display(@value)}</span>
     """
   end
 
@@ -777,7 +779,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     ~H"""
     <div class="td-kv">
       <span class="td-kv-label">{@label}</span>
-      <span class={["td-kv-value", @mono && "is-mono"]}>{@value}</span>
+      <span class={["td-kv-value", @mono && "is-mono"]}>{display(@value)}</span>
     </div>
     """
   end
@@ -800,6 +802,7 @@ defmodule ThamaniDawaWeb.TDComponents do
     """
   end
 
+  attr :id, :string, default: nil
   attr :title, :string, required: true
   attr :subtitle, :string, default: nil
   attr :back, :any, default: nil
@@ -809,7 +812,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   def td_page_header(assigns) do
     ~H"""
-    <header class="td-page-header">
+    <header id={@id} class="td-page-header">
       <div class="td-page-title-wrap">
         <.link :if={is_binary(@back)} navigate={@back} aria-label="Go back" class="td-icon-btn">
           <.td_icon name="arrow-left" />
@@ -990,7 +993,7 @@ defmodule ThamaniDawaWeb.TDComponents do
 
   def td_toolbar_count(assigns) do
     ~H"""
-    <span id={@id} class="td-toolbar-count"><b>{@shown}</b> of {@total} {@noun}</span>
+    <span id={@id} class="td-toolbar-count"><b>{number(@shown)}</b> of {number(@total)} {@noun}</span>
     """
   end
 
@@ -1052,7 +1055,8 @@ defmodule ThamaniDawaWeb.TDComponents do
   def td_stat(assigns) do
     ~H"""
     <div id={@id} class={["td-stat", "is-#{@tone}"]}>
-      <span class="td-stat-label">{@caption}</span> <span class="td-stat-value">{@value}</span>
+      <span class="td-stat-label">{@caption}</span>
+      <span class="td-stat-value">{display(@value)}</span>
     </div>
     """
   end
@@ -1081,7 +1085,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <span class={["td-glance-stat", "is-#{@tone}"]}>
         <span class="td-glance-tile">{render_slot(@icon)}</span>
         <span class="td-glance-copy">
-          <span class="td-glance-value">{@value}</span>
+          <span class="td-glance-value">{display(@value)}</span>
           <span class="td-glance-caption">{@caption}</span>
         </span>
       </span>
@@ -1095,7 +1099,7 @@ defmodule ThamaniDawaWeb.TDComponents do
       <span class={["td-glance-stat", "is-#{@tone}"]}>
         <span class="td-glance-tile">{render_slot(@icon)}</span>
         <span class="td-glance-copy">
-          <span class="td-glance-value">{@value}</span>
+          <span class="td-glance-value">{display(@value)}</span>
           <span class="td-glance-caption">{@caption}</span>
         </span>
       </span>
@@ -1372,7 +1376,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   defp prior_period(date, _grain),
     do: date |> Date.add(-1) |> ThamaniDawaWeb.TimeFormat.weekday_day()
 
-  defp count_label(n, ""), do: n |> to_number() |> round() |> Integer.to_string()
+  defp count_label(n, ""), do: n |> to_number() |> round() |> number()
   defp count_label(n, unit), do: "#{count_label(n, "")} #{unit}"
 
   defp to_number(%Decimal{} = d), do: Decimal.to_float(d)
@@ -1425,14 +1429,16 @@ defmodule ThamaniDawaWeb.TDComponents do
       <span class="td-status-copy">
         <b>{@label}</b> <span :if={@caption}>{@caption}</span>
       </span>
-      <.td_ticks count={@count} max={@max} tone={@tone} /> <span class="td-status-n">{@count}</span>
+      <.td_ticks count={@count} max={@max} tone={@tone} />
+      <span class="td-status-n">{number(@count)}</span>
     </.link>
 
     <div :if={!@link?} id={@id} class="td-status-row">
       <span class="td-status-copy">
         <b>{@label}</b> <span :if={@caption}>{@caption}</span>
       </span>
-      <.td_ticks count={@count} max={@max} tone={@tone} /> <span class="td-status-n">{@count}</span>
+      <.td_ticks count={@count} max={@max} tone={@tone} />
+      <span class="td-status-n">{number(@count)}</span>
     </div>
     """
   end
@@ -1740,7 +1746,9 @@ defmodule ThamaniDawaWeb.TDComponents do
             options={@columns}
           />
           <p class="td-note">
-            The file downloads as CSV and opens in Excel or Google Sheets.<span :if={@count}>{@count} {@noun} match.</span>
+            The file downloads as CSV and opens in Excel or Google Sheets.<span :if={@count}>{number(
+              @count
+            )} {@noun} match.</span>
           </p>
         </.form>
       </:body>
@@ -1951,6 +1959,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :width, :integer, default: nil
   attr :class, :any, default: nil
   attr :on_cancel, JS, default: %JS{}
+  attr :dismissible, :boolean, default: true
   slot :body, required: true
   slot :footer
 
@@ -1970,9 +1979,9 @@ defmodule ThamaniDawaWeb.TDComponents do
           id={"#{@id}-container"}
           class={["td-modal", @class]}
           style={@width && "width: min(#{@width}px, 100%)"}
-          phx-window-keydown={JS.exec("data-cancel", to: "##{@id}")}
-          phx-key="escape"
-          phx-click-away={JS.exec("data-cancel", to: "##{@id}")}
+          phx-window-keydown={@dismissible && JS.exec("data-cancel", to: "##{@id}")}
+          phx-key={@dismissible && "escape"}
+          phx-click-away={@dismissible && JS.exec("data-cancel", to: "##{@id}")}
         >
           <div class="td-modal-hd">
             <div class="td-modal-tt">
@@ -1982,6 +1991,7 @@ defmodule ThamaniDawaWeb.TDComponents do
             </div>
 
             <button
+              :if={@dismissible}
               type="button"
               class="td-icon-btn"
               phx-click={@on_cancel}
@@ -2446,7 +2456,25 @@ defmodule ThamaniDawaWeb.TDComponents do
             applyNavGroups();
           };
           apply();
+          const promoKey = "td-app-promo-dismissed";
+          try {
+            if (localStorage.getItem(promoKey) === "1") document.documentElement.classList.add("td-promo-off");
+          } catch (_error) {}
           this.onClick = (event) => {
+            if (event.target.closest("#sidebar-app-promo-close")) {
+              event.preventDefault();
+              document.documentElement.classList.add("td-promo-off");
+              this.storesPop && (this.storesPop.hidden = true);
+              try { localStorage.setItem(promoKey, "1"); } catch (_error) {}
+              return;
+            }
+            if (event.target.closest("#account-show-app-promo")) {
+              document.documentElement.classList.remove("td-promo-off");
+              try { localStorage.removeItem(promoKey); } catch (_error) {}
+              requestAnimationFrame(() =>
+                document.getElementById("sidebar-app-promo")?.scrollIntoView({block: "nearest", behavior: "smooth"})
+              );
+            }
             const groupToggle = event.target.closest(".td-nav-group-toggle");
             if (groupToggle) {
               if (this.el.classList.contains("is-collapsed")) return;
@@ -3085,13 +3113,13 @@ defmodule ThamaniDawaWeb.TDComponents do
               </span>
             </td>
 
-            <td class="td-sscc-sub">{length(@contents.cases)} shippers</td>
+            <td class="td-sscc-sub">{number(length(@contents.cases))} shippers</td>
 
             <td></td>
 
             <td></td>
 
-            <td class="is-num">{unit_total(@contents.lines, @contents.cases)}</td>
+            <td class="is-num">{number(unit_total(@contents.lines, @contents.cases))}</td>
           </tr>
 
           <%= for {line, i} <- Enum.with_index(@contents.lines) do %>
@@ -3158,14 +3186,14 @@ defmodule ThamaniDawaWeb.TDComponents do
 
           <td>{format_expiry(line.expiry_date)}</td>
         <% lines -> %>
-          <td class="td-sscc-sub">{length(lines)} lots</td>
+          <td class="td-sscc-sub">{number(length(lines))} lots</td>
 
           <td></td>
 
           <td>{lines |> earliest_expiry() |> format_expiry()}</td>
       <% end %>
 
-      <td class="is-num">{unit_total(@lines, [])}</td>
+      <td class="is-num">{number(unit_total(@lines, []))}</td>
     </tr>
 
     <tr :if={@open} id={"sscc-serials-#{@key}"} class="td-sscc-serials">

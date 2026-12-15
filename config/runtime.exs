@@ -11,6 +11,10 @@ config :thamani_dawa,
   partner_write_limit: partner_limit.("TD_PARTNER_WRITE_LIMIT", 600, 60_000),
   partner_request_bytes: partner_limit.("TD_PARTNER_REQUEST_BYTES", 1_048_576, 10_485_760)
 
+config :thamani_dawa, ThamaniDawa.QzSigning,
+  certificate_path: System.get_env("QZ_CERTIFICATE_PATH", ".qz/digital-certificate.txt"),
+  private_key_path: System.get_env("QZ_PRIVATE_KEY_PATH", ".qz/private-key.pem")
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration
@@ -109,6 +113,16 @@ config :thamani_dawa, ThamaniDawaWeb.MCP,
     |> String.split(",", trim: true)
     |> Enum.map(&(&1 |> String.trim() |> String.trim_trailing("/")))
     |> Enum.reject(&(&1 == ""))
+
+# "Continue with GS1 Kenya". Off until the client ID and secret are set.
+if config_env() != :test do
+  config :thamani_dawa, ThamaniDawa.Gs1Sso,
+    enabled: System.get_env("GS1_OIDC_ENABLED", "true") in ~w(true 1 yes),
+    issuer: System.get_env("GS1_OIDC_ISSUER", "https://gs1kenya.org"),
+    client_id: System.get_env("GS1_OIDC_CLIENT_ID"),
+    client_secret: System.get_env("GS1_OIDC_CLIENT_SECRET"),
+    redirect_uri: System.get_env("GS1_OIDC_REDIRECT_URI")
+end
 
 email_asset_base_url =
   case System.get_env("EMAIL_ASSET_BASE_URL") do

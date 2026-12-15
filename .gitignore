@@ -48,3 +48,6 @@ skills-lock.json
 .env
 .env.*
 !.env.example
+
+# QZ Tray signing key and certificate
+/.qz/

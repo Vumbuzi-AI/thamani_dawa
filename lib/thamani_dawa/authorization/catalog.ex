@@ -120,11 +120,27 @@ defmodule ThamaniDawa.Authorization.Catalog do
     },
     %{
       key: :dist_shipment_prepare,
-      label: "Prepare shipments",
+      label: "Create and prepare shipment orders",
       group: "Distribution",
       module: :distributor,
       sensitive: true,
       implies: [:dist_view]
+    },
+    %{
+      key: :dist_pack_shipper,
+      label: "Pack stock into shippers",
+      group: "Distribution",
+      module: :distributor,
+      sensitive: true,
+      implies: [:dist_view]
+    },
+    %{
+      key: :dist_aggregate_pallet,
+      label: "Aggregate shippers onto pallets",
+      group: "Distribution",
+      module: :distributor,
+      sensitive: true,
+      implies: [:dist_view, :dist_pack_shipper]
     },
     %{
       key: :dist_shipment_dispatch,
@@ -234,6 +250,23 @@ defmodule ThamaniDawa.Authorization.Catalog do
 
   @by_key Map.new(@entries, &{&1.key, &1})
 
+  @mobile_keys [
+    :mfg_view,
+    :mfg_shippers_generate,
+    :mfg_aggregate_shipper,
+    :mfg_aggregate_pallet,
+    :mfg_batch_parties_edit,
+    :mfg_shipment_prepare,
+    :mfg_shipment_dispatch,
+    :dist_view,
+    :dist_receive,
+    :dist_shipment_prepare,
+    :dist_pack_shipper,
+    :dist_aggregate_pallet,
+    :dist_shipment_dispatch,
+    :dist_returns
+  ]
+
   @presets %{
     printing_operator: [:mfg_view, :mfg_labels_print],
     aggregation_operator: [:mfg_view, :mfg_aggregate_shipper, :mfg_aggregate_pallet],
@@ -246,6 +279,9 @@ defmodule ThamaniDawa.Authorization.Catalog do
     ],
     dispatch_officer: [:mfg_view, :mfg_shipment_prepare, :mfg_shipment_dispatch],
     receiving_officer: [:dist_view, :dist_receive],
+    returns_officer: [:dist_view, :dist_returns],
+    distributor_packer: [:dist_view, :dist_pack_shipper],
+    distributor_pallet_operator: [:dist_view, :dist_pack_shipper, :dist_aggregate_pallet],
     warehouse_dispatch_officer: [:dist_view, :dist_shipment_prepare, :dist_shipment_dispatch],
     inventory_manager: [
       :dist_view,
@@ -283,6 +319,9 @@ defmodule ThamaniDawa.Authorization.Catalog do
     production_supervisor: "Production Supervisor",
     dispatch_officer: "Dispatch Officer",
     receiving_officer: "Receiving Officer",
+    returns_officer: "Returns Officer",
+    distributor_packer: "Shipper Packing Operator",
+    distributor_pallet_operator: "Pallet Aggregation Operator",
     warehouse_dispatch_officer: "Warehouse/Dispatch Officer",
     inventory_manager: "Inventory Manager",
     organization_admin: "Organization Admin",
@@ -295,6 +334,9 @@ defmodule ThamaniDawa.Authorization.Catalog do
     production_supervisor: [:manufacturer],
     dispatch_officer: [:manufacturer],
     receiving_officer: [:distributor],
+    returns_officer: [:distributor],
+    distributor_packer: [:distributor],
+    distributor_pallet_operator: [:distributor],
     warehouse_dispatch_officer: [:distributor],
     inventory_manager: [:distributor],
     organization_admin: [:manufacturer, :distributor, :org, :integrations],
@@ -350,13 +392,11 @@ defmodule ThamaniDawa.Authorization.Catalog do
   @doc "Capabilities that may be assigned to a mobile packing user."
   def mobile_capability_entries(operating_models) do
     entries = entries_for_models(operating_models)
-    Enum.reject(entries, &(&1.module in [:org, :integrations]))
+    Enum.filter(entries, &(&1.key in @mobile_keys))
   end
 
   @doc """
-  Every mobile permission for one portal side. New accounts created from
-  Manufacturer or Distributor mobile-user screens get this full set
-  automatically (there is no capability picker in the UI).
+  Every currently supported mobile permission for one portal side.
   """
   def default_mobile_capabilities(module) when module in [:manufacturer, :distributor] do
     module

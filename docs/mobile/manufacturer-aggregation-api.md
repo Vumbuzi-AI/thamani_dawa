@@ -1,5 +1,9 @@
 # Manufacturer aggregation mobile API
 
+Permission keys and client-side gating rules are defined in
+[Mobile permissions contract](permissions.md). Every endpoint is also enforced
+server-side and returns `403 forbidden` when its required permission is absent.
+
 The mobile app is a scanning client, not an allocation authority. It must not
 calculate counts, infer container contents, allocate identifiers, or finalize
 an aggregation locally. The web portal creates serialized batches; this API

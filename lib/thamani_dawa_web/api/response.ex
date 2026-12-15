@@ -396,6 +396,15 @@ defmodule ThamaniDawaWeb.Api.Response do
     {422, "serial_not_available", "That serial is damaged or unused and cannot be packed."}
   end
 
+  defp reason_details(:site_not_found),
+    do: {422, "site_not_found", "Choose the warehouse the stock leaves from."}
+
+  defp reason_details(:receipt_not_found),
+    do: {422, "receipt_not_found", "That receipt couldn't be found."}
+
+  defp reason_details(:invalid_reason),
+    do: {422, "invalid_reason", "Choose a reason."}
+
   defp reason_details(reason) when is_atom(reason) do
     {422, Atom.to_string(reason), "The request could not be completed."}
   end

@@ -47,6 +47,7 @@ defmodule ThamaniDawa.Manufacturing do
   alias ThamaniDawa.Manufacturing.ShipperRepack
   alias ThamaniDawa.Manufacturing.ShipperSscc
   alias ThamaniDawa.Manufacturing.SsccBatch
+  alias ThamaniDawa.NumberFormat
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
 
@@ -1553,7 +1554,8 @@ defmodule ThamaniDawa.Manufacturing do
     []
     |> maybe_blocker(reconciliation.outstanding > 0, %{
       kind: :outstanding_serials,
-      message: "#{reconciliation.outstanding} serials are still unaccounted for.",
+      message:
+        "#{NumberFormat.number(reconciliation.outstanding)} serials are still unaccounted for.",
       path: "/manufacturer/batches/#{batch.id}?tab=serials"
     })
     |> maybe_blocker(reconciliation.open_sessions > 0, %{
@@ -2706,26 +2708,16 @@ defmodule ThamaniDawa.Manufacturing do
     }
   end
 
-  defp pack_destination_problem(to_gln, attrs) do
+  defp pack_destination_problem(to_gln, _attrs) do
     cond do
-      to_gln != "" and not Regex.match?(~r/^\d{13}$/, to_gln) ->
+      to_gln == "" ->
+        "Enter the destination GLN. A shipper cannot be created for an address-only destination."
+
+      not Regex.match?(~r/^\d{13}$/, to_gln) ->
         "Enter the 13-digit GLN the shipper is going to."
 
-      to_gln != "" ->
-        nil
-
-      not Destination.address?(attrs) ->
-        "Enter the destination GLN, or its address if it has no GLN."
-
       true ->
-        address_error(attrs)
-    end
-  end
-
-  defp address_error(attrs) do
-    case Destination.errors(attrs) do
-      [] -> nil
-      [{field, {message, _}} | _] -> "#{Destination.field_label(field)} #{message}"
+        nil
     end
   end
 
@@ -4602,6 +4594,20 @@ defmodule ThamaniDawa.Manufacturing do
     |> fill_shipper_serials(organization_id)
   end
 
+  @doc "Serial codes packed in one of the organization's shippers; empty when it is not found."
+  def list_shipper_serial_codes(organization_id, shipper_id) do
+    case Repo.get_by(ShipperSscc, id: shipper_id, organization_id: organization_id) do
+      nil ->
+        []
+
+      shipper ->
+        shipper
+        |> Repo.preload(:serials)
+        |> fill_shipper_serials(organization_id)
+        |> Map.fetch!(:packed_serials)
+    end
+  end
+
   # Keep exported/visible shipper contents accurate even when packed_serials was
   # not persisted but serials are linked/captured for the shipper.
   defp fill_shipper_serials(%ShipperSscc{} = sscc, organization_id) do
@@ -4851,7 +4857,8 @@ defmodule ThamaniDawa.Manufacturing do
             from gr in GoodsReceipt,
               where: gr.manufacturer_shipment_id == parent_as(:incoming).id
           ),
-        where: s.id not in subquery(ThamaniDawa.GoodsReceipts.scanned_shipment_ids(organization_id))
+        where:
+          s.id not in subquery(ThamaniDawa.GoodsReceipts.scanned_shipment_ids(organization_id))
 
     query =
       if is_nil(site_id) do
@@ -5118,6 +5125,26 @@ defmodule ThamaniDawa.Manufacturing do
 
   def get_shipper_sscc(organization_id, id) do
     Repo.get_by(ShipperSscc, organization_id: organization_id, id: id)
+  end
+
+  def mark_shipper_label_printed(organization_id, id) do
+    stamp_shipper_label(organization_id, id, :label_print_requested_at)
+  end
+
+  def confirm_shipper_label(organization_id, id) do
+    stamp_shipper_label(organization_id, id, :label_confirmed_at)
+  end
+
+  defp stamp_shipper_label(organization_id, id, field) do
+    case get_shipper_sscc(organization_id, id) do
+      nil ->
+        {:error, :not_found}
+
+      shipper ->
+        shipper
+        |> Ecto.Changeset.change(%{field => DateTime.utc_now(:second)})
+        |> Repo.update()
+    end
   end
 
   defp first_accepted_shipper(_organization_id, []), do: nil
@@ -5398,6 +5425,18 @@ defmodule ThamaniDawa.Manufacturing do
     |> order_by([s], desc: s.inserted_at, desc: s.id)
     |> preload([:pallet, batches: :product])
     |> Repo.all()
+  end
+
+  @doc "The ids among `ids` of shippers that can be put on a new shipment right now."
+  def available_sscc_ids(_organization_id, []), do: MapSet.new()
+
+  def available_sscc_ids(organization_id, ids) when is_list(ids) do
+    organization_id
+    |> available_sscc_query()
+    |> where([s], s.id in ^ids)
+    |> select([s], s.id)
+    |> Repo.all()
+    |> MapSet.new()
   end
 
   defp count_available_ssccs(organization_id) do
@@ -6007,9 +6046,13 @@ defmodule ThamaniDawa.Manufacturing do
   @doc """
   Packed stock waiting to leave the plant: completed pallets, packed shippers
   not on a pallet, and completed batches that can go out whole.
+
+  `:blocked` maps `{:pallet, id}` and `{:shipper, id}` to the reason that stock
+  cannot be dispatched right now, such as `:shipper_expired`. It holds the same
+  rules `dispatch_unit/4` enforces, so anything absent from it can ship.
   """
   def list_awaiting_dispatch(organization_id) when is_integer(organization_id) do
-    reserved = reserved_shipper_ids(organization_id)
+    reserved = shipment_shipper_ids(organization_id, ["draft", "submitted", "approved"])
 
     pallets =
       Repo.all(
@@ -6039,16 +6082,68 @@ defmodule ThamaniDawa.Manufacturing do
     %{
       pallets: pallets,
       shippers: shippers,
-      batches: dispatchable_batches(organization_id, pallets, shippers)
+      batches: dispatchable_batches(organization_id, pallets, shippers),
+      blocked: blocked_dispatch_units(organization_id, pallets, shippers)
     }
   end
 
-  defp reserved_shipper_ids(organization_id) do
+  defp blocked_dispatch_units(organization_id, pallets, loose_shippers) do
+    on_shipment = shipment_shipper_ids(organization_id, ["rejected"])
+    claimed = claimed_shipper_ids(organization_id)
+
+    pallet_reasons =
+      for pallet <- pallets,
+          reason = Enum.find_value(pallet.shipper_ssccs, &blocked_reason(&1, on_shipment)),
+          do: {{:pallet, pallet.id}, reason}
+
+    shipper_reasons =
+      for shipper <- loose_shippers,
+          reason =
+            blocked_reason(shipper, on_shipment) ||
+              (MapSet.member?(claimed, shipper.id) && :already_claimed),
+          do: {{:shipper, shipper.id}, reason}
+
+    Map.new(pallet_reasons ++ shipper_reasons)
+  end
+
+  defp blocked_reason(shipper, on_shipment) do
+    with :ok <- verify_shipper_status(shipper),
+         :ok <- verify_not_empty(shipper),
+         :ok <- verify_not_expired(shipper) do
+      if MapSet.member?(on_shipment, shipper.id), do: :on_shipment
+    else
+      {:error, reason} -> reason
+    end
+  end
+
+  defp claimed_shipper_ids(organization_id) do
+    boxes =
+      from s in PalletBoxScan,
+        join: b in PalletBox,
+        on: b.id == s.box_id,
+        where:
+          s.organization_id == ^organization_id and b.organization_id == ^organization_id and
+            b.status == "draft",
+        select: s.manufacturer_shipper_sscc_id
+
+    sessions =
+      from i in AggregationSessionItem,
+        join: session in AggregationSession,
+        on: session.id == i.manufacturer_aggregation_session_id,
+        where:
+          session.organization_id == ^organization_id and session.session_type == "pallet" and
+            session.status not in ["completed", "cancelled"],
+        select: i.manufacturer_shipper_sscc_id
+
+    MapSet.new(Repo.all(boxes) ++ Repo.all(sessions))
+  end
+
+  defp shipment_shipper_ids(organization_id, statuses) do
     Repo.all(
       from i in ShipmentItem,
         join: s in Shipment,
         on: s.id == i.manufacturer_shipment_id,
-        where: s.organization_id == ^organization_id and s.status in ["draft", "submitted"],
+        where: s.organization_id == ^organization_id and s.status in ^statuses,
         select: i.manufacturer_shipper_sscc_id
     )
     |> MapSet.new()
@@ -6077,7 +6172,7 @@ defmodule ThamaniDawa.Manufacturing do
               s.organization_id == ^organization_id and
                 (s.manufacturer_batch_id in ^batch_ids or sb.manufacturer_batch_id in ^batch_ids),
             distinct: true,
-            preload: [:sscc_batches]
+            preload: [:sscc_batches, batches: :product]
         )
       end
 
@@ -6206,26 +6301,12 @@ defmodule ThamaniDawa.Manufacturing do
   shipment attrs. Empty when the unit was packed without one.
   """
   def unit_destination(%{} = record) do
-    cond do
-      present?(record.to_gln) ->
-        %{"destination_gln" => record.to_gln}
-        |> put_present("destination_company", record.to_company_name)
-        |> put_present("order_number", record.order_number)
-
-      present?(record.to_address) ->
-        %{
-          "destination_gln" => "",
-          "destination_company" => record.to_company_name,
-          "destination_address" => record.to_address,
-          "destination_city" => record.to_city,
-          "destination_country" => record.to_country,
-          "destination_contact_name" => record.to_contact_name,
-          "destination_contact_phone" => record.to_contact_phone
-        }
-        |> put_present("order_number", record.order_number)
-
-      true ->
-        %{}
+    if present?(record.to_gln) do
+      %{"destination_gln" => record.to_gln}
+      |> put_present("destination_company", record.to_company_name)
+      |> put_present("order_number", record.order_number)
+    else
+      %{}
     end
   end
 
@@ -6454,23 +6535,19 @@ defmodule ThamaniDawa.Manufacturing do
     shipping_units = approval.pallets ++ approval.free_shippers
     shipping_ssccs = shipping_units |> Enum.map(& &1.code) |> Enum.uniq()
 
-    if Shipment.address_destination?(shipment) do
-      Epcis.block_manufacturer_ship_without_gln(organization_id, shipment.id)
-    else
-      ship_result =
-        Epcis.record_manufacturer_ship(
-          organization_id,
-          shipment.id,
-          shipping_ssccs,
-          shipment.origin_gln,
-          shipment.destination_gln,
-          shipment.order_number,
-          shipped_at,
-          destination.owning_party_gln
-        )
+    ship_result =
+      Epcis.record_manufacturer_ship(
+        organization_id,
+        shipment.id,
+        shipping_ssccs,
+        shipment.origin_gln,
+        shipment.destination_gln,
+        shipment.order_number,
+        shipped_at,
+        destination.owning_party_gln
+      )
 
-      ensure_epcis_recorded!(ship_result)
-    end
+    ensure_epcis_recorded!(ship_result)
 
     get_shipment!(organization_id, shipment.id)
   end
@@ -6546,33 +6623,7 @@ defmodule ThamaniDawa.Manufacturing do
     do: changeset
 
   defp resolve_shipment_parties(changeset, organization_id) do
-    if blank_default(Ecto.Changeset.get_field(changeset, :destination_gln), "") == "" do
-      resolve_address_shipment_parties(changeset, organization_id)
-    else
-      resolve_gln_shipment_parties(changeset, organization_id)
-    end
-  end
-
-  defp resolve_address_shipment_parties(changeset, organization_id) do
-    origin_gln = Ecto.Changeset.get_field(changeset, :origin_gln)
-
-    case GlnLookup.resolve_origin(organization_id, origin_gln) do
-      {:ok, origin} ->
-        changeset
-        |> Ecto.Changeset.change(%{
-          origin_company: origin.company,
-          origin_address: origin.address,
-          destination_gln: nil,
-          destination_site_id: nil,
-          destination_organization_id: nil,
-          transfer_kind: "external"
-        })
-        |> apply_default_order_number()
-        |> Shipment.validate_order_number()
-
-      {:error, _reason} ->
-        Ecto.Changeset.add_error(changeset, :origin_gln, "could not be verified")
-    end
+    resolve_gln_shipment_parties(changeset, organization_id)
   end
 
   defp resolve_gln_shipment_parties(changeset, organization_id) do
@@ -6605,14 +6656,10 @@ defmodule ThamaniDawa.Manufacturing do
 
   defp resolve_destination_for_dispatch(
          _organization_id,
-         %Shipment{destination_gln: gln} = shipment
+         %Shipment{destination_gln: gln}
        )
        when gln in [nil, ""] do
-    if Shipment.address_destination?(shipment),
-      do:
-        {:ok,
-         %{site_id: nil, organization_id: nil, transfer_kind: "external", owning_party_gln: nil}},
-      else: {:error, :destination_unresolved}
+    {:error, :destination_unresolved}
   end
 
   defp resolve_destination_for_dispatch(organization_id, shipment) do

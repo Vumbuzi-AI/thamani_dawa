@@ -32,6 +32,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
      |> assign(:selected_batch, nil)
      |> assign(:requested_batch, nil)
      |> assign(:generation_op, nil)
+     |> assign(:generation_progress, nil)
      |> assign(:serials_cache, %{})
      |> assign(:serials_error, nil)
      |> assign(:serials_loading, false)
@@ -97,9 +98,66 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       Process.send_after(self(), :refresh_pending_generation, 2_000)
     end
 
+    assign_generation(socket, op)
+  end
+
+  defp assign_generation(socket, op) do
     socket
     |> assign(:generation_op, op)
     |> assign(:shipper_progress, shipper_progress(op))
+    |> assign(:generation_progress, serial_progress(op))
+  end
+
+  defp serial_progress(op) do
+    if serial_generation_pending?(op) and not generation_problem?(op),
+      do: ThamaniDawa.Manufacturing.Generation.progress(op)
+  end
+
+  defp current_generation(socket) do
+    Operations.generation_status_for_product(
+      org_id(socket),
+      socket.assigns.product.id,
+      socket.assigns.requested_batch
+    )
+  end
+
+  defp generating_batch?(op, batch_no) do
+    serial_generation_pending?(op) and not generation_problem?(op) and
+      op.batch.batch_no == batch_no
+  end
+
+  defp progress_percent(%{total: total}) when total <= 0, do: 0
+  defp progress_percent(%{done: done, total: total}), do: floor(done * 100 / total)
+
+  defp time_left_label(%{seconds_left: nil}), do: "Estimating time left…"
+  defp time_left_label(%{seconds_left: s}) when s <= 0, do: "Taking a little longer than usual…"
+  defp time_left_label(%{seconds_left: s}) when s < 20, do: "Almost done"
+  defp time_left_label(%{seconds_left: s}) when s < 60, do: "Less than a minute left"
+  defp time_left_label(%{seconds_left: s}), do: "About #{max(round(s / 60), 1)} min left"
+
+  defp format_count(n) when is_integer(n) do
+    n
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
+  defp format_count(n), do: to_string(n)
+
+  defp ready_flash(socket, previous, op) do
+    finished? =
+      serial_generation_pending?(previous) and not generation_problem?(previous) and
+        not generation_pending?(op) and not generation_problem?(op)
+
+    if finished?,
+      do:
+        put_flash(
+          socket,
+          :info,
+          "#{format_count(previous.serial_quantity)} serials ready for batch #{previous.batch.batch_no}."
+        ),
+      else: socket
   end
 
   defp generation_pending?(op) do
@@ -547,12 +605,13 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
   defp serials_panel_title(_section, batch_no), do: "Serials in #{batch_no}"
 
   defp serials_panel_subtitle("packed", _total, packed),
-    do: "#{packed} serials packed into shipper SSCCs."
+    do: "#{number(packed)} serials packed into shipper SSCCs."
 
   defp serials_panel_subtitle("unpacked", total, packed),
-    do: "#{max(total - packed, 0)} serials not yet packed."
+    do: "#{number(max(total - packed, 0))} serials not yet packed."
 
-  defp serials_panel_subtitle(_section, total, _packed), do: "#{total} serials in this batch."
+  defp serials_panel_subtitle(_section, total, _packed),
+    do: "#{number(total)} serials in this batch."
 
   defp serial_page_size("serials"), do: @page_size
   defp serial_page_size(_view), do: @preview_size
@@ -735,6 +794,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     |> reload_after_generation()
   end
 
+  defp apply_reconciliation(socket, {:ok, %{result: :awaiting_gs1}}) do
+    socket
+    |> put_flash(
+      :info,
+      "GS1 doesn't show these serials yet. It can take a few minutes, so we'll keep checking before trying again."
+    )
+    |> reload_after_generation()
+  end
+
   defp apply_reconciliation(socket, {:ok, %{result: :retry_scheduled}}) do
     socket
     |> put_flash(:info, "GS1 confirmed no serials were created. We'll try again now.")
@@ -768,26 +836,29 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       )
 
   def handle_info({:generation_updated, _operation_id}, socket) do
-    {:noreply, reload_after_generation(socket)}
+    op = current_generation(socket)
+
+    if generation_pending?(op) do
+      {:noreply, assign_generation(socket, op)}
+    else
+      {:noreply,
+       socket
+       |> ready_flash(socket.assigns.generation_op, op)
+       |> reload_after_generation()}
+    end
   end
 
   def handle_info(:refresh_pending_generation, socket) do
-    op =
-      Operations.generation_status_for_product(
-        org_id(socket),
-        socket.assigns.product.id,
-        socket.assigns.requested_batch
-      )
+    op = current_generation(socket)
 
     if generation_pending?(op) do
       Process.send_after(self(), :refresh_pending_generation, 2_000)
-
+      {:noreply, assign_generation(socket, op)}
+    else
       {:noreply,
        socket
-       |> assign(:generation_op, op)
-       |> assign(:shipper_progress, shipper_progress(op))}
-    else
-      {:noreply, reload_after_generation(socket)}
+       |> ready_flash(socket.assigns.generation_op, op)
+       |> reload_after_generation()}
     end
   end
 
@@ -976,7 +1047,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
             <p class="td-idh-sub">
               GTIN <span class="font-mono">{@product.gtin}</span>
-              <span :if={is_list(@batches)}> · {length(@batches)} {if length(@batches) == 1,
+              <span :if={is_list(@batches)}> · {number(length(@batches))} {if length(@batches) == 1,
                 do: "batch",
                 else: "batches"}</span>
             </p>
@@ -1014,12 +1085,33 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           id="serial-allocation-pending"
           class="td-pad"
         >
-          <div class="td-bnr is-info">
+          <div class="td-bnr is-info td-gen-progress" id="serial-generation-progress">
             <.td_icon name="arrows-clockwise" class="size-4 animate-spin" />
-            <div>
+            <div class="td-gen-progress-body">
               <p>
-                Generating {@generation_op.serial_quantity} serials for batch <b>{@generation_op.batch.batch_no}</b>… This page will update when the check finishes.
+                Generating serials for batch <b>{@generation_op.batch.batch_no}</b>
               </p>
+              <div
+                :if={@generation_progress}
+                class="td-gen-bar"
+                role="progressbar"
+                aria-label="Serial generation progress"
+                aria-valuemin="0"
+                aria-valuemax={@generation_progress.total}
+                aria-valuenow={@generation_progress.done}
+              >
+                <span style={"width: #{progress_percent(@generation_progress)}%"} />
+              </div>
+              <p :if={@generation_progress} class="td-gen-meta">
+                <span id="serial-generation-count" class="tabular-nums">
+                  {format_count(@generation_progress.done)} / {format_count(
+                    @generation_progress.total
+                  )}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span id="serial-generation-eta">{time_left_label(@generation_progress)}</span>
+              </p>
+              <p class="td-note">You can leave this page. Generation carries on in the background.</p>
             </div>
           </div>
         </div>
@@ -1100,7 +1192,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               subtitle={
                 if is_list(@batches),
                   do:
-                    "#{length(@batches)} #{if length(@batches) == 1, do: "batch", else: "batches"} for this product",
+                    "#{number(length(@batches))} #{if length(@batches) == 1, do: "batch", else: "batches"} for this product",
                   else: "Loading from GS1"
               }
             />
@@ -1140,11 +1232,29 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             >
               <span class="td-batch-l1">
                 <span class="font-mono">{batch.batch_no}</span>
-                <.td_badge :if={new_batch?(batch)} tone="info" label="New" />
+                <.td_badge
+                  :if={generating_batch?(@generation_op, batch.batch_no)}
+                  tone="info"
+                  label="Generating"
+                />
+                <.td_badge
+                  :if={new_batch?(batch) and not generating_batch?(@generation_op, batch.batch_no)}
+                  tone="info"
+                  label="New"
+                />
               </span>
 
               <span class="td-batch-l2">
-                <span>{batch.serial_count} serials</span>
+                <span :if={generating_batch?(@generation_op, batch.batch_no) and @generation_progress}>
+                  {format_count(@generation_progress.done)} / {format_count(
+                    @generation_progress.total
+                  )} serials
+                </span>
+                <span :if={
+                  not (generating_batch?(@generation_op, batch.batch_no) and @generation_progress)
+                }>
+                  {number(batch.serial_count)} serials
+                </span>
                 <span id={"serial-batch-created-at-#{dom_key(batch.batch_no)}"}>
                   {ThamaniDawaWeb.TimeFormat.datetime(batch.created_at)}
                 </span>
@@ -1247,7 +1357,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
                       serial={@label_serial}
                     />
                     <p class="td-note max-w-sm">
-                      All <b>{@batch_serial_total}</b>
+                      All <b>{number(@batch_serial_total)}</b>
                       labels in this batch use this layout. Print them from the header, or export the serial list as CSV.
                     </p>
                   </div>
@@ -1299,22 +1409,22 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
                 <div class="td-kv">
                   <span class="td-kv-label">Serials</span>
-                  <span class="td-kv-value">{@batch_serial_total}</span>
+                  <span class="td-kv-value">{number(@batch_serial_total)}</span>
                 </div>
 
                 <div id="primary-serial-packed" class="td-kv">
                   <span class="td-kv-label">Packed</span>
-                  <span class="td-kv-value">{@batch_packed} of {@batch_serial_total}</span>
+                  <span class="td-kv-value">{number(@batch_packed)} of {number(@batch_serial_total)}</span>
                 </div>
 
                 <div id="primary-serial-packs-per-shipper" class="td-kv">
                   <span class="td-kv-label">Packs per shipper</span>
-                  <span class="td-kv-value">{pack_figure(@selected_batch, :packs_per_shipper)}</span>
+                  <span class="td-kv-value">{number(pack_figure(@selected_batch, :packs_per_shipper))}</span>
                 </div>
 
                 <div id="primary-serial-expected-shippers" class="td-kv">
                   <span class="td-kv-label">Expected shippers</span>
-                  <span class="td-kv-value">{expected_shippers(@selected_batch)}</span>
+                  <span class="td-kv-value">{number(expected_shippers(@selected_batch))}</span>
                 </div>
               </div>
             </section>
@@ -1407,7 +1517,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
               >
                 <.td_card_header
                   title={"Shipper SSCCs for #{@selected_batch.batch_no}"}
-                  subtitle={"#{@batch_shipper_page.total_entries} #{if @batch_shipper_page.total_entries == 1, do: "shipper", else: "shippers"} packed from this batch"}
+                  subtitle={"#{number(@batch_shipper_page.total_entries)} #{if @batch_shipper_page.total_entries == 1, do: "shipper", else: "shippers"} packed from this batch"}
                 />
                 <table class="td-rows is-static">
                   <thead>
@@ -1427,7 +1537,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
 
                       <td class="font-mono">{shipper.to_gln || "Not set"}</td>
 
-                      <td class="is-num">{shipper.count_of_trade_items || 0}</td>
+                      <td class="is-num">{number(shipper.count_of_trade_items || 0)}</td>
 
                       <td>
                         <.td_badge
@@ -1873,7 +1983,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         options={[{"", "All"}, {"unpacked", "Unpacked"}, {"packed", "Packed"}]}
       />
       <span class="td-toolbar-count" id="view-serials-count">
-        <b>{@batch_serial_total}</b> serials · <b>{@batch_packed}</b> packed
+        <b>{number(@batch_serial_total)}</b> serials · <b>{number(@batch_packed)}</b> packed
       </span>
     </div>
 

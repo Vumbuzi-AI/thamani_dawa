@@ -59,6 +59,21 @@ defmodule ThamaniDawa.GS1.GlnLocationTest do
     refute address =~ "Nextgen"
   end
 
+  test "the GS1 description is kept beside the company and shown when it differs" do
+    @abc
+    |> row()
+    |> Map.put("description", "Test Distributor Site")
+    |> then(&MemberApiStub.put_glns([&1, row(@migori)]))
+
+    assert {:ok, results} = GlnLookup.search_destination("description-token", @company)
+    by_gln = Map.new(results, &{&1.gln, &1})
+
+    assert by_gln[@abc].company == @company
+    assert by_gln[@abc].description == "Test Distributor Site"
+    assert GlnLookup.party_label(by_gln[@abc]) == "#{@company} · Test Distributor Site"
+    assert GlnLookup.party_label(by_gln[@migori]) == @company
+  end
+
   test "a building search returns only the GLN that owns that building" do
     assert {:ok, [hit]} = GlnLookup.search_destination("token", "Baba Kubwa")
     assert hit.gln == @migori

@@ -5,6 +5,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
   import Phoenix.LiveViewTest
   import ThamaniDawa.ManufacturerFixtures
 
+  alias ThamaniDawa.Customers
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Gln
   alias ThamaniDawa.GS1.MemberApiStub
@@ -48,6 +49,34 @@ defmodule ThamaniDawaWeb.ManufacturerPalletNewLiveTest do
   end
 
   defp selected?(view, shipper), do: has_element?(view, "#pallet-select-#{shipper.id}[checked]")
+
+  test "browses pallet destinations by saved customer or location", %{
+    conn: conn,
+    organization: organization
+  } do
+    shipper = shipper!(organization.id, "SHIP-CUSTOMER")
+
+    {:ok, _customer} =
+      Customers.create_customer(organization.id, %{
+        "name" => "My Priority Customer",
+        "gln" => shipper.to_gln,
+        "customer_type" => "wholesaler"
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/pallets/new")
+    select_tab(view)
+
+    assert has_element?(view, "#pallet-destinations-by-customer")
+    assert has_element?(view, "#pallet-destination-#{shipper.to_gln}", "My Priority Customer")
+
+    view |> element("#pallet-destinations-by-location") |> render_click()
+
+    assert has_element?(
+             view,
+             "#pallet-destination-#{shipper.to_gln}",
+             "Customer: My Priority Customer"
+           )
+  end
 
   test "selects shippers for a destination, mints a pallet SSCC, and lists it with its label", %{
     conn: conn,

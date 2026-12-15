@@ -163,7 +163,7 @@ defmodule ThamaniDawaWeb.DistributorCaseLive do
   defp minted_flash(1), do: "Broke the case into 1 mini-SSCC. Print its SSCC on the carton."
 
   defp minted_flash(count),
-    do: "Broke the case into #{count} mini-SSCCs. Print each SSCC on its carton."
+    do: "Broke the case into #{number(count)} mini-SSCCs. Print each SSCC on its carton."
 
   defp break_error_message(:not_breakable),
     do: "This case can't be broken — it has already been disaggregated."
@@ -389,5 +389,5 @@ defmodule ThamaniDawaWeb.DistributorCaseLive do
   end
 
   defp count_phrase(1, word), do: "1 #{word}"
-  defp count_phrase(count, word), do: "#{count} #{word}s"
+  defp count_phrase(count, word), do: "#{number(count)} #{word}s"
 end

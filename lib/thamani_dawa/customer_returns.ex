@@ -140,17 +140,25 @@ defmodule ThamaniDawa.CustomerReturns do
   recorded as a customer so the return still has a party.
   """
   def customer_for_shipment(organization_id, %Shipment{} = shipment) do
-    case Customers.get_by_gln(organization_id, shipment.destination_gln) do
+    case Customers.get_by_gln(
+           organization_id,
+           shipment.destination_gln,
+           shipment.origin_site_id
+         ) do
       %{} = customer ->
         {:ok, customer}
 
       nil ->
-        Customers.create_customer(organization_id, %{
-          "name" => shipment.destination_company || "Customer #{shipment.destination_gln}",
-          "gln" => shipment.destination_gln,
-          "address" => shipment.destination_address,
-          "customer_type" => "other"
-        })
+        Customers.create_customer(
+          organization_id,
+          %{
+            "name" => shipment.destination_company || "Customer #{shipment.destination_gln}",
+            "gln" => shipment.destination_gln,
+            "address" => shipment.destination_address,
+            "customer_type" => "other"
+          },
+          shipment.origin_site_id
+        )
     end
   end
 

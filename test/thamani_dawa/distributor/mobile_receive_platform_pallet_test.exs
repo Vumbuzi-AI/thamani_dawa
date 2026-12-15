@@ -141,7 +141,9 @@ defmodule ThamaniDawa.Distributor.MobileReceivePlatformPalletTest do
     refute Repo.get_by(StockSerial, organization_id: ctx.organization.id, serial: "A1")
 
     assert Repo.aggregate(
-             from(s in StockSerial, where: s.organization_id == ^ctx.organization.id and s.status == :in_stock),
+             from(s in StockSerial,
+               where: s.organization_id == ^ctx.organization.id and s.status == :in_stock
+             ),
              :count
            ) == 4
   end

@@ -1,7 +1,8 @@
 defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   @moduledoc """
   The distributor's shipments, including returns to suppliers, with status
-  tabs: Packing (draft), To approve (submitted), Approved and Rejected.
+  tabs: Awaiting dispatch (approved, not yet shipped), To approve (submitted),
+  Packing (draft), Dispatched and Rejected.
   Search and the date filter work in place. The list refreshes live when the
   mobile app changes a shipment.
   """
@@ -10,9 +11,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
   alias ThamaniDawa.Customers
   alias ThamaniDawa.Distributor
-  alias ThamaniDawaWeb.{DateRangeFilter, SiteScoping, TimeFormat}
+  alias ThamaniDawa.Distributor.Shipment
+  alias ThamaniDawa.Organizations
+  alias ThamaniDawaWeb.DistributorShipmentLive.DispatchModal
+  alias ThamaniDawaWeb.{DateRangeFilter, LiveAuthorization, SiteScoping, TimeFormat}
 
-  @statuses ["draft", "submitted", "approved", "rejected"]
+  @statuses ["awaiting_dispatch", "submitted", "draft", "dispatched", "rejected"]
   @filter_keys ["status", "search", "customer", "mobile_user_id", "date", "date_from", "date_to"]
 
   def mount(_params, _session, socket) do
@@ -21,14 +25,23 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
     {:ok,
      socket
-     |> assign(:customers, Customers.list_customers(organization_id))
+     |> assign(
+       :customers,
+       Customers.list_customers(
+         organization_id,
+         SiteScoping.default_site_id(socket.assigns.current_scope)
+       )
+     )
      |> assign(:summaries, %{})
+     |> assign(:can_dispatch?, LiveAuthorization.can?(socket, :dist_shipment_dispatch))
+     |> assign(:epcis_automatic?, Organizations.epcis_submission_automatic?(organization_id))
+     |> assign(:dispatching, nil)
      |> stream(:shipments, [])}
   end
 
   def handle_params(params, _url, socket) do
     filters = %{
-      "status" => if(params["status"] in @statuses, do: params["status"], else: ""),
+      "status" => status_param(params["status"]),
       "search" => params["search"] || "",
       "customer" => params["customer"] || "",
       "mobile_user_id" => params["mobile_user_id"] || "",
@@ -73,8 +86,61 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
     {:noreply, push_patch(socket, to: filter_path(socket, changes))}
   end
 
+  def handle_event("open_ship", %{"id" => id}, socket) do
+    if socket.assigns.can_dispatch? do
+      shipment = Distributor.get_shipment!(socket.assigns.current_scope.organization_id, id)
+
+      if Shipment.awaiting_ship_out?(shipment),
+        do: {:noreply, assign(socket, :dispatching, shipment)},
+        else: {:noreply, already_dispatched(socket)}
+    else
+      LiveAuthorization.deny(socket)
+    end
+  end
+
+  def handle_event("close_ship", _params, socket),
+    do: {:noreply, assign(socket, :dispatching, nil)}
+
+  def handle_event("ship", _params, %{assigns: %{dispatching: nil}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event("ship", _params, socket) do
+    %{current_scope: scope, dispatching: shipment} = socket.assigns
+    socket = assign(socket, :dispatching, nil)
+
+    case Distributor.ship_shipment(scope, scope.organization_id, scope.user, shipment.id) do
+      {:ok, _shipment} ->
+        {:noreply,
+         socket
+         |> load_shipments()
+         |> put_flash(:info, DispatchModal.success_message(socket.assigns.epcis_automatic?))}
+
+      {:error, :already_shipped} ->
+        {:noreply, already_dispatched(socket)}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, reason} ->
+        require Logger
+        Logger.warning("Distributor dispatch #{shipment.id} failed: #{inspect(reason)}")
+        {:noreply, put_flash(socket, :error, "Shipment could not be dispatched.")}
+    end
+  end
+
   def handle_info({:distributor_shipment, _event, _shipment_id}, socket),
     do: {:noreply, load_shipments(socket)}
+
+  defp already_dispatched(socket) do
+    socket
+    |> load_shipments()
+    |> put_flash(:info, "This shipment is no longer waiting for dispatch.")
+  end
+
+  # Older links use the raw status for approved shipments.
+  defp status_param("approved"), do: "awaiting_dispatch"
+  defp status_param(status) when status in @statuses, do: status
+  defp status_param(_status), do: ""
 
   # A dropped database connection shows the "didn't load" state with Try
   # again instead of crashing the LiveView into a reconnect loop.
@@ -87,7 +153,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
       socket
       |> assign(:load_error, true)
-      |> assign(:counts, Map.new(ThamaniDawa.Distributor.Shipment.statuses(), &{&1, 0}))
+      |> assign(:counts, Map.new(@statuses, &{&1, 0}))
       |> assign(:summaries, %{})
       |> assign(:page_info, %{total_entries: 0, page_number: 1, page_size: 25, total_pages: 1})
       |> stream(:shipments, [], reset: true)
@@ -117,10 +183,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
       )
 
     counts =
-      Distributor.status_counts(
-        organization_id,
-        SiteScoping.default_site_id(socket.assigns.current_scope)
-      )
+      tab_counts(organization_id, SiteScoping.default_site_id(socket.assigns.current_scope))
 
     summaries =
       Distributor.destination_summaries(
@@ -133,6 +196,18 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
     |> assign(:summaries, summaries)
     |> assign(:page_info, Map.delete(result, :entries))
     |> stream(:shipments, result.entries, reset: true)
+  end
+
+  defp tab_counts(organization_id, site_id) do
+    {approved, counts} =
+      organization_id |> Distributor.status_counts(site_id) |> Map.pop("approved", 0)
+
+    dispatched = Distributor.dispatched_count(organization_id, site_id)
+
+    Map.merge(counts, %{
+      "awaiting_dispatch" => max(approved - dispatched, 0),
+      "dispatched" => dispatched
+    })
   end
 
   defp filter_path(socket, changes) do
@@ -214,8 +289,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
       case {assigns.status, assigns[:shipped_at]} do
         {"draft", _} -> {"neutral", "Draft"}
         {"submitted", _} -> {"warning", "Submitted"}
-        {"approved", nil} -> {"info", "Awaiting ship-out"}
-        {"approved", _} -> {"success", "Shipped"}
+        {"approved", nil} -> {"info", "Awaiting dispatch"}
+        {"approved", _} -> {"success", "Dispatched"}
         {"rejected", _} -> {"danger", "Rejected"}
         {other, _} -> {"neutral", Phoenix.Naming.humanize(other)}
       end
@@ -230,8 +305,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
   defp status_long(%{status: "draft"}), do: "Draft"
   defp status_long(%{status: "submitted"}), do: "Submitted for approval"
   defp status_long(%{status: "rejected"}), do: "Rejected"
-  defp status_long(%{status: "approved", shipped_at: nil}), do: "Approved, awaiting ship-out"
-  defp status_long(%{status: "approved"}), do: "Shipped"
+  defp status_long(%{status: "approved", shipped_at: nil}), do: "Approved, awaiting dispatch"
+  defp status_long(%{status: "approved"}), do: "Dispatched"
   defp status_long(%{status: other}), do: other
 
   defp customer_for(customers, gln), do: Enum.find(customers, &(&1.gln == gln))
@@ -240,9 +315,6 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
 
   defp short_time(nil), do: "—"
   defp short_time(value), do: TimeFormat.short_datetime(value)
-
-  defp count_for(counts, statuses),
-    do: statuses |> Enum.map(&Map.get(counts, &1, 0)) |> Enum.sum()
 
   def render(assigns) do
     ~H"""
@@ -256,7 +328,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
       <section class="td-recipe td-list-page" id="distributor-shipments-page">
         <.td_page_header
           title="Shipments"
-          subtitle="Your mobile team packs drafts; approving one issues any new SSCCs and sends it."
+          subtitle="Your mobile team packs drafts; approve them to issue any new SSCCs, then dispatch when they leave."
         >
           <:actions>
             <.td_button
@@ -279,16 +351,17 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
           <.td_tab
             id="tab-all"
             label="All"
-            count={count_for(@counts, ["draft", "submitted", "approved", "rejected"])}
+            count={@counts |> Map.values() |> Enum.sum()}
             active={@filters["status"] == ""}
             patch={tab_path(@base_path, @filters, "")}
           />
           <.td_tab
             :for={
               {status, label} <- [
-                {"draft", "Packing"},
+                {"awaiting_dispatch", "Awaiting dispatch"},
                 {"submitted", "To approve"},
-                {"approved", "Approved"},
+                {"draft", "Packing"},
+                {"dispatched", "Dispatched"},
                 {"rejected", "Rejected"}
               ]
             }
@@ -362,6 +435,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
               <col class="td-shipments-col-units" />
               <col class="td-shipments-col-packer" />
               <col class="td-shipments-col-updated" />
+              <col class="td-shipments-col-actions" />
             </colgroup>
             <thead>
               <tr>
@@ -371,6 +445,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                 <th class="is-num">Shippers / units</th>
                 <th>Packed by</th>
                 <th>Updated (EAT)</th>
+                <th class="td-row-actions"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody id="distributor-shipments" phx-update="stream">
@@ -402,7 +477,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                         <:row label="Order">{shipment.order_number || shipment.reference}</:row>
                         <:row label="Status">{status_long(shipment)}</:row>
                         <:row label="Shippers / units">
-                          {length(shipment.shippers)} / {unit_count(shipment)}
+                          {number(length(shipment.shippers))} / {number(unit_count(shipment))}
                         </:row>
                         <:row label="Products">{products(shipment)}</:row>
                         <:row label="Packed by">
@@ -448,7 +523,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                   </span>
                 </td>
                 <td><.order_badge status={shipment.status} shipped_at={shipment.shipped_at} /></td>
-                <td class="is-num">{length(shipment.shippers)} / {unit_count(shipment)}</td>
+                <td class="is-num">
+                  {number(length(shipment.shippers))} / {number(unit_count(shipment))}
+                </td>
                 <td>
                   <.td_person_cell
                     :if={holder(shipment)}
@@ -458,6 +535,16 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
                   <span :if={!holder(shipment)} class="td-muted">Not started</span>
                 </td>
                 <td>{short_time(shipment.updated_at)}</td>
+                <td class="td-row-actions">
+                  <.td_button
+                    :if={@can_dispatch? and Shipment.awaiting_ship_out?(shipment)}
+                    id={"dispatch-shipment-#{shipment.id}"}
+                    label="Dispatch"
+                    glyph="truck"
+                    phx-click="open_ship"
+                    phx-value-id={shipment.id}
+                  />
+                </td>
               </tr>
             </tbody>
           </table>
@@ -469,6 +556,13 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Index do
           />
         </div>
       </section>
+
+      <DispatchModal.dispatch_modal
+        :if={@dispatching}
+        shipment={@dispatching}
+        unit_count={unit_count(@dispatching)}
+        epcis_automatic?={@epcis_automatic?}
+      />
     </Layouts.distributor_shell>
     """
   end

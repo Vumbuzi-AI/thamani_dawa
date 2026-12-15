@@ -193,7 +193,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
 
   defp batch_option_label(batch, products_by_id) do
     name = product_name(products_by_id, batch.product_id)
-    "#{name} — #{batch.batch_no} (#{batch.remaining_quantity} in stock)"
+    "#{name} — #{batch.batch_no} (#{number(batch.remaining_quantity)} in stock)"
   end
 
   defp supplier_name(%{batch: %{supplier: %{name: name}}}), do: name
@@ -270,7 +270,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
           <h2 class="mb-3 text-sm font-semibold text-td-ink">
             Batches to dispose
             <span class="ml-1 rounded-full bg-thamani-stone px-2 py-0.5 text-xs font-normal text-thamani-pewter">
-              {length(@disposal.items)}
+              {number(length(@disposal.items))}
             </span>
           </h2>
 
@@ -305,7 +305,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
                         Available
                       </dt>
                       <dd class="mt-0.5 font-semibold tabular-nums text-td-ink">
-                        {item.available_quantity}
+                        {number(item.available_quantity)}
                       </dd>
                     </div>
                     <div>
@@ -313,7 +313,7 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
                         Requested
                       </dt>
                       <dd class="mt-0.5 font-semibold tabular-nums text-td-ink">
-                        {item.quantity}
+                        {number(item.quantity)}
                       </dd>
                     </div>
                   </dl>

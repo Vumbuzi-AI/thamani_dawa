@@ -458,7 +458,7 @@ defmodule ThamaniDawaWeb.QuickSaleLive do
         |> Enum.reverse()
         |> Enum.map_join("; ", fn
           {name, 0} -> "#{name} is now out of stock"
-          {name, available} -> "#{name} only has #{available} left"
+          {name, available} -> "#{name} only has #{number(available)} left"
         end)
 
       {:error,
@@ -637,14 +637,14 @@ defmodule ThamaniDawaWeb.QuickSaleLive do
     do: "No active stock is available at this site."
 
   defp stock_label(stock) when stock <= 0, do: "Out of stock"
-  defp stock_label(stock), do: "#{stock} left"
+  defp stock_label(stock), do: "#{number(stock)} left"
 
   defp cart_lines_label(cart) do
     units = cart_item_count(cart)
     lines = length(cart)
     unit_word = if units == 1, do: "unit", else: "units"
     line_word = if lines == 1, do: "line", else: "lines"
-    "#{units} #{unit_word} · #{lines} #{line_word}"
+    "#{number(units)} #{unit_word} · #{number(lines)} #{line_word}"
   end
 
   defp payment_option_title("Mobile Money"), do: "M-Pesa"
@@ -852,7 +852,7 @@ defmodule ThamaniDawaWeb.QuickSaleLive do
                 </thead>
                 <tbody>
                   <tr :for={line <- @completed_sale.cart}>
-                    <td>{line.quantity}</td>
+                    <td>{number(line.quantity)}</td>
                     <td>
                       <b>{line.product.generic_name}</b>
                     </td>

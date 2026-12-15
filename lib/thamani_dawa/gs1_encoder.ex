@@ -81,6 +81,19 @@ defmodule ThamaniDawa.GS1Encoder do
   end
 
   @doc """
+  Returns `value` when it can go in a `"(10)...(400)..."` barcode text, else nil.
+
+  GS1 allows only its 82-character set in batch and order numbers, so a space
+  or `#` makes the encoder reject the whole label. Parentheses are valid GS1
+  but would be read as an AI in this text form, so they are refused too.
+  """
+  def encodable(value) when is_binary(value) do
+    if Regex.match?(~r/\A[A-Za-z0-9!"%&'*+,\-.\/:;<=>?_]+\z/, value), do: value
+  end
+
+  def encodable(_value), do: nil
+
+  @doc """
   Formats string for bwip-js barcode generator.
   """
   def bwipjs_text(%Batch{} = batch), do: human_readable(batch)

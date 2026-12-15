@@ -87,7 +87,7 @@ defmodule ThamaniDawaWeb.GlnSearchField do
 
     local =
       Enum.filter(extra_results, fn party ->
-        [party.gln, party.company, party.address]
+        [party.gln, party.company, Map.get(party, :description), party.address]
         |> Enum.reject(&is_nil/1)
         |> Enum.any?(fn value -> String.contains?(String.downcase(value), term) end)
       end)
@@ -101,7 +101,7 @@ defmodule ThamaniDawaWeb.GlnSearchField do
   defp merge_results(_extra_results, _query, result), do: result
 
   defp label_for(nil), do: ""
-  defp label_for(party), do: "#{party_gln(party)} · #{party.company}"
+  defp label_for(party), do: "#{party_gln(party)} · #{GlnLookup.party_label(party)}"
 
   defp party_gln(nil), do: nil
   defp party_gln(party), do: Map.get(party, :gln) || Map.get(party, :owning_party_gln)
@@ -153,7 +153,7 @@ defmodule ThamaniDawaWeb.GlnSearchField do
           >
             <span class="block font-mono font-semibold text-thamani-forest">{party.gln}</span>
             <span class="block text-xs text-thamani-pewter">
-              {party.company} · {party.address || "—"}
+              {GlnLookup.party_label(party)} · {party.address || "—"}
             </span>
           </button>
         </div>

@@ -43,7 +43,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
 
   @impl true
   def handle_event("scan", %{"scan" => %{"code" => code}}, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: {:noreply, add_code(socket, String.trim(code))},
       else: LiveAuthorization.deny(socket)
   end
@@ -54,7 +54,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
   def handle_event("clear", _params, socket), do: {:noreply, assign(socket, :packs, [])}
 
   def handle_event("create", _params, socket) do
-    if LiveAuthorization.can?(socket, :dist_shipment_prepare),
+    if LiveAuthorization.can?(socket, :dist_pack_shipper),
       do: do_create(socket),
       else: LiveAuthorization.deny(socket)
   end
@@ -91,7 +91,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
       {:ok, shipper} ->
         {:noreply,
          socket
-         |> put_flash(:info, "New shipper with #{length(shipper.items)} packs added.")
+         |> put_flash(:info, "New shipper with #{number(length(shipper.items))} packs added.")
          |> push_navigate(to: ~p"/distributor/shipments/#{shipment.id}/pack")}
 
       {:error, {reason, serial}} when is_atom(reason) ->
@@ -185,12 +185,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
                 subtitle="What stays behind in each opened shipper."
               />
               <div class="overflow-x-auto">
-                <table class="td-rows is-tight">
+                <table class="td-rows">
                   <thead>
                     <tr>
                       <th>Shipper SSCC</th>
-                      <th class="td-num">Taken</th>
-                      <th class="td-num">Left</th>
+                      <th class="is-num">Taken</th>
+                      <th class="is-num">Left</th>
                       <th>After approval</th>
                     </tr>
                   </thead>
@@ -200,8 +200,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
                     </tr>
                     <tr :for={source <- sources(@packs)} id={"break-bulk-source-#{source.sscc}"}>
                       <td class="td-mono">{source.sscc}</td>
-                      <td class="td-num">{source.taken}</td>
-                      <td class="td-num">{source.left}</td>
+                      <td class="is-num">{source.taken}</td>
+                      <td class="is-num">{number(source.left)}</td>
                       <td>
                         <.td_badge
                           tone={if source.left > 0, do: "info", else: "neutral"}
@@ -218,7 +218,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
           <section class="td-card lg:sticky lg:top-4" id="break-bulk-new-shipper">
             <.td_card_header
               title="New shipper"
-              subtitle={"#{length(@packs)} packs · content #{label_value(Enum.map(@packs, & &1.product_name))} · batch #{label_value(Enum.map(@packs, & &1.batch_no))}"}
+              subtitle={"#{number(length(@packs))} packs · content #{label_value(Enum.map(@packs, & &1.product_name))} · batch #{label_value(Enum.map(@packs, & &1.batch_no))}"}
             />
             <div class="td-pad td-stack">
               <p :if={@packs == []} class="td-note">Scanned packs appear here.</p>
@@ -239,19 +239,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.BreakBulk do
                   </button>
                 </span>
               </div>
-              <table :if={@packs != []} class="td-rows is-tight">
+              <table :if={@packs != []} class="td-rows">
                 <thead>
                   <tr>
                     <th>Product</th>
                     <th>Batch</th>
-                    <th class="td-num">Packs</th>
+                    <th class="is-num">Packs</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr :for={group <- groups(@packs)}>
                     <td>{group.product || "—"}</td>
                     <td class="td-mono">{group.batch}</td>
-                    <td class="td-num">{group.count}</td>
+                    <td class="is-num">{number(group.count)}</td>
                   </tr>
                 </tbody>
               </table>

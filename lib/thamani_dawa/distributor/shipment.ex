@@ -153,46 +153,10 @@ defmodule ThamaniDawa.Distributor.Shipment do
   end
 
   defp validate_destination(changeset) do
-    if blank?(get_field(changeset, :destination_gln)) do
-      validate_address_destination(changeset)
-    else
-      validate_format(changeset, :destination_gln, ~r/^\d{13}$/,
-        message: "must be a 13-digit GLN"
-      )
-    end
+    changeset
+    |> validate_required([:destination_gln], message: "Choose a destination GLN")
+    |> validate_format(:destination_gln, ~r/^\d{13}$/, message: "must be a 13-digit GLN")
   end
-
-  defp validate_address_destination(changeset) do
-    if blank?(get_field(changeset, :destination_address)) and
-         blank?(get_field(changeset, :destination_city)) do
-      add_error(changeset, :destination_gln, "Choose a destination GLN or enter an address")
-    else
-      changeset
-      |> update_change(:destination_country, &upcase_trim/1)
-      |> update_change(:destination_contact_phone, &trim/1)
-      |> default_country()
-      |> validate_required([:destination_company, :destination_address, :destination_city],
-        message: "is required for an address destination"
-      )
-      |> validate_length(:destination_company, max: 150)
-      |> validate_length(:destination_address, max: 120)
-      |> validate_length(:destination_city, max: 60)
-      |> validate_length(:destination_contact_name, max: 100)
-      |> validate_length(:destination_contact_phone, max: 40)
-      |> validate_inclusion(:destination_country, ThamaniDawa.Countries.codes(),
-        message: "is not a recognised country"
-      )
-    end
-  end
-
-  defp default_country(changeset) do
-    if blank?(get_field(changeset, :destination_country)),
-      do: put_change(changeset, :destination_country, "KE"),
-      else: changeset
-  end
-
-  defp upcase_trim(nil), do: nil
-  defp upcase_trim(value), do: value |> String.trim() |> String.upcase()
 
   defp blank?(value), do: is_nil(value) or (is_binary(value) and String.trim(value) == "")
 

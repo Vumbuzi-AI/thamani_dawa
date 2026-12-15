@@ -15,12 +15,13 @@ defmodule ThamaniDawa.Distributor do
        serial so no other shipment can claim it. Every scanned unit must
        resolve to a received batch (`batch_id`); unknown serials can be
        recorded while packing but cannot be submitted.
-    3. The administrator reviews the shipment and either **approves** it —
+    3. By default, the administrator reviews the shipment and either **approves** it —
        charging the serialisation allowance, issuing one SSCC per shipper,
        and depleting `remaining_quantity` on each scanned unit's batch —
        or **rejects** it with a reason, releasing the reserved units. A
        rejected shipment can be **reopened** as a draft and resubmitted.
-       Approval asks the GS1 member API to mint one SSCC per shipper.
+       Approval asks the GS1 member API to mint one SSCC per shipper. An
+       organization may instead enable automatic approval after mobile submit.
 
   Stock depletes from scanned units at approval (truth-based): items are
   grouped by `batch_id`, each batch is decremented by its scanned count, and
@@ -69,6 +70,7 @@ defmodule ThamaniDawa.Distributor do
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.GS1Decoder
   alias ThamaniDawa.Manufacturing.Destination
+  alias ThamaniDawa.NumberFormat
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Repo
@@ -164,6 +166,35 @@ defmodule ThamaniDawa.Distributor do
       remove_item(organization_id, user, shipment_id, item_id)
     end
   end
+
+  @doc """
+  Deletes a shipment that has not started being picked: still a draft, with
+  no items and no shippers packed. Anything further along returns
+  `{:error, :already_picking}`.
+  """
+  def delete_shipment(%Scope{} = scope, organization_id, id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      shipment = Repo.get_by!(Shipment, id: id, organization_id: organization_id)
+
+      if deletable?(shipment) do
+        with {:ok, shipment} <- Repo.delete(shipment) do
+          broadcast(shipment, :deleted)
+          {:ok, shipment}
+        end
+      else
+        {:error, :already_picking}
+      end
+    end
+  end
+
+  @doc "True while a shipment is a draft with nothing picked or packed yet."
+  def deletable?(%Shipment{status: "draft", id: id}) do
+    not Repo.exists?(from i in ShipmentItem, where: i.shipment_id == ^id) and
+      not Repo.exists?(from s in Shipper, where: s.shipment_id == ^id)
+  end
+
+  def deletable?(_shipment), do: false
 
   @page_size 20
 
@@ -453,6 +484,14 @@ defmodule ThamaniDawa.Distributor do
     Map.new(Shipment.statuses(), &{&1, Map.get(counts, &1, 0)})
   end
 
+  @doc "How many approved shipments have already been dispatched."
+  def dispatched_count(organization_id, origin_site_id \\ nil) do
+    from(s in Shipment, where: s.organization_id == ^organization_id)
+    |> filter_status("dispatched")
+    |> filter_origin_site(origin_site_id)
+    |> Repo.aggregate(:count, :id)
+  end
+
   @doc """
   Free-text search over shipments, using `exists()` subqueries so a match on
   a scanned unit or shipper doesn't duplicate shipment rows.
@@ -501,6 +540,13 @@ defmodule ThamaniDawa.Distributor do
     from sh in Shipper,
       where: sh.shipment_id == parent_as(:shipment).id and ilike(sh.sscc, ^pattern)
   end
+
+  # `approved` covers both of these; `shipped_at` tells them apart.
+  defp filter_status(query, "awaiting_dispatch"),
+    do: from(s in query, where: s.status == "approved" and is_nil(s.shipped_at))
+
+  defp filter_status(query, "dispatched"),
+    do: from(s in query, where: s.status == "approved" and not is_nil(s.shipped_at))
 
   defp filter_status(query, status) when status in ["draft", "submitted", "approved", "rejected"],
     do: from(s in query, where: s.status == ^status)
@@ -669,11 +715,31 @@ defmodule ThamaniDawa.Distributor do
   `"destination_gln"`. With a receipt, only units received on it can be
   packed. Errors: `:forbidden`, `:site_not_found`, `:receipt_not_found`,
   `:invalid_reason`, or a changeset.
+
+  A packer uses `create_supplier_return/2`. That checks `dist_returns` on the
+  mobile user and records the shipment event against them.
   """
   def create_supplier_return(%Scope{} = scope, organization_id, user, attrs)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_returns),
-         {:ok, site} <- return_site(organization_id, attrs["site_id"]),
+    with :ok <- Authorization.authorize(scope, :dist_returns) do
+      start_supplier_return(organization_id, user, attrs)
+    end
+  end
+
+  def create_supplier_return(_scope, _organization_id, _user, _attrs), do: {:error, :forbidden}
+
+  @doc """
+  Starts the same supplier return as the portal form, for a packer who holds
+  `dist_returns`.
+  """
+  def create_supplier_return(%MobileUser{} = mobile_user, attrs) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_returns) do
+      start_supplier_return(mobile_user.organization_id, mobile_user, attrs)
+    end
+  end
+
+  defp start_supplier_return(organization_id, actor, attrs) do
+    with {:ok, site} <- return_site(organization_id, attrs["site_id"]),
          {:ok, receipt} <- return_receipt(organization_id, attrs["goods_receipt_id"]),
          {:ok, reason} <- return_reason(attrs["reason"]) do
       shipment_attrs = %{
@@ -688,7 +754,7 @@ defmodule ThamaniDawa.Distributor do
           organization_id: organization_id,
           status: "draft",
           participant_tier: "distributor",
-          created_by_id: user.id,
+          created_by_id: portal_user_id(actor),
           goods_receipt_id: receipt && receipt.id,
           return_reason: reason
         }
@@ -696,24 +762,33 @@ defmodule ThamaniDawa.Distributor do
         |> resolve_glns(organization_id)
         |> Ecto.Changeset.put_change(:reference, generate_reference())
 
-      fn -> insert_return!(changeset, user, reason) end
+      fn -> insert_return!(changeset, actor, reason) end
       |> Repo.transaction()
       |> tap_broadcast("created")
     end
   end
 
-  def create_supplier_return(_scope, _organization_id, _user, _attrs), do: {:error, :forbidden}
+  defp portal_user_id(%MobileUser{}), do: nil
+  defp portal_user_id(%{id: id}), do: id
 
-  defp insert_return!(changeset, user, reason) do
+  defp insert_return!(changeset, actor, reason) do
     case Repo.audited_insert(changeset) do
       {:ok, shipment} ->
-        log_event!(shipment, "created", user: user, details: %{return_reason: reason})
+        log_event!(
+          shipment,
+          "created",
+          event_actor(actor) ++ [details: %{return_reason: reason}]
+        )
+
         shipment
 
       {:error, changeset} ->
         Repo.rollback(changeset)
     end
   end
+
+  defp event_actor(%MobileUser{} = mobile_user), do: [mobile_user: mobile_user]
+  defp event_actor(user), do: [user: user]
 
   @doc "Approved and pending return shipments, newest first."
   def list_supplier_returns(organization_id) do
@@ -1000,7 +1075,7 @@ defmodule ThamaniDawa.Distributor do
             {%{empty | allocation: parts}, add_taken(taken, gtin, allocation)}
 
           {:error, available} ->
-            {%{empty | error: "Only #{available} in date in stock"}, taken}
+            {%{empty | error: "Only #{NumberFormat.number(available)} in date in stock"}, taken}
         end
 
       true ->
@@ -1011,7 +1086,8 @@ defmodule ThamaniDawa.Distributor do
           part = %{batch_no: batch, expiry_date: expiry[batch], quantity: quantity}
           {%{empty | allocation: [part]}, add_taken(taken, gtin, [{batch, quantity}])}
         else
-          {%{empty | error: "Only #{max(free, 0)} left in batch #{batch}"}, taken}
+          {%{empty | error: "Only #{NumberFormat.number(max(free, 0))} left in batch #{batch}"},
+           taken}
         end
     end
   end
@@ -1052,8 +1128,13 @@ defmodule ThamaniDawa.Distributor do
             {lines, taken}
 
           {:error, available} ->
-            {[Ecto.Changeset.add_error(line, :quantity, "only #{available} in date in stock")],
-             taken}
+            {[
+               Ecto.Changeset.add_error(
+                 line,
+                 :quantity,
+                 "only #{NumberFormat.number(available)} in date in stock"
+               )
+             ], taken}
         end
 
       true ->
@@ -1513,7 +1594,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def pack_unit(%Scope{} = scope, organization_id, shipment_id, sscc, pack_as)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       pack_unit(organization_id, shipment_id, sscc, pack_as)
     end
   end
@@ -1544,7 +1625,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def pack_unit_on_pallet(%Scope{} = scope, organization_id, shipment_id, sscc, target)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       pack_unit_on_pallet(organization_id, shipment_id, sscc, target)
     end
   end
@@ -1673,7 +1754,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def break_bulk_lookup(%Scope{} = scope, organization_id, shipment_id, code)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       break_bulk_lookup(organization_id, shipment_id, code)
     end
   end
@@ -1717,7 +1798,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def create_break_bulk_shipper(%Scope{} = scope, organization_id, shipment_id, packs)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       create_break_bulk_shipper(organization_id, shipment_id, packs)
     end
   end
@@ -1794,7 +1875,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def search_pack_products(%Scope{} = scope, organization_id, shipment_id, term)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
       {:ok, Packing.search_products(shipment, term)}
     end
@@ -1803,7 +1884,7 @@ defmodule ThamaniDawa.Distributor do
   @doc "Received pallets and shippers with free stock at the shipment's origin site."
   def pack_received_units(%Scope{} = scope, organization_id, shipment_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
       {:ok, Packing.received_units(shipment)}
     end
@@ -1812,7 +1893,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def pack_product_stock(%Scope{} = scope, organization_id, shipment_id, product_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
       {:ok, Packing.product_stock(shipment, product_id)}
     end
@@ -1821,7 +1902,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def find_pack_product_by_gtin(%Scope{} = scope, organization_id, shipment_id, gtin)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
 
       case Packing.product_by_gtin(shipment, gtin) do
@@ -1834,7 +1915,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def find_pack_by_serial(%Scope{} = scope, organization_id, shipment_id, serial)
       when scope.organization_id == organization_id and is_binary(serial) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       shipment = Repo.get_by!(Shipment, id: shipment_id, organization_id: organization_id)
 
       from(s in StockSerial,
@@ -1864,7 +1945,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def add_scanned_pack(%Scope{} = scope, organization_id, shipment_id, code, target)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       add_scanned_pack(organization_id, shipment_id, code, target)
     end
   end
@@ -1900,7 +1981,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def add_packs(%Scope{} = scope, organization_id, shipment_id, source, count, target)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       add_packs(organization_id, shipment_id, source, count, target)
     end
   end
@@ -2002,7 +2083,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def remove_packed_unit(%Scope{} = scope, organization_id, shipment_id, shipper_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       remove_packed_unit(organization_id, shipment_id, shipper_id)
     end
   end
@@ -2026,7 +2107,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def remove_packs(%Scope{} = scope, organization_id, shipment_id, item_ids)
       when scope.organization_id == organization_id and is_list(item_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       result =
         edit_portal_draft(organization_id, shipment_id, fn shipment ->
           ids = item_ids |> Enum.map(&to_id/1) |> Enum.uniq()
@@ -2056,7 +2137,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def move_shippers_to_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_ids, target)
       when scope.organization_id == organization_id and is_list(shipper_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       result =
         edit_portal_draft(organization_id, shipment_id, fn shipment ->
           ids = shipper_ids |> Enum.map(&to_id/1) |> Enum.uniq()
@@ -2090,7 +2171,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def take_off_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       result =
         edit_portal_draft(organization_id, shipment_id, fn shipment ->
           shipper = Repo.get_by(Shipper, id: to_id(shipper_id), shipment_id: shipment.id)
@@ -2114,7 +2195,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def move_packs(%Scope{} = scope, organization_id, shipment_id, item_ids, target)
       when scope.organization_id == organization_id and is_list(item_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_pack_shipper) do
       move_packs(organization_id, shipment_id, item_ids, target)
     end
   end
@@ -2177,7 +2258,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def submit_packed_shipment(%Scope{} = scope, organization_id, user, shipment_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_dispatch) do
       submit_packed_shipment(organization_id, user, shipment_id)
     end
   end
@@ -2215,6 +2296,26 @@ defmodule ThamaniDawa.Distributor do
     tap_broadcast(result, "submitted")
   end
 
+  defp maybe_auto_approve_mobile_shipment({:ok, shipment} = submitted, mobile_user) do
+    auto_approve? =
+      Repo.one(
+        from organization in Organization,
+          where: organization.id == ^shipment.organization_id,
+          select: organization.auto_approve_distributor_shipments
+      )
+
+    if auto_approve? do
+      case approve_shipment_as(shipment.organization_id, [mobile_user: mobile_user], shipment.id) do
+        {:ok, approved} -> {:ok, approved}
+        _error -> submitted
+      end
+    else
+      submitted
+    end
+  end
+
+  defp maybe_auto_approve_mobile_shipment(result, _mobile_user), do: result
+
   defp edit_portal_draft(organization_id, shipment_id, fun) do
     Repo.transaction(fn ->
       shipment = lock_shipment!(organization_id, shipment_id)
@@ -2248,7 +2349,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def wrap_shippers_on_pallet(%Scope{} = scope, organization_id, shipment_id, shipper_ids)
       when scope.organization_id == organization_id and is_list(shipper_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       result =
         edit_portal_draft(organization_id, shipment_id, &wrap_shippers!(&1, shipper_ids, %{}))
 
@@ -2259,7 +2360,7 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def unwrap_shipment_pallet(%Scope{} = scope, organization_id, shipment_id, pallet_id)
       when scope.organization_id == organization_id do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       result =
         edit_portal_draft(organization_id, shipment_id, fn shipment ->
           case Repo.get_by(Shipper,
@@ -2768,7 +2869,9 @@ defmodule ThamaniDawa.Distributor do
         shipment
       end)
 
-    tap_broadcast(result, "submitted")
+    result
+    |> tap_broadcast("submitted")
+    |> maybe_auto_approve_mobile_shipment(mobile_user)
   end
 
   defp reserve_serials!(shipment) do
@@ -2840,8 +2943,7 @@ defmodule ThamaniDawa.Distributor do
         :origin_not_found,
         GlnLookup.resolve_origin(organization_id, shipment.origin_gln)
       ),
-      not Shipment.address_destination?(shipment) &&
-        gln_problem(:destination_not_found, GlnLookup.resolve_party(shipment.destination_gln)),
+      gln_problem(:destination_not_found, GlnLookup.resolve_party(shipment.destination_gln)),
       shipment.origin_gln == shipment.destination_gln &&
         problem(:same_gln, "Origin and destination GLNs must be different."),
       blank?(shipment.order_number) && problem(:missing_order_number, "Order number is missing."),
@@ -2947,7 +3049,7 @@ defmodule ThamaniDawa.Distributor do
       Enum.map(check.unexpected, fn extra ->
         problem(
           :not_on_pick_list,
-          "#{extra.count} #{if extra.count == 1, do: "unit", else: "units"} of " <>
+          "#{NumberFormat.number(extra.count)} #{if extra.count == 1, do: "unit", else: "units"} of " <>
             "#{extra.product_name || extra.gtin}#{if extra.batch, do: " (batch #{extra.batch})"} " <>
             "#{if extra.count == 1, do: "is", else: "are"} not on the pick list."
         )
@@ -3068,11 +3170,15 @@ defmodule ThamaniDawa.Distributor do
   `:insufficient_stock`, `{:gs1, reason}` or `{:billing, reason}`.
   """
   def approve_shipment(organization_id, user, id) do
+    approve_shipment_as(organization_id, [user: user], id)
+  end
+
+  defp approve_shipment_as(organization_id, actor, id) do
     with {:ok, shipment} <- claim_approval(organization_id, id),
          :ok <- release_on_error(check_batch_numbers(shipment), shipment),
          :ok <- release_on_error(mint_ssccs(shipment), shipment),
          {:ok, shipment} <-
-           release_on_error(finish_approval(organization_id, user, id), shipment) do
+           release_on_error(finish_approval(organization_id, actor, id), shipment) do
       broadcast(shipment, "approved")
       {:ok, shipment}
     else
@@ -3091,7 +3197,7 @@ defmodule ThamaniDawa.Distributor do
   """
   def palletise_approved(%Scope{} = scope, organization_id, user, shipment_id, shipper_ids)
       when scope.organization_id == organization_id and is_list(shipper_ids) do
-    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+    with :ok <- Authorization.authorize(scope, :dist_aggregate_pallet) do
       palletise_approved_as(organization_id, [user: user], shipment_id, shipper_ids)
     end
   end
@@ -3158,6 +3264,7 @@ defmodule ThamaniDawa.Distributor do
       cond do
         shipment.status != "approved" -> Repo.rollback(:not_approved)
         shipment.shipped_at -> Repo.rollback(:already_shipped)
+        blank?(shipment.destination_gln) -> Repo.rollback(:destination_gln_required)
         true -> :ok
       end
 
@@ -3515,7 +3622,7 @@ defmodule ThamaniDawa.Distributor do
     Repo.update_all(query, set: [sscc: sscc, sscc_assigned_at: now(), updated_at: now()])
   end
 
-  defp finish_approval(organization_id, user, id) do
+  defp finish_approval(organization_id, actor, id) do
     Repo.transaction(fn ->
       shipment = lock_shipment!(organization_id, id)
       ensure_approvable!(shipment)
@@ -3536,13 +3643,13 @@ defmodule ThamaniDawa.Distributor do
         |> Ecto.Changeset.change(
           status: "approved",
           approved_at: now(),
-          approved_by_id: user.id,
+          approved_by_id: actor[:user] && actor[:user].id,
           approval_started_at: nil,
           pending_unpack: Enum.map(opened, &pending_unpack_entry/1)
         )
         |> Repo.audited_update!()
 
-      log_event!(shipment, "approved", user: user)
+      log_event!(shipment, "approved", actor)
       shipment
     end)
   end

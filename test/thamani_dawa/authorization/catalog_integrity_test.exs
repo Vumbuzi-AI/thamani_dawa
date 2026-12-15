@@ -102,6 +102,30 @@ defmodule ThamaniDawa.Authorization.CatalogIntegrityTest do
     assert :packer_full not in Catalog.preset_keys_for([:manufacturer, :distributor])
   end
 
+  test "mobile permissions expose task capabilities and their dependencies" do
+    manufacturer_keys =
+      [:manufacturer]
+      |> Catalog.mobile_capability_entries()
+      |> Enum.map(& &1.key)
+
+    distributor_keys =
+      [:distributor]
+      |> Catalog.mobile_capability_entries()
+      |> Enum.map(& &1.key)
+
+    assert :mfg_shippers_generate in manufacturer_keys
+    assert :mfg_aggregate_pallet in manufacturer_keys
+    assert :dist_receive in distributor_keys
+    assert :dist_returns in distributor_keys
+    assert :dist_pack_shipper in distributor_keys
+    assert :dist_aggregate_pallet in distributor_keys
+    refute :org_roles_manage in manufacturer_keys
+    refute :dist_billing in distributor_keys
+
+    assert MapSet.new(Catalog.expand([:dist_aggregate_pallet])) ==
+             MapSet.new([:dist_view, :dist_pack_shipper, :dist_aggregate_pallet])
+  end
+
   test "admin and legacy presets preserve their intended boundaries" do
     assert MapSet.new(
              Catalog.preset_capabilities(:organization_admin, [:manufacturer, :distributor])

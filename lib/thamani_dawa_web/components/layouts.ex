@@ -285,6 +285,15 @@ defmodule ThamaniDawaWeb.Layouts do
   slot :inner_block, required: true
 
   def org_shell(assigns) do
+    nav_groups =
+      [
+        {nil, org_items(multi_site?(assigns.current_scope))}
+        | org_management_groups(assigns.current_scope)
+      ]
+      |> filter_nav_groups(assigns.current_scope)
+
+    assigns = assign(assigns, :org_nav_groups, nav_groups)
+
     ~H"""
     <.sidebar_shell
       table_search={@table_search}
@@ -298,6 +307,7 @@ defmodule ThamaniDawaWeb.Layouts do
       title="Thamani Dawa"
       section_label="Organization"
       base_path="/org"
+      nav_groups={@org_nav_groups}
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
       <:tools>{render_slot(@tools)}</:tools>
@@ -346,6 +356,41 @@ defmodule ThamaniDawaWeb.Layouts do
       <:tools>{render_slot(@tools)}</:tools>
       {render_slot(@inner_block)}
     </.sidebar_shell>
+    """
+  end
+
+  @doc """
+  Renders the manufacturer or distributor sidebar for pages shared by both
+  operating portals.
+  """
+  attr :portal, :atom, values: [:manufacturer, :distributor], required: true
+  attr :flash, :map, required: true
+  attr :current_scope, :map, required: true
+  attr :current_path, :string, required: true
+  attr :crumb, :string, default: nil
+  slot :inner_block, required: true
+
+  def portal_shell(assigns) do
+    ~H"""
+    <%= if @portal == :distributor do %>
+      <.distributor_shell
+        flash={@flash}
+        current_scope={@current_scope}
+        current_path={@current_path}
+        crumb={@crumb}
+      >
+        {render_slot(@inner_block)}
+      </.distributor_shell>
+    <% else %>
+      <.manufacturer_shell
+        flash={@flash}
+        current_scope={@current_scope}
+        current_path={@current_path}
+        crumb={@crumb}
+      >
+        {render_slot(@inner_block)}
+      </.manufacturer_shell>
+    <% end %>
     """
   end
 
@@ -621,6 +666,14 @@ defmodule ThamaniDawaWeb.Layouts do
              The chip menu holds settings, the product tour and log out. --%>
         <div id="sidebar-footer" class="td-sd-foot">
           <section :if={@app_promo} id="sidebar-app-promo" class="td-app-promo">
+            <button
+              id="sidebar-app-promo-close"
+              type="button"
+              class="td-app-promo-close"
+              aria-label="Dismiss app promotion"
+            >
+              <.td_icon name="x" class="size-3.5" />
+            </button>
             <div class="td-app-promo-copy">
               <h2>Get the new Thamani Dawa app</h2>
               <p>{@app_promo.description}</p>
@@ -635,7 +688,6 @@ defmodule ThamaniDawaWeb.Layouts do
                 id="sidebar-get-app"
                 type="button"
                 variant="primary"
-                size="lg"
                 label="Get the app"
                 phx-click={CoreComponents.show_modal("get-app-qr")}
               />
@@ -690,6 +742,17 @@ defmodule ThamaniDawaWeb.Layouts do
                 icon="signpost"
                 navigate={product_tour_path(@base_path)}
               />
+              <button
+                :if={@app_promo}
+                type="button"
+                id="account-show-app-promo"
+                class="td-menu-item td-am-show-promo"
+                role="menuitem"
+                phx-click={JS.hide(to: "#sidebar-account-dropdown")}
+              >
+                <.td_icon name="device-mobile-camera" />
+                <span>Get the mobile app</span>
+              </button>
               <button
                 type="button"
                 id="account-shortcuts"
@@ -1097,6 +1160,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"Receive", "download-simple", ~p"/distributor/receiving"},
          {"Shipments", "truck", ~p"/distributor/shipments"},
+         {"Customers", "users", ~p"/distributor/customers"},
          {"Returns", "arrow-u-up-left", ~p"/distributor/returns"}
        ]},
       {"Stock",
@@ -1104,7 +1168,10 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Inventory", "stack-simple", ~p"/distributor/inventory"},
          {"Products", "package", ~p"/distributor/products"}
        ]},
-      {"Team", [{"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}]},
+      {"Team",
+       [
+         {"Mobile users", "device-mobile-camera", ~p"/distributor/mobile-users"}
+       ]},
       {"Account",
        [
          {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
@@ -1131,9 +1198,13 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Logistics",
        [
          {"Inventory", "stack-simple", ~p"/manufacturer/inventory"},
-         {"Shipments", "truck", ~p"/manufacturer/shipments"}
+         {"Shipments", "truck", ~p"/manufacturer/shipments"},
+         {"Customers", "users", ~p"/manufacturer/customers"}
        ]},
-      {"Team", [{"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}]},
+      {"Team",
+       [
+         {"Mobile users", "device-mobile-camera", ~p"/manufacturer/mobile-users"}
+       ]},
       {"Account",
        [
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
@@ -1214,8 +1285,8 @@ defmodule ThamaniDawaWeb.Layouts do
     [
       {"People",
        [
-         {"Team", "hero-user-group", ~p"/org/team"},
-         {"Roles", "hero-shield-check", ~p"/org/roles"}
+         {"Web team", "hero-user-group", ~p"/org/team"},
+         {"Roles & permissions", "hero-shield-check", ~p"/org/roles"}
        ]},
       {"Reference data",
        [
@@ -1238,8 +1309,8 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Sites", "hero-building-office-2", ~p"/org/sites"},
          {"Products", "hero-cube", ~p"/org/products"},
          {"Suppliers", "hero-truck", ~p"/org/suppliers"},
-         {"Team", "hero-user-group", ~p"/org/team"},
-         {"Roles", "hero-shield-check", ~p"/org/roles"}
+         {"Web team", "hero-user-group", ~p"/org/team"},
+         {"Roles & permissions", "hero-shield-check", ~p"/org/roles"}
        ]},
       {"Account",
        [

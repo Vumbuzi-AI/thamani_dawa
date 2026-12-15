@@ -4,7 +4,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
   admin lands on /org/sites, pharmacist lands on /pharmacy, lab technician lands on /lab.
   """
 
-  use ThamaniDawaWeb.ConnCase, async: true
+  use ThamaniDawaWeb.ConnCase, async: false
 
   import Ecto.Changeset
   import ThamaniDawa.AccountsFixtures
@@ -96,6 +96,20 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
   end
 
   describe "POST /login" do
+    setup context do
+      if context[:without_gs1_sso], do: without_gs1_sso(context), else: :ok
+    end
+
+    test "refuses an administrator's password and points them to GS1 Kenya", %{conn: conn} do
+      admin = user_fixture(%{roles: [:admin]})
+
+      conn =
+        post(conn, ~p"/login", %{"email" => admin.email, "password" => valid_user_password()})
+
+      assert html_response(conn, 200) =~ "Administrators sign in with GS1 Kenya"
+      refute get_session(conn, :user_token)
+    end
+
     test "redirects a platform superadmin to the platform console", %{conn: conn} do
       superadmin = superadmin_fixture()
 
@@ -112,6 +126,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
       assert redirected_to(conn) == ~p"/org/dashboard"
     end
 
+    @tag :without_gs1_sso
     test "sends a freshly-signed-up admin to the onboarding checklist when it's incomplete", %{
       conn: conn
     } do
@@ -126,6 +141,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
       assert redirected_to(conn) == ~p"/onboarding"
     end
 
+    @tag :without_gs1_sso
     test "starts the organization tour after signup once the checklist is already complete", %{
       conn: conn
     } do
@@ -172,6 +188,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
       assert redirected_to(conn) == ~p"/org/dashboard?tour=1"
     end
 
+    @tag :without_gs1_sso
     test "resumes onboarding for an admin with incomplete setup", %{conn: conn} do
       admin = user_fixture()
 
@@ -304,5 +321,14 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
 
       assert html_response(conn, 200) =~ "Invalid email or password"
     end
+  end
+
+  # Runs a test on the email and password path, which only exists while GS1
+  # Kenya sign-in is switched off.
+  defp without_gs1_sso(_context) do
+    config = Application.get_env(:thamani_dawa, ThamaniDawa.Gs1Sso)
+    Application.put_env(:thamani_dawa, ThamaniDawa.Gs1Sso, Keyword.put(config, :enabled, false))
+    on_exit(fn -> Application.put_env(:thamani_dawa, ThamaniDawa.Gs1Sso, config) end)
+    :ok
   end
 end

@@ -6,6 +6,7 @@ defmodule ThamaniDawa.Organizations do
 
   import Ecto.Query, warn: false
   alias ThamaniDawa.Accounts
+  alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.Grp.GlnVerificationWorker
   alias ThamaniDawa.Grp.PrefixVerificationWorker
   alias ThamaniDawa.GS1.GlnLocation
@@ -611,6 +612,86 @@ defmodule ThamaniDawa.Organizations do
     end
   end
 
+  @doc "Whether a GS1 Kenya member already has an organization here."
+  def gs1_member_registered?(member_id) when is_binary(member_id),
+    do: Repo.exists?(from o in Organization, where: o.gs1_member_id == ^member_id)
+
+  def gs1_member_registered?(_), do: false
+
+  @doc "The organization connected to a GS1 Kenya member, if any."
+  def get_gs1_member_organization(member_id) when is_binary(member_id),
+    do: Repo.get_by(Organization, gs1_member_id: member_id)
+
+  def get_gs1_member_organization(_), do: nil
+
+  @doc """
+  Connects an admin's organization to their GS1 Kenya member account, replacing
+  any key that was pasted in, and links the admin for future sign-ins.
+  """
+  def connect_gs1(%User{} = user, identity) do
+    organization = Repo.get(Organization, user.organization_id || 0)
+
+    cond do
+      is_nil(organization) or :admin not in user.roles ->
+        {:error, :unauthorized}
+
+      is_nil(identity.api_key) or is_nil(identity.member_id) ->
+        {:error, :no_api_key}
+
+      organization.gs1_member_id not in [nil, identity.member_id] ->
+        {:error, :different_member}
+
+      true ->
+        Repo.transaction(fn ->
+          with {:ok, _user} <- Accounts.link_gs1_identity(user, identity),
+               {:ok, organization} <- save_gs1_connection(organization, identity) do
+            organization
+          else
+            {:error, reason} -> Repo.rollback(reason)
+          end
+        end)
+    end
+  end
+
+  @doc """
+  Keeps the key current when an admin signs in with GS1 Kenya. Organizations
+  with no key are connected; a pasted key or another member is left alone.
+  """
+  def refresh_gs1_connection(%User{} = user, identity) do
+    organization = Repo.get(Organization, user.organization_id || 0)
+
+    cond do
+      is_nil(organization) or :admin not in user.roles or is_nil(identity.api_key) ->
+        :ok
+
+      organization.gs1_member_id == identity.member_id or
+          (is_nil(organization.gs1_member_id) and is_nil(gs1_api_key(organization))) ->
+        unless organization.gs1_member_id == identity.member_id and
+                 gs1_api_key(organization) == identity.api_key do
+          save_gs1_connection(organization, identity)
+        end
+
+        :ok
+
+      true ->
+        :ok
+    end
+  end
+
+  defp save_gs1_connection(organization, identity) do
+    organization
+    |> Organization.gs1_connection_changeset(identity.member_id, identity.api_key)
+    |> Repo.update()
+    |> case do
+      {:ok, updated} ->
+        invalidate_gs1_read_caches(updated.id)
+        {:ok, updated}
+
+      {:error, _changeset} ->
+        {:error, :member_taken}
+    end
+  end
+
   @doc """
   Drops the cached GS1 serialisation balance so the next read calls GS1.
   Call this after the organization successfully issues serials or SSCCs.
@@ -662,6 +743,9 @@ defmodule ThamaniDawa.Organizations do
   primary prefix) are persisted in the same transaction. Verification of
   the GLN(s) is enqueued as a background job and never blocks or fails the
   account itself.
+
+  With `gs1_identity:` the admin registers with GS1 Kenya: the organization is
+  connected to that member and the admin signs in with GS1, without a password.
   """
   def signup(org_attrs, site_attrs, admin_attrs, opts \\ []) do
     Repo.transaction(fn ->
@@ -670,8 +754,8 @@ defmodule ThamaniDawa.Organizations do
            {:ok, site} <-
              Sites.create_default_site(organization.id, site_attrs, licences: :optional),
            {:ok, organization} <- copy_site_gln(organization, site),
-           {:ok, user} <-
-             Accounts.register_user(organization.id, admin_attrs, organization.operating_models) do
+           {:ok, organization} <- maybe_connect_gs1(organization, opts[:gs1_identity]),
+           {:ok, user} <- register_admin(organization, admin_attrs, opts[:gs1_identity]) do
         enqueue_verifications(organization, site)
 
         %{organization: organization, site: site, user: user}
@@ -680,6 +764,21 @@ defmodule ThamaniDawa.Organizations do
       end
     end)
   end
+
+  defp maybe_connect_gs1(organization, nil), do: {:ok, organization}
+  defp maybe_connect_gs1(organization, identity), do: save_gs1_connection(organization, identity)
+
+  defp register_admin(organization, attrs, nil),
+    do: Accounts.register_user(organization.id, attrs, organization.operating_models)
+
+  defp register_admin(organization, attrs, identity),
+    do:
+      Accounts.register_gs1_user(
+        organization.id,
+        attrs,
+        organization.operating_models,
+        identity
+      )
 
   defp persist_gs1_details(organization, nil), do: {:ok, organization}
 

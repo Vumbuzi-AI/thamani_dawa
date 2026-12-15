@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletShipApiTest do
 
   import ThamaniDawa.ManufacturerFixtures
 
+  alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.GS1.MemberApiStub
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Shipment
@@ -17,7 +18,13 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletShipApiTest do
     site = manufacturing_site_fixture(organization.id)
     destination = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: site.id})
-    {packer, pin} = manufacturer_packer_fixture(organization.id, site_id: site.id)
+
+    {packer, pin} =
+      manufacturer_packer_fixture(organization.id, %{
+        "capabilities" => Catalog.default_mobile_capabilities(:manufacturer),
+        site_id: site.id
+      })
+
     token = access_token(packer.username, pin)
 
     %{

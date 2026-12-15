@@ -37,6 +37,12 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
              "BATCH1"
            )
 
+    assert has_element?(
+             view,
+             "#inventory-batch-#{batch.id}.is-link td:first-child .td-sub",
+             "12345678901234"
+           )
+
     assert has_element?(view, "#inventory-batch-lifecycle-#{batch.id}")
     refute has_element?(view, "#inventory-batch-action-#{batch.id}")
     refute html =~ "Outstanding serials"
@@ -182,7 +188,8 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     {:ok, view, html} = live(conn, ~p"/manufacturer/inventory")
 
     assert has_element?(view, "#inventory-pagination")
-    assert html =~ "of 11 results"
+    assert html =~ "of 11 batches"
+    assert has_element?(view, "#inventory-result-count", "11 batches")
     assert html =~ "PAG011"
     refute html =~ "PAG001"
 

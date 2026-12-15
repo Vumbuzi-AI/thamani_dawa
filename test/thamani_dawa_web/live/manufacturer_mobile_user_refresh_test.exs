@@ -106,6 +106,37 @@ defmodule ThamaniDawaWeb.ManufacturerMobileUserRefreshTest do
     refute render(view) =~ "warehouse.recv"
   end
 
+  test "permissions are summarised in the row and listed in a modal", %{conn: conn} do
+    organization = manufacturer_organization_fixture()
+    site = manufacturing_site_fixture(organization.id)
+
+    user =
+      manufacturer_user_fixture(%{
+        organization_id: organization.id,
+        site_id: site.id,
+        roles: [:admin, :manufacturer]
+      })
+
+    packer =
+      mobile_user_fixture(organization.id, %{
+        "capabilities" => Catalog.default_mobile_capabilities(:manufacturer)
+      })
+
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/mobile-users")
+
+    count = length(packer.capabilities)
+    assert has_element?(view, "#show-permissions-#{packer.id}", "#{count} permissions")
+    refute has_element?(view, "#manufacturer-mobile-users", "Confirm dispatch")
+
+    view |> element("#show-permissions-#{packer.id}") |> render_click()
+    assert has_element?(view, "#mobile-user-permission-mfg_shipment_dispatch", "Confirm dispatch")
+
+    view |> element("#edit-mobile-user-permissions") |> render_click()
+    assert_patch(view, ~p"/manufacturer/mobile-users/#{packer.id}/edit")
+    refute has_element?(view, "#mobile-user-permissions-modal")
+    assert has_element?(view, "#manufacturer-mobile-user-modal-form")
+  end
+
   test "search narrows the table to matching users", %{conn: conn} do
     organization = manufacturer_organization_fixture()
     site = manufacturing_site_fixture(organization.id)

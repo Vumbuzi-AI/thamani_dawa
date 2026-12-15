@@ -186,7 +186,7 @@ defmodule ThamaniDawaWeb.OnboardingLive do
               class="td-onb-sec"
               aria-label="Setup progress"
             >
-              Setup progress · {@completed_count} of {@total_count}
+              Setup progress · {number(@completed_count)} of {number(@total_count)}
             </p>
 
             <.link

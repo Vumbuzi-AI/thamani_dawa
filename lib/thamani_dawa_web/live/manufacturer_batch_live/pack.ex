@@ -253,7 +253,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Pack do
           <span id="pack-progress-badge">
             <.td_badge
               tone={if(@packed_count == length(@shippers), do: "success", else: "warning")}
-              label={"#{@packed_count} of #{length(@shippers)} checked"}
+              label={"#{number(@packed_count)} of #{number(length(@shippers))} checked"}
             />
           </span>
         </:status>
@@ -359,7 +359,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Pack do
                 <span class="td-note">
                   {if(state == :packed,
                     do: count_label(length(shipper.serials)),
-                    else: "#{MapSet.size(got)} of #{length(shipper.serials)} scanned"
+                    else: "#{number(MapSet.size(got))} of #{number(length(shipper.serials))} scanned"
                   )}
                 </span>
               </span>

@@ -106,7 +106,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
     } do
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/team")
 
-      assert has_element?(lv, "a[aria-current='page']", "Team")
+      assert has_element?(lv, "a[aria-current='page']", "Web team")
       refute has_element?(lv, "a[aria-current='page']", "Sites")
     end
 
@@ -159,7 +159,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
 
       assert has_element?(
                lv,
-               "a.td-nav-item[aria-label='Team'][data-tooltip='Team'][href='/org/team']"
+               "a.td-nav-item[aria-label='Web team'][data-tooltip='Web team'][href='/org/team']"
              )
 
       assert has_element?(lv, "#site-switch-trigger[data-tooltip]")
@@ -201,12 +201,26 @@ defmodule ThamaniDawaWeb.LayoutsTest do
       refute has_element?(lv, "#sidebar-app-store")
       refute has_element?(lv, "#sidebar-play-store")
       assert has_element?(lv, "#account-org-settings[href='/manufacturer/settings']")
+      refute has_element?(lv, "a.td-nav-item[href='/org/team']")
+      refute has_element?(lv, "a.td-nav-item[href='/org/roles']")
       assert has_element?(lv, "#td-command-palette a[href='/manufacturer/mobile-users']")
 
       assert has_element?(
                lv,
                "#td-command-palette a[href='/manufacturer/settings?tab=integrations']"
              )
+    end
+
+    test "an admin in a manufacturer site keeps the manufacturer sidebar", %{
+      manager_conn: conn
+    } do
+      for path <- ~w(/manufacturer/epcis /manufacturer/settings /manufacturer/mobile-users) do
+        {:ok, lv, _html} = live(conn, path)
+
+        assert has_element?(lv, "a.td-nav-item[href='/manufacturer/batches']")
+        assert has_element?(lv, "a.td-nav-item[href='#{path}'][aria-current='page']")
+        refute has_element?(lv, "a.td-nav-item[href='/org/sites']")
+      end
     end
 
     test "a manufacturer-role user who is not an admin does not", %{staff_conn: conn} do
@@ -269,7 +283,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
     test "an admin keeps every management link and Org settings", %{conn: conn, admin: admin} do
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/dashboard")
 
-      for path <- ~w(/org/team /org/epcis /org/settings) do
+      for path <- ~w(/org/team /org/roles /org/epcis /org/settings) do
         assert has_element?(lv, "a.td-nav-item[href='#{path}']")
       end
 

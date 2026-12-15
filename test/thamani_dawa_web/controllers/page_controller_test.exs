@@ -151,6 +151,8 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ "/serial-batches"
     assert html =~ "/receipts"
     assert html =~ "/developers/openapi.yaml"
+    assert html =~ "https://thamanidawa.com/partner/v1"
+    refute html =~ "localhost"
   end
 
   test "GET /developers/openapi.yaml is public", %{conn: conn} do
@@ -162,5 +164,82 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert body =~ "/serial-batches:"
     assert body =~ "securitySchemes"
     assert body =~ "scheme: bearer"
+    assert body =~ "https://thamanidawa.com/partner/v1"
+    refute body =~ "localhost"
+  end
+
+  test "GET /pricing shows prepaid tiers and the public nav", %{conn: conn} do
+    html = conn |> get(~p"/pricing") |> html_response(200)
+    document = LazyHTML.from_document(html)
+
+    for heading <- [
+          "Simple pricing",
+          "What will I pay?",
+          "Manufacturers",
+          "Distributors",
+          "Examples",
+          "Yearly cost by volume",
+          "How it works"
+        ] do
+      assert html =~ heading
+    end
+
+    for tier <- [
+          "First 1M",
+          "Both",
+          "Track &amp; Trace only",
+          "Labels only",
+          "KES 0.20",
+          "KES 0.15",
+          "KES 0.10",
+          "KES 0.05",
+          "First 5M",
+          "Above 100M",
+          "Manufacturer, 10M units",
+          "Distributor, 1M units",
+          "Talk to us"
+        ] do
+      assert html =~ tier
+    end
+
+    for selector <- [
+          "#pricing",
+          "#pricing-manufacturer",
+          "#pricing-distributor",
+          "#pricing-rates",
+          "#pricing-examples",
+          "#example-manufacturer",
+          "#example-distributor-labels",
+          "#example-distributor-direct",
+          "#pricing-volume-table",
+          "#pricing-how",
+          "#pricing-contact-link[href='/contact']",
+          "header.td-public-nav",
+          "#navbar-logo[href='/']",
+          "nav.td-public-nav-links a[href='/#features']",
+          "nav.td-public-nav-links a[href='/developers']",
+          "nav.td-public-nav-links a[href='/contact']",
+          "header.td-public-nav a[href='/login']",
+          "header.td-public-nav a[href='/signup']",
+          "#pricing-calculator[phx-hook]",
+          "#calculator-manufacturer[checked]",
+          "#calculator-distributor",
+          "#calculator-units[type=range][min='0'][max='17']",
+          "#calculator-units-value[type=text]",
+          "#calculator-full",
+          "#calculator-total",
+          "#pricing-currency",
+          "#currency-usd",
+          "#currency-kes[checked]",
+          "#footer-theme",
+          "#footer-theme-system[data-phx-theme='system']",
+          "#footer-theme-light[data-phx-theme='light']",
+          "#footer-theme-dark[data-phx-theme='dark']"
+        ] do
+      assert document |> LazyHTML.query(selector) |> Enum.count() == 1
+    end
+
+    assert html =~ ~s(<span class="td-s12">0</span>)
+    refute html =~ ~s(<span class="td-s12">100,000</span>)
   end
 end

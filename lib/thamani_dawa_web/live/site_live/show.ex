@@ -592,7 +592,7 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
                 <tr :for={{product, total} <- @low_stock}>
                   <td>{product_display_name(product)}</td>
                   <td class="is-num">{product && product.reorder_level}</td>
-                  <td class="is-num">{total}</td>
+                  <td class="is-num">{number(total)}</td>
                 </tr>
               </tbody>
             </table>
@@ -620,7 +620,7 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
                   <td>{product_name(@products_by_id, batch.product_id)}</td>
                   <td>{batch.batch_no}</td>
                   <td>{batch.expiry_date}</td>
-                  <td class="is-num">{batch.remaining_quantity}</td>
+                  <td class="is-num">{number(batch.remaining_quantity)}</td>
                 </tr>
               </tbody>
             </table>
@@ -693,7 +693,7 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
           <:col :let={prescription} label="Status">
             <.status_badge status={prescription.status} />
           </:col>
-          <:col :let={prescription} label="Total">{prescription.total_amount}</:col>
+          <:col :let={prescription} label="Total">{number(prescription.total_amount)}</:col>
           <:col :let={prescription} label="Paid">
             {if prescription.has_paid, do: "Yes", else: "No"}
           </:col>

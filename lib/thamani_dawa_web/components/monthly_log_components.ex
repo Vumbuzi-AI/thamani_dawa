@@ -47,7 +47,7 @@ defmodule ThamaniDawaWeb.MonthlyLogComponents do
     assigns = assign(assigns, :rows, rows)
 
     ~H"""
-    <table class="table table-zebra">
+    <table class="td-rows">
       <thead>
         <tr>
           <th>{@key_label}</th>

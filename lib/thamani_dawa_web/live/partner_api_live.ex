@@ -17,7 +17,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
      socket
      |> assign(:page_title, "Partner API")
      |> assign(:roles, roles)
-     |> assign(:base_url, "https://thamanidawa.com" <> PartnerApiDocs.base_path())
+     |> assign(:base_url, PartnerApiDocs.base_url())
      |> assign(:sections, PartnerApiDocs.sections(roles))
      |> assign(:issued, nil)
      |> assign(:revoking, nil)
@@ -528,14 +528,14 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                         <span class="font-mono text-[12px]">{delivery["event_type"]}</span>
                         <p class="td-note text-[11px]">{delivery["created_at"]}</p>
                       </td>
-                      <td>
+                      <td class="is-wrap">
                         <.td_badge tone={delivery_tone(delivery["state"])} label={delivery["state"]} />
                         <p :if={delivery["last_error"]} class="td-note text-[11px]">
                           {delivery["last_error"]}
                         </p>
                       </td>
                       <td>{delivery["attempts"]}</td>
-                      <td class="text-right">
+                      <td class="td-row-actions">
                         <button
                           :if={delivery["state"] != "pending"}
                           id={"redeliver-#{delivery["id"]}"}
@@ -623,14 +623,12 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     />
                   </div>
                   <p class="mt-1 text-sm text-td-ink-2">
-                    {length(integration.grants)} permissions · {length(integration.site_ids)} {if length(
-                                                                                                    integration.site_ids
-                                                                                                  ) ==
-                                                                                                    1,
-                                                                                                  do:
-                                                                                                    "site",
-                                                                                                  else:
-                                                                                                    "sites"}
+                    {number(length(integration.grants))} permissions · {number(
+                      length(integration.site_ids)
+                    )} {if length(integration.site_ids) ==
+                             1,
+                           do: "site",
+                           else: "sites"}
                   </p>
                 </div>
               </div>

@@ -27,7 +27,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
   end
 
   defp count_phrase(1, noun), do: "1 #{noun}"
-  defp count_phrase(count, noun), do: "#{count} #{noun}s"
+  defp count_phrase(count, noun), do: "#{number(count)} #{noun}s"
 
   defp status_label("draft"), do: "Draft"
   defp status_label("submitted"), do: "Ready to dispatch"
@@ -70,7 +70,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
     units = count_phrase(length(shipper.items), "unit")
 
     case shipper.product_name do
-      name when is_binary(name) and name != "" -> "#{name} · #{units}"
+      name when is_binary(name) and name != "" -> "#{name} · #{number(units)}"
       _ -> units
     end
   end
@@ -129,7 +129,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Review do
                   <td><span class="td-mono">{shipper.sscc || "—"}</span></td>
                   <td>{shipper.product_name || "Packed trade items"}</td>
                   <td><span class="td-mono">{shipper.batch || "Mixed"}</span></td>
-                  <td class="is-num">{length(shipper.items)}</td>
+                  <td class="is-num">{number(length(shipper.items))}</td>
                 </tr>
               </tbody>
             </table>

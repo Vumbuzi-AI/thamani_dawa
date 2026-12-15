@@ -213,6 +213,7 @@ defmodule ThamaniDawaWeb.Router do
 
     get "/privacy", PageController, :privacy
     get "/terms", PageController, :terms
+    get "/pricing", PageController, :pricing
     get "/contact", PageController, :contact
     get "/developers", PageController, :partner_api_docs
     get "/developers/openapi.yaml", PageController, :partner_api_openapi
@@ -222,6 +223,10 @@ defmodule ThamaniDawaWeb.Router do
 
     get "/login", SessionController, :new
     post "/login", SessionController, :create
+    get "/auth/gs1", Gs1SsoController, :new
+    get "/auth/gs1/callback", Gs1SsoController, :callback
+    post "/auth/gs1/complete", Gs1SsoController, :complete
+    delete "/auth/gs1/pending", Gs1SsoController, :cancel
     delete "/logout", SessionController, :delete
     get "/reset-password", PasswordResetController, :new
     post "/reset-password", PasswordResetController, :create
@@ -404,6 +409,9 @@ defmodule ThamaniDawaWeb.Router do
 
     post "/logout", DistributorSessionController, :logout
     get "/me", DistributorSessionController, :me
+
+    get "/returns", DistributorReturnController, :index
+    post "/returns", DistributorReturnController, :create
 
     get "/receiving/incoming", DistributorReceivingController, :incoming
     post "/receiving/sscc/resolve", DistributorReceivingController, :resolve_sscc
@@ -721,6 +729,9 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor", DistributorDashboardLive, :index
 
       live "/distributor/shipments", DistributorShipmentLive.Index, :index
+      live "/distributor/customers", CustomerLive.Index, :distributor
+      live "/distributor/customers/new", CustomerLive.Index, :distributor_new
+      live "/distributor/customers/:id/edit", CustomerLive.Index, :distributor_edit
       live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
       live "/distributor/shipments/import", DistributorShipmentLive.Import, :import
       live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
@@ -819,6 +830,9 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/batches/:id", ManufacturerBatchLive.Show, :show
       live "/manufacturer/batches/:id/pack", ManufacturerBatchLive.Pack, :show
       live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
+      live "/manufacturer/customers", CustomerLive.Index, :manufacturer
+      live "/manufacturer/customers/new", CustomerLive.Index, :manufacturer_new
+      live "/manufacturer/customers/:id/edit", CustomerLive.Index, :manufacturer_edit
       live "/manufacturer/shipments/new", ManufacturerShipmentLive.Form, :new
       live "/manufacturer/shipments/create", ManufacturerShipmentLive.Form, :create
 

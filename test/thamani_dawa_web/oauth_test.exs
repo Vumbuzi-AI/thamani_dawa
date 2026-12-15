@@ -254,6 +254,10 @@ defmodule ThamaniDawaWeb.OAuthTest do
 
   describe "authorize" do
     test "a signed-out user is sent to the normal login and back", ctx do
+      config = Application.fetch_env!(:thamani_dawa, ThamaniDawa.Gs1Sso)
+      Application.put_env(:thamani_dawa, ThamaniDawa.Gs1Sso, Keyword.put(config, :enabled, false))
+      on_exit(fn -> Application.put_env(:thamani_dawa, ThamaniDawa.Gs1Sso, config) end)
+
       client_id = client!()
       {_verifier, challenge} = pkce()
       query = URI.encode_query(auth_params(client_id, challenge))

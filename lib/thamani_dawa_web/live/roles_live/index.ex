@@ -127,7 +127,8 @@ defmodule ThamaniDawaWeb.RolesLive.Index do
     do: "1 member will lose the access this role gives them. This can't be undone."
 
   defp delete_warning(count),
-    do: "#{count} members will lose the access this role gives them. This can't be undone."
+    do:
+      "#{number(count)} members will lose the access this role gives them. This can't be undone."
 
   defp load_roles(socket) do
     assign(socket, :roles, Authorization.list_roles(socket.assigns.current_scope.organization_id))
@@ -200,46 +201,44 @@ defmodule ThamaniDawaWeb.RolesLive.Index do
           />
         </:actions>
 
-        <div class="td-card">
-          <div class="td-table">
-            <table class="td-rows">
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>Permissions</th>
-                  <th>Members</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr :for={role <- @roles} id={"role-#{role.id}"}>
-                  <td>
-                    <b>{role.name}</b>
-                    <span :if={role.protected} class="td-badge is-neutral">Protected preset</span>
-                  </td>
-                  <td class="td-note">
-                    {length(role.capabilities || [])} permissions
-                  </td>
-                  <td>{role.member_count}</td>
-                  <td>
-                    <.td_button
-                      variant="secondary"
-                      label="Edit"
-                      patch={~p"/org/roles/#{role.id}/edit"}
-                    />
-                    <.td_button
-                      :if={not role.protected}
-                      id={"delete-role-#{role.id}"}
-                      variant="danger"
-                      label="Delete"
-                      phx-click="request_delete"
-                      phx-value-id={role.id}
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+        <div class="td-list-table">
+          <table class="td-rows">
+            <thead>
+              <tr>
+                <th>Role</th>
+                <th>Permissions</th>
+                <th>Members</th>
+                <th><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={role <- @roles} id={"role-#{role.id}"}>
+                <td>
+                  {role.name}
+                  <.td_badge :if={role.protected} tone="neutral" label="Protected preset" />
+                </td>
+                <td class="is-num">
+                  {number(length(role.capabilities || []))} permissions
+                </td>
+                <td class="is-num">{number(role.member_count)}</td>
+                <td class="td-row-actions">
+                  <.td_button
+                    variant="secondary"
+                    label="Edit"
+                    patch={~p"/org/roles/#{role.id}/edit"}
+                  />
+                  <.td_button
+                    :if={not role.protected}
+                    id={"delete-role-#{role.id}"}
+                    variant="danger"
+                    label="Delete"
+                    phx-click="request_delete"
+                    phx-value-id={role.id}
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </.td_list_page>
 

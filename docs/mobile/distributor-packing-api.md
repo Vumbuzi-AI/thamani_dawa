@@ -1,5 +1,8 @@
 # Distributor packing mobile API: packing model changes
 
+See [Mobile permissions contract](permissions.md) for the effective permission
+list returned at login and the permission required by each endpoint family.
+
 This extends the distributor packing API (`/api/v1/distributor/mobile`, from
 the `sean/api-sync-2026-11-23` branch). Sign-in, tokens, listing, search,
 claim, release, submit and reopen are unchanged. What changes is how a

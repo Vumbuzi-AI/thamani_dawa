@@ -28,6 +28,7 @@ defmodule ThamaniDawa.Manufacturing.Pallet do
       foreign_key: :manufacturer_shipment_id
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    belongs_to :customer, ThamaniDawa.Customers.Customer
 
     has_many :shipper_ssccs, ThamaniDawa.Manufacturing.ShipperSscc,
       foreign_key: :manufacturer_pallet_id
@@ -48,6 +49,7 @@ defmodule ThamaniDawa.Manufacturing.Pallet do
     :to_contact_name,
     :to_contact_phone,
     :order_number,
+    :customer_id,
     :status,
     :allocated_at,
     :label_prepared_at,

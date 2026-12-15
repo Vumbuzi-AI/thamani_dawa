@@ -133,10 +133,10 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
   defp status_label(:duplicate_in_file), do: "Duplicate in file"
   defp status_label(:exists_in_catalogue), do: "Already in catalogue, skipped"
 
-  defp status_classes(:valid), do: "bg-green-50 text-green-700 border-green-200"
+  defp status_tone(:valid), do: "success"
 
-  defp status_classes(status) when status in [:duplicate_in_file, :exists_in_catalogue],
-    do: "bg-amber-50 text-amber-700 border-amber-200"
+  defp status_tone(status) when status in [:duplicate_in_file, :exists_in_catalogue],
+    do: "warning"
 
   defp row_name(attrs), do: attrs["generic_name"] || attrs["brand_name"] || "(unnamed)"
 
@@ -391,24 +391,21 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                     {@filename}
                   </p>
                   <p class="text-xs text-thamani-pewter">
-                    {length(@rows)} rows &bull; {length(@headers)} columns
+                    {number(length(@rows))} rows &bull; {number(length(@headers))} columns
                   </p>
 
                   <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone bg-td-surface">
-                    <table class="text-xs">
-                      <thead class="bg-thamani-stone/40 text-left font-medium text-thamani-forest">
+                    <table class="td-rows">
+                      <thead>
                         <tr>
-                          <th :for={header <- @headers} class="whitespace-nowrap px-2.5 py-1.5">
+                          <th :for={header <- @headers}>
                             {header}
                           </th>
                         </tr>
                       </thead>
-                      <tbody class="divide-y divide-thamani-stone">
+                      <tbody>
                         <tr :for={row <- Enum.take(@rows, 10)}>
-                          <td
-                            :for={cell <- row}
-                            class="max-w-32 truncate px-2.5 py-1.5 text-thamani-pewter"
-                          >
+                          <td :for={cell <- row}>
                             {cell}
                           </td>
                         </tr>
@@ -416,26 +413,26 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                     </table>
                   </div>
                   <p :if={length(@rows) > 10} class="mt-1.5 text-xs text-thamani-pewter">
-                    + {length(@rows) - 10} more rows
+                    + {number(length(@rows) - 10)} more rows
                   </p>
                 </div>
 
                 <form id="mapping-form" phx-submit="confirm_mapping">
                   <div class="overflow-hidden rounded-xl border border-thamani-stone">
-                    <table class="w-full text-sm">
-                      <thead class="bg-thamani-stone/40 text-left text-xs font-medium uppercase tracking-wide text-thamani-subtle">
+                    <table class="td-rows">
+                      <thead>
                         <tr>
-                          <th class="px-4 py-2.5">Product field (in system)</th>
-                          <th class="px-4 py-2.5">Column from your file</th>
+                          <th>Product field (in system)</th>
+                          <th>Column from your file</th>
                         </tr>
                       </thead>
-                      <tbody class="divide-y divide-thamani-stone bg-td-surface">
+                      <tbody>
                         <tr :for={field <- Importer.fields()}>
-                          <td class="px-4 py-2.5 text-sm font-medium text-thamani-forest">
+                          <td>
                             {field.label}
                             <span :if={field.required} class="text-red-600">&nbsp;*</span>
                           </td>
-                          <td class="px-4 py-2.5">
+                          <td class="is-wrap">
                             <select
                               name={"mapping[#{field.key}]"}
                               class="thamani-input w-full"
@@ -470,19 +467,19 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
               <div class="grid grid-cols-3 gap-3" id="import-summary">
                 <div class="rounded-xl border border-green-200 bg-green-50 px-4 py-3">
                   <p class="text-2xl font-semibold tabular-nums text-green-800">
-                    {valid_count(@preview)}
+                    {number(valid_count(@preview))}
                   </p>
                   <p class="text-xs font-medium text-green-700">Ready</p>
                 </div>
                 <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
                   <p class="text-2xl font-semibold tabular-nums text-red-800">
-                    {issue_count(@preview)}
+                    {number(issue_count(@preview))}
                   </p>
                   <p class="text-xs font-medium text-red-700">Have issues</p>
                 </div>
                 <div class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
                   <p class="text-2xl font-semibold tabular-nums text-amber-800">
-                    {skipped_count(@preview)}
+                    {number(skipped_count(@preview))}
                   </p>
                   <p class="text-xs font-medium text-amber-700">Skipped</p>
                 </div>
@@ -501,7 +498,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                   >
                     <span>{message}</span>
                     <span class="shrink-0 font-medium tabular-nums">
-                      {count} {if(count == 1, do: "row", else: "rows")}
+                      {number(count)} {if(count == 1, do: "row", else: "rows")}
                     </span>
                   </li>
                 </ul>
@@ -520,28 +517,30 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                     </p>
                   </div>
                   <span class="shrink-0 text-xs font-medium text-red-700">
-                    Showing {min(issue_count(@preview), preview_limit())} of {issue_count(@preview)}
+                    Showing {number(min(issue_count(@preview), preview_limit()))} of {number(
+                      issue_count(@preview)
+                    )}
                   </span>
                 </div>
 
-                <div class="overflow-x-auto rounded-xl border border-red-200">
-                  <table class="w-full text-sm">
-                    <thead class="bg-red-50/70 text-left text-xs font-medium uppercase tracking-wide text-red-800">
+                <div class="overflow-x-auto rounded-xl border border-thamani-stone">
+                  <table class="td-rows">
+                    <thead>
                       <tr>
-                        <th class="px-3 py-2">Row number</th>
-                        <th class="px-3 py-2">Product</th>
-                        <th class="px-3 py-2">GTIN</th>
-                        <th class="px-3 py-2">Issue</th>
+                        <th>Row number</th>
+                        <th>Product</th>
+                        <th>GTIN</th>
+                        <th>Issue</th>
                       </tr>
                     </thead>
-                    <tbody id="import-issue-rows" class="divide-y divide-red-100 bg-td-surface">
+                    <tbody id="import-issue-rows">
                       <tr :for={row <- issue_rows(@preview)}>
-                        <td class="px-3 py-2 tabular-nums text-thamani-pewter">{row.index + 1}</td>
-                        <td class="px-3 py-2 text-thamani-forest">{row_name(row.attrs)}</td>
-                        <td class="px-3 py-2 tabular-nums text-thamani-pewter">
+                        <td class="is-num">{row.index + 1}</td>
+                        <td>{row_name(row.attrs)}</td>
+                        <td class="is-num">
                           {row.attrs["gtin"] || "—"}
                         </td>
-                        <td class="max-w-56 px-3 py-2 text-xs font-medium leading-5 text-red-700">
+                        <td class="is-wrap is-danger">
                           {row_errors(row.changeset)}
                         </td>
                       </tr>
@@ -553,41 +552,34 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
               <div class="flex items-center justify-between gap-4">
                 <h3 class="text-sm font-semibold text-thamani-forest">File sample</h3>
                 <span class="text-xs text-thamani-pewter">
-                  First {min(length(@preview), preview_limit())} of {length(@preview)} rows
+                  First {number(min(length(@preview), preview_limit()))} of {number(length(@preview))} rows
                 </span>
               </div>
 
               <div class="overflow-x-auto rounded-xl border border-thamani-stone">
-                <table class="w-full text-sm">
-                  <thead class="bg-thamani-canvas text-left text-xs font-medium uppercase tracking-wide text-thamani-subtle">
+                <table class="td-rows">
+                  <thead>
                     <tr>
-                      <th class="px-3 py-2">Row</th>
-                      <th class="px-3 py-2">Name</th>
-                      <th class="px-3 py-2">GTIN</th>
-                      <th class="px-3 py-2">Status</th>
+                      <th>Row</th>
+                      <th>Name</th>
+                      <th>GTIN</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
-                  <tbody id="import-preview-rows" class="divide-y divide-thamani-stone">
+                  <tbody id="import-preview-rows">
                     <tr :for={row <- Enum.take(@preview, preview_limit())}>
-                      <td class="px-3 py-2 tabular-nums text-thamani-pewter">{row.index}</td>
-                      <td class="px-3 py-2 text-thamani-forest">{row_name(row.attrs)}</td>
-                      <td class="px-3 py-2 tabular-nums text-thamani-forest">{row.attrs["gtin"]}</td>
-                      <td class="px-3 py-2">
-                        <p
-                          :if={row.status == :invalid}
-                          class="max-w-48 text-xs font-medium leading-5 text-red-700"
-                        >
+                      <td class="is-num">{row.index}</td>
+                      <td>{row_name(row.attrs)}</td>
+                      <td class="is-num">{row.attrs["gtin"]}</td>
+                      <td class={["is-wrap", row.status == :invalid && "is-danger"]}>
+                        <p :if={row.status == :invalid}>
                           {row_errors(row.changeset)}
                         </p>
-                        <span
+                        <.td_badge
                           :if={row.status != :invalid}
-                          class={[
-                            "inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium",
-                            status_classes(row.status)
-                          ]}
-                        >
-                          {status_label(row.status)}
-                        </span>
+                          tone={status_tone(row.status)}
+                          label={status_label(row.status)}
+                        />
                       </td>
                     </tr>
                   </tbody>
@@ -601,7 +593,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
                   phx-click="confirm_import"
                   disabled={valid_count(@preview) == 0}
                 >
-                  Import {valid_count(@preview)} products
+                  Import {number(valid_count(@preview))} products
                 </.button>
                 <.button type="button" variant="ghost" phx-click="back_to_map">Back</.button>
               </div>
@@ -610,7 +602,7 @@ defmodule ThamaniDawaWeb.ProductLive.Import do
             <div :if={@step == :done} class="mt-6 max-w-3xl space-y-4">
               <div class="rounded-xl border border-td-success-line bg-td-success-tint p-4">
                 <p class="text-sm font-medium text-td-success">
-                  Imported {@summary.created} of {@summary.total} rows.
+                  Imported {number(@summary.created)} of {number(@summary.total)} rows.
                 </p>
               </div>
               <.button variant="primary" navigate={~p"/org/products"}>Back to products</.button>

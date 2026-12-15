@@ -153,7 +153,7 @@ defmodule ThamaniDawaWeb.DistributorReturnsLive.Index do
                 <td>{row.reason}</td>
                 <td>{row.status}</td>
                 <td>{TimeFormat.datetime(row.created_at)}</td>
-                <td class="is-num">{row.units}</td>
+                <td class="is-num">{number(row.units)}</td>
               </tr>
             </tbody>
           </table>

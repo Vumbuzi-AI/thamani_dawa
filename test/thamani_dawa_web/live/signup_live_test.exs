@@ -1,5 +1,5 @@
 defmodule ThamaniDawaWeb.SignupLiveTest do
-  use ThamaniDawaWeb.ConnCase, async: true
+  use ThamaniDawaWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
   import ThamaniDawa.AccountsFixtures
@@ -21,7 +21,30 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
     end
   end
 
+  describe "signup with GS1 Kenya sign-in on" do
+    test "offers only Continue with GS1 Kenya", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/signup")
+
+      assert has_element?(view, "#gs1-register-button[href='/auth/gs1']")
+      refute has_element?(view, "#organization-setup-form")
+      refute has_element?(view, "#gs1-key-form")
+    end
+
+    test "ignores wizard events until GS1 hands back an identity", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/signup")
+
+      render_hook(view, "continue_operating_model", %{
+        "organization" => %{"operating_models" => ["pharmacy"]}
+      })
+
+      assert has_element?(view, "#gs1-register-button")
+      refute has_element?(view, "#gs1-key-form")
+    end
+  end
+
   describe "signup" do
+    setup :without_gs1_sso
+
     test "creates an organization, admin, and selected first site from GS1 details",
          %{
            conn: conn
@@ -501,5 +524,14 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
     end
 
     view
+  end
+
+  # Runs a test on the email and password path, which only exists while GS1
+  # Kenya sign-in is switched off.
+  defp without_gs1_sso(_context) do
+    config = Application.get_env(:thamani_dawa, ThamaniDawa.Gs1Sso)
+    Application.put_env(:thamani_dawa, ThamaniDawa.Gs1Sso, Keyword.put(config, :enabled, false))
+    on_exit(fn -> Application.put_env(:thamani_dawa, ThamaniDawa.Gs1Sso, config) end)
+    :ok
   end
 end

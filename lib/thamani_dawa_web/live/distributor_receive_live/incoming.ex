@@ -99,7 +99,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
     case shipment.items |> Enum.map(& &1.shipper_sscc) |> Enum.reject(&is_nil/1) do
       [] -> "SSCC"
       [only] -> only.code
-      [first | rest] -> "#{first.code} +#{length(rest)}"
+      [first | rest] -> "#{first.code} +#{number(length(rest))}"
     end
   end
 
@@ -193,7 +193,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
         <section class="mt-6">
           <.td_card_header
             title="Contents"
-            subtitle={"#{length(@rows)} SSCCs · #{Enum.sum(Enum.map(@rows, & &1.units))} units"}
+            subtitle={"#{number(length(@rows))} SSCCs · #{number(Enum.sum(Enum.map(@rows, & &1.units)))} units"}
           />
           <div class="td-list-table">
             <table class="td-rows" id="incoming-contents">
@@ -225,7 +225,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
                     <td><span class="td-mono">{row.batches}</span></td>
                     <td>{row.expiry}</td>
                     <td><span class="td-mono">{row.pallet || "—"}</span></td>
-                    <td class="is-num">{row.units}</td>
+                    <td class="is-num">{number(row.units)}</td>
                   </tr>
                   <tr id={"incoming-sscc-details-#{row.id}"} class="hidden">
                     <td colspan="6">
@@ -239,7 +239,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
                         No unit serials recorded for this SSCC.
                       </p>
                       <div :if={row.serials != []} class="mt-3">
-                        <p class="td-k">Serials ({length(row.serials)})</p>
+                        <p class="td-k">Serials ({number(length(row.serials))})</p>
                         <div
                           id={"incoming-sscc-serials-#{row.id}"}
                           class="mt-1 flex flex-wrap gap-x-4 gap-y-1"
@@ -264,7 +264,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.Incoming do
       >
         <:body>
           <p class="td-note">
-            {length(@rows)} SSCCs and {Enum.sum(Enum.map(@rows, & &1.units))} units go into stock at {@site.name}, and a receiving event is sent to PPB.
+            {number(length(@rows))} SSCCs and {number(Enum.sum(Enum.map(@rows, & &1.units)))} units go into stock at {@site.name}, and a receiving event is sent to PPB.
           </p>
         </:body>
         <:footer>

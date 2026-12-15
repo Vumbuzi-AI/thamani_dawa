@@ -4,6 +4,7 @@ defmodule ThamaniDawa.Manufacturing.PalletPackingTest do
   import Ecto.Query
   import ThamaniDawa.ManufacturerFixtures
 
+  alias ThamaniDawa.Customers
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Gln
   alias ThamaniDawa.GS1.MemberApiStub
@@ -425,6 +426,45 @@ defmodule ThamaniDawa.Manufacturing.PalletPackingTest do
     {:ok, cleared} = PalletPacking.get_pallet_box(organization.id, box.id, owner)
     assert cleared.to_gln == nil
     assert cleared.shippers == []
+  end
+
+  test "choosing a destination links the pallet draft to the saved customer", %{
+    organization: organization,
+    owner: owner
+  } do
+    shipper = local_shipper(organization.id)
+
+    {:ok, customer} =
+      Customers.create_customer(organization.id, %{
+        "name" => "Lake Region Chemists",
+        "gln" => shipper.to_gln,
+        "customer_type" => "pharmacy"
+      })
+
+    {:ok, :created, box} = PalletPacking.open_pallet(organization.id, owner)
+    assert :ok = PalletPacking.set_destination(organization.id, box.id, shipper.to_gln, owner)
+
+    saved_box = box!(box)
+    assert saved_box.customer_id == customer.id
+
+    {:ok, payload} = PalletPacking.get_pallet_box(organization.id, box.id, owner)
+    assert payload.customer_id == customer.id
+    assert payload.customer_name == customer.name
+
+    assert {:ok, :created, _scan} =
+             PalletPacking.claim_shipper(organization.id, box.id, shipper.code, owner)
+
+    assert {:ok, completed} =
+             PalletPacking.save_pallet(
+               organization.id,
+               box.id,
+               Ecto.UUID.generate(),
+               "PO-CUSTOMER",
+               owner
+             )
+
+    pallet = Repo.get_by!(ThamaniDawa.Manufacturing.Pallet, code: completed.sscc)
+    assert pallet.customer_id == customer.id
   end
 
   test "pallet details refuse mixed origins", %{organization: organization} do

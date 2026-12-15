@@ -22,6 +22,8 @@ defmodule ThamaniDawa.Accounts.User do
     field :last_logged_in_at, :utc_datetime
     field :last_logged_out_at, :utc_datetime
     field :confirmed_at, :utc_datetime
+    # Who this is at GS1 Kenya, for people who sign in with it.
+    field :gs1_sso_sub, :string
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :current_site, ThamaniDawa.Sites.Site
@@ -70,6 +72,29 @@ defmodule ThamaniDawa.Accounts.User do
     |> validate_confirmation(:password, message: "does not match")
     |> validate_legal_consent(opts)
   end
+
+  @doc """
+  Changeset for the first admin when they register with GS1 Kenya. GS1 Kenya
+  vouches for the email, so it comes from `identity`, never from `attrs`, and
+  there is no password.
+  """
+  def gs1_registration_changeset(user, attrs, identity) do
+    user
+    |> cast(attrs, [:name, :accepted_legal_terms])
+    |> trim_change(:name)
+    |> put_change(:email, identity.email)
+    |> put_change(:gs1_sso_sub, identity.sub)
+    |> validate_required([:name], message: "Please enter your name")
+    |> validate_email()
+    |> validate_legal_consent(require_legal_consent: true)
+    |> unique_constraint(:gs1_sso_sub)
+    |> confirm_verified_email(identity)
+  end
+
+  defp confirm_verified_email(changeset, %{email_verified: true}),
+    do: put_change(changeset, :confirmed_at, DateTime.utc_now(:second))
+
+  defp confirm_verified_email(changeset, _identity), do: changeset
 
   defp validate_legal_consent(changeset, opts) do
     if Keyword.get(opts, :require_legal_consent, false) do

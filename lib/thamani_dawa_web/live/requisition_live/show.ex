@@ -112,43 +112,43 @@ defmodule ThamaniDawaWeb.RequisitionLive.Show do
             <h2 class="text-sm font-semibold uppercase tracking-wide text-thamani-subtle">Items</h2>
 
             <%= if @requisition.lines == [] do %>
-              <div class="mt-3 overflow-hidden rounded-lg border border-thamani-stone">
-                <table class="w-full table-fixed text-left text-sm">
-                  <thead class="bg-thamani-canvas text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+              <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone">
+                <table class="td-rows">
+                  <thead>
                     <tr>
-                      <th class="px-3 py-2">Product</th>
-                      <th class="px-3 py-2">Quantity</th>
+                      <th>Product</th>
+                      <th>Quantity</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
-                      <td class="px-3 py-2 font-medium text-thamani-forest">
+                      <td>
                         {product_name(@products_by_id, @requisition.product_id)}
                       </td>
-                      <td class="px-3 py-2">{@requisition.quantity}</td>
+                      <td>{number(@requisition.quantity)}</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
             <% else %>
-              <div class="mt-3 overflow-hidden rounded-lg border border-thamani-stone">
-                <table class="w-full table-fixed text-left text-sm">
-                  <thead class="bg-thamani-canvas text-xs font-semibold uppercase tracking-wide text-thamani-subtle">
+              <div class="mt-3 overflow-x-auto rounded-lg border border-thamani-stone">
+                <table class="td-rows">
+                  <thead>
                     <tr>
-                      <th class="w-[40%] px-3 py-2">Product</th>
-                      <th class="w-[20%] px-3 py-2">Requested</th>
-                      <th class="w-[20%] px-3 py-2">Approved</th>
-                      <th class="w-[20%] px-3 py-2">Status</th>
+                      <th>Product</th>
+                      <th>Requested</th>
+                      <th>Approved</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
-                  <tbody class="divide-y divide-thamani-stone">
+                  <tbody>
                     <tr :for={line <- @requisition.lines}>
-                      <td class="px-3 py-2 font-medium text-thamani-forest">
+                      <td>
                         {product_name(@products_by_id, line.product_id)}
                       </td>
-                      <td class="px-3 py-2">{line.requested_quantity}</td>
-                      <td class="px-3 py-2">{line.approved_quantity || "—"}</td>
-                      <td class="px-3 py-2"><.status_badge status={line.status} /></td>
+                      <td>{number(line.requested_quantity)}</td>
+                      <td>{number(line.approved_quantity || "—")}</td>
+                      <td><.status_badge status={line.status} /></td>
                     </tr>
                   </tbody>
                 </table>

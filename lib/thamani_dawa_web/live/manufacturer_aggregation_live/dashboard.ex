@@ -250,7 +250,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
                   <th>GTIN</th>
                   <th>Packing progress</th>
                   <th>Status</th>
-                  <th class="td-num"><span class="sr-only">Actions</span></th>
+                  <th class="td-row-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -272,8 +272,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
                     {row.product.gtin}
                   </td>
                   <td id={"aggregation-batch-progress-#{row.batch.id}"}>
-                    <span class="font-medium">{row.packed_count} of {row.generated_count} packed</span>
-                    <span class="td-note ml-1">· {left_count(row)} left</span>
+                    <span class="font-medium">{number(row.packed_count)} of {number(
+                      row.generated_count
+                    )} packed</span>
+                    <span class="td-note ml-1">· {number(left_count(row))} left</span>
                   </td>
                   <td><.td_badge tone={batch_tone(row)} label={batch_status(row)} /></td>
                   <td class="td-row-actions">
@@ -303,17 +305,22 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
             <table>
               <thead>
                 <tr>
-                  <th>Destination</th>
-                  <th class="td-num">Shippers</th>
+                  <th>Customer</th>
+                  <th>Location</th>
+                  <th class="is-num">Shippers</th>
                   <th>Last changed</th>
                   <th>Status</th>
-                  <th class="td-num"><span class="sr-only">Actions</span></th>
+                  <th class="td-row-actions"><span class="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
                 <tr :for={draft <- @drafts} id={"aggregation-draft-#{draft.id}"}>
-                  <td>{draft.to_name || draft.to_gln || "Not chosen yet"}</td>
-                  <td class="td-num">{draft.shipper_count}</td>
+                  <td>{draft.customer_name || "Not linked yet"}</td>
+                  <td>
+                    <span class="block">{draft.to_name || "Not chosen yet"}</span>
+                    <span :if={draft.to_gln} class="td-note td-mono">{draft.to_gln}</span>
+                  </td>
+                  <td class="is-num">{number(draft.shipper_count)}</td>
                   <td>{ThamaniDawaWeb.TimeFormat.datetime(draft.updated_at)}</td>
                   <td><.td_badge tone="warning" label="Draft" /></td>
                   <td class="td-row-actions">
@@ -401,9 +408,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard do
             id="batch-picker-truncated"
             class="td-note"
           >
-            Showing {length(picker_batches(@batches, @picker_query))} of {picker_total(
-              @batches,
-              @picker_query
+            Showing {number(length(picker_batches(@batches, @picker_query)))} of {number(
+              picker_total(
+                @batches,
+                @picker_query
+              )
             )} batches. Type a batch number or product name to find others.
           </p>
         </:body>

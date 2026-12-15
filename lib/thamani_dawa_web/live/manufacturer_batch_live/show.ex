@@ -4,6 +4,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Epcis.Outbox
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.Operations
   alias ThamaniDawa.Manufacturing.PalletPacking
   alias ThamaniDawa.Organizations
   alias ThamaniDawaWeb.EpcisReporting
@@ -46,6 +47,8 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:packing_blockers, [])
      |> assign(:complete_open?, false)
      |> assign(:complete_review, nil)
+     |> assign(:add_serials_open?, false)
+     |> assign(:add_serials_form, to_form(%{"quantity" => ""}, as: :additional_serials))
      |> assign(:completion_blockers, [])
      |> assign(:selected_serials, MapSet.new())
      |> assign(:pallet_groups, nil)
@@ -86,6 +89,64 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   end
 
   def handle_event("filter_serials", _params, socket), do: {:noreply, socket}
+
+  def handle_event("open_add_serials", _params, socket) do
+    if is_nil(socket.assigns.batch.packing_confirmed_at) and
+         is_nil(socket.assigns.batch.manufacturing_completed_at) do
+      {:noreply,
+       socket
+       |> assign(:add_serials_open?, true)
+       |> assign(:add_serials_form, to_form(%{"quantity" => ""}, as: :additional_serials))}
+    else
+      {:noreply, put_flash(socket, :error, "Serials cannot be added after packing is closed.")}
+    end
+  end
+
+  def handle_event("cancel_add_serials", _params, socket),
+    do: {:noreply, assign(socket, :add_serials_open?, false)}
+
+  def handle_event("add_serials", %{"additional_serials" => %{"quantity" => value}}, socket) do
+    with {quantity, ""} when quantity > 0 <- Integer.parse(value || ""),
+         {:ok, %{operation: operation}} <-
+           Operations.prepare_additional_generation(
+             socket.assigns.current_scope,
+             socket.assigns.organization_id,
+             socket.assigns.batch.id,
+             quantity
+           ),
+         {:ok, _job} <- Operations.enqueue_generation(operation) do
+      {:noreply,
+       socket
+       |> assign(:add_serials_open?, false)
+       |> put_flash(
+         :info,
+         "Generating #{quantity} more serials for batch #{socket.assigns.batch.batch_no}…"
+       )
+       |> reload()}
+    else
+      :error ->
+        {:noreply, invalid_additional_quantity(socket, value)}
+
+      {quantity, _rest} when is_integer(quantity) ->
+        {:noreply, invalid_additional_quantity(socket, value)}
+
+      {:error, :batch_closed} ->
+        {:noreply,
+         socket
+         |> assign(:add_serials_open?, false)
+         |> put_flash(:error, "Serials cannot be added after packing is closed.")}
+
+      {:error, :unauthorized} ->
+        {:noreply,
+         socket
+         |> assign(:add_serials_open?, false)
+         |> put_flash(:error, "You cannot generate serials for this batch.")}
+
+      {:error, _reason} ->
+        {:noreply,
+         put_flash(socket, :error, "The additional serials could not be queued. Try again.")}
+    end
+  end
 
   def handle_event("search_serials", %{"search" => query}, socket) when is_binary(query) do
     {:noreply,
@@ -536,6 +597,17 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   def handle_event("close_shipper_label", _params, socket),
     do: {:noreply, assign(socket, :label_sscc, nil)}
 
+  defp invalid_additional_quantity(socket, value) do
+    assign(
+      socket,
+      :add_serials_form,
+      to_form(%{"quantity" => value || ""},
+        as: :additional_serials,
+        errors: [quantity: {"must be a positive integer", []}]
+      )
+    )
+  end
+
   def handle_info({:generation_updated, _operation_id}, socket), do: {:noreply, reload(socket)}
   def handle_info({:epcis_batch_updated, _batch_id}, socket), do: {:noreply, reload(socket)}
 
@@ -683,7 +755,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       socket,
       :ok,
       "#{Enum.join(added, ", ")} added",
-      "#{MapSet.size(socket.assigns.selected_serials)} selected"
+      "#{number(MapSet.size(socket.assigns.selected_serials))} selected"
     )
   end
 
@@ -699,7 +771,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     title =
       if added == [],
         do: "No packs added",
-        else: "Added #{length(added)} of #{total} packs"
+        else: "Added #{number(length(added))} of #{number(total)} packs"
 
     write_off_feedback(socket, :error, title, detail)
   end
@@ -927,6 +999,13 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         return_to
       )
 
+  defp edit_shipment_path(batch_id, return_to),
+    do:
+      ThamaniDawaWeb.ReturnTo.with_query(
+        ~p"/manufacturer/aggregations/batches/#{batch_id}/prepare?mode=edit_shipment",
+        return_to
+      )
+
   defp lifecycle_steps, do: [:serials, :packing, :complete]
 
   defp step_label(:serials), do: "Serials"
@@ -998,11 +1077,11 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   defp shipper_hint(per, left) when is_integer(per) and per > 0 and left > 0 do
     case {div(left, per), rem(left, per)} do
-      {0, rest} -> "1 shipper of #{rest}"
-      {1, 0} -> "1 full shipper of #{per}"
-      {full, 0} -> "#{full} full shippers of #{per}"
-      {1, rest} -> "1 full shipper of #{per}, plus 1 of #{rest}"
-      {full, rest} -> "#{full} full shippers of #{per}, plus 1 of #{rest}"
+      {0, rest} -> "1 shipper of #{number(rest)}"
+      {1, 0} -> "1 full shipper of #{number(per)}"
+      {full, 0} -> "#{number(full)} full shippers of #{number(per)}"
+      {1, rest} -> "1 full shipper of #{number(per)}, plus 1 of #{number(rest)}"
+      {full, rest} -> "#{number(full)} full shippers of #{number(per)}, plus 1 of #{number(rest)}"
     end
   end
 
@@ -1222,7 +1301,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     do: {"success", "Up to date"}
 
   defp ppb_summary(%{state: :ongoing, accepted: accepted, total: total}),
-    do: {"info", "#{accepted} of #{plural(total, "report")} sent"}
+    do: {"info", "#{number(accepted)} of #{plural(total, "report")} sent"}
 
   defp ppb_summary(%{state: :accepted}), do: {"success", "Up to date"}
   defp ppb_summary(%{state: :paused}), do: {"warning", "Reporting paused"}
@@ -1259,15 +1338,15 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
     <dl class="td-kv-list">
       <div>
         <dt>Planned quantity</dt>
-        <dd>{@review.planned_quantity || "—"}</dd>
+        <dd>{number(@review.planned_quantity || "—")}</dd>
       </div>
       <div>
         <dt>Serials generated</dt>
-        <dd>{@review.generated}</dd>
+        <dd>{number(@review.generated)}</dd>
       </div>
       <div>
         <dt>{String.capitalize(packed_word(@batch))}</dt>
-        <dd>{@review.packed}</dd>
+        <dd>{number(@review.packed)}</dd>
       </div>
       <div>
         <dt>Declared damaged</dt>
@@ -1275,15 +1354,15 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       </div>
       <div>
         <dt>Declared unused</dt>
-        <dd>{@review.unused}</dd>
+        <dd>{number(@review.unused)}</dd>
       </div>
       <div>
         <dt>Not packed</dt>
-        <dd>{@review.outstanding}</dd>
+        <dd>{number(@review.outstanding)}</dd>
       </div>
       <div>
         <dt>Sealed shippers</dt>
-        <dd>{@review.completed_shippers}</dd>
+        <dd>{number(@review.completed_shippers)}</dd>
       </div>
       <div :if={Map.get(@review, :allocated_unused_shipper_codes, []) != []}>
         <dt>Allocated, unused SSCCs</dt>
@@ -1322,6 +1401,19 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             </span>
           </:meta>
           <:actions>
+            <.td_button
+              :if={@status.lifecycle != :completed and not @batch.shipper_labels_requested}
+              id="batch-edit-shipment"
+              label="Edit shipment details"
+              glyph="pencil-simple"
+              navigate={edit_shipment_path(@batch.id, @return_to)}
+            />
+            <.td_button
+              :if={is_nil(@batch.packing_confirmed_at) and is_nil(@batch.manufacturing_completed_at)}
+              id="batch-add-serials"
+              label="Add serials"
+              phx-click="open_add_serials"
+            />
             <.td_button
               :if={@status.stage == :ready_to_confirm_packing}
               id="batch-mark-packing-done"
@@ -1469,6 +1561,38 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       </.td_drawer>
 
       <.td_modal
+        :if={@add_serials_open?}
+        id="batch-add-serials-modal"
+        show
+        title="Add serials"
+        subtitle={"Generate more serials for batch #{@batch.batch_no}. Existing serials will stay unchanged."}
+        on_cancel={JS.push("cancel_add_serials")}
+      >
+        <:body>
+          <.form for={@add_serials_form} id="batch-add-serials-form" phx-submit="add_serials">
+            <.input
+              field={@add_serials_form[:quantity]}
+              type="number"
+              min="1"
+              label="Additional quantity"
+              required
+            />
+          </.form>
+        </:body>
+        <:footer>
+          <.td_button id="batch-add-serials-cancel" label="Cancel" phx-click="cancel_add_serials" />
+          <.td_button
+            id="batch-add-serials-submit"
+            variant="primary"
+            label="Generate serials"
+            type="submit"
+            form="batch-add-serials-form"
+            phx-disable-with="Queuing…"
+          />
+        </:footer>
+      </.td_modal>
+
+      <.td_modal
         :if={@declare_kind}
         id="batch-declare-modal"
         show
@@ -1507,7 +1631,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 {serial}
               </span>
               <span :if={MapSet.size(@selected_serials) > 4} class="td-note">
-                and {MapSet.size(@selected_serials) - 4} more
+                and {number(MapSet.size(@selected_serials) - 4)} more
               </span>
             </div>
             <.td_textarea
@@ -1538,7 +1662,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             type="submit"
             form="batch-declare-form"
             variant={if(@declare_kind == "damaged", do: "danger", else: "primary")}
-            label={"Declare #{MapSet.size(@selected_serials)} #{@declare_kind}"}
+            label={"Declare #{number(MapSet.size(@selected_serials))} #{@declare_kind}"}
             phx-disable-with="Declaring…"
           />
         </:footer>
@@ -1584,7 +1708,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 label={
                   if MapSet.equal?(@pallet_selection, MapSet.new(group.shippers, & &1.id)),
                     do: "Clear",
-                    else: "Select all #{length(group.shippers)}"
+                    else: "Select all #{number(length(group.shippers))}"
                 }
                 phx-click="toggle_pallet_group"
                 phx-value-key={group.key}
@@ -1622,7 +1746,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                       </td>
                       <td class="td-mono">{shipper.code}</td>
                       <td>{shipper.order_number || "—"}</td>
-                      <td class="is-num">{shipper.count_of_trade_items || 0}</td>
+                      <td class="is-num">{number(shipper.count_of_trade_items || 0)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -1799,7 +1923,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                   <span class="td-batch-stat-label">shippers checked</span>
                 <% else %>
                   <span class="td-batch-stat-value">
-                    {@r.packed}<small> of {@r.generated}</small>
+                    {number(@r.packed)}<small> of {number(@r.generated)}</small>
                   </span>
                   <span class="td-batch-stat-label">serials {packed_word(@batch)}</span>
                 <% end %>
@@ -1810,7 +1934,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 class="td-batch-stat is-end"
               >
                 <span class="td-batch-stat-value">
-                  {elem(@shipper_total, 0)}<small> of {elem(@shipper_total, 1)}</small>
+                  {number(elem(@shipper_total, 0))}<small> of {number(elem(@shipper_total, 1))}</small>
                 </span>
                 <span class="td-batch-stat-label">shippers sealed</span>
               </div>
@@ -1862,7 +1986,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               Packed <span :if={@r.damaged > 0} class="td-batch-key is-damaged"></span>
               <span :if={@r.damaged > 0}>{@r.damaged} damaged</span>
               <span :if={@r.unused > 0} class="td-batch-key is-unused"></span>
-              <span :if={@r.unused > 0}>{@r.unused} unused</span>
+              <span :if={@r.unused > 0}>{number(@r.unused)} unused</span>
             </p>
           </div>
 
@@ -1919,7 +2043,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           </div>
           <div :if={@batch.packs_per_shipper} id="batch-fact-pack-size">
             <dt>Pack size</dt>
-            <dd>{@batch.packs_per_shipper} units per shipper</dd>
+            <dd>{number(@batch.packs_per_shipper)} units per shipper</dd>
           </div>
           <div :if={@batch.order_number} id="batch-fact-order">
             <dt>Order</dt>
@@ -1993,7 +2117,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         aria-label="Selected serials"
       >
         <span class="td-batch-selection-count">
-          <b id="batch-selection-count">{MapSet.size(@selected_serials)} selected</b>
+          <b id="batch-selection-count">{number(MapSet.size(@selected_serials))} selected</b>
           <button
             :if={MapSet.size(@selected_serials) < Map.get(@serial_counts, "not_packed", 0)}
             id="batch-select-all-outstanding"
@@ -2001,7 +2125,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             class="td-table-link"
             phx-click="select_all_outstanding"
           >
-            Select all {Map.get(@serial_counts, "not_packed", 0)} not packed
+            Select all {number(Map.get(@serial_counts, "not_packed", 0))} not packed
           </button>
         </span>
         <span class="td-batch-selection-actions">
@@ -2037,7 +2161,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               :for={filter <- ~w(all not_packed packed damaged unused)}
               :if={filter in ~w(all not_packed packed) or Map.get(@serial_counts, filter, 0) > 0}
               id={"batch-serial-filter-#{filter}"}
-              label={"#{serial_filter_label(filter)} #{Map.get(@serial_counts, filter, 0)}"}
+              label={"#{serial_filter_label(filter)} #{number(Map.get(@serial_counts, filter, 0))}"}
               active={@serial_filter == filter}
               aria-pressed={to_string(@serial_filter == filter)}
               phx-click="filter_serials"
@@ -2165,7 +2289,9 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
       <div class="td-batch-toolbar">
         <p id="batch-shippers-summary" class="td-note">
           <b class="td-batch-strong">{plural(length(@shippers), "shipper")}</b>
-          · {sealed_count(@shippers)} sealed · {Enum.count(@shippers, & &1.manufacturer_pallet_id)} on a pallet
+          · {number(sealed_count(@shippers))} sealed · {number(
+            Enum.count(@shippers, & &1.manufacturer_pallet_id)
+          )} on a pallet
         </p>
         <.td_button
           :if={@status.lifecycle != :completed and @left > 0}
@@ -2184,7 +2310,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         hint={
           if(@needed,
             do:
-              "#{plural(@needed, "shipper")} of #{@batch.packs_per_shipper} units will hold this batch.",
+              "#{plural(@needed, "shipper")} of #{number(@batch.packs_per_shipper)} units will hold this batch.",
             else: "Create shippers to pack this batch's serials."
           )
         }
@@ -2213,10 +2339,10 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                   </.link>
                 </td>
                 <td>
-                  {shipper.count_of_trade_items || 0}<span
+                  {number(shipper.count_of_trade_items || 0)}<span
                     :if={@batch.packs_per_shipper}
                     class="td-note"
-                  >/{@batch.packs_per_shipper}</span>
+                  >/{number(@batch.packs_per_shipper)}</span>
                 </td>
                 <td>
                   <.td_badge
@@ -2235,7 +2361,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                   </.link>
                   <span :if={!shipper.manufacturer_pallet_id} class="td-note">—</span>
                 </td>
-                <td class="text-right">
+                <td class="td-row-actions">
                   <.td_button
                     id={"batch-shipper-label-#{shipper.id}"}
                     variant="secondary"
@@ -2251,7 +2377,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 id="batch-shippers-needed"
               >
                 <td colspan="5" class="td-note">
-                  {if @needed == 1, do: "1 more shipper", else: "#{@needed} more shippers"} needed for the {plural(
+                  {if @needed == 1, do: "1 more shipper", else: "#{number(@needed)} more shippers"} needed for the {plural(
                     @left,
                     "serial"
                   )} left to pack
@@ -2334,8 +2460,8 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                   />
                 </td>
                 <td class="td-batch-code">{pallet.code || "Draft pallet"}</td>
-                <td class="is-num">{length(pallet.shipper_ssccs)}</td>
-                <td class="is-num">{pallet_units(pallet, @serials_by_shipper)}</td>
+                <td class="is-num">{number(length(pallet.shipper_ssccs))}</td>
+                <td class="is-num">{number(pallet_units(pallet, @serials_by_shipper))}</td>
                 <td>
                   <.td_badge
                     tone={pallet_tone(pallet.status)}
@@ -2371,7 +2497,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                 <td colspan="6" class="!p-0">
                   <div class="bg-[var(--color-td-wash)] px-6 py-4">
                     <p class="td-note mb-2">Shipper SSCCs on this pallet</p>
-                    <table class="td-rows is-tight">
+                    <table class="td-rows">
                       <thead>
                         <tr>
                           <th>Shipper SSCC</th>
@@ -2384,7 +2510,9 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
                         <tr id={"batch-pallet-shipper-row-#{shipper.id}"}>
                           <td class="td-mono">{shipper.code}</td>
                           <td class="td-mono">{shipper.batch || "—"}</td>
-                          <td class="is-num">{shipper_units(shipper, @serials_by_shipper)}</td>
+                          <td class="is-num">
+                            {number(shipper_units(shipper, @serials_by_shipper))}
+                          </td>
                           <td class="td-row-actions">
                             <.td_button
                               :if={Map.get(@serials_by_shipper, shipper.id, []) != []}
@@ -2476,11 +2604,11 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               <p>Everything below is sent to TNT when you complete the batch.</p>
             <% :sending -> %>
               <h2>Sending to TNT</h2>
-              <p>{@report.accepted} of {plural(@report.total, "report")} accepted</p>
+              <p>{number(@report.accepted)} of {plural(@report.total, "report")} accepted</p>
             <% :ongoing -> %>
               <h2>Reporting as you go</h2>
               <p>
-                {@report.accepted} of {plural(@report.total, "report")} accepted. New steps are sent as you do them; the rest goes when you complete the batch.
+                {number(@report.accepted)} of {plural(@report.total, "report")} accepted. New steps are sent as you do them; the rest goes when you complete the batch.
               </p>
             <% :accepted -> %>
               <h2>Reported to TNT</h2>
@@ -2493,8 +2621,12 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
               <h2>Reporting paused</h2>
               <p>Reports stay queued until your TNT API key is updated.</p>
             <% :failed -> %>
-              <h2>TNT rejected {length(@report.failed)} of {plural(@report.total, "report")}</h2>
-              <p>{@report.accepted} accepted. Fix the cause, then resubmit from TNT reporting.</p>
+              <h2>
+                TNT rejected {number(length(@report.failed))} of {plural(@report.total, "report")}
+              </h2>
+              <p>
+                {number(@report.accepted)} accepted. Fix the cause, then resubmit from TNT reporting.
+              </p>
           <% end %>
         </div>
         <.td_button
@@ -2556,15 +2688,15 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           <dl :if={@rows == []} id="batch-reporting-preview" class="td-batch-rows">
             <div>
               <dt>Serials commissioned</dt>
-              <dd>{@r.generated}</dd>
+              <dd>{number(@r.generated)}</dd>
             </div>
             <div>
               <dt>Shippers packed</dt>
-              <dd>{sealed_count(@shippers)}</dd>
+              <dd>{number(sealed_count(@shippers))}</dd>
             </div>
             <div>
               <dt>Pallets built</dt>
-              <dd>{length(@pallets)}</dd>
+              <dd>{number(length(@pallets))}</dd>
             </div>
             <div>
               <dt>Declared damaged</dt>
@@ -2574,7 +2706,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
           <dl :if={@rows != []} id="batch-reporting-sent" class="td-batch-rows">
             <div :for={row <- @rows} id={row.id}>
               <dt>
-                {row.label} <span class="td-note">· {row.quantity}</span>
+                {row.label} <span class="td-note">· {number(row.quantity)}</span>
               </dt>
               <dd class="td-batch-row-status">
                 <span :if={row.status == :accepted and row.accepted_at} class="td-note">
@@ -2596,7 +2728,9 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         class="td-bnr is-warning"
       >
         <.td_icon name="warning-circle" />
-        {if @r.outstanding == 1, do: "1 serial hasn't", else: "#{@r.outstanding} serials haven't"} been packed or declared damaged or unused. Sort them out before you complete the batch.
+        {if @r.outstanding == 1,
+          do: "1 serial hasn't",
+          else: "#{number(@r.outstanding)} serials haven't"} been packed or declared damaged or unused. Sort them out before you complete the batch.
       </p>
     </section>
     """

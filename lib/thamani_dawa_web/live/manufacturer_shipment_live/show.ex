@@ -5,7 +5,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Manufacturing.Shipment
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
@@ -655,7 +654,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                                   subtitle={count_phrase(length(group.shippers), "shipper")}
                                   icon="cube"
                                 >
-                                  <:row label="Units">{units_for(group.shippers)}</:row>
+                                  <:row label="Units">{number(units_for(group.shippers))}</:row>
                                   <:row label="Verified">{eat(group.pallet.verified_at)}</:row>
                                 </.td_peek>
                               </:peek>
@@ -664,8 +663,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                             <span class="td-tree-group-title">Not on a pallet</span>
                           <% end %>
                           <span class="td-tree-group-meta">
-                            {count_phrase(length(group.shippers), "shipper")} · {units_for(
-                              group.shippers
+                            {count_phrase(length(group.shippers), "shipper")} · {number(
+                              units_for(group.shippers)
                             )} units
                           </span>
                         </div>
@@ -848,7 +847,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
               Now going to {@shipment.destination_company || "—"}{if @shipment.destination_gln,
                 do: " · GLN #{@shipment.destination_gln}"}.
             </p>
-            <div :if={not @change_destination.address_mode?} class="td-field">
+            <div class="td-field">
               <.live_component
                 module={GlnSearchField}
                 id="change-destination-gln"
@@ -860,26 +859,6 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                 required
               />
             </div>
-            <DestinationAddress.address_fields
-              :if={@change_destination.address_mode?}
-              id="change-destination-address"
-              form={@change_destination.form}
-              fields={
-                %{
-                  company: :destination_company,
-                  address: :destination_address,
-                  city: :destination_city,
-                  country: :destination_country,
-                  contact_name: :destination_contact_name,
-                  contact_phone: :destination_contact_phone
-                }
-              }
-            />
-            <DestinationAddress.address_toggle
-              id="change-destination-address-toggle"
-              address_mode={@change_destination.address_mode?}
-              event="toggle_change_destination_address"
-            />
             <.td_input
               field={@change_destination.form[:reason]}
               id="change-destination-reason"
@@ -1005,7 +984,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
         </td>
         <td class="td-product-cell">{product_batch(sscc)}</td>
         <td>{formatted_date(sscc.expiry_date)}</td>
-        <td class="is-num">{units_for([sscc])}</td>
+        <td class="is-num">{number(units_for([sscc]))}</td>
       </tr>
       <tr
         :if={expanded?(@expanded_ssccs, to_string(sscc.id))}
@@ -1119,19 +1098,19 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
               <td class="td-paper-mono">{line.gtin}</td>
               <td>{line.batch}</td>
               <td>{line.expiry}</td>
-              <td class="is-num">{line.units}</td>
+              <td class="is-num">{number(line.units)}</td>
             </tr>
           </tbody>
           <tfoot>
             <tr>
               <td colspan="5">Total units</td>
-              <td class="is-num">{@unit_count}</td>
+              <td class="is-num">{number(@unit_count)}</td>
             </tr>
           </tfoot>
         </table>
 
         <section class="td-paper-block">
-          <h2>Logistic units ({length(@logistic_units)})</h2>
+          <h2>Logistic units ({number(length(@logistic_units))})</h2>
           <p class="td-paper-mono td-paper-codes">
             <span :for={unit <- @logistic_units}>{unit}</span>
           </p>
@@ -1173,17 +1152,17 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                   Pallet <span class="td-paper-mono">{pallet_label(group.pallet)}</span>
                   · {count_phrase(length(group.shippers), "shipper")}
                 <% else %>
-                  Loose shippers · {length(group.shippers)}
+                  Loose shippers · {number(length(group.shippers))}
                 <% end %>
               </td>
-              <td class="is-num">{units_for(group.shippers)}</td>
+              <td class="is-num">{number(units_for(group.shippers))}</td>
             </tr>
             <tr :for={sscc <- group.shippers} id={"packing-line-#{sscc.id}"}>
               <td class="td-paper-mono">{sscc.code}</td>
               <td>{shipper_product_name(sscc) || "—"}</td>
               <td>{batch_numbers(sscc)}</td>
               <td>{formatted_date(sscc.expiry_date)}</td>
-              <td class="is-num">{units_for([sscc])}</td>
+              <td class="is-num">{number(units_for([sscc]))}</td>
             </tr>
           </tbody>
           <tfoot>
@@ -1194,7 +1173,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
                   "shipper"
                 )}
               </td>
-              <td class="is-num">{@unit_count}</td>
+              <td class="is-num">{number(@unit_count)}</td>
             </tr>
           </tfoot>
         </table>
@@ -1286,7 +1265,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Show do
   end
 
   defp count_phrase(1, noun), do: "1 #{noun}"
-  defp count_phrase(count, noun), do: "#{count} #{noun}s"
+  defp count_phrase(count, noun), do: "#{number(count)} #{noun}s"
 
   defp totals(shipment) do
     batches =

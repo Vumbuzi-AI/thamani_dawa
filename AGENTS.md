@@ -20,7 +20,7 @@ custom classes must fully style the input
 
 ### JS and CSS guidelines
 
-- **Use Tailwind CSS classes and custom CSS rules** to create polished, responsive, and visually stunning interfaces.
+- **Use Tailwind CSS classes and custom CSS rules** to create polished, responsive, and visually stunning interfaces. In the product UI, colour, type, spacing, radii and borders come from **Design system** below. Do not invent a utility when a token class or TD component already exists.
 - Tailwindcss v4 **no longer needs a tailwind.config.js** and uses a new import syntax in `app.css`:
 
       @import "tailwindcss" source(none);
@@ -36,12 +36,34 @@ custom classes must fully style the input
   - You must import the vendor deps into app.js and app.css to use them
   - **Never write inline <script>custom js</script> tags within templates**
 
+### Tables
+
+Every in-app table looks like Serialised batches (`manufacturer_batch_live/index.ex`). The style is defined once, under "The table standard" at the end of `assets/css/app.css`. Page chrome around the table follows **Design system** below.
+
+- Use `<table class="td-rows">` inside `<div class="td-list-table">`, or `<.table>` / `<.td_data_table>`. On a list page, wrap it in `<.td_list_page>` with `<.td_table_search class="is-full">`, then a `td-filter-row` of `<.td_filter_menu>`s and the result count in `:filters`, and `<.pagination>` below
+- **Never** set padding, height, font size, weight, header colour, borders or text alignment on `<table>`, `<thead>`, `<tr>`, `<th>` or `<td>`, and never add a compact or per-page variant
+- Everything is left-aligned, numbers included. Only a trailing cell of buttons (`td-row-actions`) sits on the right
+- Cell classes: `is-num` for numbers, `td-mono` for batch numbers, GTINs and serials, `td-sub` for a muted second line or a muted date, `is-wrap` for sentences that must not be clipped
+- Put the product name first with its GTIN under it: `{name} <span class="td-mono td-sub">{gtin}</span>`
+- Status is always `<.td_badge tone={...} label={...} />`. Format dates with `TimeFormat.date/1`
+- Rows that open something use `<tr class="is-link" phx-click={JS.navigate(...)}>` plus a real `<.link class="td-link">` in one cell
+- Printed documents, receipts, lab reports and the public site keep their own table styles
+
+### Design system
+
+Product screens compose `ThamaniDawaWeb.TDComponents` (`lib/thamani_dawa_web/components/td_components.ex`, already imported). Do not invent a page shell, title, button, or party card.
+
+- **Tokens** live in `assets/css/td-tokens.css`, imported by `assets/css/app.css`. Colours, type, spacing, radii and borders come from `--color-td-*`, `--text-td-*`, `--font-weight-td-*` / `--weight-td-*` (400 and 500 only), `--spacing-td-*`, `--radius-td-*`, and `--font-sans` / `--font-td-sans`. Borders use `--color-td-hairline` and `--color-td-border`. Prefer the token utilities (`bg-td-surface`, `text-td-ink-2`, `p-td-4`, `rounded-td-card`) or `var(--color-td-*)`. Do not hardcode a palette or a one-off Tailwind colour (`border-thamani-forest/30`, a custom `bg-td-accent-tint` card, `text-red-700`).
+- **Recipes** live in `assets/css/app.css`: `.td-btn`, `.td-page`, `.td-recipe`, `.td-list-page`, `.td-page-header`, `.td-card`, `.td-receive-party`, and "The table standard". `assets/css/td-system.css` is not imported. Do not add a parallel skin. `landing.css`, `contact.css` and `auth.css` are the public site and auth, not in-app pages.
+- **Page.** `Layouts.org_shell` and `Layouts.distributor_shell` (manufacturer and platform shells too) render `td_app_shell`: `main.td-ct > div.td-page`. The LiveView body is a direct child of `.td-page`. That column already pads from `--spacing-td-*`. No `mx-auto max-w-[1500px]` wrapper. No uppercase tracking eyebrow.
+- **List.** `<.td_list_page>` (`team_live/index.ex`) or `<section class="td-recipe td-list-page">` plus `<.td_page_header>` (`product_live/index.ex`). Search and filters stay `<.td_table_search>` and `<.td_filter_menu>`, as in **Tables**.
+- **Detail.** `<.td_detail_page>`, or the same `td-recipe` section with `<.td_page_header>`. Card titles are `<.td_card_header>`. Route and party rows are `<.td_route>` (it renders `.td-receive-party`; `manufacturer_shipment_live/review.ex`, `distributor_shipment_live/show.ex`). Do not restyle a card as a party row.
+- **Controls.** Buttons are `<.td_button variant="primary|secondary|danger">` (`danger-confirm` only inside a confirm dialog). Not a custom `<button>` or `<a>`, not a dashed or green-tint button, not an underline link. Titles are `<.td_page_header>` and `<.td_card_header>`, not `text-xl font-bold` or an uppercase tracking label. Tables stay on the **Tables** standard (`<table class="td-rows">`, `<.table>`, `<.td_data_table>`). Status is `<.td_badge>`.
+
 ### UI/UX & design guidelines
 
-- **Produce world-class UI designs** with a focus on usability, aesthetics, and modern design principles
-- Implement **subtle micro-interactions** (e.g., button hover effects, and smooth transitions)
-- Ensure **clean typography, spacing, and layout balance** for a refined, premium look
-- Focus on **delightful details** like hover effects, loading states, and smooth page transitions
+- Follow **Design system**. A new screen uses the shell, `.td-page`, and the named components. It does not get its own wrapper, eyebrow, button skin, or palette.
+- Hover, focus and loading already live on `td_button` and the recipe classes. Do not add a second interaction style.
 
 
 <!-- usage-rules-start -->

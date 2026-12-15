@@ -367,12 +367,12 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           />
           <span>
             <b>{role.name}</b>
-            <span>{length(role.capabilities || [])} permissions · {role.member_count} {if role.member_count ==
-                                                                                            1,
-                                                                                          do:
-                                                                                            "member",
-                                                                                          else:
-                                                                                            "members"}</span>
+            <span>{number(length(role.capabilities || []))} permissions · {number(role.member_count)} {if role.member_count ==
+                                                                                                            1,
+                                                                                                          do:
+                                                                                                            "member",
+                                                                                                          else:
+                                                                                                            "members"}</span>
           </span>
         </label>
       </div>
@@ -532,7 +532,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
   end
 
   defp status(%User{is_active: false}), do: :inactive
-  defp status(%User{hashed_password: nil}), do: :invited
+  defp status(%User{hashed_password: nil, gs1_sso_sub: nil}), do: :invited
   defp status(%User{}), do: :active
 
   def render(assigns) do

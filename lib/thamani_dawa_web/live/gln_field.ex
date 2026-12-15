@@ -225,17 +225,20 @@ defmodule ThamaniDawaWeb.GlnField do
   defp status_text(:verified, _p), do: "Verified"
   defp status_text(:error, _p), do: "GS1 unavailable"
 
-  defp hint_text(:verified, _party, hint) when is_binary(hint), do: hint
-  defp hint_text(:verified, %{source: :site}, nil), do: "One of your own sites."
-  defp hint_text(:verified, _party, nil), do: "GS1 confirmed this GLN."
+  defp hint_text(:verified, _party, hint, _scope) when is_binary(hint), do: hint
+  defp hint_text(:verified, %{source: :site}, nil, _scope), do: "One of your own sites."
+  defp hint_text(:verified, _party, nil, _scope), do: "GS1 confirmed this GLN."
 
-  defp hint_text(:error, _party, _hint),
+  defp hint_text(:error, _party, _hint, :gs1),
+    do: "The GS1 directory is unavailable. Try again in a moment."
+
+  defp hint_text(:error, _party, _hint, _scope),
     do: "The GS1 directory is unavailable. Your sites still show. Try again in a moment."
 
-  defp hint_text(_state, _party, nil),
+  defp hint_text(_state, _party, nil, _scope),
     do: "Your sites are searched first, then the GS1 directory."
 
-  defp hint_text(_state, _party, hint), do: hint
+  defp hint_text(_state, _party, hint, _scope), do: hint
 
   def render(assigns) do
     ~H"""
@@ -253,7 +256,7 @@ defmodule ThamaniDawaWeb.GlnField do
       <%= if @readonly_selected and @selected_party do %>
         <div id={"#{@id}-selected"} class="td-picked">
           <div class="td-picked-body">
-            <span class="td-picked-title">{@selected_party.company}</span>
+            <span class="td-picked-title">{GlnLookup.party_label(@selected_party)}</span>
             <span :if={@selected_party.address} class="td-picked-sub">
               {@selected_party.address}
             </span>
@@ -309,7 +312,7 @@ defmodule ThamaniDawaWeb.GlnField do
             phx-target={@myself}
           >
             <span class="td-gln-result-g">
-              <b>{party.company}</b>
+              <b>{GlnLookup.party_label(party)}</b>
               <span>{party.address || "No address on file"}</span>
             </span>
             <span class="td-gln-result-r">
@@ -318,23 +321,23 @@ defmodule ThamaniDawaWeb.GlnField do
             </span>
           </button>
           <p :if={@results == []} class="td-gln-none">
-            Nothing matches “{@query}” in your sites or GS1.
+            Nothing matches “{@query}” in {if(@scope == :gs1, do: "GS1", else: "your sites or GS1")}.
           </p>
           <p :if={@gs1_error? and @results != []} class="td-gln-none">
             GS1 is unavailable, so only your sites are shown.
           </p>
         </div>
         <div :if={@state in [:verified, :error] and @party} class="td-gln-party">
-          <span>{@party.company}{@party.address && " · #{@party.address}"}</span>
+          <span>{GlnLookup.party_label(@party)}{@party.address && " · #{@party.address}"}</span>
           <span class="td-mono">{@party.gln}</span>
         </div>
       <% end %>
       <span
-        :if={hint_text(@state, @party, @hint) != ""}
+        :if={hint_text(@state, @party, @hint, @scope) != ""}
         id={"#{@id}-hint"}
         class="td-gln-hint"
       >
-        {hint_text(@state, @party, @hint)}
+        {hint_text(@state, @party, @hint, @scope)}
       </span>
     </div>
     """

@@ -196,7 +196,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
   defp kind_label(:returned), do: "Returned"
 
   defp total_quantity_summary(items) do
-    "#{length(items)} batch#{if length(items) == 1, do: "", else: "es"} · #{Enum.sum(Enum.map(items, & &1.quantity))} units"
+    "#{number(length(items))} batch#{if length(items) == 1, do: "", else: "es"} · #{number(Enum.sum(Enum.map(items, & &1.quantity)))} units"
   end
 
   def render(assigns) do
@@ -223,7 +223,7 @@ defmodule ThamaniDawaWeb.InventoryDisposalQueueLive.Index do
               )
             ]}
           >
-            {label} ({@tab_counts[status]})
+            {label} ({number(@tab_counts[status])})
           </.link>
         </nav>
         <div class="td-toolbar">

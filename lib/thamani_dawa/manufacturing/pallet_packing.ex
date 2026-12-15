@@ -9,6 +9,7 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Customers
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.Manufacturing
@@ -107,13 +108,20 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
               select: %{
                 id: b.id,
                 to_gln: b.to_gln,
+                customer_id: b.customer_id,
                 shipper_count: count(s.id),
                 updated_at: b.updated_at
               }
           )
 
         names = local_destination_names(drafts)
-        Enum.map(drafts, &Map.put(&1, :to_name, Map.get(names, &1.to_gln)))
+        customers = customer_names(organization_id, drafts)
+
+        Enum.map(drafts, fn draft ->
+          draft
+          |> Map.put(:to_name, Map.get(names, draft.to_gln))
+          |> Map.put(:customer_name, Map.get(customers, draft.customer_id))
+        end)
 
       {:error, _reason} ->
         []
@@ -270,6 +278,8 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
   end
 
   defp choose_destination(organization_id, box, site, to_gln, mode \\ :ready) do
+    customer_id = customer_id_for_gln(organization_id, to_gln, site.id)
+
     cond do
       box.scans != [] ->
         Repo.rollback(:destination_locked)
@@ -279,13 +289,13 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
 
       mode == :reopen and
           Manufacturing.list_route_pallets(organization_id, site.gln, to_gln) != [] ->
-        box |> PalletBox.changeset(%{to_gln: to_gln}) |> Repo.update!()
+        box |> PalletBox.changeset(%{to_gln: to_gln, customer_id: customer_id}) |> Repo.update!()
 
       not ready_for_destination?(organization_id, site, to_gln) ->
         Repo.rollback(:no_shippers_for_destination)
 
       true ->
-        box |> PalletBox.changeset(%{to_gln: to_gln}) |> Repo.update!()
+        box |> PalletBox.changeset(%{to_gln: to_gln, customer_id: customer_id}) |> Repo.update!()
     end
   end
 
@@ -374,7 +384,7 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
   defp clear_last_destination(box, {:mobile_user, _user}) do
     if length(box.scans) == 1 and present?(box.to_gln) do
       box
-      |> PalletBox.changeset(%{to_gln: nil})
+      |> PalletBox.changeset(%{to_gln: nil, customer_id: nil})
       |> Repo.update!()
     end
   end
@@ -612,6 +622,8 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
              verified_at: now,
              completed_at: now,
              trackiq_status: "pending",
+             customer_id:
+               box.customer_id || customer_id_for_gln(organization_id, box.to_gln, site.id),
              business_location_gln: site.gln
            }
          ) do
@@ -797,7 +809,10 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
       {:ok, _scan} ->
         unless present?(box.to_gln) do
           box
-          |> PalletBox.changeset(%{to_gln: shipper.to_gln})
+          |> PalletBox.changeset(%{
+            to_gln: shipper.to_gln,
+            customer_id: customer_id_for_gln(box.organization_id, shipper.to_gln, box.site_id)
+          })
           |> Repo.update!()
         end
 
@@ -873,6 +888,8 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
       from_name: site && site.name,
       to_gln: box.to_gln,
       to_name: destination_name(box.to_gln),
+      customer_id: box.customer_id,
+      customer_name: customer_name(box.customer_id),
       suggested_po: Manufacturing.suggested_po(shippers),
       shippers:
         Enum.map(scans, fn scan ->
@@ -897,6 +914,36 @@ defmodule ThamaniDawa.Manufacturing.PalletPacking do
       |> Repo.all()
       |> Map.new()
     end
+  end
+
+  defp customer_id_for_gln(organization_id, gln, site_id) when is_binary(gln) do
+    case Customers.get_by_gln(organization_id, String.trim(gln), site_id) do
+      nil -> nil
+      customer -> customer.id
+    end
+  end
+
+  defp customer_id_for_gln(_organization_id, _gln, _site_id), do: nil
+
+  defp customer_name(nil), do: nil
+
+  defp customer_name(customer_id) do
+    case Repo.get(ThamaniDawa.Customers.Customer, customer_id) do
+      nil -> nil
+      customer -> customer.name
+    end
+  end
+
+  defp customer_names(_organization_id, []), do: %{}
+
+  defp customer_names(organization_id, drafts) do
+    ids = drafts |> Enum.map(& &1.customer_id) |> Enum.reject(&is_nil/1)
+
+    ThamaniDawa.Customers.Customer
+    |> where([c], c.organization_id == ^organization_id and c.id in ^ids)
+    |> select([c], {c.id, c.name})
+    |> Repo.all()
+    |> Map.new()
   end
 
   defp destination_name(gln) when is_binary(gln) and gln != "" do

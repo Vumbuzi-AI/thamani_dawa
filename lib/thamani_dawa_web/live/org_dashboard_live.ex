@@ -360,74 +360,49 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
         </.link>
       </section>
 
-      <section
-        :if={@show_checklist?}
-        id="organization-onboarding"
-        class="rounded-2xl border border-transparent bg-td-accent-tint p-5 shadow-sm"
-      >
-        <div class="mb-4 flex items-center justify-between gap-3">
-          <h2 class="text-sm font-semibold uppercase tracking-wide text-thamani-forest">
-            Getting started
-          </h2>
-          <div class="flex items-center gap-2">
-            <span
-              id="onboarding-checklist-progress"
-              class="rounded-full bg-td-surface px-2.5 py-1 text-[11px] font-semibold text-thamani-forest"
-            >
-              {Enum.count(@checklist_items, & &1.done?)} of {length(@checklist_items)} complete
+      <section :if={@show_checklist?} id="organization-onboarding" class="td-card">
+        <% done = Enum.count(@checklist_items, & &1.done?) %>
+        <% total = length(@checklist_items) %>
+        <% current = Enum.find(@checklist_items, &(not &1.done?)) %>
+        <.td_card_header
+          title="Getting started"
+          subtitle="Finish the steps still open for this organisation."
+        >
+          <:actions>
+            <span id="onboarding-checklist-progress" class="td-count-chip">
+              {number(done)} of {number(total)} complete
             </span>
-            <button
+            <.td_icon_button
               id="onboarding-checklist-dismiss"
-              type="button"
-              phx-click="dismiss_onboarding_checklist"
+              label="Dismiss getting started checklist"
               title="Dismiss"
-              aria-label="Dismiss getting started checklist"
-              class="flex size-6 items-center justify-center rounded-full text-thamani-pewter transition-colors hover:bg-td-surface hover:text-thamani-forest"
+              phx-click="dismiss_onboarding_checklist"
             >
-              <.icon name="hero-x-mark" class="size-4" />
-            </button>
-          </div>
-        </div>
-        <ul class="flex flex-col gap-2">
-          <li
-            :for={item <- @checklist_items}
-            id={"onboarding-item-#{item.key}"}
-            class="flex items-start justify-between gap-3 rounded-xl bg-td-surface p-4 shadow-sm"
-          >
-            <div class="flex min-w-0 items-start gap-3">
-              <div class={[
-                "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg",
-                item.done? && "bg-td-accent-tint text-thamani-forest",
-                !item.done? && "bg-thamani-forest text-thamani-on-accent"
-              ]}>
-                <.icon
-                  name={if item.done?, do: "hero-check", else: "hero-rocket-launch"}
-                  class="size-4"
-                />
-              </div>
-              <div class="min-w-0">
-                <h3 class={[
-                  "text-sm font-semibold",
-                  item.done? && "text-thamani-pewter line-through",
-                  !item.done? && "text-thamani-forest"
-                ]}>
-                  {item.label}
-                </h3>
-                <p :if={!item.done?} class="mt-0.5 text-xs text-thamani-pewter">
-                  {item.description}
-                </p>
-              </div>
+              <:icon><.td_icon name="x" /></:icon>
+            </.td_icon_button>
+          </:actions>
+        </.td_card_header>
+        <ol class="td-list">
+          <li :for={item <- @checklist_items} id={"onboarding-item-#{item.key}"} class="td-li">
+            <span class={[
+              "td-receive-party-icon",
+              (item.done? || (current && item.key == current.key)) && "is-destination"
+            ]}>
+              <.td_icon name={if(item.done?, do: "check", else: "rocket")} />
+            </span>
+            <div class="td-li-g">
+              <b class={[item.done? && "td-muted"]}>{item.label}</b>
+              <span :if={not item.done?}>{item.description}</span>
             </div>
-            <.link
-              :if={!item.done?}
+            <.td_button
+              :if={not item.done?}
               id={"onboarding-item-#{item.key}-cta"}
+              variant={if(total - done == 1, do: "primary", else: "secondary")}
               navigate={item.path}
-              class="shrink-0 rounded-full bg-thamani-forest px-4 py-2 text-xs font-semibold text-td-on-accent shadow-sm transition-all hover:opacity-90 active:scale-[0.98]"
-            >
-              {item.cta}
-            </.link>
+              label={item.cta}
+            />
           </li>
-        </ul>
+        </ol>
       </section>
 
       <.td_dashboard
@@ -479,7 +454,7 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
               <p class="td-org-dash-search-hint">
                 Metrics on dashboard below filtered for "{@search_query}"
                 <span>
-                  {@stats.total_patients} patients • {@stats.patient_visits} visits • {money(
+                  {number(@stats.total_patients)} patients • {number(@stats.patient_visits)} visits • {money(
                     @stats.revenue_collected
                   )}
                 </span>

@@ -448,7 +448,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
   end
 
   defp summary_title([contents]), do: "#{kind_label(contents.kind)} #{contents.sscc}"
-  defp summary_title(deliveries), do: "#{length(deliveries)} SSCCs in this delivery"
+  defp summary_title(deliveries), do: "#{number(length(deliveries))} SSCCs in this delivery"
 
   defp product_count(deliveries) do
     deliveries |> all_lines() |> Enum.uniq_by(& &1.gtin) |> length()
@@ -584,24 +584,26 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                 <div class="td-receive-glance" id="receive-glance">
                   <div>
                     <span>Units</span>
-                    <strong>{unit_total(@deliveries)}</strong>
+                    <strong>{number(unit_total(@deliveries))}</strong>
                   </div>
                   <div>
                     <span>{if pallet_count(@deliveries) > 0, do: "Pallets", else: "Shippers"}</span>
                     <strong :if={pallet_count(@deliveries) > 0}>
-                      {pallet_count(@deliveries)}<small>· {shipper_count(@deliveries)} shippers</small>
+                      {number(pallet_count(@deliveries))}<small>· {number(shipper_count(@deliveries))} shippers</small>
                     </strong>
-                    <strong :if={pallet_count(@deliveries) == 0}>{shipper_count(@deliveries)}</strong>
+                    <strong :if={pallet_count(@deliveries) == 0}>{number(shipper_count(@deliveries))}</strong>
                   </div>
                   <div>
                     <span>Products</span>
                     <strong>
-                      {product_count(@deliveries)}<small>· {batch_count(@deliveries)} {if batch_count(
-                                                                                            @deliveries
-                                                                                          ) == 1,
-                                                                                          do: "batch",
-                                                                                          else:
-                                                                                            "batches"}</small>
+                      {number(product_count(@deliveries))}<small>· {number(batch_count(@deliveries))} {if batch_count(
+                                                                                                            @deliveries
+                                                                                                          ) ==
+                                                                                                            1,
+                                                                                                          do:
+                                                                                                            "batch",
+                                                                                                          else:
+                                                                                                            "batches"}</small>
                     </strong>
                   </div>
                   <div>
@@ -632,7 +634,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                 >
                   <div :if={length(@deliveries) > 1} class="td-receive-delivery-head">
                     <span>{kind_label(contents.kind)} <span class="td-mono">{contents.sscc}</span></span>
-                    <span class="td-note">{SsccContents.unit_count(contents)} units</span>
+                    <span class="td-note">{number(SsccContents.unit_count(contents))} units</span>
                     <.td_icon_button
                       id={"remove-#{contents.sscc}"}
                       label="Remove from this delivery"
@@ -695,7 +697,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                     id="receive-sscc"
                     variant="primary"
                     size="lg"
-                    label={"Receive #{unit_total(@deliveries)} units"}
+                    label={"Receive #{number(unit_total(@deliveries))} units"}
                     phx-click="receive"
                     phx-disable-with="Receiving…"
                     disabled={!sender_verified?(@origin_check)}
@@ -708,7 +710,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                     disabled={@adding?}
                   />
                   <p class="td-note">
-                    {unit_total(@deliveries)} units will be added to {@site.name}.
+                    {number(unit_total(@deliveries))} units will be added to {@site.name}.
                   </p>
                 </div>
               </section>

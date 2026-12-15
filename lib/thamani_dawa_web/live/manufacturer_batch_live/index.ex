@@ -123,7 +123,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Index do
   end
 
   defp plural(1, singular, _plural), do: "1 #{singular}"
-  defp plural(count, _singular, plural), do: "#{count} #{plural}"
+  defp plural(count, _singular, plural), do: "#{number(count)} #{plural}"
 
   def render(assigns) do
     ~H"""

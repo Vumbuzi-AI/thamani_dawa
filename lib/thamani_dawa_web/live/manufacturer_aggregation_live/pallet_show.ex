@@ -87,7 +87,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
       />
       <.td_page_header
         title={@pallet.code}
-        subtitle={"Pallet SSCC · #{length(@pallet.shipper_ssccs)} shippers · #{@total_serials} serials"}
+        subtitle={"Pallet SSCC · #{number(length(@pallet.shipper_ssccs))} shippers · #{number(@total_serials)} serials"}
       >
         <:actions>
           <.td_button
@@ -138,7 +138,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
                 <th>Product</th>
                 <th>GTIN</th>
                 <th>Batch</th>
-                <th style="text-align: right">Units</th>
+                <th class="is-num">Units</th>
                 <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -159,7 +159,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
                         subtitle={product_label(sscc)}
                       >
                         <:row :if={sscc.gtin} label="GTIN" mono>{sscc.gtin}</:row>
-                        <:row label="Batches">{batch_count(sscc)}</:row>
+                        <:row label="Batches">{number(batch_count(sscc))}</:row>
                       </.td_peek>
                     </:peek>
                   </.td_pid>
@@ -169,7 +169,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow do
                 <td id={"pallet-shipper-#{sscc.id}-batches"} class="td-mono">
                   {batch_numbers(sscc)}
                 </td>
-                <td class="text-right tabular-nums">{sscc.count_of_trade_items || 0}</td>
+                <td class="is-num">{number(sscc.count_of_trade_items || 0)}</td>
                 <td>
                   <div class="td-key-row-actions justify-end">
                     <.td_button

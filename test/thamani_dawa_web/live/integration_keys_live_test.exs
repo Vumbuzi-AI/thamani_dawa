@@ -20,6 +20,8 @@ defmodule ThamaniDawaWeb.IntegrationKeysLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/settings?tab=integrations")
 
     assert has_element?(view, "#gs1-api-key-settings", "GS1 member API key")
+    assert has_element?(view, "#settings-tab-web-team[href='/org/team']")
+    assert has_element?(view, "#settings-tab-roles[href='/org/roles']")
     assert has_element?(view, "#gs1-api-key-row", "No key saved")
 
     view |> element("#integrations-section-tnt") |> render_click()

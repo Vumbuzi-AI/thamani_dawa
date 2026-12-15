@@ -162,7 +162,7 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
 
   defp counted_summary(items) do
     counted = Enum.count(items, &(not is_nil(&1.counted_quantity)))
-    "#{counted}/#{length(items)} counted"
+    "#{number(counted)}/#{number(length(items))} counted"
   end
 
   def render(assigns) do
@@ -189,7 +189,7 @@ defmodule ThamaniDawaWeb.StockTakeQueueLive.Index do
               )
             ]}
           >
-            {label} ({@tab_counts[status]})
+            {label} ({number(@tab_counts[status])})
           </.link>
         </nav>
         <div class="td-toolbar">

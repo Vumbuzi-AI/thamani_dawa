@@ -1,10 +1,10 @@
 defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.Customers
   alias ThamaniDawa.Distributor.GlnLookup
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Shipment
-  alias ThamaniDawaWeb.DestinationAddress
   alias ThamaniDawaWeb.GlnSearchField
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.ReturnTo
@@ -52,6 +52,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
      |> assign(:address_mode?, false)
      |> assign(:address_field_map, @address_fields)
      |> assign(:destination_candidates, destination_candidates(organization_id))
+     |> assign(:customers, customers_with_gln(socket.assigns.current_scope))
      |> assign(:destination_result, nil)
      |> assign(:scan_notice, nil)
      |> assign(:confirming?, false)
@@ -160,6 +161,22 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
 
   defp do_event("open_picker", _params, socket), do: assign(socket, :picker_open?, true)
   defp do_event("close_picker", _params, socket), do: assign(socket, :picker_open?, false)
+
+  defp do_event("select_customer", %{"customer_id" => id}, socket) do
+    case Enum.find(socket.assigns.customers, &(to_string(&1.id) == id)) do
+      nil ->
+        socket |> assign(:manual_party, nil) |> refresh_destination()
+
+      customer ->
+        party = %{gln: customer.gln, company: customer.name, address: customer.address}
+
+        socket
+        |> assign(:manual_party, party)
+        |> assign(:picker_open?, false)
+        |> refresh_destination()
+    end
+  end
+
   defp do_event("open_order", _params, socket), do: assign(socket, :order_open?, true)
 
   defp do_event("clear_selection", _params, socket),
@@ -664,14 +681,14 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
             </.td_segmented>
             <div class="flex items-center gap-3">
               <span class="td-hint" id="shipment-unit-count">
-                {length(@visible)} not yet shipped
+                {number(length(@visible))} not yet shipped
               </span>
               <span
                 :if={@chosen != []}
                 id="shipment-selected-count"
                 class="flex items-center gap-2 rounded-td-badge bg-td-accent-tint py-1 pl-3 pr-1 text-sm"
               >
-                {length(@chosen)} selected
+                {number(length(@chosen))} selected
                 <.td_button
                   id="shipment-clear-selection"
                   label="Clear"
@@ -826,10 +843,10 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
                 id="shipment-show-more"
                 class="flex items-center justify-between gap-3 border-t border-td-hairline px-4 py-3"
               >
-                <span class="td-hint">Showing {@limit} of {length(@visible)}</span>
+                <span class="td-hint">Showing {number(@limit)} of {number(length(@visible))}</span>
                 <.td_button
                   id="shipment-show-more-button"
-                  label={"Show #{min(@page_size, length(@visible) - @limit)} more"}
+                  label={"Show #{number(min(@page_size, length(@visible) - @limit))} more"}
                   phx-click="show_more"
                 />
               </div>
@@ -857,7 +874,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
                     {count_phrase(pallet_total(@chosen), "pallet")} · {count_phrase(
                       shipper_total(@chosen),
                       "shipper"
-                    )} · {pack_total(@chosen)} packs
+                    )} · {number(pack_total(@chosen))} packs
                   </div>
                   <div class="td-ship-rail-muted" id="summary-batch">
                     {batch_label(chosen_batches(@chosen))}
@@ -903,28 +920,37 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
                 id="summary-destination-picker"
                 class="flex flex-col gap-2"
               >
-                <div :if={not @address_mode?}>
-                  <.live_component
-                    module={GlnSearchField}
-                    id="destination-gln-search"
-                    name="shipment[destination_gln]"
-                    label="Search the GS1 directory"
-                    selected={@manual_party}
-                    extra_results={@destination_candidates}
-                    api_token={@gs1_api_key}
+                <div>
+                  <.input
+                    id="manufacturer-shipment-customer"
+                    name="customer_id"
+                    type="select"
+                    label="Customer"
+                    prompt="Choose a saved customer"
+                    value={selected_customer_id(@customers, @manual_party)}
+                    options={Enum.map(@customers, &{"#{&1.name} · #{&1.gln}", &1.id})}
+                    phx-change="select_customer"
                   />
+                  <p class="mt-2 text-xs text-thamani-pewter">
+                    Missing someone? <.link
+                      navigate={~p"/manufacturer/customers/new"}
+                      class="font-semibold text-thamani-forest hover:underline"
+                    >Add and verify a customer</.link>.
+                  </p>
+                  <div class="hidden" aria-hidden="true">
+                    <.live_component
+                      module={GlnSearchField}
+                      id="destination-gln-search"
+                      name="shipment[destination_gln]"
+                      label="Destination GLN"
+                      selected={@manual_party}
+                      extra_results={@destination_candidates}
+                      api_token={@gs1_api_key}
+                    />
+                  </div>
                 </div>
-                <DestinationAddress.address_fields
-                  :if={@address_mode?}
-                  id="shipment-destination-address"
-                  form={@form}
-                  fields={@address_field_map}
-                />
                 <div class="flex items-center justify-between gap-2">
-                  <DestinationAddress.address_toggle
-                    id="shipment-address-toggle"
-                    address_mode={@address_mode?}
-                  />
+                  <p class="td-note">A destination GLN is required.</p>
                   <button
                     type="button"
                     id="summary-close-picker"
@@ -1003,7 +1029,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
             {count_phrase(pallet_total(@chosen), "pallet")} and {count_phrase(
               shipper_total(@chosen),
               "shipper"
-            )} · {pack_total(@chosen)} packs
+            )} · {number(pack_total(@chosen))} packs
           </p>
         </:body>
         <:footer>
@@ -1083,6 +1109,21 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
     |> Enum.map(&%{gln: &1.gln, company: &1.company, address: &1.address})
   end
 
+  defp selected_customer_id(customers, party) do
+    gln = party && party_gln(party)
+
+    case Enum.find(customers, &(&1.gln == gln)) do
+      nil -> nil
+      customer -> customer.id
+    end
+  end
+
+  defp customers_with_gln(scope) do
+    scope.organization_id
+    |> Customers.list_customers(SiteScoping.default_site_id(scope))
+    |> Enum.reject(&is_nil(&1.gln))
+  end
+
   defp origin_name(origins, form) do
     gln = form_value(form, :origin_gln)
     Enum.find_value(origins, "Current site", &(&1.gln == gln && &1.name))
@@ -1125,9 +1166,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   defp type_label(:shipper), do: "Shipper"
 
   defp contents(%{type: :pallet} = unit),
-    do: "#{count_phrase(unit.shipper_count, "shipper")} · #{unit.packs} packs"
+    do: "#{count_phrase(unit.shipper_count, "shipper")} · #{number(unit.packs)} packs"
 
-  defp contents(unit), do: "#{unit.packs} packs"
+  defp contents(unit), do: "#{number(unit.packs)} packs"
 
   defp pallet_total(units), do: Enum.count(units, &(&1.type == :pallet))
   defp shipper_total(units), do: units |> Enum.map(& &1.shipper_count) |> Enum.sum()
@@ -1137,7 +1178,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.Form do
   defp dispatch_label(units), do: "Dispatch #{count_phrase(length(units), "unit")}"
 
   defp count_phrase(1, noun), do: "1 #{noun}"
-  defp count_phrase(count, noun), do: "#{count} #{noun}s"
+  defp count_phrase(count, noun), do: "#{number(count)} #{noun}s"
 
   defp changeset_error(changeset) do
     Enum.map_join(changeset.errors, ". ", fn {field, {message, _}} ->

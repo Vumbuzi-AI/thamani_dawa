@@ -1,6 +1,6 @@
 defmodule ThamaniDawa.Distributor.MobileApi do
   @moduledoc """
-  Distributor warehouse mobile: receiving and outbound shipment packing.
+  Distributor warehouse mobile: receiving, outbound shipment packing, and returns.
   """
 
   import Ecto.Query, warn: false
@@ -9,6 +9,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches.{Batch, LogisticUnit}
+  alias ThamaniDawa.CustomerReturns
   alias ThamaniDawa.Distributor
 
   alias ThamaniDawa.Distributor.{
@@ -69,7 +70,12 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
-  def receive_sealed_shipper(%MobileUser{} = mobile_user, sscc, posting_key, damaged_serials \\ [])
+  def receive_sealed_shipper(
+        %MobileUser{} = mobile_user,
+        sscc,
+        posting_key,
+        damaged_serials \\ []
+      )
       when is_list(damaged_serials) do
     Logger.warning(
       "[receive-line] record.start user=#{mobile_user.id} org=#{mobile_user.organization_id} sscc=#{sscc}"
@@ -198,6 +204,45 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     end
   end
 
+  @doc """
+  Customer returns and supplier returns for the packer's organization, newest
+  first. `params["direction"]` is `"customer"` or `"supplier"`; anything else
+  lists both, matching the returns page.
+  """
+  def list_returns(%MobileUser{} = mobile_user, params) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_returns) do
+      organization_id = mobile_user.organization_id
+
+      rows =
+        (customer_return_rows(organization_id) ++ supplier_return_rows(organization_id))
+        |> Enum.sort_by(& &1.created_at, {:desc, DateTime})
+        |> filter_return_direction(params["direction"])
+        |> Enum.map(&return_row_json/1)
+
+      {:ok, rows}
+    end
+  end
+
+  @doc """
+  Creates the draft supplier return the portal form creates. `attrs` are
+  `"site_id"`, `"reason"`, `"order_number"`, and either `"goods_receipt_id"`
+  or `"destination_gln"`.
+  """
+  def create_supplier_return(%MobileUser{} = mobile_user, attrs) do
+    with {:ok, shipment} <- Distributor.create_supplier_return(mobile_user, attrs) do
+      shipment = Repo.preload(shipment, shippers: :items)
+
+      {:ok,
+       shipment
+       |> ShipmentJson.shipment()
+       |> Map.merge(%{
+         is_return: shipment.is_return,
+         return_reason: shipment.return_reason,
+         goods_receipt_id: shipment.goods_receipt_id
+       })}
+    end
+  end
+
   @doc "The shipment's pick list checked against what is packed so far."
   def shipment_pick_list(%MobileUser{} = mobile_user, id) do
     with {:ok, shipment} <- Distributor.get_shipment_for_mobile_user(mobile_user, id) do
@@ -247,7 +292,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   def resolve_outbound_stock(%MobileUser{} = mobile_user, raw) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_pack_shipper),
          %Site{id: site_id} <- site!(mobile_user) do
       resolve_stock_at(mobile_user.organization_id, site_id, raw)
     end
@@ -267,7 +312,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   def import_stock_sscc(%MobileUser{} = mobile_user, shipment_id, sscc) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_pack_shipper),
          %Site{id: site_id} <- site!(mobile_user),
          {:ok, stock} <- resolve_sscc_stock(mobile_user.organization_id, site_id, sscc),
          {:ok, shipment} <- ensure_draft_shipment(mobile_user, shipment_id) do
@@ -280,7 +325,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   in a draft shipment, for the "Ship received SSCC" choice.
   """
   def received_units(%MobileUser{} = mobile_user, shipment_id) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_pack_shipper),
          {:ok, shipment} <- ensure_draft_shipment(mobile_user, shipment_id) do
       units =
         shipment
@@ -301,7 +346,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   def import_pallet_sscc(%MobileUser{} = mobile_user, shipment_id, sscc) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_shipment_prepare),
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_pack_shipper),
          %Site{id: site_id} <- site!(mobile_user),
          {:ok, %{kind: "pallet", shippers: children}} <-
            resolve_sscc_stock(mobile_user.organization_id, site_id, sscc),
@@ -568,7 +613,9 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     }
   end
 
-  defp kind_json(%{kind: kind}) when kind in [:pallet, :case, "pallet", "case"], do: to_string(kind)
+  defp kind_json(%{kind: kind}) when kind in [:pallet, :case, "pallet", "case"],
+    do: to_string(kind)
+
   defp kind_json(_shipper), do: nil
 
   # A pallet or shipper packed on Thamani is read from the local tree, so the
@@ -903,6 +950,69 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     |> Map.put(:serial, serial)
     |> GS1Encoder.human_readable()
   end
+
+  defp customer_return_rows(organization_id) do
+    Enum.map(CustomerReturns.list_returns(organization_id), fn customer_return ->
+      %{
+        id: customer_return.id,
+        direction: "customer",
+        reference: "CR-#{customer_return.id}",
+        party: customer_name(customer_return),
+        reason: reason_text(customer_return.reason),
+        status: to_string(customer_return.status),
+        created_at: customer_return.inserted_at,
+        units: customer_units(customer_return),
+        shipment_id: customer_return.shipment_id,
+        customer_return_id: customer_return.id
+      }
+    end)
+  end
+
+  defp supplier_return_rows(organization_id) do
+    Enum.map(Distributor.list_supplier_returns(organization_id), fn shipment ->
+      %{
+        id: shipment.id,
+        direction: "supplier",
+        reference: shipment.order_number || shipment.reference,
+        party: shipment.destination_company || shipment.destination_gln,
+        reason: reason_text(shipment.return_reason),
+        status: to_string(shipment.status),
+        created_at: shipment.inserted_at,
+        units: supplier_units(shipment),
+        shipment_id: shipment.id,
+        customer_return_id: nil
+      }
+    end)
+  end
+
+  defp customer_name(%{customer: %{name: name}}), do: name
+  defp customer_name(_return), do: nil
+
+  defp reason_text(nil), do: nil
+  defp reason_text(reason), do: to_string(reason)
+
+  defp customer_units(%{items: items}) when is_list(items) do
+    items |> Enum.map(&(&1.quantity || 0)) |> Enum.sum()
+  end
+
+  defp customer_units(_return), do: 0
+
+  defp supplier_units(%{shippers: shippers}) when is_list(shippers) do
+    shippers |> Enum.flat_map(&loaded_items/1) |> length()
+  end
+
+  defp supplier_units(_shipment), do: 0
+
+  defp loaded_items(%{items: items}) when is_list(items), do: items
+  defp loaded_items(_shipper), do: []
+
+  defp filter_return_direction(rows, direction) when direction in ["customer", "supplier"] do
+    Enum.filter(rows, &(&1.direction == direction))
+  end
+
+  defp filter_return_direction(rows, _direction), do: rows
+
+  defp return_row_json(row), do: Map.put(row, :created_at, iso8601(row.created_at))
 
   defp iso8601(%DateTime{} = value), do: DateTime.to_iso8601(value)
   defp iso8601(_), do: nil

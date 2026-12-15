@@ -572,7 +572,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
                 <dt class="text-xs font-medium uppercase tracking-wide text-thamani-subtle">
                   Quantity
                 </dt>
-                <dd class="mt-0.5 tabular-nums">{@receive_batch.quantity}</dd>
+                <dd class="mt-0.5 tabular-nums">{number(@receive_batch.quantity)}</dd>
               </div>
             </dl>
             <.form
@@ -603,7 +603,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
                 {batch.manufacture_date || "—"}
               </:col>
               <:col :let={{_id, batch}} label="Expiry">{batch.expiry_date}</:col>
-              <:col :let={{_id, batch}} label="Qty">{batch.quantity}</:col>
+              <:col :let={{_id, batch}} label="Qty">{number(batch.quantity)}</:col>
               <:col :let={{_id, batch}} label="Supplier">
                 {supplier_display(batch, @suppliers_by_id)}
               </:col>
@@ -675,7 +675,7 @@ defmodule ThamaniDawaWeb.LabReceiveStockLive do
                 <dt class="text-xs font-medium uppercase tracking-wide mb-0.5 text-thamani-pewter">
                   Quantity
                 </dt>
-                <dd>{@selected_batch.quantity}</dd>
+                <dd>{number(@selected_batch.quantity)}</dd>
               </div>
               <div>
                 <dt class="text-xs font-medium uppercase tracking-wide mb-0.5 text-thamani-pewter">
