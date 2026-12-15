@@ -346,18 +346,18 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
       />
       <div class="td-card-body">
         <.form for={@services_form} id="token-services-form" phx-change="set_token_services">
-          <.input
-            field={@services_form[:serialisation]}
-            id="token-services-serialisation"
-            type="checkbox"
-            label="Serialisation"
-          />
-          <.input
-            field={@services_form[:track_and_trace]}
-            id="token-services-track-and-trace"
-            type="checkbox"
-            label="Track & Trace"
-          />
+          <div class="flex flex-wrap gap-td-6">
+            <.td_checkbox
+              field={@services_form[:serialisation]}
+              id="token-services-serialisation"
+              label="Serialisation"
+            />
+            <.td_checkbox
+              field={@services_form[:track_and_trace]}
+              id="token-services-track-and-trace"
+              label="Track & Trace"
+            />
+          </div>
           <p :if={@service == :serialisation} id="token-services-tnt-off" class="td-note">
             Track & Trace is off: nothing is sent to TNT, and events wait here until you turn it
             back on.
