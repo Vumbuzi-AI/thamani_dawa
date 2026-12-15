@@ -503,6 +503,11 @@ defmodule ThamaniDawaWeb.Router do
       live "/platform/recalls", PlatformRecallLive, :index
     end
 
+    live_session :platform_operator,
+      on_mount: [{ThamaniDawaWeb.UserAuth, :require_platform_operator}] do
+      live "/admin/users", PlatformUsersLive, :index
+    end
+
     live_session :pharmacy,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_pharmacy_access},
@@ -779,6 +784,20 @@ defmodule ThamaniDawaWeb.Router do
       ] do
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end
+  end
+
+  # "Log in as" for platform operators (see `PlatformUsersLive`).
+  scope "/admin", ThamaniDawaWeb do
+    pipe_through [:browser, :require_platform_operator]
+
+    post "/users/:id/impersonate", ImpersonationController, :create
+  end
+
+  # Ends a "log in as" visit. Open to the impersonated session itself.
+  scope "/admin", ThamaniDawaWeb do
+    pipe_through [:browser, :require_signed_in_user]
+
+    delete "/impersonation", ImpersonationController, :delete
   end
 
   # Signed-in users only: pricing is not yet public.

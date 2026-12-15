@@ -9,7 +9,10 @@ import Config
 
 config :thamani_dawa,
   ecto_repos: [ThamaniDawa.Repo],
-  generators: [timestamp_type: :utc_datetime]
+  generators: [timestamp_type: :utc_datetime],
+  # Accounts allowed to see every registered user, their usage, and to log in
+  # as them (`/admin/users`). Matched case-insensitively on email.
+  platform_operator_emails: ["gs1@gs1kenya.org"]
 
 # Configure the endpoint
 config :thamani_dawa, ThamaniDawaWeb.Endpoint,

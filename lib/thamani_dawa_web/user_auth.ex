@@ -22,6 +22,7 @@ defmodule ThamaniDawaWeb.UserAuth do
   Code.ensure_compiled!(Portals)
 
   @user_token_key "user_token"
+  @impersonator_token_key "impersonator_token"
   @remember_cookie "_thamani_dawa_remember"
   @remember_max_age 60 * 60 * 24 * 60
 
@@ -50,8 +51,16 @@ defmodule ThamaniDawaWeb.UserAuth do
   @doc "Deletes the session token and ends the session."
   def log_out_user(conn) do
     user_token = get_session(conn, @user_token_key)
+    impersonator_token = get_session(conn, @impersonator_token_key)
 
-    if user_token do
+    if impersonator_token do
+      # Ending a "log in as" visit: drop both sessions, but don't record a
+      # logout against the user who was being viewed.
+      if user_token, do: Accounts.delete_user_session_token(user_token)
+      Accounts.delete_user_session_token(impersonator_token)
+    end
+
+    if user_token && is_nil(impersonator_token) do
       if user = Accounts.get_user_by_session_token(user_token) do
         Accounts.update_user_last_logged_out(user)
         Accounts.record_logout_session(user.id)
@@ -64,6 +73,54 @@ defmodule ThamaniDawaWeb.UserAuth do
     |> renew_session()
     |> delete_resp_cookie(@remember_cookie)
   end
+
+  @doc """
+  Starts a "log in as" visit: the operator's own session token is kept aside
+  and a fresh session for `target` takes its place. Does not stamp the
+  target's login history, so usage figures stay theirs.
+  """
+  def impersonate_user(conn, target) do
+    operator_token = get_session(conn, @user_token_key)
+    token = Accounts.generate_user_session_token(target)
+
+    conn
+    |> renew_session()
+    |> put_session(@user_token_key, token)
+    |> put_session(@impersonator_token_key, operator_token)
+    |> put_session(:live_socket_id, Accounts.user_disconnect_topic(target.id))
+    |> configure_session(renew: true)
+  end
+
+  @doc """
+  Ends a "log in as" visit and restores the operator's own session.
+  Returns `{:ok, conn}`, or `{:error, conn}` when the operator's session has
+  expired meanwhile (the conn is then signed out).
+  """
+  def stop_impersonating(conn) do
+    impersonated_token = get_session(conn, @user_token_key)
+    operator_token = get_session(conn, @impersonator_token_key)
+
+    if impersonated_token, do: Accounts.delete_user_session_token(impersonated_token)
+
+    operator = operator_token && Accounts.get_user_by_session_token(operator_token)
+
+    conn = renew_session(conn)
+
+    case operator do
+      %{} = operator ->
+        {:ok,
+         conn
+         |> put_session(@user_token_key, operator_token)
+         |> put_session(:live_socket_id, Accounts.user_disconnect_topic(operator.id))
+         |> configure_session(renew: true)}
+
+      nil ->
+        {:error, conn}
+    end
+  end
+
+  @doc "Whether this browser session is a \"log in as\" visit."
+  def impersonating?(conn), do: not is_nil(get_session(conn, @impersonator_token_key))
 
   defp write_remember_cookie(conn, token, true) do
     put_resp_cookie(
@@ -136,6 +193,19 @@ defmodule ThamaniDawaWeb.UserAuth do
     conn
     |> put_session("active_site_id", if(scope, do: scope.current_site_id))
     |> assign(:current_scope, scope)
+    |> assign(:impersonating_user, if(user && impersonating?(conn), do: user))
+  end
+
+  @doc "Plug for controller routes only platform operators may use."
+  def require_platform_operator(conn, _opts) do
+    if Scope.platform_operator?(conn.assigns[:current_scope]) and not impersonating?(conn) do
+      conn
+    else
+      conn
+      |> Phoenix.Controller.put_flash(:error, "You don't have access to that page.")
+      |> Phoenix.Controller.redirect(to: ~p"/")
+      |> halt()
+    end
   end
 
   @doc """
@@ -285,6 +355,24 @@ defmodule ThamaniDawaWeb.UserAuth do
       {:cont, socket}
     else
       {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/confirm-email")}
+    end
+  end
+
+  def on_mount(:require_platform_operator, params, session, socket) do
+    case on_mount(:require_authenticated, params, session, socket) do
+      {:cont, socket} ->
+        if Scope.platform_operator?(socket.assigns.current_scope) and
+             is_nil(session[@impersonator_token_key]) do
+          {:cont, socket}
+        else
+          {:halt,
+           socket
+           |> Phoenix.LiveView.put_flash(:error, "You don't have access to that page.")
+           |> Phoenix.LiveView.redirect(to: ~p"/")}
+        end
+
+      {:halt, socket} ->
+        {:halt, socket}
     end
   end
 

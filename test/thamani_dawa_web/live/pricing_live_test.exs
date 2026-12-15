@@ -5,6 +5,15 @@ defmodule ThamaniDawaWeb.PricingLiveTest do
   import ThamaniDawa.AccountsFixtures
   import ThamaniDawa.ManufacturerFixtures
 
+  test "signed-in users download a PDF", %{conn: conn} do
+    conn = conn |> log_in_user(user_fixture()) |> get(~p"/pricing/download")
+    assert get_resp_header(conn, "content-type") == ["application/pdf"]
+    assert String.starts_with?(response(conn, 200), "%PDF-1.4")
+
+    assert get_resp_header(conn, "content-disposition") ==
+             [~s(attachment; filename="thamani-dawa-pricing.pdf")]
+  end
+
   test "visitors must log in", %{conn: conn} do
     assert {:error, {:redirect, %{to: "/login"}}} = live(conn, ~p"/pricing")
   end

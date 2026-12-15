@@ -369,6 +369,36 @@ defmodule ThamaniDawaWeb.Layouts do
   end
 
   @doc """
+  Renders the operator's own portal sidebar around platform-operator pages
+  such as All users (`/admin/users`).
+  """
+  attr :flash, :map, required: true
+  attr :current_scope, :map, required: true
+  attr :current_path, :string, default: ""
+  attr :crumb, :string, default: nil
+
+  attr :table_search, :boolean, default: false
+  slot :inner_block, required: true
+
+  def operator_shell(assigns) do
+    ~H"""
+    <.sidebar_shell
+      table_search={@table_search}
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={@current_path}
+      crumb={@crumb}
+      title="Thamani Dawa"
+      section_label="Admin"
+      base_path="/admin"
+      show_product_tour={false}
+    >
+      {render_slot(@inner_block)}
+    </.sidebar_shell>
+    """
+  end
+
+  @doc """
   Renders the authenticated distributor shell: the shared sidebar with links to
   the shipment workflow, mobile app users, serialisation billing, and the
   distributor's inventory and trading-partner records.
@@ -482,6 +512,7 @@ defmodule ThamaniDawaWeb.Layouts do
     nav_groups =
       (assigns.nav_groups || unified_nav_groups(scope, multi_site?))
       |> with_pricing_link()
+      |> with_platform_users_link(scope)
       |> then(&accessible_nav_groups(scope, &1))
 
     site_picker_options = site_picker_options(scope)
@@ -967,6 +998,9 @@ defmodule ThamaniDawaWeb.Layouts do
 
   defp nav_path_accessible?(%Scope{user: %{}}, "/pricing"), do: true
 
+  defp nav_path_accessible?(%Scope{} = scope, "/admin/users"),
+    do: Scope.platform_operator?(scope)
+
   defp nav_path_accessible?(scope, path) do
     Portals.path_accessible?(scope, path) or role_based_nav_access?(scope, path)
   end
@@ -1021,6 +1055,20 @@ defmodule ThamaniDawaWeb.Layouts do
       end
 
     labeled_ops ++ visible_account_groups(scope, ops_groups, site)
+  end
+
+  # Platform operators (gs1@gs1kenya.org) get "All users" in their Account group.
+  defp with_platform_users_link(groups, scope) do
+    if Scope.platform_operator?(scope) do
+      link = {"All users", "hero-user-group", ~p"/admin/users"}
+
+      Enum.map(groups, fn
+        {"Account", items} -> {"Account", [link | items]}
+        group -> group
+      end)
+    else
+      groups
+    end
   end
 
   defp with_pricing_link(groups) do

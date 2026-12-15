@@ -54,6 +54,17 @@ defmodule ThamaniDawa.Accounts.User do
     timestamps(type: :utc_datetime)
   end
 
+  @doc "Whether this account's email is listed in `:platform_operator_emails`."
+  def platform_operator?(%__MODULE__{email: email}) when is_binary(email) do
+    email = String.downcase(email)
+
+    :thamani_dawa
+    |> Application.get_env(:platform_operator_emails, [])
+    |> Enum.any?(&(String.downcase(&1) == email))
+  end
+
+  def platform_operator?(_user), do: false
+
   @doc """
   Changeset for registering the first admin of a brand-new organization.
   `organization_id` and `role` are set explicitly by

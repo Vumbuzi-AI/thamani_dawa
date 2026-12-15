@@ -49,6 +49,16 @@ defmodule ThamaniDawa.Accounts.Scope do
 
   def superadmin?(_scope), do: false
 
+  @doc """
+  Whether the signed-in user is a platform operator: an active account whose
+  email is listed in `:platform_operator_emails`. Operators can list every
+  registered user and log in as them.
+  """
+  def platform_operator?(%__MODULE__{user: %User{is_active: true} = user}),
+    do: User.platform_operator?(user)
+
+  def platform_operator?(_scope), do: false
+
   @doc "Whether the signed-in user is a pharmacist (§7)."
   def pharmacist?(scope), do: role?(scope, :pharmacist)
 
