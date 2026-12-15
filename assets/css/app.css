@@ -3230,30 +3230,77 @@ html.is-td-tip-js .td-tip::before {
   .td-onb-hero.is-welcome { margin-top: 24px; }
 }
 
-.td-auth-demo {
+.td-auth-head { display: flex; flex-direction: column; gap: 8px; }
+.td-auth-head .td-auth-lead { margin: 0; }
+.td-auth .td-auth-head h1 { font-size: 32px; line-height: 36px; }
+
+.td-auth-card.is-login {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 14px;
+  flex-direction: column;
+  gap: 20px;
+  padding: 28px;
+  background: var(--color-td-raised);
+  border: 1px solid var(--color-td-hairline);
+  border-radius: var(--radius-td-card);
+}
+.td-auth-card.is-login .td-auth-gs1 { margin: 0; }
+.td-auth-card.is-login .td-btn.is-lg { width: 100%; justify-content: center; }
+
+.td-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--color-td-ink-3);
+}
+.td-auth-divider::before,
+.td-auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-td-hairline);
+}
+
+.td-auth-demo {
   margin: 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--color-td-hairline);
   font-size: 13px;
   line-height: 18px;
   color: var(--color-td-ink-2);
 }
+.td-auth-demo > summary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.td-auth-demo > summary::-webkit-details-marker { display: none; }
+.td-auth-demo-chev { width: 14px; height: 14px; transition: transform 150ms; }
+.td-auth-demo[open] .td-auth-demo-chev { transform: rotate(180deg); }
 
-.td-auth-demo form { display: inline; margin: 0; }
+.td-auth-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.td-auth-demo form { display: block; margin: 0; }
 
 .td-auth-demo-link {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--color-td-accent);
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-td-border);
+  border-radius: var(--radius-td-tile);
+  background: var(--color-td-raised);
+  color: var(--color-td-ink);
   font: inherit;
   font-weight: 500;
+  text-align: center;
   cursor: pointer;
 }
+.td-auth-demo-link:hover { background: var(--color-td-hover); }
+.td-auth-demo-link:focus-visible { outline: 2px solid var(--color-td-focus); outline-offset: 1px; }
 
 .auth-shell {
   display: block;
