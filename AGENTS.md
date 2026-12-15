@@ -7,6 +7,8 @@ This is a web application written using the Phoenix web framework.
 
 ### Phoenix v1.8 guidelines
 
+Change
+
 - **Always** begin your LiveView templates with `<Layouts.app flash={@flash} ...>` which wraps all inner content
 - The `MyAppWeb.Layouts` module is aliased in the `my_app_web.ex` file, so you can use it without needing to alias it again
 - Anytime you run into errors with no `current_scope` assign:
