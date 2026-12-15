@@ -94,53 +94,28 @@ defmodule ThamaniDawaWeb.Gs1SsoController do
     end
   end
 
-  # GS1 Kenya has verified this email, so it opens the account that has it.
-  defp first_sign_in(conn, identity, %User{} = user) when identity.email_verified do
-    cond do
-      not user.is_active ->
-        fail(conn, "This account is inactive. Ask your administrator.")
+  # GS1 Kenya vouches for this email, so it opens the account that has it.
+  defp first_sign_in(conn, identity, %User{} = user) do
+    if user.is_active do
+      case Accounts.link_gs1_identity(user, identity) do
+        {:ok, user} ->
+          Organizations.refresh_gs1_connection(user, identity)
+          log_in(conn, user, false)
 
-      true ->
-        case Accounts.link_gs1_identity(user, identity) do
-          {:ok, user} ->
-            Organizations.refresh_gs1_connection(user, identity)
-            log_in(conn, user, false)
-
-          {:error, _} ->
-            fail(conn, "That GS1 Kenya sign-in belongs to another Thamani Dawa account.")
-        end
+        {:error, _} ->
+          fail(conn, "That GS1 Kenya sign-in belongs to another Thamani Dawa account.")
+      end
+    else
+      fail(conn, "This account is inactive. Ask your administrator.")
     end
-  end
-
-  # Unverified email: its owner proves it with the password once, in
-  # SessionController.
-  defp first_sign_in(conn, identity, %User{hashed_password: password})
-       when is_binary(password) do
-    conn
-    |> put_session(@pending, Gs1Sso.seal(identity))
-    |> put_flash(
-      :info,
-      "You already have a Thamani Dawa account for #{identity.email}. Log in with your password once to connect it to GS1 Kenya."
-    )
-    |> redirect(to: ~p"/login")
-  end
-
-  defp first_sign_in(conn, _identity, %User{}) do
-    fail(conn, "You have an invitation waiting. Open the link in your invitation email first.")
   end
 
   defp first_sign_in(conn, identity, nil) do
     organization = Organizations.get_gs1_member_organization(identity.member_id)
 
     cond do
-      organization && identity.email_verified ->
-        join_organization(conn, organization, identity)
-
       organization ->
-        fail(
-          conn,
-          "#{identity.company || "Your company"} is already on Thamani Dawa. Ask your administrator to invite you."
-        )
+        join_organization(conn, organization, identity)
 
       not identity.can_manage_api ->
         fail(

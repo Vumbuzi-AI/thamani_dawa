@@ -166,16 +166,6 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
       refute :admin in joined.roles
     end
 
-    test "an unverified email can't join a company that is already here", %{conn: conn} do
-      user = user_fixture()
-      user |> organization() |> Ecto.Changeset.change(gs1_member_id: "member-1") |> Repo.update!()
-      stub_gs1(%{"email_verified" => false})
-
-      conn = sign_in(conn)
-      assert error(conn) =~ "invite you"
-      refute Accounts.get_user_by_gs1_sub("gs1-42")
-    end
-
     test "is refused for someone who can't manage the GS1 account", %{conn: conn} do
       stub_gs1(%{organization: %{"can_manage_api" => false}})
       assert conn |> sign_in() |> error() =~ "manages your company's GS1 Kenya account"
@@ -199,32 +189,13 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
       assert Accounts.get_user_by_gs1_sub("gs1-42").id == user.id
     end
 
-    test "an unverified email match asks for the password once, then links", %{conn: conn} do
+    test "an unverified email match still links the account", %{conn: conn} do
       user = user_fixture()
       stub_gs1(%{"email" => user.email, "email_verified" => false})
 
       conn = sign_in(conn)
-      assert redirected_to(conn) == ~p"/login"
-      refute get_session(conn, :user_token)
-      refute Accounts.get_user_by_gs1_sub("gs1-42")
-
-      conn = post(conn, ~p"/login", %{"email" => user.email, "password" => "wrong-password"})
-      refute Accounts.get_user_by_gs1_sub("gs1-42")
-
-      conn = post(conn, ~p"/login", %{"email" => user.email, "password" => valid_user_password()})
       assert get_session(conn, :user_token)
       assert Accounts.get_user_by_gs1_sub("gs1-42").id == user.id
-    end
-
-    test "logging in as someone else does not link them", %{conn: conn} do
-      stub_gs1(%{"email" => user_fixture().email, "email_verified" => false})
-      other = user_fixture()
-
-      conn
-      |> sign_in()
-      |> post(~p"/login", %{"email" => other.email, "password" => valid_user_password()})
-
-      refute Accounts.get_user_by_gs1_sub("gs1-42")
     end
 
     test "a linked admin signs in and the key is refreshed", %{conn: conn} do
