@@ -964,6 +964,8 @@ defmodule ThamaniDawaWeb.Layouts do
     |> Enum.reject(fn {_label, items} -> items == [] end)
   end
 
+  defp nav_path_accessible?(%Scope{user: %{}}, "/pricing"), do: true
+
   defp nav_path_accessible?(scope, path) do
     Portals.path_accessible?(scope, path) or role_based_nav_access?(scope, path)
   end
@@ -1017,7 +1019,21 @@ defmodule ThamaniDawaWeb.Layouts do
           end)
       end
 
-    labeled_ops ++ visible_account_groups(scope, ops_groups, site)
+    (labeled_ops ++ visible_account_groups(scope, ops_groups, site))
+    |> with_pricing_link()
+  end
+
+  defp with_pricing_link(groups) do
+    pricing = {"Pricing", "hero-tag", ~p"/pricing"}
+
+    if Enum.any?(groups, fn {label, _items} -> label == "Account" end) do
+      Enum.map(groups, fn
+        {"Account", items} -> {"Account", items ++ [pricing]}
+        group -> group
+      end)
+    else
+      groups ++ [{"Account", [pricing]}]
+    end
   end
 
   defp visible_account_groups(%Scope{} = scope, ops_groups, site) do
