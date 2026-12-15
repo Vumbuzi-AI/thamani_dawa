@@ -599,7 +599,16 @@ defmodule ThamaniDawa.Accounts do
   they're an admin, who may switch to any of the organization's sites, not
   just the ones they happen to hold a `UserSite` row for.
   """
-  def switch_current_site(%Scope{user: %User{} = user} = scope, site_id) do
+  def switch_current_site(%Scope{user: %User{}} = scope, site_id) do
+    with {:ok, selected} <- select_current_site(scope, site_id) do
+      selected
+      |> User.switch_site_changeset(%{current_site_id: site_id})
+      |> Repo.audited_update()
+    end
+  end
+
+  @doc "Validates a site selection without persisting it on the account."
+  def select_current_site(%Scope{user: %User{} = user} = scope, site_id) do
     user = Repo.preload(user, :sites)
 
     allowed_ids =
@@ -609,10 +618,8 @@ defmodule ThamaniDawa.Accounts do
         Enum.map(user.sites, & &1.id)
       end
 
-    if is_nil(site_id) or site_id in allowed_ids do
-      user
-      |> User.switch_site_changeset(%{current_site_id: site_id})
-      |> Repo.audited_update()
+    if (is_nil(site_id) and Scope.admin?(scope)) or site_id in allowed_ids do
+      {:ok, %{user | current_site_id: site_id}}
     else
       {:error, :not_assigned}
     end

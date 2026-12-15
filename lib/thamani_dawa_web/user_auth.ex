@@ -126,7 +126,16 @@ defmodule ThamaniDawaWeb.UserAuth do
       ThamaniDawa.Repo.clear_audit_actor()
     end
 
-    assign(conn, :current_scope, Authorization.scope_for_user(user))
+    conn = fetch_query_params(conn)
+
+    selection =
+      Map.get(conn.query_params, "site_id", get_session(conn, "active_site_id", :default))
+
+    scope = browser_scope(user, selection)
+
+    conn
+    |> put_session("active_site_id", if(scope, do: scope.current_site_id))
+    |> assign(:current_scope, scope)
   end
 
   @doc """
@@ -201,18 +210,22 @@ defmodule ThamaniDawaWeb.UserAuth do
   of a combined site when the role+site combination supports it, and `/`
   otherwise (e.g. a warehouse-only site, or no accessible portal at all).
   """
-  def on_mount(:mount_current_scope, _params, session, socket) do
+  def on_mount(:mount_current_scope, params, session, socket) do
     socket =
-      Phoenix.Component.assign_new(socket, :current_scope, fn -> scope_for_session(session) end)
+      Phoenix.Component.assign_new(socket, :current_scope, fn ->
+        scope_for_session(session, params)
+      end)
 
     set_audit_actor(socket)
 
     {:cont, socket}
   end
 
-  def on_mount(:redirect_if_authenticated, _params, session, socket) do
+  def on_mount(:redirect_if_authenticated, params, session, socket) do
     socket =
-      Phoenix.Component.assign_new(socket, :current_scope, fn -> scope_for_session(session) end)
+      Phoenix.Component.assign_new(socket, :current_scope, fn ->
+        scope_for_session(session, params)
+      end)
 
     if socket.assigns.current_scope && socket.assigns.current_scope.user do
       {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/login")}
@@ -221,9 +234,11 @@ defmodule ThamaniDawaWeb.UserAuth do
     end
   end
 
-  def on_mount(:require_authenticated, _params, session, socket) do
+  def on_mount(:require_authenticated, params, session, socket) do
     socket =
-      Phoenix.Component.assign_new(socket, :current_scope, fn -> scope_for_session(session) end)
+      Phoenix.Component.assign_new(socket, :current_scope, fn ->
+        scope_for_session(session, params)
+      end)
 
     if socket.assigns.current_scope && socket.assigns.current_scope.user do
       socket = socket |> set_audit_actor() |> attach_session_guard(session)
@@ -466,7 +481,7 @@ defmodule ThamaniDawaWeb.UserAuth do
     |> Phoenix.LiveView.redirect(to: to)
   end
 
-  defp scope_for_session(session) do
+  defp scope_for_session(session, params) do
     token = session[@user_token_key]
 
     user =
@@ -477,7 +492,38 @@ defmodule ThamaniDawaWeb.UserAuth do
 
     if user, do: Accounts.touch_user_session(token)
 
-    Authorization.scope_for_user(user)
+    browser_scope(user, Map.get(params, "site_id", Map.get(session, "active_site_id", :default)))
+  end
+
+  defp browser_scope(nil, _selection), do: nil
+  defp browser_scope(user, :default), do: Authorization.scope_for_user(user)
+
+  defp browser_scope(user, selection) do
+    site_id =
+      case selection do
+        nil ->
+          nil
+
+        "" ->
+          nil
+
+        id when is_integer(id) ->
+          id
+
+        id when is_binary(id) ->
+          case Integer.parse(id) do
+            {id, ""} -> id
+            _ -> :invalid
+          end
+
+        _ ->
+          :invalid
+      end
+
+    case Accounts.select_current_site(Scope.for_user(user), site_id) do
+      {:ok, selected} -> Authorization.scope_for_user(selected)
+      {:error, :not_assigned} -> Authorization.scope_for_user(user)
+    end
   end
 
   defp set_audit_actor(%{assigns: %{current_scope: %{user: user}}} = socket)
@@ -524,7 +570,7 @@ defmodule ThamaniDawaWeb.UserAuth do
     Accounts.touch_user_session(token)
     ThamaniDawa.Repo.put_audit_actor(user)
 
-    scope = Authorization.scope_for_user(user)
+    scope = browser_scope(user, socket.assigns.current_scope.current_site_id)
     socket = Phoenix.Component.assign(socket, :current_scope, scope)
 
     case socket.assigns[:required_cap] do
