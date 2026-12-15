@@ -50,7 +50,10 @@ defmodule ThamaniDawa.Gs1Sso do
         "scope" => @scopes,
         "state" => state,
         "code_challenge" => challenge,
-        "code_challenge_method" => "S256"
+        "code_challenge_method" => "S256",
+        # Always ask for the GS1 password: a GS1 Kenya session in the same
+        # browser must not sign anyone into Thamani Dawa.
+        "prompt" => "login"
       })
 
     url("/oauth/authorize") <> "?" <> query

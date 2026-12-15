@@ -70,6 +70,7 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
       query = conn |> redirected_to() |> URI.parse() |> Map.get(:query) |> URI.decode_query()
 
       assert query["scope"] == "openid email profile organization api_key"
+      assert query["prompt"] == "login"
       assert query["state"] == get_session(conn, "gs1_sso_state")
 
       get(conn, ~p"/auth/gs1/callback?code=one-time&state=#{query["state"]}")

@@ -29,9 +29,10 @@ Logout deletes the session token and renews/clears the session.
 `Gs1SsoController` and `ThamaniDawa.Gs1Sso` implement "Continue with GS1 Kenya" (OAuth authorization code flow with PKCE). Set the `GS1_OIDC_*` variables; the buttons are hidden until they are set.
 
 - **Register:** an unknown GS1 identity goes to `/signup` with no key or password step. The organization stores `gs1_member_id` and the API key GS1 Kenya issued. Between GS1 and the end of signup the identity is kept encrypted in the session.
-- **Existing account, same email:** the person logs in with their password once, then the two are linked by `users.gs1_sso_sub`. Email alone never links an account.
+- **Existing account, same email:** linked by `users.gs1_sso_sub` and signed in straight away, whether or not GS1 marks the email verified. Inactive accounts are refused.
 - **Later sign-ins:** matched on `gs1_sso_sub`. When an admin signs in, the organization's key is refreshed. A pasted key is left alone until an admin presses Connect with GS1 Kenya in settings.
-- **Second person from the same GS1 member:** told to ask for an invitation.
+- **Second person from the same GS1 member:** gets an account in that organization with its operational roles, never admin.
+- **Sessions:** every request sends `prompt=login`, so GS1 always asks for the password, and GS1 keeps no portal session for the sign-in. Logging out of Thamani Dawa therefore needs no GS1 call.
 
 In GS1 Admin, under AI Ops > SSO Websites, tick these services for this app: `get_company_prefixes`, `list_glns`, `search_glns`, `get_serialisation_balance`, `get_barcode_batches`, `get_batch_serials`, `create_serialised_datamatrix`, `create_sscc`, `create_shipper_sscc`, `unpack_shipper_sscc`, `create_pallet_sscc`, `list_pallet_ssccs`, `get_pallet_shippers`, `get_sscc_contents`, `data_upload`, and the five healthcare mobile user services.
 
