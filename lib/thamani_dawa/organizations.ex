@@ -436,9 +436,18 @@ defmodule ThamaniDawa.Organizations do
 
   @doc "Sets which services the organization pays for with tokens."
   def update_token_services(%Organization{} = organization, services) when is_list(services) do
-    organization
-    |> Organization.token_services_changeset(%{token_services: services})
-    |> Repo.update()
+    was_on? = Organization.track_and_trace?(organization)
+
+    with {:ok, updated} <-
+           organization
+           |> Organization.token_services_changeset(%{token_services: services})
+           |> Repo.update() do
+      # Events held while Track & Trace was off go out once it is back on.
+      if not was_on? and Organization.track_and_trace?(updated),
+        do: ThamaniDawa.Epcis.SubmissionWorker.enqueue(updated.id)
+
+      {:ok, updated}
+    end
   end
 
   @doc "Whether this org's EPCIS events send automatically as they're enqueued, or wait for a manual trigger."

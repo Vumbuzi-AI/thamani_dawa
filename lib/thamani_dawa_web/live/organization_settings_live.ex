@@ -358,6 +358,10 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
             type="checkbox"
             label="Track & Trace"
           />
+          <p :if={@service == :serialisation} id="token-services-tnt-off" class="td-note">
+            Track & Trace is off: nothing is sent to TNT, and events wait here until you turn it
+            back on.
+          </p>
         </.form>
       </div>
       <div class="td-list-table">

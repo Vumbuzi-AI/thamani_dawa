@@ -38,6 +38,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsTokenServicesLiveTest do
 
     assert Organizations.get_organization!(org.id).token_services == [:track_and_trace]
     assert has_element?(view, "#token-services", "Track & Trace only")
+    refute has_element?(view, "#token-services-tnt-off")
   end
 
   test "at least one service stays selected", %{conn: conn, org: org} do

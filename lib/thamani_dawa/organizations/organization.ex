@@ -126,6 +126,15 @@ defmodule ThamaniDawa.Organizations.Organization do
 
   def distributor?(_organization), do: false
 
+  @doc """
+  Whether the organization pays for Track & Trace with its tokens. When it
+  does not, nothing is sent to TNT.
+  """
+  def track_and_trace?(%__MODULE__{token_services: services}) when is_list(services),
+    do: :track_and_trace in services
+
+  def track_and_trace?(_organization), do: true
+
   @doc "Whether the organization operates as a manufacturer."
   def manufacturer?(%__MODULE__{operating_models: models}) when is_list(models),
     do: :manufacturer in models
