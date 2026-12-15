@@ -24,6 +24,14 @@ config :thamani_dawa, ThamaniDawa.QzSigning,
 
 # Load local secrets from a .env file (dev/test only — never committed).
 # Production should set real environment variables on the host/platform.
+# Drops one pair of surrounding quotes, so PORT="4000" reads as 4000.
+unquote_env = fn value ->
+  case Regex.run(~r/\A(["'])(.*)\1\z/s, value) do
+    [_, _quote, inner] -> inner
+    nil -> value
+  end
+end
+
 if config_env() in [:dev, :test] do
   env_path = Path.join(File.cwd!(), ".env")
 
@@ -34,7 +42,7 @@ if config_env() in [:dev, :test] do
     |> Enum.reject(&String.starts_with?(&1, "#"))
     |> Enum.each(fn line ->
       case String.split(line, "=", parts: 2) do
-        [key, value] -> System.put_env(String.trim(key), String.trim(value))
+        [key, value] -> System.put_env(String.trim(key), unquote_env.(String.trim(value)))
         _ -> :ok
       end
     end)
@@ -185,10 +193,11 @@ config :thamani_dawa, ThamaniDawa.Epcis.Client,
   manufacturer_capture_path:
     System.get_env("PPB_TNT_MANUFACTURER_CAPTURE_PATH", "/api/integration/manufacturer/events"),
   manufacturer_api_key: System.get_env("PPB_TNT_MANUFACTURER_API_KEY"),
-  # Always disabled under `mix test`, regardless of a developer's local
-  # `.env` — the test suite must stay deterministic and never depend on
-  # live credentials meant for manual `mix run` verification.
-  enabled: config_env() != :test and System.get_env("PPB_TNT_ENABLED", "false") == "true"
+  # No global on/off switch: whether an organization sends is its own
+  # setting (Track & Trace in Settings → Billing, plus its API keys). Sending
+  # needs PPB_TNT_BASE_URL, and is always off under `mix test` so the suite
+  # never depends on live credentials.
+  enabled: config_env() != :test
 
 member_api = [
   base_url: System.get_env("GS1_MEMBER_API_BASE_URL")
