@@ -118,8 +118,13 @@ defmodule ThamaniDawaWeb.SerialisationBalance do
   """
   def cycle({:ok, %{next_billing_date: %Date{} = next}}, %Date{} = today) do
     if Date.compare(next, today) == :gt do
-      {Date.shift(next, month: -1), Date.add(next, -1)}
+      {previous_month_same_day(next), Date.add(next, -1)}
     end
+  end
+
+  defp previous_month_same_day(%Date{} = date) do
+    previous = date |> Date.beginning_of_month() |> Date.add(-1)
+    Date.new!(previous.year, previous.month, min(date.day, Date.days_in_month(previous)))
   end
 
   def cycle(_balance, _today), do: nil
