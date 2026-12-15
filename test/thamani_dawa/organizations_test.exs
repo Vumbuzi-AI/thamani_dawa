@@ -199,6 +199,19 @@ defmodule ThamaniDawa.OrganizationsTest do
       assert user.name == "Jane Admin"
     end
 
+    test "legacy signup defaults a manufacturer and distributor's main site to manufacturing" do
+      org_attrs = %{
+        name: "Acme Manufacturing",
+        operating_models: [:manufacturer, :distributor]
+      }
+
+      assert {:ok, %{organization: organization, site: site}} =
+               Organizations.signup(org_attrs, valid_user_attributes())
+
+      assert organization.operating_models == [:manufacturer, :distributor]
+      assert site.activities == [:manufacturing]
+    end
+
     test "derives a combined site for pharmacy and laboratory legacy signup" do
       org_attrs = %{
         name: "Acme Health",

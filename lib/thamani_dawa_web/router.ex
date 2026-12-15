@@ -785,7 +785,10 @@ defmodule ThamaniDawaWeb.Router do
   scope "/", ThamaniDawaWeb do
     pipe_through [:browser, :require_signed_in_user]
 
-    get "/pricing", PageController, :pricing
+    live_session :pricing,
+      on_mount: [{ThamaniDawaWeb.UserAuth, :require_authenticated}] do
+      live "/pricing", PricingLive, :index
+    end
   end
 
   scope "/", ThamaniDawaWeb do

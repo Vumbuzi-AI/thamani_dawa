@@ -303,6 +303,31 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
       assert has_element?(view, "#signup-form")
     end
 
+    test "main GLN offers separate manufacturer and distributor choices", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/signup")
+      view = complete_operating_model_step(view, ["manufacturer", "distributor"])
+      submit_site(view, %{gln: @site_gln})
+      render_async(view, 5_000)
+
+      for choice <- ~w(manufacturing distribution) do
+        assert has_element?(view, "input[name='site[activity_choice]'][value='#{choice}']")
+      end
+
+      refute has_element?(
+               view,
+               "input[name='site[activity_choice]'][value='manufacturing_distribution']"
+             )
+
+      for choice <- ~w(manufacturing distribution) do
+        view |> form("#site-setup-form", site: %{activity_choice: choice}) |> render_change()
+
+        assert has_element?(
+                 view,
+                 "input[name='site[activity_choice]'][value='#{choice}']:checked"
+               )
+      end
+    end
+
     test "offers the four real-world site types but not wholesale + lab", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/signup")
 

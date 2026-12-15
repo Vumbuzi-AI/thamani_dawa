@@ -10,7 +10,7 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
 
   setup do
     org = organization_fixture(%{operating_models: [:distributor, :manufacturer]})
-    site = site_fixture(%{organization_id: org.id, activities: [:distribution, :manufacturing]})
+    site = site_fixture(%{organization_id: org.id, activities: [:distribution]})
     {integration, token} = provision(org, site, :distributor, "erp")
     {:ok, org: org, site: site, integration: integration, token: token}
   end
@@ -59,13 +59,21 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
        ctx do
     params = order_params(ctx.site)
     assert %{"data" => %{"id" => id}} = json_response(submit(ctx.token, "order-1", params), 201)
-    {_manufacturer, manufacturer_token} = provision(ctx.org, ctx.site, :manufacturer, "erp")
+
+    manufacturer_site =
+      site_fixture(%{organization_id: ctx.org.id, activities: [:manufacturing]})
+
+    {_manufacturer, manufacturer_token} =
+      provision(ctx.org, manufacturer_site, :manufacturer, "erp")
 
     assert error_code(authorized(manufacturer_token) |> get(@orders <> "/" <> id), 404) ==
              "not_found"
 
     assert %{"data" => %{"id" => manufacturer_id}} =
-             json_response(submit(manufacturer_token, "order-1", params), 201)
+             json_response(
+               submit(manufacturer_token, "order-1", order_params(manufacturer_site)),
+               201
+             )
 
     refute manufacturer_id == id
 

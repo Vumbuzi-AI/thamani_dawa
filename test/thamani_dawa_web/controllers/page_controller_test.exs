@@ -117,7 +117,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert conn |> get(~p"/pricing") |> redirected_to() == ~p"/login"
   end
 
-  test "GET /pricing shows prepaid tiers and the public nav", %{conn: conn} do
+  test "GET /pricing shows prepaid tiers inside the authenticated sidebar", %{conn: conn} do
     html =
       conn |> log_in_user(user_fixture()) |> get(~p"/pricing") |> html_response(200)
 
@@ -165,11 +165,9 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "#pricing-volume-table",
           "#pricing-how",
           "#pricing-contact-link[href='/contact']",
-          "header.td-public-nav",
-          "#navbar-logo[href='/']",
-          "nav.td-public-nav-links a[href='/#features']",
-          "nav.td-public-nav-links a[href='/developers']",
-          "nav.td-public-nav-links a[href='/contact']",
+          "#sidebar-shell",
+          "#sidebar-nav",
+          "#nav-group-items-account a[href='/pricing']",
           "#pricing-calculator[phx-hook]",
           "#calculator-manufacturer[checked]",
           "#calculator-distributor",
@@ -180,13 +178,15 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "#pricing-currency",
           "#currency-usd",
           "#currency-kes[checked]",
-          "#footer-theme",
-          "#footer-theme-system[data-phx-theme='system']",
-          "#footer-theme-light[data-phx-theme='light']",
-          "#footer-theme-dark[data-phx-theme='dark']"
+          "#account-theme",
+          "#account-theme-system",
+          "#account-theme-light",
+          "#account-theme-dark"
         ] do
       assert document |> LazyHTML.query(selector) |> Enum.count() == 1
     end
+
+    assert document |> LazyHTML.query("header.td-public-nav") |> Enum.empty?()
 
     assert html =~ ~s(<span class="td-s12">0</span>)
     refute html =~ ~s(<span class="td-s12">100,000</span>)

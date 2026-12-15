@@ -1,8 +1,8 @@
-<%!-- Public pricing. Uses the app layout (page navbar and footer) and the product recipes. --%>
+<%!-- Authenticated pricing content, rendered inside the current portal's sidebar. --%>
 
 <div
   id="pricing"
-  class="td-page mx-auto w-full max-w-5xl"
+  class="flex flex-col gap-td-6"
   data-currency="kes"
   data-plan="prepay"
   data-prepay-discount={prepay_discount()}
@@ -589,5 +589,3 @@
     </div>
   </section>
 </div>
-
-<.page_footer active_link={:none} theme_toggle />

@@ -103,6 +103,29 @@ defmodule ThamaniDawa.SitesTest do
   end
 
   describe "capabilities" do
+    test "manufacturing and distribution are exclusive in all site changesets" do
+      attrs = %{
+        name: "Main site",
+        address: "Industrial Area",
+        gln: ThamaniDawa.Gln.generate!(),
+        activities: [:manufacturing, :distribution]
+      }
+
+      for changeset <- [
+            Site.changeset(%Site{}, attrs),
+            Site.default_changeset(%Site{}, attrs),
+            Site.signup_changeset(%Site{}, attrs)
+          ] do
+        assert "Select manufacturing or distribution for a location, not both" in errors_on(
+                 changeset
+               ).activities
+      end
+
+      for activity <- [:manufacturing, :distribution] do
+        assert Site.changeset(%Site{}, %{attrs | activities: [activity]}).valid?
+      end
+    end
+
     test "pharmacy?/1 identifies sites supporting pharmacy work" do
       assert Site.pharmacy?(%Site{activities: [:pharmacy]})
       assert Site.pharmacy?(%Site{activities: [:pharmacy, :laboratory]})

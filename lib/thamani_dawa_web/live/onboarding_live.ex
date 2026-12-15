@@ -153,7 +153,7 @@ defmodule ThamaniDawaWeb.OnboardingLive do
 
   defp welcome_lead(organization, site),
     do:
-      "#{organization.name} is registered and #{site.name} is your main location. A few quick steps and you're ready for day-to-day operations."
+      "#{organization.name} is registered and #{site.name} is your main site. You can add other sites from Sites. A few quick steps and you're ready for day-to-day operations."
 
   def render(assigns) do
     completed =

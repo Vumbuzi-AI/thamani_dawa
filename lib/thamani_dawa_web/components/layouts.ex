@@ -1691,6 +1691,8 @@ defmodule ThamaniDawaWeb.Layouts do
     default: true,
     doc: "whether to render the standard application navigation"
 
+  attr :show_flash, :boolean, default: true
+
   attr :inner_content, :any, default: nil
   slot :inner_block, required: false
 
@@ -1702,7 +1704,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {@inner_content || render_slot(@inner_block)}
     </main>
 
-    <.flash_group flash={@flash} />
+    <.flash_group :if={@show_flash} flash={@flash} />
     """
   end
 

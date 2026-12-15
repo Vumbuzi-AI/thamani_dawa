@@ -81,6 +81,7 @@ defmodule ThamaniDawa.Sites.Site do
     |> validate_format(:gln, ~r/^\d{13}$/, message: "must be 13 digits")
     |> validate_gln_check_digit()
     |> validate_activity_exclusivity()
+    |> check_constraint(:activities, name: :sites_manufacturing_distribution_exclusive)
     |> unique_constraint(:gln)
   end
 
@@ -100,6 +101,7 @@ defmodule ThamaniDawa.Sites.Site do
       |> validate_format(:gln, ~r/^\d{13}$/, message: "must be 13 digits")
       |> validate_gln_check_digit()
       |> validate_activity_exclusivity()
+      |> check_constraint(:activities, name: :sites_manufacturing_distribution_exclusive)
       |> unique_constraint(:gln)
 
     case Keyword.get(opts, :licences, :required) do
@@ -127,6 +129,13 @@ defmodule ThamaniDawa.Sites.Site do
     activities = get_field(changeset, :activities) || []
 
     cond do
+      :manufacturing in activities and :distribution in activities ->
+        add_error(
+          changeset,
+          :activities,
+          "Select manufacturing or distribution for a location, not both"
+        )
+
       :pharmacy in activities and :distribution in activities ->
         add_error(
           changeset,

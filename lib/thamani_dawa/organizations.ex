@@ -887,10 +887,15 @@ defmodule ThamaniDawa.Organizations do
         "pharmacy" -> ["pharmacy"]
         "laboratory" -> ["laboratory"]
         "distributor" -> ["distribution"]
+        "manufacturer" -> ["manufacturing"]
         _ -> []
       end)
 
-    if activities == [], do: ["pharmacy"], else: activities
+    cond do
+      "manufacturing" in activities -> ["manufacturing"]
+      activities == [] -> ["pharmacy"]
+      true -> activities
+    end
   end
 
   defp keys_ready?(%Organization{} = organization) do
