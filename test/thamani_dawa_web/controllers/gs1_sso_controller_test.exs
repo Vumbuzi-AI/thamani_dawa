@@ -153,14 +153,27 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
       refute get_session(conn, :user_token)
     end
 
-    test "is refused for a company that is already here", %{conn: conn} do
+    test "joins a company that is already here as staff", %{conn: conn} do
       user = user_fixture()
       user |> organization() |> Ecto.Changeset.change(gs1_member_id: "member-1") |> Repo.update!()
       stub_gs1()
 
       conn = sign_in(conn)
-      assert redirected_to(conn) == ~p"/login"
+      assert get_session(conn, :user_token)
+      joined = Accounts.get_user_by_gs1_sub("gs1-42")
+      assert joined.organization_id == user.organization_id
+      assert joined.email == "jane@gs1.example"
+      refute :admin in joined.roles
+    end
+
+    test "an unverified email can't join a company that is already here", %{conn: conn} do
+      user = user_fixture()
+      user |> organization() |> Ecto.Changeset.change(gs1_member_id: "member-1") |> Repo.update!()
+      stub_gs1(%{"email_verified" => false})
+
+      conn = sign_in(conn)
       assert error(conn) =~ "invite you"
+      refute Accounts.get_user_by_gs1_sub("gs1-42")
     end
 
     test "is refused for someone who can't manage the GS1 account", %{conn: conn} do
@@ -177,9 +190,18 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
   end
 
   describe "existing accounts" do
-    test "an email match asks for the password once, then links", %{conn: conn} do
+    test "a verified email match links the account and signs in", %{conn: conn} do
       user = user_fixture()
       stub_gs1(%{"email" => user.email})
+
+      conn = sign_in(conn)
+      assert get_session(conn, :user_token)
+      assert Accounts.get_user_by_gs1_sub("gs1-42").id == user.id
+    end
+
+    test "an unverified email match asks for the password once, then links", %{conn: conn} do
+      user = user_fixture()
+      stub_gs1(%{"email" => user.email, "email_verified" => false})
 
       conn = sign_in(conn)
       assert redirected_to(conn) == ~p"/login"
@@ -195,7 +217,7 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
     end
 
     test "logging in as someone else does not link them", %{conn: conn} do
-      stub_gs1(%{"email" => user_fixture().email})
+      stub_gs1(%{"email" => user_fixture().email, "email_verified" => false})
       other = user_fixture()
 
       conn

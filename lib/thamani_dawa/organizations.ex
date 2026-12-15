@@ -618,6 +618,12 @@ defmodule ThamaniDawa.Organizations do
 
   def gs1_member_registered?(_), do: false
 
+  @doc "The organization connected to a GS1 Kenya member, if any."
+  def get_gs1_member_organization(member_id) when is_binary(member_id),
+    do: Repo.get_by(Organization, gs1_member_id: member_id)
+
+  def get_gs1_member_organization(_), do: nil
+
   @doc """
   Connects an admin's organization to their GS1 Kenya member account, replacing
   any key that was pasted in, and links the admin for future sign-ins.

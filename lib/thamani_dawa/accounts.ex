@@ -189,6 +189,41 @@ defmodule ThamaniDawa.Accounts do
     |> Repo.insert()
   end
 
+  @doc """
+  Creates a staff account in an organization already connected to the
+  person's GS1 Kenya member. GS1 vouches for the membership; the roles are the
+  organization's operational ones, never admin.
+  """
+  def register_gs1_member(organization_id, operating_models, identity)
+      when is_integer(organization_id) do
+    roles =
+      case member_roles(operating_models) do
+        [] -> [:admin]
+        roles -> roles
+      end
+
+    name =
+      [identity.name, "#{identity.given_name} #{identity.family_name}", identity.email]
+      |> Enum.map(&String.trim(&1 || ""))
+      |> Enum.find(&(&1 != ""))
+
+    %User{}
+    |> User.gs1_registration_changeset(%{name: name, accepted_legal_terms: true}, identity)
+    |> Ecto.Changeset.put_change(:organization_id, organization_id)
+    |> Ecto.Changeset.put_change(:roles, roles)
+    |> Repo.insert()
+  end
+
+  defp member_roles(models) do
+    models
+    |> Kernel.||([])
+    |> Enum.flat_map(fn
+      :manufacturer -> [:manufacturer]
+      model -> operational_roles([model])
+    end)
+    |> Enum.uniq()
+  end
+
   defp operational_roles(models) do
     Enum.flat_map(models, fn
       :pharmacy -> [:pharmacist]

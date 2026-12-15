@@ -310,59 +310,59 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
             </.td_card_header>
 
             <div class="td-pad">
-            <ol class="grid gap-3 text-sm sm:grid-cols-3" aria-label="GS1 upload order">
-              <li class="rounded-xl bg-td-wash p-4">
-                <span class="font-bold text-td-success">1. Containers</span>
-                <p class="mt-1 text-td-ink-2">Declare the shipper and optional pallet SSCC.</p>
-              </li>
-              <li class="rounded-xl bg-td-wash p-4">
-                <span class="font-bold text-td-success">2. Products</span>
-                <p class="mt-1 text-td-ink-2">Add the GTINs and batches packed in the shipper.</p>
-              </li>
-              <li class="rounded-xl bg-td-wash p-4">
-                <span class="font-bold text-td-success">3. Serials</span>
-                <p class="mt-1 text-td-ink-2">Attach each serial to its shipper SSCC.</p>
-              </li>
-            </ol>
+              <ol class="grid gap-3 text-sm sm:grid-cols-3" aria-label="GS1 upload order">
+                <li class="rounded-xl bg-td-wash p-4">
+                  <span class="font-bold text-td-success">1. Containers</span>
+                  <p class="mt-1 text-td-ink-2">Declare the shipper and optional pallet SSCC.</p>
+                </li>
+                <li class="rounded-xl bg-td-wash p-4">
+                  <span class="font-bold text-td-success">2. Products</span>
+                  <p class="mt-1 text-td-ink-2">Add the GTINs and batches packed in the shipper.</p>
+                </li>
+                <li class="rounded-xl bg-td-wash p-4">
+                  <span class="font-bold text-td-success">3. Serials</span>
+                  <p class="mt-1 text-td-ink-2">Attach each serial to its shipper SSCC.</p>
+                </li>
+              </ol>
 
-            <form
-              id="distributor-data-upload-form"
-              phx-change="validate-file"
-              phx-submit="preview-file"
-              class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end"
-            >
-              <div class="min-w-64 flex-1">
-                <label
-                  for={@uploads.data_file.ref}
-                  class="mb-2 block text-sm font-semibold text-td-ink"
-                >
-                  CSV file
-                </label>
-                <.live_file_input
-                  upload={@uploads.data_file}
-                  class="block w-full rounded-xl border border-td-hairline text-sm file:mr-3 file:border-0 file:bg-td-neutral-tint file:px-4 file:py-3 file:font-semibold"
+              <form
+                id="distributor-data-upload-form"
+                phx-change="validate-file"
+                phx-submit="preview-file"
+                class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end"
+              >
+                <div class="min-w-64 flex-1">
+                  <label
+                    for={@uploads.data_file.ref}
+                    class="mb-2 block text-sm font-semibold text-td-ink"
+                  >
+                    CSV file
+                  </label>
+                  <.live_file_input
+                    upload={@uploads.data_file}
+                    class="block w-full rounded-xl border border-td-hairline text-sm file:mr-3 file:border-0 file:bg-td-neutral-tint file:px-4 file:py-3 file:font-semibold"
+                  />
+                  <p
+                    :if={@csv_name && @uploads.data_file.entries == []}
+                    id="data-upload-loaded-file"
+                    class="mt-2 flex items-center gap-1.5 text-sm text-td-ink-2"
+                  >
+                    <.icon name="hero-document-check" class="size-4 text-td-success" /> Loaded
+                    <span class="font-semibold text-td-ink">{@csv_name}</span>
+                    · {number(length(@csv_rows))} row{if length(@csv_rows) != 1, do: "s"}
+                  </p>
+                </div>
+                <.td_button
+                  id="preview-data-upload"
+                  type="submit"
+                  label="Preview file"
+                  variant="secondary"
                 />
-                <p
-                  :if={@csv_name && @uploads.data_file.entries == []}
-                  id="data-upload-loaded-file"
-                  class="mt-2 flex items-center gap-1.5 text-sm text-td-ink-2"
-                >
-                  <.icon name="hero-document-check" class="size-4 text-td-success" /> Loaded
-                  <span class="font-semibold text-td-ink">{@csv_name}</span>
-                  · {number(length(@csv_rows))} row{if length(@csv_rows) != 1, do: "s"}
-                </p>
-              </div>
-              <.td_button
-                id="preview-data-upload"
-                type="submit"
-                label="Preview file"
-                variant="secondary"
-              />
-            </form>
+              </form>
 
-            <p :for={error <- upload_errors(@uploads.data_file)} class="text-sm text-td-danger">
-              {upload_error(error)}
-            </p>
+              <p :for={error <- upload_errors(@uploads.data_file)} class="text-sm text-td-danger">
+                {upload_error(error)}
+              </p>
             </div>
           </section>
 

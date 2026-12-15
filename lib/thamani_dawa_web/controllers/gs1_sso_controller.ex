@@ -94,8 +94,26 @@ defmodule ThamaniDawaWeb.Gs1SsoController do
     end
   end
 
-  # An email match alone never opens an existing account: its owner proves it
-  # with the password once, in SessionController.
+  # GS1 Kenya has verified this email, so it opens the account that has it.
+  defp first_sign_in(conn, identity, %User{} = user) when identity.email_verified do
+    cond do
+      not user.is_active ->
+        fail(conn, "This account is inactive. Ask your administrator.")
+
+      true ->
+        case Accounts.link_gs1_identity(user, identity) do
+          {:ok, user} ->
+            Organizations.refresh_gs1_connection(user, identity)
+            log_in(conn, user, false)
+
+          {:error, _} ->
+            fail(conn, "That GS1 Kenya sign-in belongs to another Thamani Dawa account.")
+        end
+    end
+  end
+
+  # Unverified email: its owner proves it with the password once, in
+  # SessionController.
   defp first_sign_in(conn, identity, %User{hashed_password: password})
        when is_binary(password) do
     conn
@@ -112,8 +130,13 @@ defmodule ThamaniDawaWeb.Gs1SsoController do
   end
 
   defp first_sign_in(conn, identity, nil) do
+    organization = Organizations.get_gs1_member_organization(identity.member_id)
+
     cond do
-      Organizations.gs1_member_registered?(identity.member_id) ->
+      organization && identity.email_verified ->
+        join_organization(conn, organization, identity)
+
+      organization ->
         fail(
           conn,
           "#{identity.company || "Your company"} is already on Thamani Dawa. Ask your administrator to invite you."
@@ -132,6 +155,13 @@ defmodule ThamaniDawaWeb.Gs1SsoController do
         conn
         |> put_session(@pending, Gs1Sso.seal(identity))
         |> redirect(to: ~p"/signup")
+    end
+  end
+
+  defp join_organization(conn, organization, identity) do
+    case Accounts.register_gs1_member(organization.id, organization.operating_models, identity) do
+      {:ok, user} -> log_in(conn, user, true)
+      {:error, _} -> fail(conn, "We couldn't create your account. Please try again.")
     end
   end
 

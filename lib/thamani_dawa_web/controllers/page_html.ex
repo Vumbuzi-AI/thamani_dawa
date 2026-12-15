@@ -58,7 +58,13 @@ defmodule ThamaniDawaWeb.PageHTML do
     assigns = assign(assigns, :prepay, prepay_price(assigns.kes))
 
     ~H"""
-    <span data-plan="prepay"><span data-currency="usd">{usd(@prepay, @rate)}</span><span data-currency="kes">{kes(@prepay, @rate)}</span></span><span data-plan="flex"><span data-currency="usd">{usd(@kes, @rate)}</span><span data-currency="kes">{kes(@kes, @rate)}</span></span>
+    <span data-plan="prepay"><span data-currency="usd">{usd(@prepay, @rate)}</span><span data-currency="kes">{kes(
+      @prepay,
+      @rate
+    )}</span></span><span data-plan="flex"><span data-currency="usd">{usd(@kes, @rate)}</span><span data-currency="kes">{kes(
+      @kes,
+      @rate
+    )}</span></span>
     """
   end
 
