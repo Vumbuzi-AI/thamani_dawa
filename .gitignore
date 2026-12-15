@@ -39,7 +39,6 @@ thamani_dawa-*.tar
 npm-debug.log
 /assets/node_modules/
 
-.tool-versions
 ./claude
 CLAUDE.md
 skills-lock.json
