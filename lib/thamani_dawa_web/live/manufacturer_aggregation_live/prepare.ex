@@ -143,7 +143,11 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     {:noreply, print_scan_label(socket, socket.assigns.scan_label.shipper)}
   end
 
-  def handle_event("skip_scan_label", _params, %{assigns: %{scan_label: %{shipper: shipper}}} = socket) do
+  def handle_event(
+        "skip_scan_label",
+        _params,
+        %{assigns: %{scan_label: %{shipper: shipper}}} = socket
+      ) do
     {:noreply,
      socket
      |> assign(:scan_label, nil)
@@ -712,6 +716,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp apply_label_print_result(socket, params) do
     label = socket.assigns.scan_label
+
     error =
       case params["reason"] do
         "qz_unavailable" -> :qz_unavailable
@@ -879,6 +884,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp open_box_error(:no_unpacked),
     do: "Nothing to scan. Every serial in this batch is already in a shipper."
+
   defp open_box_error(reason), do: scan_error(reason)
 
   defp close_error(:empty_box), do: "Scan at least one pack first."
@@ -2389,7 +2395,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     do: " QZ Tray isn't running on this computer. Start it and retry, or print with the browser."
 
   defp label_error_text(%{error: {:printer_offline, status}, printer: printer}),
-    do: " #{printer || "The printer"} reports \"#{status}\". Connect it or load labels, then retry."
+    do:
+      " #{printer || "The printer"} reports \"#{status}\". Connect it or load labels, then retry."
 
   defp label_error_text(_label), do: " Check the printer is on and has labels, then reprint."
 
@@ -2613,7 +2620,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             id="scan-pack-input"
             type="text"
             class="td-field-control font-mono"
-            placeholder={if(@scan_box, do: "Ready to scan…", else: @scan_box_error || "Opening a shipper…")}
+            placeholder={
+              if(@scan_box, do: "Ready to scan…", else: @scan_box_error || "Opening a shipper…")
+            }
             autocomplete="off"
             autofocus
             phx-hook="ScanCapture"

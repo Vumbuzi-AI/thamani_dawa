@@ -91,10 +91,20 @@ defmodule ThamaniDawaWeb.ManufacturerScanShipperTest do
     refute has_element?(view, "#scan-row-SCAN3")
 
     serial = Repo.get_by!(Serial, serial: "SCAN1")
-    shipper = Repo.get!(ThamaniDawa.Manufacturing.ShipperSscc, serial.manufacturer_shipper_sscc_id)
+
+    shipper =
+      Repo.get!(ThamaniDawa.Manufacturing.ShipperSscc, serial.manufacturer_shipper_sscc_id)
+
     assert shipper.label_print_requested_at
 
-    scan(view, "]d200" <> shipper.code <> "01" <> String.pad_leading(ctx.product.gtin, 14, "0") <> "10" <> ctx.batch.batch_no <> "~17271230")
+    scan(
+      view,
+      "]d200" <>
+        shipper.code <>
+        "01" <>
+        String.pad_leading(ctx.product.gtin, 14, "0") <> "10" <> ctx.batch.batch_no <> "~17271230"
+    )
+
     refute has_element?(view, "#scan-label-modal")
     assert Repo.reload!(shipper).label_confirmed_at
 
@@ -117,14 +127,26 @@ defmodule ThamaniDawaWeb.ManufacturerScanShipperTest do
     assert has_element?(view, "#scan-label-printing")
 
     render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
-    [shipper_id] = Regex.run(~r/scan-modal-label-content-(\d+)/, render(view), capture: :all_but_first)
 
-    render_hook(view, "scan_label_job_status", %{"shipper_id" => shipper_id, "state" => "unconfirmed"})
+    [shipper_id] =
+      Regex.run(~r/scan-modal-label-content-(\d+)/, render(view), capture: :all_but_first)
+
+    render_hook(view, "scan_label_job_status", %{
+      "shipper_id" => shipper_id,
+      "state" => "unconfirmed"
+    })
+
     assert has_element?(view, "#scan-label-unconfirmed")
 
     view |> element("#scan-label-retry") |> render_click()
     render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
-    render_hook(view, "scan_label_job_status", %{"shipper_id" => shipper_id, "state" => "stuck", "status" => "OFFLINE"})
+
+    render_hook(view, "scan_label_job_status", %{
+      "shipper_id" => shipper_id,
+      "state" => "stuck",
+      "status" => "OFFLINE"
+    })
+
     assert has_element?(view, "#scan-label-failed")
 
     view |> element("#scan-label-skip") |> render_click()

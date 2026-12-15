@@ -20,6 +20,9 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLiveTest do
     assert has_element?(view, "#manufacturer-glances .td-glance-cell", "0 GTINs registered")
     assert has_element?(view, "#stat-manufacturer-ssccs", "0 SSCCs issued")
     assert has_element?(view, "#manufacturer-no-serial-jobs")
+    assert has_element?(view, "#manufacturer-activity-chart[phx-hook=Chart]")
+    refute has_element?(view, "#manufacturer-products-chart")
+    refute has_element?(view, "#manufacturer-status-chart")
 
     assert has_element?(
              view,

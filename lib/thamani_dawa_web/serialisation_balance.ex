@@ -122,12 +122,12 @@ defmodule ThamaniDawaWeb.SerialisationBalance do
     end
   end
 
+  def cycle(_balance, _today), do: nil
+
   defp previous_month_same_day(%Date{} = date) do
     previous = date |> Date.beginning_of_month() |> Date.add(-1)
     Date.new!(previous.year, previous.month, min(date.day, Date.days_in_month(previous)))
   end
-
-  def cycle(_balance, _today), do: nil
 
   @doc "Glance tone. Plan problems are only flagged on the Billing tab."
   def tone({:error, _reason}), do: "warning"
