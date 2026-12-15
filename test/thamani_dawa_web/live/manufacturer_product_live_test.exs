@@ -583,6 +583,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    render_async(lv)
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     refute has_element?(lv, "#serial-generation-order-only-note")
     assert has_element?(lv, ~s(input[name="serial_generation[order_intent]"][value="order"]))
@@ -643,6 +644,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    render_async(lv)
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     assert has_element?(lv, "#serial-wizard-step-order.is-current")
     assert has_element?(lv, "#serial-wizard-step-labels")
@@ -808,7 +810,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(
              view,
-             "#serial-batch-created-at-NEWEST-BATCH",
+             "#serial-batch-created-at-NEWESTBATCH",
              ThamaniDawaWeb.TimeFormat.datetime(newest.created_at)
            )
 
@@ -878,7 +880,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_submit()
 
     render_async(lv)
-
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     refute has_element?(lv, "#serial-generation-summary")
     refute has_element?(lv, ~s(input[name="serial_generation[from_gln]"]))
@@ -1032,7 +1033,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_submit()
 
     render_async(lv)
-
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     refute has_element?(lv, "#serial-generation-shipper-later")
     refute has_element?(lv, "#serial-generation-shipper-now")
@@ -1160,7 +1160,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_submit()
 
     render_async(lv)
-
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
 
     lv
@@ -1767,6 +1766,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    render_async(lv)
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     assert has_element?(lv, ~s(input[name="serial_generation[order_intent]"][value="order"]))
 

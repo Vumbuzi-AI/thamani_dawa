@@ -88,24 +88,12 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
         title="All users"
         subtitle={"Everyone registered on Thamani Dawa. Usage covers the last #{PlatformUsers.usage_window_days()} days."}
       >
-        <dl id="platform-users-overview" class="td-kv-grid is-pad is-3 td-card">
-          <div class="td-kv">
-            <dt class="td-kv-label">Registered users</dt>
-            <dd class="td-kv-value">{number(@overview.total_users)}</dd>
-          </div>
-          <div class="td-kv">
-            <dt class="td-kv-label">Active accounts</dt>
-            <dd class="td-kv-value">{number(@overview.active_users)}</dd>
-          </div>
-          <div class="td-kv">
-            <dt class="td-kv-label">Signed in, last 30 days</dt>
-            <dd class="td-kv-value">{number(@overview.signed_in_recently)}</dd>
-          </div>
-          <div class="td-kv">
-            <dt class="td-kv-label">Joined, last 30 days</dt>
-            <dd class="td-kv-value">{number(@overview.new_users)}</dd>
-          </div>
-        </dl>
+        <div id="platform-users-overview" class="td-stats td-list-stats">
+          <.td_stat caption="Registered users" value={number(@overview.total_users)} />
+          <.td_stat caption="Active accounts" value={number(@overview.active_users)} />
+          <.td_stat caption="Signed in, last 30 days" value={number(@overview.signed_in_recently)} />
+          <.td_stat caption="Joined, last 30 days" value={number(@overview.new_users)} />
+        </div>
 
         <:filters>
           <.td_table_search
@@ -174,7 +162,7 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
                     id={"log-in-as-#{row.user.id}"}
                     href={~p"/admin/users/#{row.user.id}/impersonate"}
                     method="post"
-                    label="Log in as"
+                    label="View"
                     glyph="sign-in"
                   />
                 </td>

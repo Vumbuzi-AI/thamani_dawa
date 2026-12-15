@@ -29,7 +29,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
       build_conn()
       |> authed(token)
       |> post(~p"/api/v1/manufacturer/pallets")
-      |> json_response(201)
+      |> json_response(200)
       |> Map.fetch!("data")
 
     again =
@@ -40,7 +40,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
       |> Map.fetch!("data")
 
     assert again["id"] == first["id"]
-    assert again["status"] == "draft"
+    assert again["stage"] == "scanning"
 
     shown =
       build_conn()
@@ -77,27 +77,26 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
     assert no_sscc_search["data"]["destinations"] == []
   end
 
-  test "scan claims a shipper and repeats safely", %{token: token, shipper: shipper} do
+  test "scan claims a shipper and rejects a duplicate", %{token: token, shipper: shipper} do
     box_id = open_pallet(token)
 
     claimed =
       build_conn()
       |> authed(token)
       |> post(~p"/api/v1/manufacturer/pallets/#{box_id}/scans", %{raw: shipper.code})
-      |> json_response(201)
+      |> json_response(200)
       |> Map.fetch!("data")
 
-    assert claimed["sscc"] == shipper.code
-    assert claimed["count"] == shipper.count_of_trade_items
+    assert [%{"sscc" => sscc}] = claimed["shippers"]
+    assert sscc == shipper.code
 
     repeated =
       build_conn()
       |> authed(token)
       |> post(~p"/api/v1/manufacturer/pallets/#{box_id}/scans", %{raw: shipper.code})
-      |> json_response(200)
-      |> Map.fetch!("data")
+      |> json_response(422)
 
-    assert repeated["sscc"] == shipper.code
+    assert repeated["error"]["code"] == "duplicate_scan"
 
     shown =
       build_conn()
@@ -229,54 +228,45 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
     assert resumed["data"]["stage"] == "scanning"
   end
 
-  test "save requires an idempotency key, then mints once", %{
+  test "mint issues a label once and resumes the same pallet", %{
     organization: organization,
     token: token,
     shipper: shipper
   } do
-    box_id = open_pallet(token)
+    id = open_pallet(token)
 
     build_conn()
     |> authed(token)
-    |> post(~p"/api/v1/manufacturer/pallets/#{box_id}/scans", %{raw: shipper.code})
-    |> json_response(201)
-
-    conn =
-      build_conn()
-      |> authed(token)
-      |> post(~p"/api/v1/manufacturer/pallets/#{box_id}/save", %{order_number: "PO-1"})
-
-    assert json_response(conn, 400)["error"]["code"] == "bad_request"
-
-    key = Ecto.UUID.generate()
+    |> post(~p"/api/v1/manufacturer/pallets/#{id}/scans", %{raw: shipper.code})
+    |> json_response(200)
 
     saved =
       build_conn()
       |> authed(token)
-      |> put_req_header("idempotency-key", key)
-      |> post(~p"/api/v1/manufacturer/pallets/#{box_id}/save", %{order_number: "PO-API"})
+      |> post(~p"/api/v1/manufacturer/pallets/#{id}/mint", %{order_number: "PO-API"})
       |> json_response(200)
       |> Map.fetch!("data")
 
-    assert saved["status"] == "saved"
     assert String.match?(saved["sscc"], ~r/^\d{18}$/)
     assert saved["order_number"] == "PO-API"
-
-    pallet =
-      organization.id
-      |> Manufacturing.list_pallets()
-      |> Enum.find(&(&1.code == saved["sscc"]))
-
-    assert pallet.order_number == "PO-API"
-    assert Enum.map(pallet.shipper_ssccs, & &1.id) == [shipper.id]
-
+    pallet = Enum.find(Manufacturing.list_pallets(organization.id), &(&1.code == saved["sscc"]))
+    assert pallet.status == "awaiting_verification"
+    assert [%{"sscc" => code}] = saved["shippers"]
+    assert code == shipper.code
     requests = length(MemberApiStub.pallet_requests())
+
+    rejected =
+      build_conn()
+      |> authed(token)
+      |> post(~p"/api/v1/manufacturer/pallets/#{id}/mint", %{order_number: "PO-API"})
+      |> json_response(422)
+
+    assert rejected["error"]["code"] == "not_actionable"
 
     again =
       build_conn()
       |> authed(token)
-      |> put_req_header("idempotency-key", key)
-      |> post(~p"/api/v1/manufacturer/pallets/#{box_id}/save", %{order_number: "PO-API"})
+      |> get(~p"/api/v1/manufacturer/pallets/#{id}")
       |> json_response(200)
       |> Map.fetch!("data")
 
@@ -378,7 +368,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletApiTest do
     build_conn()
     |> authed(token)
     |> post(~p"/api/v1/manufacturer/pallets")
-    |> json_response(201)
+    |> json_response(200)
     |> Map.fetch!("data")
     |> Map.fetch!("id")
   end

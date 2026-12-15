@@ -81,15 +81,15 @@ defmodule ThamaniDawaWeb.ManufacturerSerialWizardBatchNumberTest do
   end
 
   test "a local duplicate differing by case and spaces blocks Next", ctx do
-    batch = create_local_batch(ctx, "TEST-1")
+    batch = create_local_batch(ctx, "TEST1")
     view = open_wizard(ctx.conn, ctx.product)
 
-    change(view, "  test-1 ")
+    change(view, "  test1 ")
 
     assert has_element?(view, ".td-field-error", "can't differ only by letter case")
     assert has_element?(view, ~s(#serial-wizard-existing-batch[href$="/#{batch.id}"]))
 
-    next(view, "  test-1 ")
+    next(view, "  test1 ")
 
     assert has_element?(view, "#serial-wizard-step-batch.is-current")
   end
@@ -109,7 +109,7 @@ defmodule ThamaniDawaWeb.ManufacturerSerialWizardBatchNumberTest do
       )
 
     view = open_wizard(ctx.conn, ctx.product)
-    next(view, "remote-1")
+    next(view, "remote1")
 
     assert has_element?(view, ".td-field-error", "REMOTE1 already exists")
     assert has_element?(view, "#serial-wizard-step-batch.is-current")
@@ -135,21 +135,21 @@ defmodule ThamaniDawaWeb.ManufacturerSerialWizardBatchNumberTest do
 
   test "a number taken after Next returns the user to step one on submit", ctx do
     view = open_wizard(ctx.conn, ctx.product)
-    next(view, "RACE-1")
-    create_local_batch(ctx, "race-1")
+    next(view, "RACE1")
+    create_local_batch(ctx, "race1")
 
     view |> form(@form) |> render_submit()
 
     assert has_element?(view, "#serial-wizard-step-batch.is-current")
     assert has_element?(view, ".td-field-error", "already exists")
-    assert has_element?(view, ~s(input[name="serial_generation[batch_no]"][value="RACE-1"]))
+    assert has_element?(view, ~s(input[name="serial_generation[batch_no]"][value="RACE1"]))
     assert [_only] = Manufacturing.list_batches(ctx.organization.id, ctx.product.id)
   end
 
   test "prepare_generation returns a changeset for duplicates on the same product only", ctx do
-    create_local_batch(ctx, "DUP-1")
+    create_local_batch(ctx, "DUP1")
 
-    for batch_no <- ["DUP-1", " dup-1 "] do
+    for batch_no <- ["DUP1", " dup1 "] do
       assert {:error, %Ecto.Changeset{} = changeset} =
                Operations.prepare_generation(
                  ctx.organization.id,
@@ -166,7 +166,7 @@ defmodule ThamaniDawaWeb.ManufacturerSerialWizardBatchNumberTest do
              Operations.prepare_generation(
                ctx.organization.id,
                other.id,
-               attrs(ctx.site, "DUP-1")
+               attrs(ctx.site, "DUP1")
              )
   end
 end

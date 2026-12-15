@@ -486,8 +486,9 @@ defmodule ThamaniDawaWeb.DistributorDataUploadLive do
 
   defp template_href,
     do:
-      "data:text/csv;base64," <>
-        (DataUpload.template() |> IO.iodata_to_binary() |> Base.encode64())
+      {:data,
+       "text/csv;base64," <>
+         (DataUpload.template() |> IO.iodata_to_binary() |> Base.encode64())}
 
   defp upload_error(:too_large), do: "Choose a CSV file smaller than 10 MB."
   defp upload_error(:not_accepted), do: "Only CSV files are accepted."

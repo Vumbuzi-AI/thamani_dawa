@@ -229,7 +229,7 @@ defmodule ThamaniDawaWeb.DistributorEpcisLiveTest do
     assert has_element?(view, "#epcis-batch-#{group_id}-event-#{lot_event.id}")
     assert has_element?(view, "#epcis-batch-unbatched-event-#{loose.id}")
 
-    view |> element("#epcis-batch-search-form") |> render_change(%{"search" => "group-1"})
+    view |> element("#epcis-batch-search-form") |> render_change(%{"search" => "LOTGROUP1"})
 
     assert has_element?(view, "#epcis-batch-#{group_id}-event-#{lot_event.id}")
     refute has_element?(view, "#epcis-batch-unbatched-event-#{loose.id}")

@@ -206,7 +206,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
 
       assert has_element?(
                lv,
-               "#sidebar-play-store[href='https://apps.apple.com/us/app/thamani-dawa/id6839343279']"
+               "#sidebar-play-store[href='https://play.google.com/store/apps/details?id=com.gs1kenya.thamanimanufacturer']"
              )
 
       refute has_element?(lv, "#sidebar-app-promo .td-app-promo-stores")

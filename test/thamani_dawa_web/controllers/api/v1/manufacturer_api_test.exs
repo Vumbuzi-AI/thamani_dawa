@@ -415,6 +415,12 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     pin: pin,
     site: site
   } do
+    {:ok, _} =
+      ThamaniDawa.Organizations.set_gs1_api_key(
+        ThamaniDawa.Organizations.get_organization!(packer.organization_id),
+        "test"
+      )
+
     token = access_token(packer.username, pin)
 
     MemberApiStub.put_glns([

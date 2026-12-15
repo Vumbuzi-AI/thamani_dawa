@@ -1352,8 +1352,7 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Developers",
        [
-         {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
-         {"Public documentation", "hero-book-open", ~p"/developers"}
+         {"Partner API", "hero-code-bracket", ~p"/org/partner-api"}
        ]}
     ]
   end

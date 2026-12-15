@@ -280,7 +280,7 @@ defmodule ThamaniDawaWeb.CrmLive.Show do
               label="Assign to"
               options={member_options(@members)}
             />
-            <.input field={@task_form[:due_on]} type="date" label="Due" />
+            <.date_picker field={@task_form[:due_on]} label="Due" />
             <.td_button type="submit" variant="primary" label="Add task" />
           </.form>
         </div>
@@ -297,7 +297,7 @@ defmodule ThamaniDawaWeb.CrmLive.Show do
             class="td-crm-inline-form"
           >
             <.input field={@activity_form[:kind]} type="select" label="Type" options={kind_options()} />
-            <.input field={@activity_form[:occurred_at]} type="datetime-local" label="When (EAT)" />
+            <.date_picker field={@activity_form[:occurred_at]} time label="When (EAT)" />
             <.input
               field={@activity_form[:summary]}
               type="textarea"

@@ -183,7 +183,7 @@ defmodule ThamaniDawaWeb.CrmLive.Tasks do
             label="Assign to"
             options={member_options(@members)}
           />
-          <.input field={@form[:due_on]} type="date" label="Due" />
+          <.date_picker field={@form[:due_on]} label="Due" />
           <.input
             field={@form[:contact_id]}
             type="select"

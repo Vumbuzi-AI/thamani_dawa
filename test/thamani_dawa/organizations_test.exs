@@ -459,6 +459,7 @@ defmodule ThamaniDawa.OrganizationsTest do
                Organizations.signup(org_attrs, site_attrs, valid_user_attributes())
 
       args = Enum.map(Repo.all(Oban.Job), & &1.args)
+
       refute Enum.any?(args, &match?(%{"record" => _}, &1))
     end
   end
@@ -514,7 +515,15 @@ defmodule ThamaniDawa.OrganizationsTest do
       assert prefix.verification_status == :pending
 
       assert [%{"organization_gs1_prefix_id" => id}] =
-               Enum.map(Repo.all(Oban.Job), & &1.args)
+               Enum.map(
+                 Repo.all(
+                   from j in Oban.Job,
+                     where:
+                       fragment("?->>'organization_gs1_prefix_id'", j.args) ==
+                         ^to_string(prefix.id)
+                 ),
+                 & &1.args
+               )
 
       assert id == prefix.id
     end

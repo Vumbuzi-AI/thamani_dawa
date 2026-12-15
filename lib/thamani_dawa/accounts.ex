@@ -600,8 +600,8 @@ defmodule ThamaniDawa.Accounts do
   just the ones they happen to hold a `UserSite` row for.
   """
   def switch_current_site(%Scope{user: %User{}} = scope, site_id) do
-    with {:ok, selected} <- select_current_site(scope, site_id) do
-      selected
+    with {:ok, _selected} <- select_current_site(scope, site_id) do
+      scope.user
       |> User.switch_site_changeset(%{current_site_id: site_id})
       |> Repo.audited_update()
     end
