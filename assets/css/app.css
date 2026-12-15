@@ -6190,7 +6190,9 @@ body:has(#pricing) {
   align-items: flex-start;
 }
 #pricing[data-currency="kes"] [data-currency="usd"],
-#pricing[data-currency="usd"] [data-currency="kes"] {
+#pricing[data-currency="usd"] [data-currency="kes"],
+#pricing[data-plan="prepay"] [data-plan="flex"],
+#pricing[data-plan="flex"] [data-plan="prepay"] {
   display: none;
 }
 #pricing .td-page-header p {

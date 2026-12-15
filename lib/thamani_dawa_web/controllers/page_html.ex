@@ -9,6 +9,10 @@ defmodule ThamaniDawaWeb.PageHTML do
   # Display rate for the pricing page only. Customers are charged in KES.
   @kes_per_usd 129
 
+  # The rates on the page are Flex (pay-as-you-go). Prepay bundles are
+  # 10% cheaper in every band.
+  @prepay_discount 0.10
+
   # What each service costs as a share of the price for both together.
   @service_shares %{
     manufacturer: %{serialisation: 0.75, track_and_trace: 0.5, both: 1},
@@ -33,12 +37,17 @@ defmodule ThamaniDawaWeb.PageHTML do
 
   def kes_per_usd, do: @kes_per_usd
 
+  def prepay_discount, do: @prepay_discount
+
+  @doc "The prepay price for a flex price: prepay is `@prepay_discount` cheaper."
+  def prepay_price(flex_price), do: flex_price * (1 - @prepay_discount)
+
   attr :kes, :any, required: true, doc: "a KES amount, or text such as \"Free\""
   attr :rate, :boolean, default: false, doc: "the amount is a price per unit"
 
   @doc """
-  A price in both currencies. The pricing page's currency control switches
-  which one is visible. Per-unit USD prices are fractions of a cent, so they
+  A price in both currencies and both plans (prepay and flex). The pricing
+  page's currency and plan controls switch which one is visible. Per-unit USD prices are fractions of a cent, so they
   are shown per 1,000 units.
   """
   def price(%{kes: text} = assigns) when is_binary(text) do
@@ -46,15 +55,19 @@ defmodule ThamaniDawaWeb.PageHTML do
   end
 
   def price(assigns) do
+    assigns = assign(assigns, :prepay, prepay_price(assigns.kes))
+
     ~H"""
-    <span data-currency="usd">{usd(@kes, @rate)}</span><span data-currency="kes">{kes(@kes, @rate)}</span>
+    <span data-plan="prepay"><span data-currency="usd">{usd(@prepay, @rate)}</span><span data-currency="kes">{kes(@prepay, @rate)}</span></span><span data-plan="flex"><span data-currency="usd">{usd(@kes, @rate)}</span><span data-currency="kes">{kes(@kes, @rate)}</span></span>
     """
   end
 
   defp usd(amount, true), do: "$" <> trimmed_decimal(amount * 1000 / @kes_per_usd, 3)
   defp usd(amount, false), do: "$" <> delimited(round(amount / @kes_per_usd))
 
-  defp kes(amount, true), do: "KES " <> trimmed_decimal(amount / 1, 5)
+  defp kes(amount, false) when is_float(amount), do: kes(round(amount), false)
+
+  defp kes(amount, true), do: "KES " <> trimmed_decimal(amount / 1, 4)
   defp kes(amount, false), do: "KES " <> delimited(amount)
 
   # Drops trailing zeros but always keeps two decimals.

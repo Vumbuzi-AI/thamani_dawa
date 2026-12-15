@@ -4,15 +4,37 @@
   id="pricing"
   class="td-page mx-auto w-full max-w-5xl"
   data-currency="kes"
+  data-plan="prepay"
+  data-prepay-discount={prepay_discount()}
   data-kes-per-usd={kes_per_usd()}
   phx-hook=".PricingCurrency"
 >
   <section id="pricing-hero" class="td-recipe">
     <.td_page_header
       title="Simple pricing"
-      subtitle="The more you handle in a year, the less each extra unit costs. Top up any amount by M-Pesa and your credit is used up as you work. Credit never expires. All prices exclude 16% VAT."
+      subtitle="The more you handle in a year, the less each extra unit costs. Pay up front with a Prepay bundle, or pay as you go with Flex. Prepay is 10% cheaper at every rate. All prices exclude 16% VAT."
     >
       <:actions>
+        <div
+          id="pricing-plan"
+          class="td-segmented is-radio"
+          role="radiogroup"
+          aria-label="Plan"
+        >
+          <label class="td-segment">
+            <input
+              type="radio"
+              id="plan-prepay"
+              name="plan"
+              value="prepay"
+              checked
+              class="sr-only"
+            /> Prepay
+          </label>
+          <label class="td-segment">
+            <input type="radio" id="plan-flex" name="plan" value="flex" class="sr-only" /> Flex
+          </label>
+        </div>
         <div
           id="pricing-currency"
           class="td-segmented is-radio"
@@ -46,11 +68,13 @@
     export default {
       mounted() {
         const apply = () => {
-          const checked = this.el.querySelector("[name=currency]:checked")
-          this.el.dataset.currency = checked ? checked.value : "kes"
+          const currency = this.el.querySelector("[name=currency]:checked")
+          const plan = this.el.querySelector("[name=plan]:checked")
+          this.el.dataset.currency = currency ? currency.value : "kes"
+          this.el.dataset.plan = plan ? plan.value : "prepay"
         }
         this.el.addEventListener("change", event => {
-          if (event.target.name === "currency") apply()
+          if (event.target.name === "currency" || event.target.name === "plan") apply()
         })
         apply()
       }
@@ -74,7 +98,11 @@
         <div class="td-field-stack">
           <div class="td-stack">
             <p class="td-sec" id="calculator-type-label">I am a</p>
-            <div class="td-segmented is-radio" role="radiogroup" aria-labelledby="calculator-type-label">
+            <div
+              class="td-segmented is-radio"
+              role="radiogroup"
+              aria-labelledby="calculator-type-label"
+            >
               <label
                 :for={
                   {value, label} <- [
@@ -137,7 +165,10 @@
         </div>
 
         <div class="td-stat">
-          <span class="td-stat-label">You pay per year</span>
+          <span class="td-stat-label">
+            You pay per year on
+            <span data-plan="prepay">Prepay</span><span data-plan="flex">Flex</span>
+          </span>
           <p id="calculator-total" class="td-amt-value" aria-live="polite">
             <span data-currency="usd">$1,550</span><span data-currency="kes">KES 200,000</span>
           </p>
@@ -164,7 +195,12 @@
       export default {
         mounted() {
           this.tiers = JSON.parse(this.el.dataset.tiers)
-          this.kesPerUsd = Number(this.el.closest("#pricing").dataset.kesPerUsd)
+          this.page = this.el.closest("#pricing")
+          this.kesPerUsd = Number(this.page.dataset.kesPerUsd)
+          this.prepayDiscount = Number(this.page.dataset.prepayDiscount)
+          this.page.addEventListener("change", event => {
+            if (event.target.name === "plan") this.paint()
+          })
           this.millions = 0
           this.el.addEventListener("input", event => this.onInput(event))
           this.el.addEventListener("change", event => {
@@ -250,7 +286,7 @@
         },
         rate(amount, currency) {
           const value = currency === "usd" ? amount * 1000 / this.kesPerUsd : amount
-          const text = value.toFixed(currency === "usd" ? 3 : 5).replace(/(\.\d\d\d*?)0+$/, "$1")
+          const text = value.toFixed(currency === "usd" ? 3 : 4).replace(/(\.\d\d\d*?)0+$/, "$1")
           return currency === "usd" ? `$${text}` : `KES ${text}`
         },
         paint() {
@@ -268,6 +304,7 @@
             if (upTo === null || millions <= upTo) break
           }
           if (!find("full").checked) total *= 0.75
+          if (this.page.dataset.plan === "prepay") total *= 1 - this.prepayDiscount
 
           const unitCount = millions * 1_000_000
           const perUnit = unitCount > 0 ? total / unitCount : 0
@@ -284,6 +321,34 @@
       }
     </script>
   </div>
+
+  <section id="pricing-plans" class="td-recipe">
+    <.td_page_header
+      title="Two ways to pay"
+      subtitle="Same services, same rates by volume. Prepay is 10% cheaper than Flex in every band."
+    />
+    <div class="td-pad">
+      <div class="td-fgrid is-2">
+        <div
+          :for={
+            {id, title, body} <- [
+              {"plan-card-prepay", "Prepay bundle",
+               "Top up any amount by M-Pesa before you work. Credit is used up as you go and never expires. 10% off every Flex rate."},
+              {"plan-card-flex", "Flex pay-as-you-go",
+               "No upfront payment. Work first and settle your usage at the end of each billing cycle. These are the standard rates."}
+            ]
+          }
+          id={id}
+          class="td-card"
+        >
+          <.td_card_header title={title} />
+          <div class="td-card-body">
+            <p class="td-muted m-0 text-td-14">{body}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <div id="pricing-rates" class="flex flex-col gap-td-4">
     <div class="td-fgrid is-2">
@@ -420,7 +485,7 @@
             <div class="td-stack">
               <div :for={line <- ex.lines} class="td-tot">
                 <span>
-                  {line.label}<span :if={line.rate}> <.price kes={line.rate} rate /><span data-currency="usd"> per 1,000</span></span>
+                  {line.label}<span :if={line.rate}><.price kes={line.rate} rate /><span data-currency="usd"> per 1,000</span></span>
                 </span>
                 <b class="td-num"><.price kes={line.amount} /></b>
               </div>
@@ -459,18 +524,16 @@
           </tr>
         </thead>
         <tbody>
-          <tr
-            :for={
-              {units, manufacturer, distributor} <- [
-                {"1,000,000", 200_000, 100_000},
-                {"5,000,000", 700_000, 500_000},
-                {"10,000,000", 1_000_000, 750_000},
-                {"20,000,000", 1_600_000, 1_250_000},
-                {"50,000,000", 2_500_000, 1_850_000},
-                {"100,000,000", 4_000_000, 2_850_000}
-              ]
-            }
-          >
+          <tr :for={
+            {units, manufacturer, distributor} <- [
+              {"1,000,000", 200_000, 100_000},
+              {"5,000,000", 700_000, 500_000},
+              {"10,000,000", 1_000_000, 750_000},
+              {"20,000,000", 1_600_000, 1_250_000},
+              {"50,000,000", 2_500_000, 1_850_000},
+              {"100,000,000", 4_000_000, 2_850_000}
+            ]
+          }>
             <td class="is-num">{units}</td>
             <td
               :for={key <- [:both, :serialisation, :track_and_trace]}
@@ -507,8 +570,8 @@
         <div
           :for={
             {title, body} <- [
-              {"1. Top up",
-               "Pay any amount by M-Pesa. Credit is added instantly and never expires."},
+              {"1. Pick a plan",
+               "Prepay: top up any amount by M-Pesa; credit never expires. Flex: start straight away and settle each cycle."},
               {"2. Work as normal",
                "Generate, pack and ship. Credit is only used when Track & Trace accepts an event; failed sends are refunded."},
               {"3. Stay topped up",
