@@ -6324,3 +6324,53 @@ body:has(#pricing) {
   margin-left: var(--spacing-td-2);
   color: var(--color-td-ink-3);
 }
+
+/* CRM (/admin/crm): inline add forms, the meeting log, and free-text notes. */
+.td-crm-inline-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--spacing-td-3);
+  align-items: end;
+  padding: var(--spacing-td-4);
+  border-top: 1px solid var(--color-td-hairline);
+}
+
+.td-crm-inline-form textarea {
+  grid-column: 1 / -1;
+}
+
+.td-crm-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--spacing-td-4) var(--spacing-td-4);
+}
+
+.td-crm-timeline > li {
+  padding: var(--spacing-td-3) 0;
+  border-top: 1px solid var(--color-td-hairline);
+}
+
+.td-crm-timeline-hd {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-td-2);
+}
+
+.td-crm-timeline-hd .td-btn {
+  margin-left: auto;
+}
+
+.td-crm-notes,
+.td-crm-summary {
+  white-space: pre-line;
+  color: var(--color-td-ink-2);
+  font-size: var(--text-td-14);
+}
+
+.td-crm-notes {
+  padding: 0 var(--spacing-td-4) var(--spacing-td-4);
+}
+
+.td-crm-summary {
+  margin-top: var(--spacing-td-2);
+}

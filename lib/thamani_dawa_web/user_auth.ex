@@ -376,6 +376,23 @@ defmodule ThamaniDawaWeb.UserAuth do
     end
   end
 
+  def on_mount(:require_crm_access, params, session, socket) do
+    case on_mount(:require_authenticated, params, session, socket) do
+      {:cont, socket} ->
+        if Scope.crm_access?(socket.assigns.current_scope) do
+          {:cont, socket}
+        else
+          {:halt,
+           socket
+           |> Phoenix.LiveView.put_flash(:error, "You don't have access to that page.")
+           |> Phoenix.LiveView.redirect(to: ~p"/")}
+        end
+
+      {:halt, socket} ->
+        {:halt, socket}
+    end
+  end
+
   def on_mount(:require_superadmin, params, session, socket) do
     case on_mount(:require_authenticated, params, session, socket) do
       {:cont, socket} ->
@@ -584,9 +601,19 @@ defmodule ThamaniDawaWeb.UserAuth do
   end
 
   defp browser_scope(nil, _selection), do: nil
-  defp browser_scope(user, :default), do: Authorization.scope_for_user(user)
 
   defp browser_scope(user, selection) do
+    user
+    |> site_scope(selection)
+    |> with_crm_flag()
+  end
+
+  defp with_crm_flag(%Scope{user: user} = scope),
+    do: %{scope | crm_team?: ThamaniDawa.Crm.team_member?(user)}
+
+  defp site_scope(user, :default), do: Authorization.scope_for_user(user)
+
+  defp site_scope(user, selection) do
     site_id =
       case selection do
         nil ->

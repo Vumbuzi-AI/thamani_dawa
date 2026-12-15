@@ -1001,6 +1001,9 @@ defmodule ThamaniDawaWeb.Layouts do
   defp nav_path_accessible?(%Scope{} = scope, "/admin/users"),
     do: Scope.platform_operator?(scope)
 
+  defp nav_path_accessible?(%Scope{} = scope, "/admin/crm" <> _),
+    do: Scope.crm_access?(scope)
+
   defp nav_path_accessible?(scope, path) do
     Portals.path_accessible?(scope, path) or role_based_nav_access?(scope, path)
   end
@@ -1059,16 +1062,18 @@ defmodule ThamaniDawaWeb.Layouts do
 
   # Platform operators (gs1@gs1kenya.org) get "All users" in their Account group.
   defp with_platform_users_link(groups, scope) do
-    if Scope.platform_operator?(scope) do
-      link = {"All users", "hero-user-group", ~p"/admin/users"}
+    links =
+      [
+        Scope.platform_operator?(scope) && {"All users", "hero-user-group", ~p"/admin/users"},
+        Scope.crm_access?(scope) && {"CRM", "hero-briefcase", ~p"/admin/crm"},
+        Scope.crm_access?(scope) && {"CRM tasks", "hero-check-circle", ~p"/admin/crm/tasks"}
+      ]
+      |> Enum.filter(& &1)
 
-      Enum.map(groups, fn
-        {"Account", items} -> {"Account", [link | items]}
-        group -> group
-      end)
-    else
-      groups
-    end
+    Enum.map(groups, fn
+      {"Account", items} -> {"Account", links ++ items}
+      group -> group
+    end)
   end
 
   defp with_pricing_link(groups) do

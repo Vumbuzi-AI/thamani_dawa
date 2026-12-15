@@ -12,7 +12,8 @@ defmodule ThamaniDawa.Accounts.Scope do
             organization_id: nil,
             current_site_id: nil,
             capabilities: MapSet.new(),
-            operating_models: []
+            operating_models: [],
+            crm_team?: false
 
   @doc "Builds a scope for the given user, nil if there is no user."
   def for_user(%User{roles: [:superadmin]} = user) do
@@ -58,6 +59,16 @@ defmodule ThamaniDawa.Accounts.Scope do
     do: User.platform_operator?(user)
 
   def platform_operator?(_scope), do: false
+
+  @doc """
+  Whether the signed-in user may use the GS1 CRM (`/admin/crm`): a platform
+  operator, or staff of an operator's organization. `crm_team?` is filled in
+  for browser sessions by `ThamaniDawaWeb.UserAuth`.
+  """
+  def crm_access?(%__MODULE__{user: %User{is_active: true}} = scope),
+    do: scope.crm_team? or platform_operator?(scope)
+
+  def crm_access?(_scope), do: false
 
   @doc "Whether the signed-in user is a pharmacist (§7)."
   def pharmacist?(scope), do: role?(scope, :pharmacist)

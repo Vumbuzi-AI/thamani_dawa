@@ -508,6 +508,15 @@ defmodule ThamaniDawaWeb.Router do
       live "/admin/users", PlatformUsersLive, :index
     end
 
+    live_session :crm, on_mount: [{ThamaniDawaWeb.UserAuth, :require_crm_access}] do
+      live "/admin/crm", CrmLive.Index, :index
+      live "/admin/crm/new", CrmLive.Index, :new
+      live "/admin/crm/tasks", CrmLive.Tasks, :index
+      live "/admin/crm/tasks/new", CrmLive.Tasks, :new
+      live "/admin/crm/:id", CrmLive.Show, :show
+      live "/admin/crm/:id/edit", CrmLive.Show, :edit
+    end
+
     live_session :pharmacy,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_pharmacy_access},
