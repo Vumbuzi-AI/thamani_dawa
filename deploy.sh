@@ -44,15 +44,41 @@ require_mix() {
     fail "mix was not found in PATH; install Elixir for this user or check ~/.asdf/shims/mix"
 }
 
+# Reads KEY=value lines the way systemd's EnvironmentFile does, instead of
+# running the file as shell: a value may contain spaces without quotes
+# (POSTAL_FROM_NAME=Thamani Dawa), and one pair of surrounding quotes is dropped.
+load_env_file() {
+  local line key value
+  local quoted_double='^"(.*)"$' quoted_single="^'(.*)'\$"
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*($|#) ]] && continue
+    line="${line#${line%%[![:space:]]*}}"
+    line="${line#export }"
+    [[ "$line" == *=* ]] || continue
+
+    key="${line%%=*}"
+    key="${key%${key##*[![:space:]]}}"
+    value="${line#*=}"
+    value="${value#${value%%[![:space:]]*}}"
+    value="${value%${value##*[![:space:]]}}"
+
+    if [[ "$value" =~ $quoted_double || "$value" =~ $quoted_single ]]; then
+      value="${BASH_REMATCH[1]}"
+    fi
+
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || fail "Invalid line in $1: $key"
+    export "$key=$value"
+  done < "$1"
+}
+
 load_config() {
   APP_DIR="$(cd "$APP_DIR" && pwd)"
   [[ -f "$APP_DIR/mix.exs" ]] || fail "APP_DIR is not a Phoenix project: $APP_DIR"
 
   if [[ -n "$ENV_FILE" && -f "$ENV_FILE" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$ENV_FILE"
-    set +a
+    load_env_file "$ENV_FILE"
   fi
 
   APP_NAME="${APP_NAME:-$(sed -nE 's/.*app: :([a-z0-9_]+).*/\1/p' "$APP_DIR/mix.exs" | head -1)}"

@@ -162,20 +162,13 @@ if daraja_enabled do
     retry: false
 end
 
+# Encrypts stored secrets (GS1 and TNT API keys, webhook secrets, mobile PINs).
+# Same in every environment, as with `mix phx.server`: EPCIS_CRED_ENCRYPTION_KEY
+# if set, otherwise this built-in key. The built-in key is in the repository,
+# so it hides secrets from a database dump but not from anyone with the code.
+# Changing the key later makes data already encrypted under the old one unreadable.
 epcis_cred_key =
-  if config_env() == :prod do
-    System.get_env("EPCIS_CRED_ENCRYPTION_KEY") ||
-      raise """
-      environment variable EPCIS_CRED_ENCRYPTION_KEY is missing.
-      You can generate one by calling: 32 |> :crypto.strong_rand_bytes() |> Base.encode64()
-      """
-  else
-    # Fixed, non-secret key for dev/test only — every developer's local org-level
-    # EPCIS credentials are encrypted with the same key, which is fine since none
-    # of this data is real outside of a deployed environment.
-    System.get_env("EPCIS_CRED_ENCRYPTION_KEY") ||
-      "9ibsDRVZhhbMjD1hJ47dCv+tZZm+171DJvIW2hdz/wg="
-  end
+  System.get_env("EPCIS_CRED_ENCRYPTION_KEY") || "9ibsDRVZhhbMjD1hJ47dCv+tZZm+171DJvIW2hdz/wg="
 
 config :thamani_dawa, ThamaniDawa.Vault,
   json_library: Jason,
