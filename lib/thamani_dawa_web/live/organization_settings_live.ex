@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Billing.TokenPricing
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.GS1.MemberApi
@@ -73,6 +74,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   attr :billing_cycle, :any, default: nil
   attr :cycle_issued, :integer, default: nil
   attr :usage, :list, default: []
+  attr :organization, :map, required: true
+  attr :price_type, :atom, default: :manufacturer
 
   defp billing_tab(assigns) do
     assigns =
@@ -308,8 +311,101 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
           />
         </div>
       </section>
+
+      <.token_services_card organization={@organization} price_type={@price_type} />
     </div>
     """
+  end
+
+  attr :organization, :map, required: true
+  attr :price_type, :atom, required: true
+
+  defp token_services_card(assigns) do
+    service = TokenPricing.service(assigns.organization)
+
+    assigns =
+      assigns
+      |> assign(:service, service)
+      |> assign(
+        :services_form,
+        to_form(
+          Map.new(TokenPricing.services(), fn key ->
+            {Atom.to_string(key), key in assigns.organization.token_services}
+          end),
+          as: :token_services
+        )
+      )
+      |> assign(:flex, TokenPricing.rates(assigns.price_type, service, :flex))
+      |> assign(:prepay, TokenPricing.rates(assigns.price_type, service, :prepay))
+
+    ~H"""
+    <section class="td-card" id="token-services">
+      <.td_card_header
+        title="Token services"
+        subtitle="Choose what your Thamani Dawa tokens pay for. If GS1 Kenya serialises for you, leave Serialisation off: GS1 bills it from your GS1 balance."
+      />
+      <div class="td-card-body">
+        <.form for={@services_form} id="token-services-form" phx-change="set_token_services">
+          <.input
+            field={@services_form[:serialisation]}
+            id="token-services-serialisation"
+            type="checkbox"
+            label="Serialisation"
+          />
+          <.input
+            field={@services_form[:track_and_trace]}
+            id="token-services-track-and-trace"
+            type="checkbox"
+            label="Track & Trace"
+          />
+        </.form>
+      </div>
+      <div class="td-list-table">
+        <table class="td-rows" id="token-services-rates">
+          <thead>
+            <tr>
+              <th>Units in the year</th>
+              <th>Prepay, KES per unit</th>
+              <th>Flex, KES per unit</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={{{upper, flex}, {_upper, prepay}} <- Enum.zip(@flex, @prepay)}>
+              <td>{band_label(@flex, upper)}</td>
+              <td class="is-num">{rate(prepay)}</td>
+              <td class="is-num">{rate(flex)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="td-note">
+        {service_label(@service)}. Rates are graduated by units in the year and exclude 16% VAT.
+        The minimum Prepay top-up is KES {number(TokenPricing.prepay_minimum())}.
+      </p>
+    </section>
+    """
+  end
+
+  defp service_label(:both), do: "Serialisation + Track & Trace"
+  defp service_label(:serialisation), do: "Serialisation only"
+  defp service_label(:track_and_trace), do: "Track & Trace only"
+
+  defp band_label(rates, upper) do
+    index = Enum.find_index(rates, &(elem(&1, 0) == upper))
+    from = if index == 0, do: 0, else: rates |> Enum.at(index - 1) |> elem(0)
+
+    cond do
+      from == 0 -> "First #{div(upper, 1_000_000)}M"
+      is_nil(upper) -> "Above #{div(from, 1_000_000)}M"
+      true -> "#{div(from, 1_000_000)}M to #{div(upper, 1_000_000)}M"
+    end
+  end
+
+  defp rate(kes) do
+    kes
+    |> :erlang.float_to_binary(decimals: 5)
+    |> String.trim_trailing("0")
+    |> String.trim_trailing(".")
   end
 
   defp billing_plan_short("prepay"), do: "Prepay"
@@ -478,6 +574,25 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
       {:error, _changeset} ->
         {:noreply, put_flash(socket, :error, "Couldn't change how events are reported.")}
+    end
+  end
+
+  def handle_event("set_token_services", %{"token_services" => params}, socket) do
+    services = for key <- TokenPricing.services(), params[Atom.to_string(key)] == "true", do: key
+
+    if services == [] do
+      {:noreply, put_flash(socket, :error, "Keep at least one service selected.")}
+    else
+      case Organizations.update_token_services(socket.assigns.organization, services) do
+        {:ok, organization} ->
+          {:noreply,
+           socket
+           |> assign(:organization, organization)
+           |> put_flash(:info, "Token services updated.")}
+
+        {:error, _changeset} ->
+          {:noreply, put_flash(socket, :error, "Couldn't update token services.")}
+      end
     end
   end
 
@@ -831,6 +946,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
             billing_cycle={@billing_cycle}
             cycle_issued={@cycle_issued}
             usage={@usage}
+            organization={@organization}
+            price_type={if @portal == :distributor, do: :distributor, else: :manufacturer}
           />
           <div class="td-pad is-account">
             <.form

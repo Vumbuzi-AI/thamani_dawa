@@ -434,6 +434,13 @@ defmodule ThamaniDawa.Organizations do
     |> Repo.update()
   end
 
+  @doc "Sets which services the organization pays for with tokens."
+  def update_token_services(%Organization{} = organization, services) when is_list(services) do
+    organization
+    |> Organization.token_services_changeset(%{token_services: services})
+    |> Repo.update()
+  end
+
   @doc "Whether this org's EPCIS events send automatically as they're enqueued, or wait for a manual trigger."
   def update_epcis_submission_mode(%Organization{} = organization, mode)
       when mode in ["automatic", "manual", :automatic, :manual] do

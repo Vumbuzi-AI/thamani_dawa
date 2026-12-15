@@ -814,7 +814,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
              ThamaniDawaWeb.TimeFormat.datetime(newest.created_at)
            )
 
-    view |> element("#serial-batch-OLDER-BATCH") |> render_click()
+    view |> element("#serial-batch-OLDERBATCH") |> render_click()
     assert has_element?(view, "#selected-serial-batch", "OLDERBATCH")
     assert has_element?(view, "#manufacturer-serials")
   end

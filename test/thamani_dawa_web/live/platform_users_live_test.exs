@@ -51,7 +51,7 @@ defmodule ThamaniDawaWeb.PlatformUsersLiveTest do
     conn = post(log_in_user(conn, operator), ~p"/admin/users/#{target.id}/impersonate")
     assert redirected_to(conn) =~ "/"
 
-    conn = get(recycle_with_session(conn), ~p"/pricing")
+    conn = get(recycle_with_session(conn), ~p"/org/settings")
     assert conn.assigns.current_scope.user.id == target.id
     assert conn.assigns.impersonating_user.id == target.id
     assert html_response(conn, 200) =~ "impersonation-banner"
@@ -63,7 +63,7 @@ defmodule ThamaniDawaWeb.PlatformUsersLiveTest do
     conn = delete(recycle_with_session(conn), ~p"/admin/impersonation")
     assert redirected_to(conn) == "/admin/users"
 
-    conn = get(recycle_with_session(conn), ~p"/pricing")
+    conn = get(recycle_with_session(conn), ~p"/org/settings")
     assert conn.assigns.current_scope.user.id == operator.id
     assert is_nil(conn.assigns.impersonating_user)
   end

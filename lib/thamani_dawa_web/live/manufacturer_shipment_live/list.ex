@@ -1336,17 +1336,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLive.List do
               <p id="dispatch-destination-missing" class="td-note">
                 No destination was recorded when this was packed. Choose where it is going.
               </p>
-              <ThamaniDawaWeb.DestinationAddress.address_toggle
-                id="dispatch-address-toggle"
-                address_mode={@dispatch_address?}
-              />
-              <ThamaniDawaWeb.DestinationAddress.address_fields
-                :if={@dispatch_address?}
-                id="dispatch-address-fields"
-                form={@dispatch_form}
-                fields={@address_field_map}
-              />
-              <div :if={!@dispatch_address?}>
+              <div>
                 <.live_component
                   module={GlnField}
                   id="dispatch-destination-gln"

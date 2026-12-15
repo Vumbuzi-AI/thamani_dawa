@@ -809,18 +809,6 @@ defmodule ThamaniDawaWeb.Router do
     delete "/impersonation", ImpersonationController, :delete
   end
 
-  # Signed-in users only: pricing is not yet public.
-  scope "/", ThamaniDawaWeb do
-    pipe_through [:browser, :require_signed_in_user]
-
-    get "/pricing/download", PricingDocumentController, :show
-
-    live_session :pricing,
-      on_mount: [{ThamaniDawaWeb.UserAuth, :require_authenticated}] do
-      live "/pricing", PricingLive, :index
-    end
-  end
-
   scope "/", ThamaniDawaWeb do
     pipe_through [:browser, :require_distributor_user]
 

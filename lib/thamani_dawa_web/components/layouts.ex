@@ -511,7 +511,6 @@ defmodule ThamaniDawaWeb.Layouts do
 
     nav_groups =
       (assigns.nav_groups || unified_nav_groups(scope, multi_site?))
-      |> with_pricing_link()
       |> with_platform_users_link(scope)
       |> then(&accessible_nav_groups(scope, &1))
 
@@ -996,8 +995,6 @@ defmodule ThamaniDawaWeb.Layouts do
     |> Enum.reject(fn {_label, items} -> items == [] end)
   end
 
-  defp nav_path_accessible?(%Scope{user: %{}}, "/pricing"), do: true
-
   defp nav_path_accessible?(%Scope{} = scope, "/admin/users"),
     do: Scope.platform_operator?(scope)
 
@@ -1074,19 +1071,6 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Account", items} -> {"Account", links ++ items}
       group -> group
     end)
-  end
-
-  defp with_pricing_link(groups) do
-    pricing = {"Pricing", "hero-tag", ~p"/pricing"}
-
-    if Enum.any?(groups, fn {label, _items} -> label == "Account" end) do
-      Enum.map(groups, fn
-        {"Account", items} -> {"Account", items ++ [pricing]}
-        group -> group
-      end)
-    else
-      groups ++ [{"Account", [pricing]}]
-    end
   end
 
   defp visible_account_groups(%Scope{} = scope, ops_groups, site) do
