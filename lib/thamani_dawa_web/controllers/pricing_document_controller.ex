@@ -84,43 +84,96 @@ defmodule ThamaniDawaWeb.PricingDocumentController do
            ]}
       end
 
+    %{title: title, tiers: tiers, services: services, notes: notes, type: type}
+  end
+
+  defp number(value) do
+    value
+    |> Kernel./(1)
+    |> :erlang.float_to_binary(decimals: 6)
+    |> String.trim_trailing("0")
+    |> String.trim_trailing(".")
+  end
+
+  defp page_stream(page) do
     [
-      "Thamani Dawa | #{title}",
-      "Pricing in KES per unit. All rates exclude 16% VAT.",
-      "",
-      "Annual volume | Service | Flex | Prepay"
-    ] ++
-      Enum.flat_map(tiers, fn {band, rate} ->
-        Enum.map(services, fn {service, label} ->
-          flex = PageHTML.service_price(rate, type, service)
-          "#{band} | #{label} | #{number(flex)} | #{number(PageHTML.prepay_price(flex))}"
-        end)
-      end) ++
-      [""] ++
-      notes ++
-      [
-        "",
-        "Each rate applies only to units in its band, counted across the year.",
-        "Prepay: pay upfront by M-Pesa, with 10% off Flex rates. Credit never expires.",
-        "Flex: work first and settle usage at the end of each billing cycle.",
-        "Explore annual volumes and estimated costs in your account's Pricing calculator."
-      ]
+      rect(0, 583, 842, 12, :accent),
+      text("Thamani Dawa", 40, 548, 15, :accent),
+      text("Pricing / #{page.title}", 40, 510, 28),
+      text(
+        "KES per unit  |  Annual volume bands  |  Prices exclude 16% VAT",
+        40,
+        485,
+        11,
+        :muted
+      ),
+      table(page, "Flex", 450, false),
+      table(page, "Prepay - save 10%", 271, true),
+      text("What is included", 40, 100, 12, :accent),
+      Enum.with_index(page.notes, fn note, index ->
+        text(note, 40, 81 - index * 14, 10, :muted)
+      end),
+      line(40, 40, 802, 40),
+      text(
+        "Each rate applies only to units in its band. Prepay credit never expires. Flex is settled each billing cycle.",
+        40,
+        25,
+        9,
+        :muted
+      ),
+      text(if(page.type == :manufacturer, do: "01 / 02", else: "02 / 02"), 762, 25, 9, :muted)
+    ]
+    |> List.flatten()
+    |> Enum.join("\n")
   end
 
-  defp number(value), do: :erlang.float_to_binary(value / 1, decimals: 5)
+  defp table(page, title, top, prepay?) do
+    columns = [40, 205, 404, 603]
+    headers = ["Annual units"] ++ Keyword.values(page.services)
 
-  defp page_stream(lines) do
-    lines
-    |> Enum.with_index()
-    |> Enum.map_join("\n", fn {line, index} ->
-      text =
-        line
-        |> String.replace("\\", "\\\\")
-        |> String.replace("(", "\\(")
-        |> String.replace(")", "\\)")
+    [
+      text(title, 40, top, 14, :accent),
+      rect(40, top - 36, 762, 25, :wash),
+      Enum.zip_with(headers, columns, fn label, x -> text(label, x + 12, top - 27, 10, :muted) end),
+      Enum.with_index(page.tiers, fn {band, rate}, index ->
+        y = top - 36 - index * 23
 
-      size = if index == 0, do: 22, else: 11
-      "BT /F1 #{size} Tf 0.12 0.22 0.18 rg 1 0 0 1 40 #{555 - index * 17} Tm (#{text}) Tj ET"
-    end)
+        values =
+          Enum.map(page.services, fn {service, _label} ->
+            value = PageHTML.service_price(rate, page.type, service)
+            number(if(prepay?, do: PageHTML.prepay_price(value), else: value))
+          end)
+
+        [
+          line(40, y - 23, 802, y - 23),
+          Enum.zip_with([band | values], columns, fn value, x ->
+            text(value, x + 12, y - 16, 11)
+          end)
+        ]
+      end)
+    ]
   end
+
+  defp text(value, x, y, size, tone \\ :ink) do
+    escaped =
+      value
+      |> String.replace("\\", "\\\\")
+      |> String.replace("(", "\\(")
+      |> String.replace(")", "\\)")
+
+    "BT /F1 #{size} Tf #{color(tone)} rg 1 0 0 1 #{x} #{y} Tm (#{escaped}) Tj ET"
+  end
+
+  defp rect(x, y, width, height, tone),
+    do: "#{color(tone)} rg #{x} #{y} #{width} #{height} re f"
+
+  defp line(x1, y1, x2, y2),
+    do: "#{color(:border)} RG 0.5 w #{x1} #{y1} m #{x2} #{y2} l S"
+
+  # Light design-system colours from td-tokens.css, expressed as PDF RGB values.
+  defp color(:ink), do: "0.0902 0.0980 0.0902"
+  defp color(:accent), do: "0.1098 0.2275 0.0745"
+  defp color(:muted), do: "0.4196 0.4314 0.4157"
+  defp color(:wash), do: "0.9490 0.9490 0.9529"
+  defp color(:border), do: "0.8902 0.8902 0.9020"
 end
