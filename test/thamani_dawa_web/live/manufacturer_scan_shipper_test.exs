@@ -85,10 +85,8 @@ defmodule ThamaniDawaWeb.ManufacturerScanShipperTest do
     assert has_element?(view, "#scan-label-sent")
     refute has_element?(view, "#scan-label-printed")
     assert has_element?(view, "#scan-label-confirm")
-
-    scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
-    assert has_element?(view, "#scan-label-wrong")
-    refute has_element?(view, "#scan-row-SCAN3")
+    assert has_element?(view, "#scan-label-continue")
+    refute has_element?(view, "#scan-label-skip")
 
     serial = Repo.get_by!(Serial, serial: "SCAN1")
 
@@ -97,18 +95,30 @@ defmodule ThamaniDawaWeb.ManufacturerScanShipperTest do
 
     assert shipper.label_print_requested_at
 
-    scan(
-      view,
-      "]d200" <>
-        shipper.code <>
-        "01" <>
-        String.pad_leading(ctx.product.gtin, 14, "0") <> "10" <> ctx.batch.batch_no <> "~17271230"
-    )
+    view |> element("#scan-label-continue") |> render_click()
 
     refute has_element?(view, "#scan-label-modal")
     assert Repo.reload!(shipper).label_confirmed_at
 
     scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
+    assert has_element?(view, "#scan-row-SCAN3")
+  end
+
+  test "scanning the next pack after the label prints continues without a label scan", ctx do
+    {:ok, view, _html} = live(ctx.conn, ctx.path)
+
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN1"))
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN2"))
+    render_async(view)
+
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
+    assert has_element?(view, "#scan-label-wrong")
+    refute has_element?(view, "#scan-row-SCAN3")
+
+    render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
+
+    refute has_element?(view, "#scan-label-modal")
     assert has_element?(view, "#scan-row-SCAN3")
   end
 
