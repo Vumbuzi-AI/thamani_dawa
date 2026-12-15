@@ -63,6 +63,11 @@ defmodule ThamaniDawaWeb.SignupLive do
     {:ok, if(identity && connected?(socket), do: check_gs1_key(socket), else: socket)}
   end
 
+  # With GS1 sign-in on, organizations register only through GS1 Kenya: the
+  # wizard starts once GS1 has handed back the member's identity and API key.
+  def handle_event(_event, _params, %{assigns: %{gs1_sso?: true, gs1_identity: nil}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("validate_operating_model", params, socket) do
     org_params = params |> Map.get("organization", %{}) |> normalize_operating_models()
 
@@ -924,6 +929,8 @@ defmodule ThamaniDawaWeb.SignupLive do
   defp step_index(step, identity),
     do: Enum.find_index(steps(identity), &(&1 == step)) + 1
 
+  defp gs1_gate?(assigns), do: assigns.gs1_sso? and is_nil(assigns.gs1_identity)
+
   defp step_label(step), do: Map.fetch!(@step_labels, step)
   defp steps(nil), do: @steps
   defp steps(_identity), do: @steps -- [:gs1_key]
@@ -1141,7 +1148,30 @@ defmodule ThamaniDawaWeb.SignupLive do
 
         <ThamaniDawaWeb.Layouts.flash_group flash={@flash} />
 
-        <.td_auth_card title={signup_title(@step)} subtitle={signup_subtitle(@step)}>
+        <.td_auth_card
+          :if={gs1_gate?(assigns)}
+          title="Register with GS1 Kenya"
+          subtitle="Organizations register with their GS1 Kenya member login. We connect your API key, prefixes and GLNs for you."
+        >
+          <div id="gs1-register" class="td-auth-gs1">
+            <.td_button
+              id="gs1-register-button"
+              variant="primary"
+              size="lg"
+              label="Continue with GS1 Kenya"
+              href={~p"/auth/gs1"}
+            />
+            <p class="td-note">
+              Only someone who manages your company's GS1 Kenya account can register it. Team members are invited by an administrator after registration.
+            </p>
+          </div>
+        </.td_auth_card>
+
+        <.td_auth_card
+          :if={!gs1_gate?(assigns)}
+          title={signup_title(@step)}
+          subtitle={signup_subtitle(@step)}
+        >
           <:steps>
             <.td_step
               :for={step <- steps(@gs1_identity)}
@@ -1170,19 +1200,6 @@ defmodule ThamaniDawaWeb.SignupLive do
           <div id={"step-panel-#{@step}"} class="thamani-step-enter">
             <%= case @step do %>
               <% :operating_model -> %>
-                <div :if={@gs1_sso? and is_nil(@gs1_identity)} id="gs1-register" class="td-auth-gs1">
-                  <.td_button
-                    id="gs1-register-button"
-                    variant="primary"
-                    size="lg"
-                    label="Register with GS1 Kenya"
-                    href={~p"/auth/gs1"}
-                  />
-                  <p class="td-note">
-                    Use your GS1 Kenya member login. We connect your prefixes, GLNs and products for you, with no API key or new password.
-                  </p>
-                  <p class="td-note td-auth-or">Or register with an email and a GS1 API key</p>
-                </div>
                 <.form
                   for={@org_form}
                   id="organization-setup-form"

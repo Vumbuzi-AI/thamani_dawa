@@ -10,9 +10,25 @@
 
     <div class="td-auth-panel">
       <h1>Log in</h1>
-      <p class="td-auth-lead">Use the email and password for your Thamani Dawa account.</p>
+      <p :if={!@gs1_sso?} class="td-auth-lead">
+        Use the email and password for your Thamani Dawa account.
+      </p>
       <p :if={msg = Phoenix.Flash.get(@flash, :info)} class="td-auth-note">{msg}</p>
       <p :if={msg = Phoenix.Flash.get(@flash, :error)} class="td-auth-error">{msg}</p>
+
+      <div :if={@gs1_sso?} id="gs1-admin-login" class="td-auth-gs1">
+        <.td_button
+          id="gs1-sso-login"
+          variant="primary"
+          size="lg"
+          label="Continue with GS1 Kenya"
+          href={~p"/auth/gs1"}
+        />
+        <p class="td-note">Administrators sign in with their GS1 Kenya member login.</p>
+        <p class="td-note td-auth-or">
+          Team members: sign in with the email and password from your invite
+        </p>
+      </div>
 
       <.form for={@form} id="login-form" action={~p"/login"} method="post" class="td-auth-form">
         <input type="hidden" name="remember_me" value="false" />
@@ -43,18 +59,14 @@
           />
           <.link navigate={~p"/reset-password"}>Forgot password?</.link>
         </div>
-        <.td_button id="login-submit" type="submit" variant="primary" size="lg" label="Log in" />
-      </.form>
-
-      <div :if={@gs1_sso?} class="td-auth-gs1">
         <.td_button
-          id="gs1-sso-login"
-          variant="secondary"
+          id="login-submit"
+          type="submit"
+          variant={if(@gs1_sso?, do: "secondary", else: "primary")}
           size="lg"
-          label="Continue with GS1 Kenya"
-          href={~p"/auth/gs1"}
+          label="Log in"
         />
-      </div>
+      </.form>
 
       <p class="td-auth-switch">
         <span>New to Thamani Dawa?</span>
