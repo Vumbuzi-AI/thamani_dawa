@@ -5127,6 +5127,26 @@ defmodule ThamaniDawa.Manufacturing do
     Repo.get_by(ShipperSscc, organization_id: organization_id, id: id)
   end
 
+  def mark_shipper_label_printed(organization_id, id) do
+    stamp_shipper_label(organization_id, id, :label_print_requested_at)
+  end
+
+  def confirm_shipper_label(organization_id, id) do
+    stamp_shipper_label(organization_id, id, :label_confirmed_at)
+  end
+
+  defp stamp_shipper_label(organization_id, id, field) do
+    case get_shipper_sscc(organization_id, id) do
+      nil ->
+        {:error, :not_found}
+
+      shipper ->
+        shipper
+        |> Ecto.Changeset.change(%{field => DateTime.utc_now(:second)})
+        |> Repo.update()
+    end
+  end
+
   defp first_accepted_shipper(_organization_id, []), do: nil
 
   defp first_accepted_shipper(organization_id, [first_id | _]) do

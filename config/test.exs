@@ -146,7 +146,8 @@ config :thamani_dawa, ThamaniDawa.Manufacturing.Generation,
   gs1_idempotency: false,
   serial_chunk_size: 5_000,
   max_reconciliation_resends: 3,
-  stuck_request_minutes: 1
+  stuck_request_minutes: 1,
+  reconcile_settle_seconds: 0
 
 config :thamani_dawa, Oban, testing: :manual
 

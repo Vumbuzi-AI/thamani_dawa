@@ -1,6 +1,8 @@
 defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   use ThamaniDawaWeb, :live_view
 
+  on_mount ThamaniDawaWeb.QzPrint
+
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Manufacturing.Mobile
@@ -116,9 +118,45 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       when section in ["serials", "shippers", "pallets"],
       do: {:noreply, assign(socket, :section, section)}
 
+  def handle_event("scan_pack", %{"raw_gs1" => raw}, %{assigns: %{scan_label: %{}}} = socket)
+      when is_binary(raw) do
+    {:noreply, confirm_scan_label(socket, raw)}
+  end
+
   def handle_event("scan_pack", %{"raw_gs1" => raw}, socket) when is_binary(raw) do
     {:noreply, scan_pack(socket, raw)}
   end
+
+  def handle_event("scan_label_print_result", params, %{assigns: %{scan_label: %{}}} = socket) do
+    {:noreply, apply_label_print_result(socket, params)}
+  end
+
+  def handle_event("scan_label_print_result", _params, socket), do: {:noreply, socket}
+
+  def handle_event("scan_label_job_status", params, %{assigns: %{scan_label: %{}}} = socket) do
+    {:noreply, apply_label_job_status(socket, params)}
+  end
+
+  def handle_event("scan_label_job_status", _params, socket), do: {:noreply, socket}
+
+  def handle_event("retry_scan_label", _params, %{assigns: %{scan_label: %{}}} = socket) do
+    {:noreply, print_scan_label(socket, socket.assigns.scan_label.shipper)}
+  end
+
+  def handle_event("skip_scan_label", _params, %{assigns: %{scan_label: %{shipper: shipper}}} = socket) do
+    {:noreply,
+     socket
+     |> assign(:scan_label, nil)
+     |> scan_feedback(
+       :error,
+       "Label not confirmed for #{shipper.code}",
+       "Reprint it from Last closed shipper or the Shippers tab before dispatch."
+     )}
+  end
+
+  def handle_event(event, _params, socket)
+      when event in ~w(retry_scan_label skip_scan_label),
+      do: {:noreply, socket}
 
   def handle_event("manual_add", %{"serial" => serial}, socket) when is_binary(serial) do
     {:noreply, add_manual_serial(socket, serial)}
@@ -414,6 +452,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:scan_manual_open?, false)
     |> assign(:scan_manual_rows, [])
     |> assign(:scan_last_shipper, nil)
+    |> assign(:scan_label, nil)
     |> assign(:scan_tab_token, System.unique_integer([:positive]))
     |> load_page_data(organization_id)
   end
@@ -653,6 +692,110 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp scan_label_selector(shipper), do: "#scan-print-label-content-#{shipper.id}"
 
+  defp print_scan_label(socket, shipper) do
+    socket
+    |> assign(:scan_label, %{shipper: shipper, status: :printing, printer: nil, error: nil})
+    |> push_event("print_scan_label", %{
+      selector: scan_label_selector(shipper),
+      shipper_id: shipper.id
+    })
+  end
+
+  defp apply_label_print_result(socket, %{"ok" => true} = params) do
+    %{shipper: shipper} = label = socket.assigns.scan_label
+    organization_id = socket.assigns.current_scope.organization_id
+    _ = Manufacturing.mark_shipper_label_printed(organization_id, shipper.id)
+
+    socket
+    |> assign(:scan_label, %{label | status: :sent, printer: params["printer"], error: nil})
+  end
+
+  defp apply_label_print_result(socket, params) do
+    label = socket.assigns.scan_label
+    error =
+      case params["reason"] do
+        "qz_unavailable" -> :qz_unavailable
+        "printer_offline" -> {:printer_offline, printer_status(params["status"])}
+        _ -> :printer
+      end
+
+    socket
+    |> assign(:scan_label, %{label | status: :failed, printer: params["printer"], error: error})
+    |> push_event("scan_feedback", %{ok: false})
+  end
+
+  defp apply_label_job_status(socket, %{"shipper_id" => shipper_id, "state" => state} = params) do
+    label = socket.assigns.scan_label
+
+    cond do
+      to_string(shipper_id) != to_string(label.shipper.id) or label.status != :sent ->
+        socket
+
+      state == "completed" ->
+        socket
+        |> assign(:scan_label, %{label | status: :completed})
+        |> push_event("scan_feedback", %{ok: true})
+
+      state == "stuck" ->
+        socket
+        |> assign(:scan_label, %{
+          label
+          | status: :failed,
+            error: {:printer_offline, printer_status(params["status"])}
+        })
+        |> push_event("scan_feedback", %{ok: false})
+
+      true ->
+        assign(socket, :scan_label, %{label | status: :unconfirmed})
+    end
+  end
+
+  defp apply_label_job_status(socket, _params), do: socket
+
+  defp printer_status(status) when is_binary(status) and status != "",
+    do: status |> String.slice(0, 60) |> String.replace("_", " ") |> String.downcase()
+
+  defp printer_status(_status), do: "offline"
+
+  defp confirm_scan_label(socket, raw) do
+    %{shipper: shipper} = label = socket.assigns.scan_label
+
+    if label_scan_matches?(raw, shipper.code) do
+      organization_id = socket.assigns.current_scope.organization_id
+      _ = Manufacturing.confirm_shipper_label(organization_id, shipper.id)
+
+      socket
+      |> assign(:scan_label, nil)
+      |> scan_feedback(
+        :ok,
+        "Label confirmed for #{shipper.code}",
+        if(socket.assigns.scan_box,
+          do: "Scan the first pack for the next shipper.",
+          else: "Every pack in this batch is now packed."
+        )
+      )
+      |> push_event("scan_feedback", %{ok: true})
+    else
+      socket
+      |> assign(:scan_label, Map.put(label, :wrong_scan, String.slice(raw, 0, 80)))
+      |> push_event("scan_feedback", %{ok: false})
+    end
+  end
+
+  defp label_scan_matches?(raw, code) do
+    decoded =
+      raw
+      |> ThamaniDawa.GS1Decoder.split()
+      |> Enum.find_value(fn chunk ->
+        case ThamaniDawa.GS1Decoder.parse(chunk) do
+          {:ok, %{sscc: sscc}} when is_binary(sscc) -> sscc
+          _ -> nil
+        end
+      end)
+
+    decoded == code or String.contains?(String.replace(raw, ~r/\D/, ""), "00" <> code)
+  end
+
   defp reject_scan(socket, title, detail) do
     socket
     |> scan_feedback(:error, title, detail)
@@ -734,7 +877,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp scan_error(:unavailable), do: "Couldn't check GS1 right now. Try again."
   defp scan_error(_reason), do: "Something went wrong. Try again."
 
-  defp open_box_error(:no_unpacked), do: "Every serial in this batch is packed or claimed."
+  defp open_box_error(:no_unpacked),
+    do: "Nothing to scan. Every serial in this batch is already in a shipper."
   defp open_box_error(reason), do: scan_error(reason)
 
   defp close_error(:empty_box), do: "Scan at least one pack first."
@@ -1336,20 +1480,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     socket =
       socket
       |> assign(:scan_last_shipper, shipper)
-      |> scan_feedback(
-        :ok,
-        "Shipper #{sscc} closed",
-        if(socket.assigns.scan_box,
-          do: "Label sent to print. Scan the first pack for the next shipper.",
-          else: "Label sent to print. Every pack in this batch is now packed."
-        )
-      )
+      |> scan_feedback(:ok, "Shipper #{sscc} closed", "Printing its label…")
       |> push_event("scan_feedback", %{ok: true})
 
-    socket =
-      if shipper,
-        do: push_event(socket, "print_scan_label", %{selector: scan_label_selector(shipper)}),
-        else: socket
+    socket = if shipper, do: print_scan_label(socket, shipper), else: socket
 
     {:noreply, socket}
   end
@@ -2251,6 +2385,155 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     """
   end
 
+  defp label_error_text(%{error: :qz_unavailable}),
+    do: " QZ Tray isn't running on this computer. Start it and retry, or print with the browser."
+
+  defp label_error_text(%{error: {:printer_offline, status}, printer: printer}),
+    do: " #{printer || "The printer"} reports \"#{status}\". Connect it or load labels, then retry."
+
+  defp label_error_text(_label), do: " Check the printer is on and has labels, then reprint."
+
+  attr :label, :map, required: true
+  attr :product, :map, required: true
+
+  defp scan_label_modal(assigns) do
+    ~H"""
+    <.td_modal
+      id="scan-label-modal"
+      show
+      dismissible={false}
+      width={820}
+      title={"Shipper #{@label.shipper.code} closed"}
+      subtitle={"#{@label.shipper.count_of_trade_items} packs · scanning is paused until the label is confirmed"}
+    >
+      <:body>
+        <div class="grid gap-td-4 md:grid-cols-[400px_minmax(0,1fr)]">
+          <div class="overflow-x-auto">
+            <ThamaniDawaWeb.ManufacturerSsccLive.Label.sheet
+              sscc={@label.shipper}
+              product_name={@product.name}
+              id_prefix="scan-modal-label"
+            />
+          </div>
+          <div class="flex flex-col gap-td-3">
+            <div
+              :if={@label.status == :printing}
+              id="scan-label-printing"
+              class="td-bnr is-info"
+              role="status"
+              aria-live="polite"
+            >
+              <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
+              <p>Printing the label…</p>
+            </div>
+            <div
+              :if={@label.status == :sent}
+              id="scan-label-sent"
+              class="td-bnr is-info"
+              role="status"
+              aria-live="polite"
+            >
+              <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
+              <p>
+                <span class="font-medium">Sent to {@label.printer || "the printer"}</span>
+                <span class="block td-note">Waiting for the printer to report the label printed…</span>
+              </p>
+            </div>
+            <div
+              :if={@label.status == :completed}
+              id="scan-label-printed"
+              class="td-bnr is-success"
+              role="status"
+              aria-live="polite"
+            >
+              <.td_icon name="check-circle" class="size-4" />
+              <p>
+                <span class="font-medium">{@label.printer || "The printer"} printed the label</span>
+              </p>
+            </div>
+            <div
+              :if={@label.status == :unconfirmed}
+              id="scan-label-unconfirmed"
+              class="td-bnr is-warning"
+              role="status"
+              aria-live="polite"
+            >
+              <.td_icon name="warning-circle" class="size-4" />
+              <p>
+                <span class="font-medium">
+                  {@label.printer || "The printer"} hasn't reported printing this label
+                </span>
+                <span class="block">
+                  If no label came out, check the printer is connected and has labels, then reprint.
+                </span>
+              </p>
+            </div>
+            <div
+              :if={@label.status == :failed}
+              id="scan-label-failed"
+              class="td-bnr is-danger"
+              role="alert"
+            >
+              <.td_icon name="warning-circle" class="size-4" />
+              <p>
+                <span class="font-medium">The label didn't print.</span>
+                {label_error_text(@label)}
+              </p>
+            </div>
+            <div
+              :if={@label.status in [:sent, :completed, :unconfirmed]}
+              id="scan-label-confirm"
+              class="flex flex-col gap-td-2 rounded-td-card border border-td-accent px-td-4 py-td-3"
+            >
+              <span class="font-medium">Stick the label on the shipper, then scan it</span>
+              <span class="td-note">
+                Scanning the SSCC confirms the label printed correctly and opens the next shipper.
+              </span>
+            </div>
+            <div
+              :if={Map.get(@label, :wrong_scan)}
+              id="scan-label-wrong"
+              class="td-bnr is-danger"
+              role="alert"
+            >
+              <.td_icon name="warning-circle" class="size-4" />
+              <p>
+                That isn't this shipper's label. Scan the SSCC barcode on the label just printed.
+                <span class="block font-mono text-td-12 opacity-80">Scanned: {@label.wrong_scan}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      </:body>
+      <:footer>
+        <.td_button
+          id="scan-label-skip"
+          label="Skip for now"
+          phx-click="skip_scan_label"
+        />
+        <.td_button
+          :if={@label.status == :failed and @label.error == :qz_unavailable}
+          id="scan-label-browser-print"
+          type="button"
+          glyph="printer"
+          label="Print with browser"
+          phx-hook="LabelPrint"
+          data-print-target={"#scan-print-label-content-#{@label.shipper.id}"}
+          data-label-size="100mm auto"
+        />
+        <.td_button
+          id="scan-label-retry"
+          variant={if(@label.status == :failed, do: "primary", else: "secondary")}
+          glyph="printer"
+          label={if(@label.status == :failed, do: "Retry print", else: "Reprint")}
+          phx-click="retry_scan_label"
+          disabled={@label.status == :printing}
+        />
+      </:footer>
+    </.td_modal>
+    """
+  end
+
   attr :id, :string, required: true
   attr :product, :map, required: true
   attr :serial, :map, required: true
@@ -2273,12 +2556,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     ~H"""
     <section id="scan-station" class="td-card">
       <div id="scan-print-listener" class="hidden" phx-hook="ScanLabelPrint"></div>
+      <.scan_label_modal :if={@scan_label} label={@scan_label} product={@product} />
       <.td_card_header
         title="Scan packs into a shipper"
         subtitle={
           if @scan_box,
             do: "Scan each pack's DataMatrix. The shipper closes into a labelled SSCC.",
-            else: @scan_box_error || "Opening a shipper…"
+            else: "Scanning is paused for this batch."
         }
       >
         <:actions>
@@ -2329,12 +2613,13 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
             id="scan-pack-input"
             type="text"
             class="td-field-control font-mono"
-            placeholder={if(@scan_box, do: "Ready to scan…", else: "Scanning unavailable")}
+            placeholder={if(@scan_box, do: "Ready to scan…", else: @scan_box_error || "Opening a shipper…")}
             autocomplete="off"
             autofocus
             phx-hook="ScanCapture"
             data-scan-event="scan_pack"
             data-scan-global
+            data-scan-guard="#scan-label-modal"
             disabled={is_nil(@scan_box)}
           />
         </label>

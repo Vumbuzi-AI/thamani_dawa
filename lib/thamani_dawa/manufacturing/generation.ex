@@ -17,16 +17,76 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   @default_chunk_size 5_000
   @default_max_resends 3
   @default_stuck_minutes 5
+  @default_reconcile_settle_seconds 180
 
   def serial_chunk_size, do: config(:serial_chunk_size, @default_chunk_size)
   def combined_shipper_creation?, do: config(:combined_shipper_creation, false)
   def max_reconciliation_resends, do: config(:max_reconciliation_resends, @default_max_resends)
   def stuck_request_minutes, do: config(:stuck_request_minutes, @default_stuck_minutes)
 
+  def reconcile_settle_seconds,
+    do: config(:reconcile_settle_seconds, @default_reconcile_settle_seconds)
+
   def gs1_idempotency?, do: config(:gs1_idempotency, false)
 
   defp config(key, default),
     do: :thamani_dawa |> Application.get_env(__MODULE__, []) |> Keyword.get(key, default)
+
+  @estimate_after_seconds 5
+  @history_days 30
+
+  def progress(%GenerationOperation{} = op) do
+    total = op.serial_quantity || 0
+    done = min(op.serials_confirmed_count || 0, total)
+    %{done: done, total: total, seconds_left: seconds_left(op, done, total)}
+  end
+
+  defp seconds_left(_op, done, total) when total == 0 or done >= total, do: 0
+
+  defp seconds_left(op, done, total) do
+    with %DateTime{} = started <- first_sent_at(op.id),
+         elapsed when elapsed >= @estimate_after_seconds <-
+           DateTime.diff(DateTime.utc_now(), started, :second),
+         rate when is_number(rate) and rate > 0 <- serial_rate(op, done, elapsed) do
+      if done > 0,
+        do: round((total - done) / rate),
+        else: round(total / rate) - elapsed
+    else
+      _ -> nil
+    end
+  end
+
+  defp serial_rate(_op, done, elapsed) when done > 0, do: done / elapsed
+  defp serial_rate(op, _done, _elapsed), do: historical_rate(op.organization_id)
+
+  defp first_sent_at(operation_id) do
+    Repo.one(
+      from r in GenerationRequest,
+        where: r.manufacturer_generation_operation_id == ^operation_id,
+        select: min(r.sent_at)
+    )
+  end
+
+  defp historical_rate(organization_id) do
+    since = DateTime.utc_now() |> DateTime.add(-@history_days, :day)
+
+    {serials, seconds} =
+      Repo.one(
+        from r in GenerationRequest,
+          where: r.organization_id == ^organization_id,
+          where: r.status == "completed" and r.serial_count > 0,
+          where: not is_nil(r.sent_at) and not is_nil(r.completed_at),
+          where: r.completed_at >= ^since,
+          select:
+            {sum(r.serial_count),
+             sum(fragment("GREATEST(EXTRACT(EPOCH FROM (? - ?)), 1)", r.completed_at, r.sent_at))}
+      )
+
+    if serials && seconds, do: to_float(serials) / to_float(seconds)
+  end
+
+  defp to_float(%Decimal{} = value), do: Decimal.to_float(value)
+  defp to_float(value) when is_number(value), do: value / 1
 
   def prepare_operation(organization_id, product, batch, attrs) do
     create_shippers = truthy?(attrs["create_shippers"] || attrs[:create_shippers])
@@ -413,7 +473,7 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   defp create_call_opts(opts, request, token) do
     opts = Keyword.put(opts, :api_token, token)
 
-    if gs1_idempotency?() and is_binary(request.idempotency_key),
+    if is_binary(request.idempotency_key),
       do: Keyword.put(opts, :idempotency_key, request.idempotency_key),
       else: opts
   end
@@ -1278,13 +1338,7 @@ defmodule ThamaniDawa.Manufacturing.Generation do
     request = Repo.preload(request, generation_operation: [:product, :batch])
     op = request.generation_operation
     token = Organizations.gs1_api_key(op.organization_id)
-
-    if gs1_idempotency?() and is_binary(request.idempotency_key) and
-         request.status in ["unknown", "reconciling"] do
-      rearm_or_attention(request)
-    else
-      reconcile_request_by_lookup(request, op, token)
-    end
+    reconcile_request_by_lookup(request, op, token)
   end
 
   defp reconcile_request_by_lookup(request, op, token) do
@@ -1431,20 +1485,39 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   defp rearm_or_attention(request) do
     resends = request.resend_count || 0
 
-    if resends < max_reconciliation_resends() do
-      rearm_request!(request)
-    else
-      mark_request_needs_attention(
-        request,
-        "GS1 confirmed no serials were created after several checks. Manual review is required."
-      )
+    cond do
+      not settled?(request) ->
+        {:ok,
+         %{
+           result: :awaiting_gs1,
+           operation: load_operation!(request.manufacturer_generation_operation_id)
+         }}
 
-      {:ok,
-       %{
-         result: :manual_review,
-         operation: load_operation!(request.manufacturer_generation_operation_id)
-       }}
+      resends < max_reconciliation_resends() ->
+        rearm_request!(request)
+
+      true ->
+        give_up_after_resends(request)
     end
+  end
+
+  defp settled?(%GenerationRequest{last_attempted_at: nil}), do: true
+
+  defp settled?(%GenerationRequest{last_attempted_at: at}) do
+    DateTime.diff(DateTime.utc_now(), at, :second) >= reconcile_settle_seconds()
+  end
+
+  defp give_up_after_resends(request) do
+    mark_request_needs_attention(
+      request,
+      "GS1 still shows no serials for this batch after several tries. Manual review is required."
+    )
+
+    {:ok,
+     %{
+       result: :manual_review,
+       operation: load_operation!(request.manufacturer_generation_operation_id)
+     }}
   end
 
   defp persist_reconciled_serials!(op, serials) do

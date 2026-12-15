@@ -1959,6 +1959,7 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :width, :integer, default: nil
   attr :class, :any, default: nil
   attr :on_cancel, JS, default: %JS{}
+  attr :dismissible, :boolean, default: true
   slot :body, required: true
   slot :footer
 
@@ -1978,9 +1979,9 @@ defmodule ThamaniDawaWeb.TDComponents do
           id={"#{@id}-container"}
           class={["td-modal", @class]}
           style={@width && "width: min(#{@width}px, 100%)"}
-          phx-window-keydown={JS.exec("data-cancel", to: "##{@id}")}
-          phx-key="escape"
-          phx-click-away={JS.exec("data-cancel", to: "##{@id}")}
+          phx-window-keydown={@dismissible && JS.exec("data-cancel", to: "##{@id}")}
+          phx-key={@dismissible && "escape"}
+          phx-click-away={@dismissible && JS.exec("data-cancel", to: "##{@id}")}
         >
           <div class="td-modal-hd">
             <div class="td-modal-tt">
@@ -1990,6 +1991,7 @@ defmodule ThamaniDawaWeb.TDComponents do
             </div>
 
             <button
+              :if={@dismissible}
               type="button"
               class="td-icon-btn"
               phx-click={@on_cancel}

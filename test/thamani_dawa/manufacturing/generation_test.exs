@@ -260,17 +260,99 @@ defmodule ThamaniDawa.Manufacturing.GenerationTest do
   end
 
   describe "GS1 idempotency keys" do
-    test "with keys enabled, an unknown request is resent instead of looked up", ctx do
+    test "with keys enabled, an unknown request is still looked up before any resend", ctx do
       put_generation_config(gs1_idempotency: true)
-      %{operation: operation} = prepare(ctx)
+      %{batch: batch, operation: operation} = prepare(ctx)
 
-      MemberApiStub.fail_next(:unavailable)
+      MemberApiStub.lose_next_response(:unavailable)
       assert {:ok, _} = Operations.allocate_identifiers(operation.id)
       assert [%{status: "unknown", idempotency_key: key}] = requests(operation)
       assert is_binary(key)
 
       reconcile_unknown(operation)
-      assert [%{status: "pending", idempotency_key: ^key}] = requests(operation)
+
+      assert serial_count(batch) == 4
+      assert length(MemberApiStub.serial_requests()) == 1
+      assert [%{resend_count: 0}] = requests(operation)
+    end
+  end
+
+  describe "progress" do
+    test "has no estimate before anything is sent", ctx do
+      %{operation: operation} = prepare(ctx)
+
+      assert %{done: 0, total: 4, seconds_left: nil} =
+               Generation.progress(Repo.reload!(operation))
+    end
+
+    test "uses the running speed once some serials are in", ctx do
+      %{operation: operation} = prepare(ctx)
+      started = DateTime.utc_now() |> DateTime.add(-20) |> DateTime.truncate(:second)
+
+      Generation.ensure_requests!(
+        operation,
+        Repo.get!(ThamaniDawa.Manufacturing.Batch, operation.manufacturer_batch_id),
+        ctx.product
+      )
+
+      Repo.update_all(
+        from(r in GenerationRequest,
+          where: r.manufacturer_generation_operation_id == ^operation.id
+        ),
+        set: [sent_at: started]
+      )
+
+      operation =
+        operation
+        |> Repo.reload!()
+        |> Ecto.Changeset.change(serials_confirmed_count: 2)
+        |> Repo.update!()
+
+      assert %{done: 2, total: 4, seconds_left: left} = Generation.progress(operation)
+      assert left in 19..21
+    end
+
+    test "reports nothing left once complete", ctx do
+      %{operation: operation} = prepare(ctx)
+      assert {:ok, _} = Operations.allocate_identifiers(operation.id)
+
+      assert %{done: 4, total: 4, seconds_left: 0} =
+               Generation.progress(Repo.reload!(operation))
+    end
+  end
+
+  describe "waiting for GS1 to catch up" do
+    test "an empty lookup right after an unclear reply does not resend", ctx do
+      put_generation_config(reconcile_settle_seconds: 600)
+      %{batch: batch, operation: operation} = prepare(ctx)
+
+      MemberApiStub.drop_next_request(:unavailable)
+      assert {:ok, _} = Operations.allocate_identifiers(operation.id)
+
+      assert [{:ok, %{result: :awaiting_gs1}}] = reconcile_unknown(operation)
+      assert [%{status: "unknown", resend_count: 0}] = requests(operation)
+      assert serial_count(batch) == 0
+      assert MemberApiStub.serial_requests() == []
+    end
+
+    test "once the wait has passed, an empty lookup resends", ctx do
+      put_generation_config(reconcile_settle_seconds: 600)
+      %{operation: operation} = prepare(ctx)
+
+      MemberApiStub.drop_next_request(:unavailable)
+      assert {:ok, _} = Operations.allocate_identifiers(operation.id)
+
+      long_ago = DateTime.utc_now() |> DateTime.add(-601) |> DateTime.truncate(:second)
+
+      Repo.update_all(
+        from(r in GenerationRequest,
+          where: r.manufacturer_generation_operation_id == ^operation.id
+        ),
+        set: [last_attempted_at: long_ago]
+      )
+
+      reconcile_unknown(operation)
+      assert [%{status: "pending", resend_count: 1}] = requests(operation)
     end
   end
 

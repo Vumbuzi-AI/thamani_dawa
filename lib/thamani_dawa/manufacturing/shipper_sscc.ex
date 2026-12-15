@@ -28,6 +28,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperSscc do
     field :label_prepared_at, :utc_datetime
     field :label_print_requested_at, :utc_datetime
     field :verified_at, :utc_datetime
+    field :label_confirmed_at, :utc_datetime
     field :completed_at, :utc_datetime
     field :packed_at, :utc_datetime
     field :packed_by_id, :id

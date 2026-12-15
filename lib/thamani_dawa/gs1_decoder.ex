@@ -28,6 +28,7 @@ defmodule ThamaniDawa.GS1Decoder do
   @fixed_length_ais %{"00" => 18, "01" => 14, "02" => 14, "11" => 6, "17" => 6, "414" => 13}
   @variable_length_ais ~w(10 21 37 400)
   @known_ais Map.keys(@fixed_length_ais) ++ @variable_length_ais
+  @max_variable_length %{"10" => 20, "21" => 20, "37" => 8, "400" => 30}
 
   @field_by_ai %{
     "00" => :sscc,
@@ -78,7 +79,24 @@ defmodule ThamaniDawa.GS1Decoder do
     |> String.split(["\r\n", "\n", "\r"], trim: true)
     |> Enum.map(&String.trim/1)
     |> Enum.reject(&(&1 == ""))
+    |> join_parenthesized_lines()
     |> Enum.flat_map(&split_chunk/1)
+  end
+
+  defp join_parenthesized_lines(lines) do
+    lines
+    |> Enum.chunk_while(
+      [],
+      fn
+        "(" <> _ = line, ["(" <> _ | _] = acc -> {:cont, [line | acc]}
+        line, [] -> {:cont, [line]}
+        line, acc -> {:cont, acc |> Enum.reverse() |> Enum.join(), [line]}
+      end,
+      fn
+        [] -> {:cont, []}
+        acc -> {:cont, acc |> Enum.reverse() |> Enum.join(), []}
+      end
+    )
   end
 
   defp split_chunk("(" <> _ = chunk) do
@@ -231,7 +249,7 @@ defmodule ThamaniDawa.GS1Decoder do
   defp take_value(ai, rest) do
     case Map.fetch(@fixed_length_ais, ai) do
       {:ok, length} -> take_fixed_value(ai, rest, length)
-      :error -> take_variable_value(rest)
+      :error -> take_variable_value(ai, rest)
     end
   end
 
@@ -242,10 +260,41 @@ defmodule ThamaniDawa.GS1Decoder do
 
   defp take_fixed_value(ai, _rest, _length), do: {:error, {:invalid_length, ai}}
 
-  defp take_variable_value(rest) do
+  defp take_variable_value(ai, rest) do
     case String.split(rest, @gs, parts: 2) do
       [value, remainder] -> {:ok, value, remainder}
-      [value] -> {:ok, value, ""}
+      [value] -> take_unseparated_value(value, Map.fetch!(@max_variable_length, ai))
+    end
+  end
+
+  defp take_unseparated_value(value, max) when byte_size(value) <= max, do: {:ok, value, ""}
+
+  defp take_unseparated_value(value, max) do
+    split_at_text_gs(value, max) || split_at_valid_tail(value, max) || {:ok, value, ""}
+  end
+
+  defp split_at_text_gs(value, max) do
+    ~r/029/
+    |> Regex.scan(value, return: :index)
+    |> Enum.find_value(fn [{at, 3}] ->
+      <<head::binary-size(^at), "029", tail::binary>> = value
+      if at in 1..max and valid_tail?(tail), do: {:ok, head, tail}
+    end)
+  end
+
+  defp split_at_valid_tail(value, max) do
+    Enum.find_value(1..min(max, byte_size(value) - 1), fn length ->
+      <<head::binary-size(^length), tail::binary>> = value
+      if valid_tail?(tail), do: {:ok, head, tail}
+    end)
+  end
+
+  defp valid_tail?(tail) do
+    with {:ok, ais} <- do_parse(tail, %{}),
+         {:ok, _} <- build_result(ais) do
+      true
+    else
+      _ -> false
     end
   end
 

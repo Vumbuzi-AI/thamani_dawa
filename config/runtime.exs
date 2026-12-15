@@ -11,6 +11,10 @@ config :thamani_dawa,
   partner_write_limit: partner_limit.("TD_PARTNER_WRITE_LIMIT", 600, 60_000),
   partner_request_bytes: partner_limit.("TD_PARTNER_REQUEST_BYTES", 1_048_576, 10_485_760)
 
+config :thamani_dawa, ThamaniDawa.QzSigning,
+  certificate_path: System.get_env("QZ_CERTIFICATE_PATH", ".qz/digital-certificate.txt"),
+  private_key_path: System.get_env("QZ_PRIVATE_KEY_PATH", ".qz/private-key.pem")
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

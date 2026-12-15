@@ -79,8 +79,56 @@ defmodule ThamaniDawaWeb.ManufacturerScanShipperTest do
     assert has_element?(view, "#scan-print-sheet .printable-sscc-label")
     refute has_element?(view, "#scan-row-SCAN1")
 
+    assert has_element?(view, "#scan-label-modal #scan-label-printing")
+
+    render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
+    assert has_element?(view, "#scan-label-sent")
+    refute has_element?(view, "#scan-label-printed")
+    assert has_element?(view, "#scan-label-confirm")
+
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
+    assert has_element?(view, "#scan-label-wrong")
+    refute has_element?(view, "#scan-row-SCAN3")
+
+    serial = Repo.get_by!(Serial, serial: "SCAN1")
+    shipper = Repo.get!(ThamaniDawa.Manufacturing.ShipperSscc, serial.manufacturer_shipper_sscc_id)
+    assert shipper.label_print_requested_at
+
+    scan(view, "]d200" <> shipper.code <> "01" <> String.pad_leading(ctx.product.gtin, 14, "0") <> "10" <> ctx.batch.batch_no <> "~17271230")
+    refute has_element?(view, "#scan-label-modal")
+    assert Repo.reload!(shipper).label_confirmed_at
+
     scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
     assert has_element?(view, "#scan-row-SCAN3")
+  end
+
+  test "a failed label print keeps the modal open with retry", ctx do
+    {:ok, view, _html} = live(ctx.conn, ctx.path)
+
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN1"))
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN2"))
+    render_async(view)
+
+    render_hook(view, "scan_label_print_result", %{"ok" => false, "reason" => "qz_unavailable"})
+    assert has_element?(view, "#scan-label-failed")
+    assert has_element?(view, "#scan-label-browser-print")
+
+    view |> element("#scan-label-retry") |> render_click()
+    assert has_element?(view, "#scan-label-printing")
+
+    render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
+    [shipper_id] = Regex.run(~r/scan-modal-label-content-(\d+)/, render(view), capture: :all_but_first)
+
+    render_hook(view, "scan_label_job_status", %{"shipper_id" => shipper_id, "state" => "unconfirmed"})
+    assert has_element?(view, "#scan-label-unconfirmed")
+
+    view |> element("#scan-label-retry") |> render_click()
+    render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
+    render_hook(view, "scan_label_job_status", %{"shipper_id" => shipper_id, "state" => "stuck", "status" => "OFFLINE"})
+    assert has_element?(view, "#scan-label-failed")
+
+    view |> element("#scan-label-skip") |> render_click()
+    refute has_element?(view, "#scan-label-modal")
   end
 
   test "a shipper label scan is rejected", ctx do

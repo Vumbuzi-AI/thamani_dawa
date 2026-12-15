@@ -32,6 +32,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
      |> assign(:selected_batch, nil)
      |> assign(:requested_batch, nil)
      |> assign(:generation_op, nil)
+     |> assign(:generation_progress, nil)
      |> assign(:serials_cache, %{})
      |> assign(:serials_error, nil)
      |> assign(:serials_loading, false)
@@ -97,9 +98,66 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       Process.send_after(self(), :refresh_pending_generation, 2_000)
     end
 
+    assign_generation(socket, op)
+  end
+
+  defp assign_generation(socket, op) do
     socket
     |> assign(:generation_op, op)
     |> assign(:shipper_progress, shipper_progress(op))
+    |> assign(:generation_progress, serial_progress(op))
+  end
+
+  defp serial_progress(op) do
+    if serial_generation_pending?(op) and not generation_problem?(op),
+      do: ThamaniDawa.Manufacturing.Generation.progress(op)
+  end
+
+  defp current_generation(socket) do
+    Operations.generation_status_for_product(
+      org_id(socket),
+      socket.assigns.product.id,
+      socket.assigns.requested_batch
+    )
+  end
+
+  defp generating_batch?(op, batch_no) do
+    serial_generation_pending?(op) and not generation_problem?(op) and
+      op.batch.batch_no == batch_no
+  end
+
+  defp progress_percent(%{total: total}) when total <= 0, do: 0
+  defp progress_percent(%{done: done, total: total}), do: floor(done * 100 / total)
+
+  defp time_left_label(%{seconds_left: nil}), do: "Estimating time left…"
+  defp time_left_label(%{seconds_left: s}) when s <= 0, do: "Taking a little longer than usual…"
+  defp time_left_label(%{seconds_left: s}) when s < 20, do: "Almost done"
+  defp time_left_label(%{seconds_left: s}) when s < 60, do: "Less than a minute left"
+  defp time_left_label(%{seconds_left: s}), do: "About #{max(round(s / 60), 1)} min left"
+
+  defp format_count(n) when is_integer(n) do
+    n
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
+  defp format_count(n), do: to_string(n)
+
+  defp ready_flash(socket, previous, op) do
+    finished? =
+      serial_generation_pending?(previous) and not generation_problem?(previous) and
+        not generation_pending?(op) and not generation_problem?(op)
+
+    if finished?,
+      do:
+        put_flash(
+          socket,
+          :info,
+          "#{format_count(previous.serial_quantity)} serials ready for batch #{previous.batch.batch_no}."
+        ),
+      else: socket
   end
 
   defp generation_pending?(op) do
@@ -736,6 +794,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     |> reload_after_generation()
   end
 
+  defp apply_reconciliation(socket, {:ok, %{result: :awaiting_gs1}}) do
+    socket
+    |> put_flash(
+      :info,
+      "GS1 doesn't show these serials yet. It can take a few minutes, so we'll keep checking before trying again."
+    )
+    |> reload_after_generation()
+  end
+
   defp apply_reconciliation(socket, {:ok, %{result: :retry_scheduled}}) do
     socket
     |> put_flash(:info, "GS1 confirmed no serials were created. We'll try again now.")
@@ -769,26 +836,29 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
       )
 
   def handle_info({:generation_updated, _operation_id}, socket) do
-    {:noreply, reload_after_generation(socket)}
+    op = current_generation(socket)
+
+    if generation_pending?(op) do
+      {:noreply, assign_generation(socket, op)}
+    else
+      {:noreply,
+       socket
+       |> ready_flash(socket.assigns.generation_op, op)
+       |> reload_after_generation()}
+    end
   end
 
   def handle_info(:refresh_pending_generation, socket) do
-    op =
-      Operations.generation_status_for_product(
-        org_id(socket),
-        socket.assigns.product.id,
-        socket.assigns.requested_batch
-      )
+    op = current_generation(socket)
 
     if generation_pending?(op) do
       Process.send_after(self(), :refresh_pending_generation, 2_000)
-
+      {:noreply, assign_generation(socket, op)}
+    else
       {:noreply,
        socket
-       |> assign(:generation_op, op)
-       |> assign(:shipper_progress, shipper_progress(op))}
-    else
-      {:noreply, reload_after_generation(socket)}
+       |> ready_flash(socket.assigns.generation_op, op)
+       |> reload_after_generation()}
     end
   end
 
@@ -1015,12 +1085,33 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           id="serial-allocation-pending"
           class="td-pad"
         >
-          <div class="td-bnr is-info">
+          <div class="td-bnr is-info td-gen-progress" id="serial-generation-progress">
             <.td_icon name="arrows-clockwise" class="size-4 animate-spin" />
-            <div>
+            <div class="td-gen-progress-body">
               <p>
-                Generating {number(@generation_op.serial_quantity)} serials for batch <b>{@generation_op.batch.batch_no}</b>… This page will update when the check finishes.
+                Generating serials for batch <b>{@generation_op.batch.batch_no}</b>
               </p>
+              <div
+                :if={@generation_progress}
+                class="td-gen-bar"
+                role="progressbar"
+                aria-label="Serial generation progress"
+                aria-valuemin="0"
+                aria-valuemax={@generation_progress.total}
+                aria-valuenow={@generation_progress.done}
+              >
+                <span style={"width: #{progress_percent(@generation_progress)}%"} />
+              </div>
+              <p :if={@generation_progress} class="td-gen-meta">
+                <span id="serial-generation-count" class="tabular-nums">
+                  {format_count(@generation_progress.done)} / {format_count(
+                    @generation_progress.total
+                  )}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span id="serial-generation-eta">{time_left_label(@generation_progress)}</span>
+              </p>
+              <p class="td-note">You can leave this page. Generation carries on in the background.</p>
             </div>
           </div>
         </div>
@@ -1141,11 +1232,29 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
             >
               <span class="td-batch-l1">
                 <span class="font-mono">{batch.batch_no}</span>
-                <.td_badge :if={new_batch?(batch)} tone="info" label="New" />
+                <.td_badge
+                  :if={generating_batch?(@generation_op, batch.batch_no)}
+                  tone="info"
+                  label="Generating"
+                />
+                <.td_badge
+                  :if={new_batch?(batch) and not generating_batch?(@generation_op, batch.batch_no)}
+                  tone="info"
+                  label="New"
+                />
               </span>
 
               <span class="td-batch-l2">
-                <span>{number(batch.serial_count)} serials</span>
+                <span :if={generating_batch?(@generation_op, batch.batch_no) and @generation_progress}>
+                  {format_count(@generation_progress.done)} / {format_count(
+                    @generation_progress.total
+                  )} serials
+                </span>
+                <span :if={
+                  not (generating_batch?(@generation_op, batch.batch_no) and @generation_progress)
+                }>
+                  {number(batch.serial_count)} serials
+                </span>
                 <span id={"serial-batch-created-at-#{dom_key(batch.batch_no)}"}>
                   {ThamaniDawaWeb.TimeFormat.datetime(batch.created_at)}
                 </span>

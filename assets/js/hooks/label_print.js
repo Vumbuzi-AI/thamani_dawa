@@ -1,11 +1,21 @@
+import {qzPrintImages} from "../lib/qz_print"
+
 // Prints one or more SSCC labels by rasterising each already-rendered
 // label with html2canvas, then printing the resulting images from a hidden
 // iframe — ported from gs1_admin's label-printing approach. This sidesteps
 // any stylesheet/CSS problem entirely and leaves the page's DOM untouched.
+
 async function printLabelDivs(divs, size, copies = 1) {
+  const {images, resolvedSize} = await renderLabelImages(divs, size, copies)
+  if (images.length === 0) return
+
+  return printImagesInIframe(images, resolvedSize)
+}
+
+async function renderLabelImages(divs, size, copies = 1) {
   if (!window.html2canvas) {
     console.error("html2canvas is not loaded; cannot print labels")
-    return
+    return {images: [], resolvedSize: size}
   }
 
   const images = []
@@ -27,9 +37,7 @@ async function printLabelDivs(divs, size, copies = 1) {
     restorePreview()
   }
 
-  if (images.length === 0) return
-
-  return printImagesInIframe(images, resolvedSize)
+  return {images, resolvedSize}
 }
 
 // The shipment page draws a smaller preview. Capture the sheet at its real
@@ -284,17 +292,46 @@ export const PrintShipperSet = {
   },
 }
 
+function pageSizeMm(resolvedSize, fallback) {
+  const [width, height] = (resolvedSize && resolvedSize !== "auto" ? resolvedSize : fallback).split(" ")
+  const toMm = (value) => {
+    const match = value?.match(/^([0-9]*\.?[0-9]+)(mm|cm|in)$/)
+    if (!match) return null
+    const number = Number.parseFloat(match[1])
+    return match[2] === "cm" ? number * 10 : match[2] === "in" ? number * 25.4 : number
+  }
+  return {widthMm: toMm(width), heightMm: toMm(height)}
+}
+
 export const ScanLabelPrint = {
   mounted() {
-    this.handleEvent("print_scan_label", ({selector, size}) => {
+    this.handleEvent("print_scan_label", ({selector, size, shipper_id}) => {
       requestAnimationFrame(async () => {
+        const report = (result) => this.pushEvent("scan_label_print_result", {shipper_id, ...result})
         const div = document.querySelector(selector)
-        if (!div) return
+        if (!div) return report({ok: false, reason: "label_missing"})
+
+        const labelSize = size || "100mm auto"
 
         try {
-          await printLabelDivs([div], size || "100mm auto")
+          const {images, resolvedSize} = await renderLabelImages([div], labelSize)
+          if (images.length === 0) return report({ok: false, reason: "render_failed"})
+
+          const {printer, outcome} = await qzPrintImages(this, images, {
+            ...pageSizeMm(resolvedSize, labelSize),
+            jobName: `Shipper ${shipper_id}`,
+          })
+          report({ok: true, printer})
+          const result = await outcome
+          this.pushEvent("scan_label_job_status", {shipper_id, printer, ...result})
         } catch (error) {
           console.error("Could not print shipper label", error)
+          report({
+            ok: false,
+            reason: error?.reason || "print_failed",
+            printer: error?.printer || null,
+            status: error?.status || null,
+          })
         }
       })
     })

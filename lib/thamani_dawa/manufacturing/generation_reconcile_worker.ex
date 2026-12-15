@@ -15,6 +15,7 @@ defmodule ThamaniDawa.Manufacturing.GenerationReconcileWorker do
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"request_id" => request_id}}) do
     case Generation.reconcile_request_by_id(request_id) do
+      {:ok, %{result: :awaiting_gs1}} -> {:snooze, 30}
       {:ok, _} -> :ok
       {:error, :reconciliation_unavailable} -> {:snooze, 30}
       {:error, _} -> :ok
