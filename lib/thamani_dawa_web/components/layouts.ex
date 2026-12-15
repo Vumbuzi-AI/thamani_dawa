@@ -480,8 +480,9 @@ defmodule ThamaniDawaWeb.Layouts do
     multi_site? = multi_site?(scope)
 
     nav_groups =
-      scope
-      |> accessible_nav_groups(assigns.nav_groups || unified_nav_groups(scope, multi_site?))
+      (assigns.nav_groups || unified_nav_groups(scope, multi_site?))
+      |> with_pricing_link()
+      |> then(&accessible_nav_groups(scope, &1))
 
     site_picker_options = site_picker_options(scope)
 
@@ -1019,8 +1020,7 @@ defmodule ThamaniDawaWeb.Layouts do
           end)
       end
 
-    (labeled_ops ++ visible_account_groups(scope, ops_groups, site))
-    |> with_pricing_link()
+    labeled_ops ++ visible_account_groups(scope, ops_groups, site)
   end
 
   defp with_pricing_link(groups) do
