@@ -18,6 +18,15 @@ defmodule ThamaniDawaWeb.PlatformUsersLiveTest do
     refute has_element?(view, "#log-in-as-#{operator.id}")
   end
 
+  test "seed demo accounts are hidden", %{conn: conn} do
+    operator = operator_fixture()
+    seed = user_fixture(%{email: "pharmacist@gmail.com"})
+
+    {:ok, view, _html} = live(log_in_user(conn, operator), ~p"/admin/users")
+
+    refute has_element?(view, "#platform-user-#{seed.id}")
+  end
+
   test "search narrows the list", %{conn: conn} do
     operator = operator_fixture()
     match = user_fixture(%{name: "Searchable Person"})

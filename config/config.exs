@@ -12,7 +12,20 @@ config :thamani_dawa,
   generators: [timestamp_type: :utc_datetime],
   # Accounts allowed to see every registered user, their usage, and to log in
   # as them (`/admin/users`). Matched case-insensitively on email.
-  platform_operator_emails: ["gs1@gs1kenya.org"]
+  platform_operator_emails: ["gs1@gs1kenya.org"],
+  # Demo accounts created by priv/repo/seeds.exs. Hidden from All users so the
+  # list and its usage figures show real people only.
+  seed_account_emails: [
+    "superadmin@gmail.com",
+    "admin@gmail.com",
+    "pharmacist@gmail.com",
+    "lab@gmail.com",
+    "pharmalab@gmail.com",
+    "distributor@gmail.com",
+    "manufacturer@gmail.com",
+    "manufacturer-distributor@gmail.com",
+    "riverside.admin@gmail.com"
+  ]
 
 # Configure the endpoint
 config :thamani_dawa, ThamaniDawaWeb.Endpoint,

@@ -115,28 +115,17 @@ defmodule ThamaniDawaWeb.CrmLive.Index do
           />
         </:actions>
 
-        <dl id="crm-overview" class="td-kv-grid is-pad is-3 td-card">
-          <div class="td-kv">
-            <dt class="td-kv-label">Contacts</dt>
-            <dd class="td-kv-value">{number(@overview.contacts)}</dd>
-          </div>
-          <div class="td-kv">
-            <dt class="td-kv-label">Customers</dt>
-            <dd class="td-kv-value">{number(@overview.customers)}</dd>
-          </div>
-          <div class="td-kv">
-            <dt class="td-kv-label">Started paying</dt>
-            <dd class="td-kv-value">{number(@overview.paying)}</dd>
-          </div>
-          <div class="td-kv">
-            <dt class="td-kv-label">Open tasks</dt>
-            <dd class="td-kv-value">{number(@overview.open_tasks)}</dd>
-          </div>
-          <div class="td-kv">
-            <dt class="td-kv-label">Overdue tasks</dt>
-            <dd class="td-kv-value">{number(@overview.overdue_tasks)}</dd>
-          </div>
-        </dl>
+        <div id="crm-overview" class="td-stats is-5 td-list-stats">
+          <.td_stat caption="Contacts" value={number(@overview.contacts)} />
+          <.td_stat caption="Customers" value={number(@overview.customers)} />
+          <.td_stat caption="Started paying" value={number(@overview.paying)} />
+          <.td_stat caption="Open tasks" value={number(@overview.open_tasks)} />
+          <.td_stat
+            caption="Overdue tasks"
+            value={number(@overview.overdue_tasks)}
+            tone={if(@overview.overdue_tasks > 0, do: "danger", else: "neutral")}
+          />
+        </div>
 
         <:filters>
           <.td_table_search

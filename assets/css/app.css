@@ -6374,3 +6374,12 @@ body:has(#pricing) {
 .td-crm-summary {
   margin-top: var(--spacing-td-2);
 }
+
+/* Stat strip inside a list page, between the toolbar and the table (CRM). */
+.td-stats.is-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.td-list-stats { padding: var(--spacing-td-4); border-top: 1px solid var(--color-td-hairline); }
+.td-list-stats .td-stat { min-height: 0; gap: var(--spacing-td-2); }
+.td-stat.is-danger .td-stat-value { color: var(--color-td-danger); }
+.td-filter-row { align-items: center; }
+@media (max-width: 1024px) { .td-stats.is-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .td-stats.is-5 { grid-template-columns: 1fr 1fr; } }

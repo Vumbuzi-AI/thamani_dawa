@@ -17,20 +17,32 @@ defmodule ThamaniDawa.PlatformUsers do
 
   def usage_window_days, do: @usage_window_days
 
+  # Seed/demo accounts (`:seed_account_emails`) are left out everywhere here.
+  defp real_users do
+    seeds =
+      :thamani_dawa
+      |> Application.get_env(:seed_account_emails, [])
+      |> Enum.map(&String.downcase/1)
+
+    from u in User, as: :user, where: fragment("lower(?)", u.email) not in ^seeds
+  end
+
   @doc "Headline counts for the top of the users page."
   def overview do
     since = window_start()
 
     %{
-      total_users: Repo.aggregate(User, :count),
-      active_users: Repo.aggregate(from(u in User, where: u.is_active), :count),
+      total_users: Repo.aggregate(real_users(), :count),
+      active_users: Repo.aggregate(where(real_users(), [user: u], u.is_active), :count),
       signed_in_recently:
         Repo.one(
-          from s in UserLoginSession,
+          from [user: u] in real_users(),
+            join: s in UserLoginSession,
+            on: s.user_id == u.id,
             where: s.logged_in_at >= ^since,
-            select: count(s.user_id, :distinct)
+            select: count(u.id, :distinct)
         ),
-      new_users: Repo.aggregate(from(u in User, where: u.inserted_at >= ^since), :count)
+      new_users: Repo.aggregate(where(real_users(), [user: u], u.inserted_at >= ^since), :count)
     }
   end
 
@@ -38,7 +50,7 @@ defmodule ThamaniDawa.PlatformUsers do
   def list_organizations do
     Repo.all(
       from o in Organization,
-        join: u in User,
+        join: u in subquery(real_users()),
         on: u.organization_id == o.id,
         distinct: true,
         order_by: [asc: o.name],
@@ -76,7 +88,7 @@ defmodule ThamaniDawa.PlatformUsers do
         select: %{user_id: t.user_id, at: max(t.last_used_at)}
 
     base =
-      from(u in User, as: :user, left_join: o in assoc(u, :organization), as: :org)
+      from([user: u] in real_users(), left_join: o in assoc(u, :organization), as: :org)
       |> filter_search(opts[:search])
       |> filter_organization(opts[:organization_id])
       |> filter_status(opts[:status])
