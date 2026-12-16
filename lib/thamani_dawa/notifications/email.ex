@@ -51,7 +51,7 @@ defmodule ThamaniDawa.Notifications.Email do
       html:
         rule
         |> assigns(org_name, summary, shipment, files, expires_at)
-        |> ThamaniDawa.Emails.Template.render(:notification)
+        |> then(&ThamaniDawa.Emails.Template.render(:notification, &1))
         |> String.replace(
           "</head>",
           "<style>a{pointer-events:none;cursor:default}</style></head>",
