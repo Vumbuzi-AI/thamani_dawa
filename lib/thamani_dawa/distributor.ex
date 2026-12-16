@@ -1923,7 +1923,7 @@ defmodule ThamaniDawa.Distributor do
         left_join: p in assoc(b, :product),
         left_join: u in assoc(s, :logistic_unit),
         where: s.organization_id == ^organization_id and s.site_id == ^shipment.origin_site_id,
-        where: s.serial == ^String.trim(serial) and s.status == :in_stock,
+        where: s.serial == ^String.trim(serial) and s.status in [:in_stock, :unseen],
         select: %{
           gtin: s.gtin,
           serial: s.serial,
@@ -2003,7 +2003,11 @@ defmodule ThamaniDawa.Distributor do
         serials =
           Packing.free_packs(shipment, batch_id, Map.get(source, :logistic_unit_id), count)
 
-        if length(serials) < count, do: Repo.rollback(:not_enough_packs)
+        if length(serials) < count do
+          if Packing.short_unit?(Map.get(source, :logistic_unit_id)),
+            do: Repo.rollback(:unit_short),
+            else: Repo.rollback(:not_enough_packs)
+        end
 
         shipper = break_bulk_target!(shipment, target)
         scanned_at = now()

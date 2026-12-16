@@ -1399,10 +1399,10 @@ defmodule ThamaniDawa.Batches do
       &Epcis.record_batch_status(
         &1,
         "damaged",
-        "decommissioning",
+        "inspecting",
         "damaged",
         reference,
-        "incident"
+        "cert"
       )
     )
   end
@@ -1415,7 +1415,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :expired,
-      &Epcis.record_batch_status(&1, "expired", "decommissioning", "expired", nil, nil)
+      &Epcis.record_batch_status(&1, "expired", "inspecting", "expired", nil, nil)
     )
   end
 
@@ -1425,7 +1425,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :stolen,
-      &Epcis.record_batch_status(&1, "stolen", "decommissioning", "stolen", reference, "incident")
+      &Epcis.record_batch_status(&1, "stolen", "decommissioning", "stolen", reference, "cert")
     )
   end
 
@@ -1435,7 +1435,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :inactive,
-      &Epcis.record_batch_status(&1, "lost", "decommissioning", "inactive", reference, "incident")
+      &Epcis.record_batch_status(&1, "lost", "decommissioning", "inactive", reference, "cert")
     )
   end
 
@@ -1451,8 +1451,7 @@ defmodule ThamaniDawa.Batches do
         "decommissioning",
         "non_sellable_other",
         reference,
-        "export"
-      )
+        "cert")
     )
   end
 
@@ -1468,7 +1467,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :recalled,
-      &Epcis.record_batch_status(&1, "recalled", "holding", "recalled", reference, "recall")
+      &Epcis.record_batch_status(&1, "recalled", "holding", "recalled", reference, "cert")
     )
   end
 
@@ -1481,7 +1480,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :returned,
-      &Epcis.record_batch_status(&1, "returned", "returning", "returned", reference, "return")
+      &Epcis.record_batch_status(&1, "returned", "returning", "returned", reference, "desadv")
     )
   end
 
@@ -1500,8 +1499,7 @@ defmodule ThamaniDawa.Batches do
         "destroying",
         "destroyed",
         reference,
-        "destruction"
-      )
+        "cert")
     )
   end
 end

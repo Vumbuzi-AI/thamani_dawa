@@ -168,7 +168,8 @@ defmodule ThamaniDawa.Batches.Batch do
 
   defp validate_expiry_date(changeset) do
     validate_change(changeset, :expiry_date, fn :expiry_date, date ->
-      if Date.compare(date, ThamaniDawa.BusinessDate.today()) == :gt do
+      if get_field(changeset, :status) == :quarantined or
+           Date.compare(date, ThamaniDawa.BusinessDate.today()) == :gt do
         []
       else
         [expiry_date: "must be in the future"]
@@ -255,8 +256,8 @@ defmodule ThamaniDawa.Batches.Batch do
   Changeset for a batch status transition (damaged/expired/stolen/lost/
   exported/recalled/destroyed/returned — docs/PPB_TNT_INTEGRATION.md
   §4.3/§4.4). Enforces the spec's own transition rules rather than trusting
-  the caller: `:damaged` may start from `:active` or `:quarantined`;
-  `:expired`, `:stolen`, `:inactive`, `:non_sellable_other`, and `:returned`
+  the caller: `:damaged`, `:expired`, `:stolen` and `:inactive` may start
+  from `:active` or `:quarantined`; `:non_sellable_other` and `:returned`
   only from `:active`; `:recalled` overrides any state except `:destroyed`;
   `:destroyed` only from `:damaged`, `:expired`, or `:recalled`.
   """
@@ -283,8 +284,11 @@ defmodule ThamaniDawa.Batches.Batch do
   defp valid_status_transition?(_current, nil), do: true
   defp valid_status_transition?(current, :damaged), do: current in [:active, :quarantined]
 
+  defp valid_status_transition?(current, status) when status in [:expired, :stolen, :inactive],
+    do: current in [:active, :quarantined]
+
   defp valid_status_transition?(current, status)
-       when status in [:expired, :stolen, :inactive, :non_sellable_other, :returned],
+       when status in [:non_sellable_other, :returned],
        do: current == :active
 
   defp valid_status_transition?(current, :recalled), do: current != :destroyed

@@ -17,6 +17,7 @@ defmodule ThamaniDawa.Batches.LogisticUnit do
     field :sscc, :string
     field :kind, Ecto.Enum, values: @kinds, default: :case
     field :status, Ecto.Enum, values: @statuses, default: :active
+    field :short_count, :integer, default: 0
     field :source, Ecto.Enum, values: @sources, default: :inbound
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
