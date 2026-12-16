@@ -4510,10 +4510,12 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-dp-text:disabled { color: var(--color-td-ink-3) !important; }
 /* popovers sit above modal content; modal bodies never clip them */
 .td-modal-bd:has(.td-dp.is-open), .td-modal:has(.td-dp.is-open) { overflow: visible; }
-.td-modal-bd:has(.td-select[data-state="focus"]), .td-modal:has(.td-select[data-state="focus"]),
-.td-modal-bd:has(.td-select-pop:not(.hidden)), .td-modal:has(.td-select-pop:not(.hidden)) { overflow: visible; }
+/* An open select in a modal sits in the flow (relative), so the body keeps
+   scrolling. Never switch the body to overflow: visible for a select: the
+   modal has a max height, so the fields below would spill past the panel
+   and under the footer. */
 .td-modal .td-select-pop:not(.hidden) { position: relative; top: auto; bottom: auto; margin-top: 4px; }
-.td-modal .td-select-pop-list { max-height: min(520px, 55dvh); }
+.td-modal .td-select-pop-list { max-height: min(280px, 40dvh); }
 
 /* Search feedback begins with the keystroke, before LiveView's debounce. */
 .td-list-page[data-search-pending="true"] #manufacturer-products-empty,
