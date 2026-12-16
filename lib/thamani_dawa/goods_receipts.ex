@@ -1000,7 +1000,12 @@ defmodule ThamaniDawa.GoodsReceipts do
       from receipt in GoodsReceipt,
         where: receipt.organization_id == ^organization_id,
         order_by: [desc: receipt.received_at, desc: receipt.id],
-        preload: [:received_by, :discrepancies, write_offs: [:product, :site], items: [:product, :site]]
+        preload: [
+          :received_by,
+          :discrepancies,
+          write_offs: [:product, :site],
+          items: [:product, :site]
+        ]
 
     if tab == :review, do: where(query, [r], r.needs_review), else: query
   end
@@ -1088,7 +1093,15 @@ defmodule ThamaniDawa.GoodsReceipts do
 
         if received != [],
           do:
-            post_line!(scope, site, receipt, unit_id, %{line | serials: received}, sscc, :quarantined)
+            post_line!(
+              scope,
+              site,
+              receipt,
+              unit_id,
+              %{line | serials: received},
+              sscc,
+              :quarantined
+            )
 
         if missing != [], do: record_missing!(scope, site, receipt, line, sscc, length(missing))
 
@@ -1097,10 +1110,13 @@ defmodule ThamaniDawa.GoodsReceipts do
 
       true ->
         {bad, good} = Enum.split_with(line.serials, &MapSet.member?(damaged, &1))
-        if good != [], do: post_line!(scope, site, receipt, unit_id, %{line | serials: good}, sscc)
+
+        if good != [],
+          do: post_line!(scope, site, receipt, unit_id, %{line | serials: good}, sscc)
 
         if bad != [],
-          do: post_line!(scope, site, receipt, unit_id, %{line | serials: bad}, sscc, :quarantined)
+          do:
+            post_line!(scope, site, receipt, unit_id, %{line | serials: bad}, sscc, :quarantined)
     end
   end
 
@@ -1184,7 +1200,8 @@ defmodule ThamaniDawa.GoodsReceipts do
       result =
         if expired_line?(batch),
           do: Batches.mark_expired(batch, nil),
-          else: Batches.mark_damaged(batch, "Flagged damaged at receiving — #{receipt.number}", nil)
+          else:
+            Batches.mark_damaged(batch, "Flagged damaged at receiving — #{receipt.number}", nil)
 
       case result do
         {:ok, _} -> :ok
@@ -1371,10 +1388,26 @@ defmodule ThamaniDawa.GoodsReceipts do
     end
   end
 
-  defp put_stock_serials!(organization_id, site, receipt, batch, unit_id, line, status \\ :in_stock)
+  defp put_stock_serials!(
+         organization_id,
+         site,
+         receipt,
+         batch,
+         unit_id,
+         line,
+         status \\ :in_stock
+       )
 
-  defp put_stock_serials!(_organization_id, _site, _receipt, _batch, _unit_id, %{serials: []}, _status),
-    do: :ok
+  defp put_stock_serials!(
+         _organization_id,
+         _site,
+         _receipt,
+         _batch,
+         _unit_id,
+         %{serials: []},
+         _status
+       ),
+       do: :ok
 
   defp put_stock_serials!(organization_id, site, receipt, %Batch{} = batch, unit_id, line, status) do
     now = DateTime.utc_now(:second)
@@ -2161,7 +2194,9 @@ defmodule ThamaniDawa.GoodsReceipts do
         ])
         |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
         |> Map.put("quantity", total - quantity)
-        |> then(&create_discrepancy!(discrepancy.organization_id, discrepancy.goods_receipt_id, &1))
+        |> then(
+          &create_discrepancy!(discrepancy.organization_id, discrepancy.goods_receipt_id, &1)
+        )
 
         discrepancy |> Ecto.Changeset.change(quantity: quantity) |> Repo.audited_update!()
     end

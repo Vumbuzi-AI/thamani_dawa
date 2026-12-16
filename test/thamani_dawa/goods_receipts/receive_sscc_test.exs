@@ -311,7 +311,10 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
              ) == 5
 
       assert %LogisticUnit{short_count: 2} =
-               Repo.get_by!(LogisticUnit, sscc: shipper.code, organization_id: ctx.organization.id)
+               Repo.get_by!(LogisticUnit,
+                 sscc: shipper.code,
+                 organization_id: ctx.organization.id
+               )
 
       statuses =
         Repo.all(
@@ -480,7 +483,10 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
                )
 
       assert %LogisticUnit{short_count: 0} =
-               Repo.get_by!(LogisticUnit, sscc: shipper.code, organization_id: ctx.organization.id)
+               Repo.get_by!(LogisticUnit,
+                 sscc: shipper.code,
+                 organization_id: ctx.organization.id
+               )
     end
 
     test "each receipt keeps its own damaged count when the lot was damaged before", ctx do

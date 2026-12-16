@@ -1451,7 +1451,8 @@ defmodule ThamaniDawa.Batches do
         "decommissioning",
         "non_sellable_other",
         reference,
-        "cert")
+        "cert"
+      )
     )
   end
 
@@ -1499,7 +1500,8 @@ defmodule ThamaniDawa.Batches do
         "destroying",
         "destroyed",
         reference,
-        "cert")
+        "cert"
+      )
     )
   end
 end

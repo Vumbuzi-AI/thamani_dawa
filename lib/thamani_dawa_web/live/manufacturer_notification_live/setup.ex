@@ -147,7 +147,8 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
     end
   end
 
-  def handle_event("change", %{"step" => step}, socket) when step in @steps or step == "message" do
+  def handle_event("change", %{"step" => step}, socket)
+      when step in @steps or step == "message" do
     {:noreply, assign(socket, modal: step, modal_snapshot: socket.assigns.rule)}
   end
 

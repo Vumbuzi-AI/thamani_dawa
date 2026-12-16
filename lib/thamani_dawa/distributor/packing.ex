@@ -66,7 +66,6 @@ defmodule ThamaniDawa.Distributor.Packing do
   end
 
   defp whole_unit_serials(organization_id, unit_ids) do
-
     serials =
       Repo.all(
         from s in StockSerial,

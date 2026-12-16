@@ -369,7 +369,9 @@ defmodule ThamaniDawa.Distributor.PackingTest do
              )
 
     packs = Enum.map(["S1", "S2", "S3"], &%{gtin: ctx.product.gtin, serial: &1})
-    assert {:ok, _} = Distributor.create_break_bulk_shipper(ctx.organization.id, shipment.id, packs)
+
+    assert {:ok, _} =
+             Distributor.create_break_bulk_shipper(ctx.organization.id, shipment.id, packs)
 
     assert {:ok, _} =
              Distributor.submit_packed_shipment(ctx.organization.id, ctx.user, shipment.id)

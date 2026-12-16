@@ -403,7 +403,9 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
       <td colspan="5">
         <div class="td-sscc-serial-group">
           <p :if={@unconfirmed > 0} class="td-note" id={"receipt-unconfirmed-#{@key}"}>
-            {number(@unconfirmed)} {if @unconfirmed == 1, do: "pack's serial isn't", else: "packs' serials aren't"} confirmed yet. This shipper was short, so its serials are confirmed as packs are scanned out.
+            {number(@unconfirmed)} {if @unconfirmed == 1,
+              do: "pack's serial isn't",
+              else: "packs' serials aren't"} confirmed yet. This shipper was short, so its serials are confirmed as packs are scanned out.
           </p>
           <div :if={@serial_entries != []} class="td-sscc-chips">
             <span :for={entry <- @serial_entries} class="td-sscc-chip">
@@ -585,8 +587,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
 
       <div :if={@tab == "contents"} class="td-pad td-receive-main" id="receipt-contents">
         <div class="td-receive-layout">
-          <div class="td-receive-main">
-          </div>
+          <div class="td-receive-main"></div>
 
           <aside class="td-receive-rail">
             <section class="td-card" id="receipt-details">
@@ -1322,7 +1323,6 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
                       </div>
                     </div>
                   </section>
-
                 </div>
 
                 <aside class="td-receive-rail">

@@ -890,6 +890,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
 
   defp error_message(:unit_short),
     do: "This shipper was short at receiving. Open it and scan each pack."
+
   defp error_message(:already_in_shipment), do: "That unit is already in this shipment."
   defp error_message(:duplicate_scan), do: "Some of its packs are already in this shipment."
   defp error_message(:serial_already_shipped), do: "Some of its packs are in another shipment."

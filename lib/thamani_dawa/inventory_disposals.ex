@@ -360,7 +360,8 @@ defmodule ThamaniDawa.InventoryDisposals do
             "returning",
             "returned",
             "DISPOSAL-#{disposal.id}",
-            "desadv")
+            "desadv"
+          )
       end
 
     case result do

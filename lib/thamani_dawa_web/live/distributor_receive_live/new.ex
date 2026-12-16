@@ -108,7 +108,6 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
 
   def handle_event("set_counts", _params, socket), do: {:noreply, socket}
 
-
   def handle_event("check_origin", %{"origin" => %{"gln" => raw}}, socket) do
     {:noreply, check_origin(socket, String.trim(raw))}
   end
@@ -384,10 +383,17 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
 
       error =
         cond do
-          is_nil(received) or is_nil(damaged) -> "Enter a whole number, like 8."
-          received > expected -> "Only #{expected} were sent. Count again, and set any extra aside."
-          damaged > received -> "Can't be more than received."
-          true -> nil
+          is_nil(received) or is_nil(damaged) ->
+            "Enter a whole number, like 8."
+
+          received > expected ->
+            "Only #{expected} were sent. Count again, and set any extra aside."
+
+          damaged > received ->
+            "Can't be more than received."
+
+          true ->
+            nil
         end
 
       received = received || 0
@@ -585,7 +591,11 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
 
   def render(assigns) do
     assigns =
-      assign(assigns, :rows, if(assigns.step == :check, do: count_rows(assigns.deliveries, assigns.counts), else: []))
+      assign(
+        assigns,
+        :rows,
+        if(assigns.step == :check, do: count_rows(assigns.deliveries, assigns.counts), else: [])
+      )
 
     assigns = assign(assigns, :totals, count_totals(assigns.rows))
 
@@ -639,210 +649,215 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
           </section>
 
           <div :if={@step == :check} class="td-receive-main" id="check-step">
-          <div class="td-receive-layout" id="check-card">
-            <div class="td-receive-main">
-              <section class="td-card" id="receive-summary">
-                <.td_card_header
-                  title={summary_title(@deliveries)}
-                  subtitle={"From the dispatch record on #{source_label(hd(@deliveries).source)}"}
-                >
-                  <:actions>
-                    <.td_badge
-                      tone={if sender_verified?(@origin_check), do: "success", else: "warning"}
-                      label={
-                        if sender_verified?(@origin_check),
-                          do: "Sender verified",
-                          else: "Verify sender"
-                      }
-                    />
-                  </:actions>
-                </.td_card_header>
-
-                <div class="td-receive-route" id="receive-route">
-                  <div class="td-receive-party">
-                    <span class="td-receive-party-icon"><.td_icon name="factory" /></span>
-                    <div>
-                      <span>From</span>
-                      <strong>{sender_name(@origin_check)}</strong>
-                      <small>
-                        <span :if={@origin_gln != ""} class="td-mono">GLN {@origin_gln}</span>
-                      </small>
-                    </div>
-                  </div>
-                  <span class="td-receive-route-arrow" aria-hidden="true"><.td_icon name="arrow-right" /></span>
-                  <div class="td-receive-party">
-                    <span class="td-receive-party-icon is-destination"><.td_icon name="warehouse" /></span>
-                    <div>
-                      <span>Receiving into</span>
-                      <strong>{@site.name}</strong>
-                      <small class="td-mono">GLN {@site.gln}</small>
-                    </div>
-                  </div>
-                </div>
-
-                <.sender_form
-                  origin_gln={@origin_gln}
-                  origin_check={@origin_check}
-                  hidden={sender_verified?(@origin_check)}
-                />
-
-                <div class="td-receive-glance" id="receive-glance">
-                  <div>
-                    <span>Units</span>
-                    <strong>{number(unit_total(@deliveries))}</strong>
-                  </div>
-                  <div>
-                    <span>{if pallet_count(@deliveries) > 0, do: "Pallets", else: "Shippers"}</span>
-                    <strong :if={pallet_count(@deliveries) > 0}>
-                      {number(pallet_count(@deliveries))}<small>· {number(shipper_count(@deliveries))} shippers</small>
-                    </strong>
-                    <strong :if={pallet_count(@deliveries) == 0}>{number(shipper_count(@deliveries))}</strong>
-                  </div>
-                  <div>
-                    <span>Products</span>
-                    <strong>
-                      {number(product_count(@deliveries))}<small>· {number(batch_count(@deliveries))} {if batch_count(
-                                                                                                            @deliveries
-                                                                                                          ) ==
-                                                                                                            1,
-                                                                                                          do:
-                                                                                                            "batch",
-                                                                                                          else:
-                                                                                                            "batches"}</small>
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Earliest expiry</span>
-                    <strong>
-                      {format_month(earliest_expiry(@deliveries))}<small :if={
-                        earliest_expiry(@deliveries)
-                      }>{months_left(earliest_expiry(@deliveries))}</small>
-                    </strong>
-                  </div>
-                </div>
-              </section>
-
-            </div>
-
-            <aside class="td-receive-rail">
-              <section class="td-card">
-                <div class="td-receive-rail-body">
-                  <.documents_field {assigns} />
-                </div>
-                <div class="td-receive-rail-foot" id="receive-confirmation">
-                  <div :if={problem_tags(@totals) != []} class="td-actions" id="receive-totals">
-                    <.td_badge :for={{tone, label} <- problem_tags(@totals)} tone={tone} label={label} />
-                  </div>
-                  <.td_button
-                    id="receive-sscc"
-                    variant="primary"
-                    size="lg"
-                    label={"Receive #{number(@totals.good)} units"}
-                    phx-click="receive"
-                    phx-disable-with="Receiving…"
-                    disabled={!sender_verified?(@origin_check) or @totals.error?}
-                  />
-                  <.td_button
-                    id="scan-another"
-                    label="Scan another SSCC"
-                    glyph="plus"
-                    phx-click="add_another"
-                    disabled={@adding?}
-                  />
-                  <p :if={problem_tags(@totals) != []} class="td-note">
-                    Damaged and expired stock is kept out of stock and reported to PPB. Missing stock opens a discrepancy.
-                  </p>
-                </div>
-              </section>
-            </aside>
-          </div>
-              <section class="td-card" id="receive-counts">
-                <.td_card_header
-                  title="Contents"
-                  subtitle="Lower Received if some is missing. Expired batches are counted for you."
-                />
-                <div
-                  :for={contents <- @deliveries}
-                  :if={length(@deliveries) > 1}
-                  id={"delivery-#{contents.sscc}"}
-                  class="td-receive-delivery-head"
-                >
-                  <span>{kind_label(contents.kind)} <span class="td-mono">{contents.sscc}</span></span>
-                  <span class="td-note">{number(SsccContents.unit_count(contents))} units</span>
-                  <.td_icon_button
-                    id={"remove-#{contents.sscc}"}
-                    label="Remove from this delivery"
-                    phx-click={JS.push("remove_unit", value: %{sscc: contents.sscc})}
+            <div class="td-receive-layout" id="check-card">
+              <div class="td-receive-main">
+                <section class="td-card" id="receive-summary">
+                  <.td_card_header
+                    title={summary_title(@deliveries)}
+                    subtitle={"From the dispatch record on #{source_label(hd(@deliveries).source)}"}
                   >
-                    <:icon><.td_icon name="x" /></:icon>
-                  </.td_icon_button>
-                </div>
-                <.form for={%{}} as={:counts} id="counts-form" phx-change="set_counts">
-                  <div class="td-list-table">
-                    <table class="td-rows">
-                      <thead>
-                        <tr>
-                          <th>Medicine</th>
-                          <th>Expected</th>
-                          <th>Received</th>
-                          <th>Damaged</th>
-                          <th>Expired</th>
-                          <th>Missing</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <%= for row <- @rows do %>
+                    <:actions>
+                      <.td_badge
+                        tone={if sender_verified?(@origin_check), do: "success", else: "warning"}
+                        label={
+                          if sender_verified?(@origin_check),
+                            do: "Sender verified",
+                            else: "Verify sender"
+                        }
+                      />
+                    </:actions>
+                  </.td_card_header>
+
+                  <div class="td-receive-route" id="receive-route">
+                    <div class="td-receive-party">
+                      <span class="td-receive-party-icon"><.td_icon name="factory" /></span>
+                      <div>
+                        <span>From</span>
+                        <strong>{sender_name(@origin_check)}</strong>
+                        <small>
+                          <span :if={@origin_gln != ""} class="td-mono">GLN {@origin_gln}</span>
+                        </small>
+                      </div>
+                    </div>
+                    <span class="td-receive-route-arrow" aria-hidden="true"><.td_icon name="arrow-right" /></span>
+                    <div class="td-receive-party">
+                      <span class="td-receive-party-icon is-destination"><.td_icon name="warehouse" /></span>
+                      <div>
+                        <span>Receiving into</span>
+                        <strong>{@site.name}</strong>
+                        <small class="td-mono">GLN {@site.gln}</small>
+                      </div>
+                    </div>
+                  </div>
+
+                  <.sender_form
+                    origin_gln={@origin_gln}
+                    origin_check={@origin_check}
+                    hidden={sender_verified?(@origin_check)}
+                  />
+
+                  <div class="td-receive-glance" id="receive-glance">
+                    <div>
+                      <span>Units</span>
+                      <strong>{number(unit_total(@deliveries))}</strong>
+                    </div>
+                    <div>
+                      <span>{if pallet_count(@deliveries) > 0, do: "Pallets", else: "Shippers"}</span>
+                      <strong :if={pallet_count(@deliveries) > 0}>
+                        {number(pallet_count(@deliveries))}<small>· {number(
+                          shipper_count(@deliveries)
+                        )} shippers</small>
+                      </strong>
+                      <strong :if={pallet_count(@deliveries) == 0}>{number(shipper_count(@deliveries))}</strong>
+                    </div>
+                    <div>
+                      <span>Products</span>
+                      <strong>
+                        {number(product_count(@deliveries))}<small>· {number(batch_count(@deliveries))} {if batch_count(
+                                                                                                              @deliveries
+                                                                                                            ) ==
+                                                                                                              1,
+                                                                                                            do:
+                                                                                                              "batch",
+                                                                                                            else:
+                                                                                                              "batches"}</small>
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Earliest expiry</span>
+                      <strong>
+                        {format_month(earliest_expiry(@deliveries))}<small :if={
+                          earliest_expiry(@deliveries)
+                        }>{months_left(earliest_expiry(@deliveries))}</small>
+                      </strong>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <aside class="td-receive-rail">
+                <section class="td-card">
+                  <div class="td-receive-rail-body">
+                    <.documents_field {assigns} />
+                  </div>
+                  <div class="td-receive-rail-foot" id="receive-confirmation">
+                    <div :if={problem_tags(@totals) != []} class="td-actions" id="receive-totals">
+                      <.td_badge
+                        :for={{tone, label} <- problem_tags(@totals)}
+                        tone={tone}
+                        label={label}
+                      />
+                    </div>
+                    <.td_button
+                      id="receive-sscc"
+                      variant="primary"
+                      size="lg"
+                      label={"Receive #{number(@totals.good)} units"}
+                      phx-click="receive"
+                      phx-disable-with="Receiving…"
+                      disabled={!sender_verified?(@origin_check) or @totals.error?}
+                    />
+                    <.td_button
+                      id="scan-another"
+                      label="Scan another SSCC"
+                      glyph="plus"
+                      phx-click="add_another"
+                      disabled={@adding?}
+                    />
+                    <p :if={problem_tags(@totals) != []} class="td-note">
+                      Damaged and expired stock is kept out of stock and reported to PPB. Missing stock opens a discrepancy.
+                    </p>
+                  </div>
+                </section>
+              </aside>
+            </div>
+            <section class="td-card" id="receive-counts">
+              <.td_card_header
+                title="Contents"
+                subtitle="Lower Received if some is missing. Expired batches are counted for you."
+              />
+              <div
+                :for={contents <- @deliveries}
+                :if={length(@deliveries) > 1}
+                id={"delivery-#{contents.sscc}"}
+                class="td-receive-delivery-head"
+              >
+                <span>{kind_label(contents.kind)} <span class="td-mono">{contents.sscc}</span></span>
+                <span class="td-note">{number(SsccContents.unit_count(contents))} units</span>
+                <.td_icon_button
+                  id={"remove-#{contents.sscc}"}
+                  label="Remove from this delivery"
+                  phx-click={JS.push("remove_unit", value: %{sscc: contents.sscc})}
+                >
+                  <:icon><.td_icon name="x" /></:icon>
+                </.td_icon_button>
+              </div>
+              <.form for={%{}} as={:counts} id="counts-form" phx-change="set_counts">
+                <div class="td-list-table">
+                  <table class="td-rows">
+                    <thead>
+                      <tr>
+                        <th>Medicine</th>
+                        <th>Expected</th>
+                        <th>Received</th>
+                        <th>Damaged</th>
+                        <th>Expired</th>
+                        <th>Missing</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <%= for row <- @rows do %>
                         <tr id={"count-#{row.key}"}>
                           <td>
                             <span class="td-sscc-unit">
-                            <button
-                              type="button"
-                              class="td-sscc-caret"
-                              aria-expanded={to_string(MapSet.member?(@open, row.key))}
-                              aria-label="Show serial numbers"
-                              phx-click="toggle_unit"
-                              phx-value-sscc={row.key}
-                            >
-                              <.td_icon name="caret-right" />
-                            </button>
-                            <span>
-                            {row.line.product_name || row.line.gtin}
-                            <span class="td-mono td-sub">Batch {row.line.batch_no} · {row.sscc}</span>
-                            <span :if={row.expired?} class="td-sub">
-                              Expired {TimeFormat.date(row.line.expiry_date)}
-                            </span>
-                            </span>
+                              <button
+                                type="button"
+                                class="td-sscc-caret"
+                                aria-expanded={to_string(MapSet.member?(@open, row.key))}
+                                aria-label="Show serial numbers"
+                                phx-click="toggle_unit"
+                                phx-value-sscc={row.key}
+                              >
+                                <.td_icon name="caret-right" />
+                              </button>
+                              <span>
+                                {row.line.product_name || row.line.gtin}
+                                <span class="td-mono td-sub">Batch {row.line.batch_no} · {row.sscc}</span>
+                                <span :if={row.expired?} class="td-sub">
+                                  Expired {TimeFormat.date(row.line.expiry_date)}
+                                </span>
+                              </span>
                             </span>
                           </td>
                           <td class="is-num">{number(row.expected)}</td>
                           <td>
                             <div class="td-count-field">
-                            <.td_input
-                              id={"received-#{row.key}"}
-                              name={"counts[#{row.key}][received]"}
-                              value={row.received_input}
-                              type="number"
-                              min="0"
-                              max={row.expected}
-                              inputmode="numeric"
-                              phx-debounce="300"
-                              state={if row.error, do: "error", else: "default"}
-                              errors={List.wrap(row.error)}
-                            />
+                              <.td_input
+                                id={"received-#{row.key}"}
+                                name={"counts[#{row.key}][received]"}
+                                value={row.received_input}
+                                type="number"
+                                min="0"
+                                max={row.expected}
+                                inputmode="numeric"
+                                phx-debounce="300"
+                                state={if row.error, do: "error", else: "default"}
+                                errors={List.wrap(row.error)}
+                              />
                             </div>
                           </td>
                           <td>
                             <div class="td-count-field">
-                            <.td_input
-                              id={"damaged-#{row.key}"}
-                              name={"counts[#{row.key}][damaged]"}
-                              value={if row.expired?, do: "0", else: row.damaged_input}
-                              type="number"
-                              min="0"
-                              inputmode="numeric"
-                              phx-debounce="300"
-                              disabled={row.expired?}
-                            />
+                              <.td_input
+                                id={"damaged-#{row.key}"}
+                                name={"counts[#{row.key}][damaged]"}
+                                value={if row.expired?, do: "0", else: row.damaged_input}
+                                type="number"
+                                min="0"
+                                inputmode="numeric"
+                                phx-debounce="300"
+                                disabled={row.expired?}
+                              />
                             </div>
                           </td>
                           <td>
@@ -871,41 +886,41 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
                             </div>
                           </td>
                         </tr>
-                        <% end %>
-                      </tbody>
-                    </table>
-                  </div>
-                </.form>
-              </section>
+                      <% end %>
+                    </tbody>
+                  </table>
+                </div>
+              </.form>
+            </section>
 
-              <section :if={@adding?} class="td-card" id="receive-contents">
-                <.form
-                  for={@scan_form}
-                  id="add-scan-form"
-                  phx-submit="lookup"
-                  class="td-pad td-receive-scan-form"
-                >
-                  <.td_input
-                    field={@scan_form[:sscc]}
-                    label="Next pallet or shipper SSCC"
-                    inputmode="numeric"
-                    autocomplete="off"
-                    autofocus
-                    state={if @scan_error, do: "error", else: "default"}
-                    errors={List.wrap(@scan_error)}
+            <section :if={@adding?} class="td-card" id="receive-contents">
+              <.form
+                for={@scan_form}
+                id="add-scan-form"
+                phx-submit="lookup"
+                class="td-pad td-receive-scan-form"
+              >
+                <.td_input
+                  field={@scan_form[:sscc]}
+                  label="Next pallet or shipper SSCC"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  autofocus
+                  state={if @scan_error, do: "error", else: "default"}
+                  errors={List.wrap(@scan_error)}
+                />
+                <div class="td-actions">
+                  <.td_button id="cancel-add" label="Cancel" phx-click="cancel_add" />
+                  <.td_button
+                    id="add-sscc"
+                    type="submit"
+                    variant="primary"
+                    label={if @looking_up?, do: "Looking up…", else: "Add"}
+                    disabled={@looking_up?}
                   />
-                  <div class="td-actions">
-                    <.td_button id="cancel-add" label="Cancel" phx-click="cancel_add" />
-                    <.td_button
-                      id="add-sscc"
-                      type="submit"
-                      variant="primary"
-                      label={if @looking_up?, do: "Looking up…", else: "Add"}
-                      disabled={@looking_up?}
-                    />
-                  </div>
-                </.form>
-              </section>
+                </div>
+              </.form>
+            </section>
           </div>
 
           <section :if={@step == :manual} class="td-card" id="manual-card">
