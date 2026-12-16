@@ -114,9 +114,14 @@ defmodule ThamaniDawaWeb.ErrorHTML do
     ~H"""
     <main id="error-page" class="flex min-h-screen flex-col bg-td-surface text-td-ink">
       <header class="px-6 py-5 sm:px-8">
-        <a href={~p"/"} class="inline-flex items-center gap-2" aria-label="Thamani Dawa home">
-          <img src={~p"/images/logo-transparent.png"} alt="" width="36" height="36" class="size-9" />
-          <span class="text-sm font-medium tracking-tight">Thamani Dawa</span>
+        <a href={~p"/"} class="inline-flex items-center" aria-label="Thamani Dawa home">
+          <img
+            src={~p"/images/logo-transparent.png"}
+            alt=""
+            width="230"
+            height="36"
+            class="h-9 w-auto"
+          />
         </a>
       </header>
       <div class="flex flex-1 flex-col items-center justify-center px-6 pb-24 text-center">
