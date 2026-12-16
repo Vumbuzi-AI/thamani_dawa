@@ -6333,33 +6333,11 @@ body:has(#pricing) {
 .td-crm-inline-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--spacing-td-4);
+  gap: var(--spacing-td-3);
   align-items: end;
-  padding: var(--spacing-td-4) 16px var(--spacing-td-5);
+  padding: var(--spacing-td-4);
   border-top: 1px solid var(--color-td-hairline);
-  background: var(--color-td-wash);
 }
-
-/* <.input> wraps each field in .mb-3; inside a grid that pushes the
-   fields up and leaves the submit button hanging below them. */
-.td-crm-inline-form > div,
-.td-crm-inline-form .mb-3 { margin-bottom: 0; }
-.td-crm-inline-form > .td-btn { width: auto; justify-self: start; }
-
-#crm-task-form { grid-template-columns: minmax(220px, 2fr) minmax(180px, 1fr) minmax(160px, 1fr) auto; }
-@media (max-width: 900px) {
-  #crm-task-form { grid-template-columns: 1fr 1fr; }
-}
-
-/* Column widths for the CRM tasks table: the task carries the weight,
-   the rest size to their content. */
-#crm-contact-tasks { table-layout: auto; }
-#crm-contact-tasks th:nth-child(1) { width: 40%; }
-#crm-contact-tasks th:nth-child(2) { width: 20%; }
-#crm-contact-tasks th:nth-child(3),
-#crm-contact-tasks th:nth-child(4) { width: 1%; }
-#crm-contact-tasks td.td-row-actions { text-align: right; }
-#crm-contact-tasks td.td-row-actions .td-btn + .td-btn { margin-left: 8px; }
 
 .td-crm-inline-form textarea {
   grid-column: 1 / -1;
