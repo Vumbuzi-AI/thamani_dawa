@@ -374,6 +374,7 @@ defmodule ThamaniDawaWeb.ProductLive.Show do
                 <.input field={@form[:quantity]} type="number" label="Quantity" required />
                 <.input field={@form[:cost_per_unit]} type="number" label="Cost per unit" step="0.01" />
                 <.input
+                  :if={ThamaniDawaWeb.Portals.clinical_inventory?(@current_scope)}
                   field={@form[:supplier_id]}
                   type="select"
                   label="Supplier"

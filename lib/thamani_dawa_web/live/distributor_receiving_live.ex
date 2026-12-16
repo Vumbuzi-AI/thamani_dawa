@@ -24,8 +24,8 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     portal = receiving_portal(socket.assigns.live_action)
     receiving_new? = receiving_new_action?(socket.assigns.live_action)
 
-    distributor_org? =
-      ThamaniDawaWeb.UserAuth.distributor_organization?(socket.assigns.current_scope)
+    supply_chain_org? =
+      not ThamaniDawaWeb.Portals.clinical_inventory?(socket.assigns.current_scope)
 
     case current_distribution_site(socket.assigns.current_scope, portal) do
       {:ok, receiving_site} ->
@@ -34,11 +34,14 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
          |> assign(:receiving_portal, portal)
          |> assign(:receiving_site, receiving_site)
          |> assign(:receiving_new?, receiving_new?)
-         |> assign(:distributor_org?, distributor_org?)
+         |> assign(:supply_chain_org?, supply_chain_org?)
          |> assign(:receiving_index_path, receiving_index_path(portal))
          |> assign(:receiving_new_path, receiving_new_path(portal))
          |> assign(:products, Products.list_products(organization_id))
-         |> assign(:suppliers, Suppliers.list_suppliers(organization_id))
+         |> assign(
+           :suppliers,
+           if(supply_chain_org?, do: [], else: Suppliers.list_suppliers(organization_id))
+         )
          |> assign(:warehouses, warehouse_sites(organization_id))
          |> assign(:receipt_step, :sscc)
          |> assign(:selected_product, nil)
@@ -108,7 +111,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
   end
 
   defp assign_origin_defaults(socket) do
-    if socket.assigns.distributor_org? or socket.assigns.receiving_portal == :organization do
+    if socket.assigns.supply_chain_org? or socket.assigns.receiving_portal == :organization do
       assign(socket, :origin_check, :idle)
     else
       assign(socket, :origin_check, nil)
@@ -427,6 +430,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     end
   end
 
+  def handle_event(event, _params, %{assigns: %{supply_chain_org?: true}} = socket)
+      when event in ["toggle_new_supplier", "validate_new_supplier", "save_new_supplier"] do
+    LiveAuthorization.deny(socket)
+  end
+
   def handle_event("toggle_new_supplier", _params, socket) do
     {:noreply,
      socket
@@ -588,7 +596,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
                "One or more items are not in your catalog yet. Add each one before finishing."
              )}
 
-          (socket.assigns.distributor_org? or socket.assigns.receiving_portal == :organization) and
+          (socket.assigns.supply_chain_org? or socket.assigns.receiving_portal == :organization) and
               not match?({:matched, _}, socket.assigns.origin_check) ->
             {:noreply,
              socket
@@ -967,7 +975,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     sscc = String.trim(sscc)
 
     cond do
-      not socket.assigns.distributor_org? ->
+      not socket.assigns.supply_chain_org? ->
         socket
 
       sscc == socket.assigns.checked_sscc ->
@@ -2002,11 +2010,11 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
     # and warehouse-only orgs must explicitly assign a destination site
     changeset = Batch.changeset(%Batch{}, attrs)
 
-    # A distributor org's origin party is resolved once for the whole
+    # A supply-chain organization's origin party is resolved once for the whole
     # receipt (see `origin_check`/`origin_payload`), not picked per line —
     # every other org type still requires a `Suppliers.Supplier` per item.
     required_fields =
-      if socket.assigns.distributor_org?, do: [:sscc], else: [:supplier_id, :sscc]
+      if socket.assigns.supply_chain_org?, do: [:sscc], else: [:supplier_id, :sscc]
 
     Ecto.Changeset.validate_required(changeset, required_fields,
       message: "is required for a delivery receipt"
@@ -2502,7 +2510,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
       </div>
 
       <div
-        :if={@receiving_new? and (@distributor_org? or @receiving_portal == :organization)}
+        :if={@receiving_new? and (@supply_chain_org? or @receiving_portal == :organization)}
         class="td-card mb-4"
         id="delivery-origin-card"
       >
@@ -3505,7 +3513,7 @@ defmodule ThamaniDawaWeb.DistributorReceivingLive do
           <input type="hidden" name="batch[product_id]" value={@selected_product.id} />
           <input type="hidden" name="batch[gtin]" value={@selected_product.gtin} />
           <input type="hidden" name="batch[site_id]" value={@form[:site_id].value} />
-          <div :if={!@distributor_org?}>
+          <div :if={!@supply_chain_org?}>
             <.input
               field={@form[:supplier_id]}
               type="select"

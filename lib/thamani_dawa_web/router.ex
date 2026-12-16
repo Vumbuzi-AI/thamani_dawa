@@ -20,6 +20,16 @@ defmodule ThamaniDawaWeb.Router do
 
   # Keep one connection across operation pages, while retaining each route's
   # original authorization policy. Ambiguous view/action pairs stay isolated.
+  def on_mount(:require_clinical_inventory, _params, _session, socket) do
+    scope = socket.assigns.current_scope
+
+    if ThamaniDawaWeb.Portals.clinical_inventory?(scope) do
+      {:cont, socket}
+    else
+      {:halt, Phoenix.LiveView.redirect(socket, to: ThamaniDawaWeb.Portals.default_path(scope))}
+    end
+  end
+
   def on_mount(:operations_access, params, session, socket) do
     case run_operations_hooks(socket, params, session) do
       {:cont, allowed} ->
@@ -51,6 +61,23 @@ defmodule ThamaniDawaWeb.Router do
 
   def operations_hooks(view, action)
       when {view, action} in [
+             {ThamaniDawaWeb.SupplierLive.Index, :index},
+             {ThamaniDawaWeb.SupplierLive.Index, :new},
+             {ThamaniDawaWeb.SupplierLive.Index, :edit},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :index},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :review},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :reject},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :fulfill},
+             {ThamaniDawaWeb.RequisitionQueueLive.Show, :show}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_admin},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, :require_clinical_inventory}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
              {ThamaniDawaWeb.OnboardingLive, :index},
              {ThamaniDawaWeb.OrgDashboardLive, :index},
              {ThamaniDawaWeb.EarningsLive, :index},
@@ -65,15 +92,7 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.ProductLive.Show, :new_batch},
              {ThamaniDawaWeb.ProductLive.Show, :dispatch_batch},
              {ThamaniDawaWeb.ProductLive.Index, :edit},
-             {ThamaniDawaWeb.BatchLive.Show, :show},
-             {ThamaniDawaWeb.SupplierLive.Index, :index},
-             {ThamaniDawaWeb.SupplierLive.Index, :new},
-             {ThamaniDawaWeb.SupplierLive.Index, :edit},
-             {ThamaniDawaWeb.RequisitionQueueLive.Index, :index},
-             {ThamaniDawaWeb.RequisitionQueueLive.Index, :review},
-             {ThamaniDawaWeb.RequisitionQueueLive.Index, :reject},
-             {ThamaniDawaWeb.RequisitionQueueLive.Index, :fulfill},
-             {ThamaniDawaWeb.RequisitionQueueLive.Show, :show}
+             {ThamaniDawaWeb.BatchLive.Show, :show}
            ],
       do: [
         {ThamaniDawaWeb.UserAuth, :require_admin},

@@ -1096,7 +1096,7 @@ defmodule ThamaniDawaWeb.Layouts do
           end)
       end
 
-    labeled_ops ++ visible_account_groups(scope, ops_groups, site)
+    filter_nav_groups(labeled_ops, scope) ++ visible_account_groups(scope, ops_groups, site)
   end
 
   # Platform operators (gs1@gs1kenya.org) get "All users" in their Account group.
@@ -1342,6 +1342,16 @@ defmodule ThamaniDawaWeb.Layouts do
       {label, Enum.filter(items, &nav_allowed?(scope, &1))}
     end)
     |> Enum.reject(fn {_label, items} -> items == [] end)
+  end
+
+  defp nav_allowed?(scope, {_label, _icon, path})
+       when path in [
+              "/org/suppliers",
+              "/org/requisitions",
+              "/pharmacy/requisitions",
+              "/lab/requisitions"
+            ] do
+    Portals.clinical_inventory?(scope)
   end
 
   defp nav_allowed?(scope, {_label, _icon, "/org/roles"}) do

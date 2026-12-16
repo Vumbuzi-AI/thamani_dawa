@@ -51,6 +51,11 @@ defmodule ThamaniDawaWeb.Portals do
 
   @portals [:org, :pharmacy, :lab, :distributor, :manufacturer]
 
+  @doc "Supplier directories and internal requisitions belong to clinical operations."
+  def clinical_inventory?(%Scope{} = scope) do
+    not (distributor_organization?(scope) or manufacturer_organization?(scope))
+  end
+
   @doc "Every portal a scope can be granted or denied access to."
   def portals, do: @portals
 
@@ -236,6 +241,8 @@ defmodule ThamaniDawaWeb.Portals do
   defp guard_allows?(scope, {:require_cap, capability}) do
     ThamaniDawa.Authorization.can?(scope, capability)
   end
+
+  defp guard_allows?(scope, :require_clinical_inventory), do: clinical_inventory?(scope)
 
   defp guard_allows?(scope, :require_superadmin), do: Scope.superadmin?(scope)
   defp guard_allows?(scope, :require_pharmacy_access), do: portal_role?(scope, :pharmacy)

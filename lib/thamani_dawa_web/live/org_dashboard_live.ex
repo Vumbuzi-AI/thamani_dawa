@@ -772,7 +772,7 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
                 title: "Monitor TNT reporting",
                 description: "Check whether reportable events reached PPB and resolve anything that needs resubmission."
               }
-            ].filter(step => !step.multiSiteOnly || this.el.dataset.multiSite === "true")
+            ].filter(step => (!step.multiSiteOnly || this.el.dataset.multiSite === "true") && document.querySelector(step.selector))
             this.index = 0
             this.activeTarget = null
             this.dismiss = () => this.finish()
