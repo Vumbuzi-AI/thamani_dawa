@@ -4,7 +4,7 @@ defmodule ThamaniDawa.ContactNotifier do
   import Ecto.Changeset
   import Swoosh.Email
 
-  alias ThamaniDawa.Emails.Template
+  alias ThamaniDawa.Emails.ContactTemplate, as: Template
   alias ThamaniDawa.Mailer
 
   @to "munavu@vumbuzi-ai.com"

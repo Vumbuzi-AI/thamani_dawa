@@ -16,8 +16,8 @@ defmodule ThamaniDawaWeb.Docs.AppMountTest do
       |> render_click()
       |> follow_redirect(conn, "/docs/quickstart/manufacturer")
 
-    refute has_element?(quickstart, "#main a[href='/docs/mcp-server']")
-    refute has_element?(quickstart, ".docs-agent-callout")
+    assert has_element?(quickstart, "#main a[href='/docs/mcp-server']")
+    assert has_element?(quickstart, ".docs-agent-callout")
     assert has_element?(quickstart, "#main a[href^='/docs/reference/']")
   end
 

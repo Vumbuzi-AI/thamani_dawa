@@ -21,36 +21,18 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
   # switch"): each step's strings and the operations it shows as chips.
   @sequence [
     manufacturer: [
-      {"manufacturer_step_1", ~w(getMe listProducts parseScan), "parse.svg",
-       "A barcode parses into GTIN, serial, lot, expiry and SSCC"},
-      {"manufacturer_step_2", ~w(createSerialBatch packLogisticUnit), "serialise.svg",
-       "Serials requested for a lot, then packed onto a pallet"},
-      {"manufacturer_step_3", ~w(createOrder createShipment dispatchShipment), "dispatch.svg",
-       "An order sheet, a dispatch call, and a packed pallet"},
-      {"manufacturer_step_4", ~w(listEvents createWebhook), "events-stream.svg",
-       "An event stream with one failed delivery and a webhook"}
+      {"manufacturer_step_1", ~w(getMe listProducts parseScan)},
+      {"manufacturer_step_2", ~w(createSerialBatch packLogisticUnit)},
+      {"manufacturer_step_3", ~w(createOrder createShipment dispatchShipment)},
+      {"manufacturer_step_4", ~w(listEvents createWebhook)}
     ],
     distributor: [
-      {"distributor_row_1", ~w(getMe listLocations lookupGln), "gs1.svg",
-       "A GS1 record linked to an SSCC barcode"},
-      {"distributor_row_2", ~w(listIncomingReceipts createReceipt listStock), "receiving.svg",
-       "A case stack pointing at a receiving document"},
-      {"distributor_row_3", ~w(createShipment createImport), "orders.svg",
-       "A document dispatching a stack of cases"},
-      {"distributor_row_4", ~w(listEvents createWebhook), "jobs.svg",
-       "Event bars and a job progress line"}
+      {"distributor_row_1", ~w(getMe listLocations lookupGln)},
+      {"distributor_row_2", ~w(listIncomingReceipts createReceipt listStock)},
+      {"distributor_row_3", ~w(createShipment createImport)},
+      {"distributor_row_4", ~w(listEvents createWebhook)}
     ]
   ]
-
-  @flow_art %{
-    "account" => {"account.svg", "A terminal reading a barcode"},
-    "serialisation" => {"packing.svg", "A pallet splitting into packed cases"},
-    "orders" => {"orders.svg", "A document dispatching a stack of cases"},
-    "receiving" => {"receiving.svg", "A case stack pointing at a receiving document"},
-    "events" => {"jobs.svg", "Event bars and a job progress line"},
-    "gs1" => {"gs1.svg", "A GS1 record linked to an SSCC barcode"},
-    "webhooks" => {"webhooks.svg", "A webhook with a failed delivery returning"}
-  }
 
   @clients [
     {"mcp_client_cursor_button", "cursor_light.svg", "cursor"},
@@ -82,12 +64,10 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
     for {role, steps} <- @sequence do
       {role,
        steps
-       |> Enum.map(fn {key, ids, image, alt} ->
+       |> Enum.map(fn {key, ids} ->
          %{
            title: Strings.t(key <> "_title"),
            body: Strings.t(key <> "_body"),
-           image: image,
-           alt: alt,
            operations: Enum.map(ids, &(Spec.operation(&1) |> elem(1)))
          }
        end)}
@@ -107,10 +87,6 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
   defp quickstart_path(:manufacturer), do: Nav.page!(:manufacturer_quickstart).path
   defp quickstart_path(:distributor), do: Nav.page!(:distributor_quickstart).path
 
-  defp flow_art(id), do: Map.fetch!(@flow_art, id)
-  defp flow_src(id), do: "/images/docs/flows/" <> elem(flow_art(id), 0)
-  defp flow_alt(id), do: elem(flow_art(id), 1)
-
   defp show_role(role) do
     other = if role == :manufacturer, do: :distributor, else: :manufacturer
 
@@ -129,7 +105,9 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
       <section class="hero">
         <div class="hero-copy">
           <h1 class="h1 display hero-t">{Strings.t("home_hero_title")}</h1>
+
           <p class="lead hero-l">{Strings.t("home_hero_lead")}</p>
+
           <div class="hero-cta">
             <.link
               id="docs-quickstart"
@@ -138,17 +116,16 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
             >
               {Strings.t("home_cta_quickstart")} <.d_icon name="arrow-right" size={14} />
             </.link>
+
             <.link navigate={Nav.path("/reference", @docs_prefix)} class="btn sec lg">{Strings.t(
               "home_cta_reference"
             )}</.link>
           </div>
+
           <div class="hero-chips">
             <span class="chip"><span class="dot"></span><b>{@api_base}</b></span>
             <span class="chip"><span class="dot dot-sandbox"></span>{@sandbox_base}</span>
-            <span :if={Nav.ai_mcp_visible?()} class="chip"><.d_icon name="plugs-connected" size={12} />{host_path(
-              :docs,
-              "/mcp"
-            )}</span>
+            <span class="chip"><.d_icon name="plugs-connected" size={12} />{host_path(:docs, "/mcp")}</span>
           </div>
         </div>
         <img
@@ -172,6 +149,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
           <div>
             <h2 class="h2" id="seq-title">{Strings.t("home_sequence_title")}</h2>
           </div>
+
           <div class="seg lg" role="tablist" aria-label={Strings.t("home_sequence_title")}>
             <button
               type="button"
@@ -184,6 +162,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
             >
               <.d_icon name="factory" size={14} />{Strings.t("home_role_manufacturer")}
             </button>
+
             <button
               type="button"
               id="role-distributor"
@@ -208,22 +187,16 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
           <.link
             :for={step <- steps}
             navigate={Nav.path(quickstart_path(role), @docs_prefix)}
-            class="cell hvdim flow-cell"
+            class="cell hvdim"
           >
-            <img
-              class="flow-art"
-              src={"/images/docs/flows/" <> step.image}
-              alt={step.alt}
-            />
-            <div class="flow-copy">
-              <h3 class="h3 cell-h">
-                <span>{step.title}</span>
-                <.d_icon name="arrow-right" size={14} class="cell-arrow" />
-              </h3>
-              <p class="p cell-p">{step.body}</p>
-              <div class="cell-chips">
-                <.op_chip :for={op <- step.operations} operation={op} />
-              </div>
+            <h3 class="h3 cell-h">
+              <span>{step.title}</span> <.d_icon name="arrow-right" size={14} class="cell-arrow" />
+            </h3>
+
+            <p class="p cell-p">{step.body}</p>
+
+            <div class="cell-chips">
+              <.op_chip :for={op <- step.operations} operation={op} />
             </div>
           </.link>
         </div>
@@ -235,51 +208,48 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
             <h2 class="h2" id="ref-title">{Strings.t("home_reference_title")}</h2>
           </div>
         </div>
+
         <div class="cards cards-4">
           <.link
             :for={group <- @groups}
             navigate={Nav.path(Nav.group_path(group), @docs_prefix)}
-            class="cell icard flow-cell"
+            class="cell icard"
           >
-            <img class="flow-art" src={flow_src(group.id)} alt={flow_alt(group.id)} />
-            <div class="flow-copy">
-              <div class="cell-t">{group.title}</div>
-              <p class="p cell-p">{group.summary}</p>
-              <div class="icard-f">
-                <span class="ops">{Strings.count(:operations, length(group.operations))}</span>
-                <span class="cta">
-                  {Strings.t("integration_card_cta")}
-                  <.d_icon name="arrow-right" size={14} />
-                </span>
-              </div>
+            <div class="cell-t">{group.title}</div>
+
+            <p class="p cell-p">{group.summary}</p>
+
+            <div class="icard-f">
+              <span class="ops">{Strings.count(:operations, length(group.operations))}</span>
+              <span class="cta">
+                {Strings.t("integration_card_cta")} <.d_icon name="arrow-right" size={14} />
+              </span>
             </div>
           </.link>
-          <a href={Nav.path("/openapi.yaml", @docs_prefix)} class="cell hvdim cell-file flow-cell">
-            <img
-              class="flow-art"
-              src="/images/docs/flows/openapi.svg"
-              alt="A folded OpenAPI document"
-            />
-            <div class="flow-copy">
-              <div class="cell-top cell-top-sm">
-                <span class="mono num">openapi.yaml</span>
-              </div>
-              <div class="cell-file-b">
-                <div class="cell-t">{Strings.t("home_openapi_label")}</div>
-                <span class="mono cell-u">{host_path(:docs, "/openapi.yaml")}</span>
-              </div>
+
+          <a href={Nav.path("/openapi.yaml", @docs_prefix)} class="cell hvdim cell-file">
+            <div class="cell-top cell-top-sm">
+              <span class="mono num">openapi.yaml</span>
+            </div>
+
+            <div class="cell-file-b">
+              <div class="cell-t">{Strings.t("home_openapi_label")}</div>
+              <span class="mono cell-u">{host_path(:docs, "/openapi.yaml")}</span>
             </div>
           </a>
         </div>
       </section>
 
-      <section :if={Nav.ai_mcp_visible?()} class="band" aria-labelledby="mcp-title">
+      <section class="band" aria-labelledby="mcp-title">
         <div class="mcp">
           <div>
             <h2 class="h2" id="mcp-title">{Strings.t("home_mcp_title")}</h2>
+
             <p class="p mcp-p">{Strings.t("home_mcp_intro")}</p>
+
             <p class="p mcp-p mcp-auth">{Strings.t("home_mcp_auth_line")}</p>
           </div>
+
           <div>
             <div class="card mcp-urls">
               <div class="mcp-u">
@@ -288,6 +258,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
                 <span class="chip">{Strings.t("home_mcp_docs_chip")}</span>
                 <.copy_button id="copy-docs-mcp" value={@docs_mcp} />
               </div>
+
               <div class="mcp-u">
                 <span class="mono mcp-k">{Strings.t("home_mcp_api_label")}</span>
                 <span class="mono mcp-v">{@api_mcp}</span>
@@ -295,6 +266,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
                 <.copy_button id="copy-api-mcp" value={@api_mcp} />
               </div>
             </div>
+
             <div class="mcp-clients">
               <.link
                 :for={client <- @clients}

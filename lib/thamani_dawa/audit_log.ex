@@ -6,6 +6,7 @@ defmodule ThamaniDawa.AuditLog do
 
   schema "audit_logs" do
     belongs_to :user, ThamaniDawa.Accounts.User
+    belongs_to :mobile_user, ThamaniDawa.Distributor.MobileUser
     belongs_to :organization, ThamaniDawa.Organizations.Organization
 
     field :action, :string
@@ -22,6 +23,7 @@ defmodule ThamaniDawa.AuditLog do
     audit_log
     |> cast(attrs, [
       :user_id,
+      :mobile_user_id,
       :organization_id,
       :action,
       :table_name,
@@ -32,6 +34,7 @@ defmodule ThamaniDawa.AuditLog do
     ])
     |> validate_required([:action, :table_name, :record_id])
     |> foreign_key_constraint(:user_id)
+    |> foreign_key_constraint(:mobile_user_id)
     |> foreign_key_constraint(:organization_id)
   end
 end

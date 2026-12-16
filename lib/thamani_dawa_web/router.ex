@@ -18,6 +18,240 @@ defmodule ThamaniDawaWeb.Router do
     end
   end
 
+  # Keep one connection across operation pages, while retaining each route's
+  # original authorization policy. Ambiguous view/action pairs stay isolated.
+  def on_mount(:operations_access, params, session, socket) do
+    case run_operations_hooks(socket, params, session) do
+      {:cont, allowed} ->
+        {:cont,
+         Phoenix.LiveView.attach_hook(allowed, :operations_access, :handle_params, fn params,
+                                                                                      _uri,
+                                                                                      current ->
+           run_operations_hooks(current, params, session)
+         end)}
+
+      denied ->
+        denied
+    end
+  end
+
+  defp run_operations_hooks(socket, params, session) do
+    Enum.reduce_while(
+      operations_hooks(socket.view, socket.assigns.live_action),
+      {:cont, socket},
+      fn
+        {module, policy}, {:cont, current} ->
+          case module.on_mount(policy, params, session, current) do
+            {:cont, next} -> {:cont, {:cont, next}}
+            {:halt, next} -> {:halt, {:halt, next}}
+          end
+      end
+    )
+  end
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.OnboardingLive, :index},
+             {ThamaniDawaWeb.OrgDashboardLive, :index},
+             {ThamaniDawaWeb.EarningsLive, :index},
+             {ThamaniDawaWeb.SiteLive.Index, :index},
+             {ThamaniDawaWeb.SiteLive.Index, :new},
+             {ThamaniDawaWeb.SiteLive.Show, :show},
+             {ThamaniDawaWeb.SiteLive.Index, :edit},
+             {ThamaniDawaWeb.ProductLive.Index, :index},
+             {ThamaniDawaWeb.ProductLive.Index, :new},
+             {ThamaniDawaWeb.ProductLive.Import, :new},
+             {ThamaniDawaWeb.ProductLive.Show, :show},
+             {ThamaniDawaWeb.ProductLive.Show, :new_batch},
+             {ThamaniDawaWeb.ProductLive.Show, :dispatch_batch},
+             {ThamaniDawaWeb.ProductLive.Index, :edit},
+             {ThamaniDawaWeb.BatchLive.Show, :show},
+             {ThamaniDawaWeb.SupplierLive.Index, :index},
+             {ThamaniDawaWeb.SupplierLive.Index, :new},
+             {ThamaniDawaWeb.SupplierLive.Index, :edit},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :index},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :review},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :reject},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :fulfill},
+             {ThamaniDawaWeb.RequisitionQueueLive.Show, :show}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_admin},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.DistributorReceivingLive, :org_index},
+             {ThamaniDawaWeb.DistributorReceivingLive, :org_new},
+             {ThamaniDawaWeb.DistributorGoodsReceiptLive, :org_show}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :dist_view}}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.TeamLive.Index, :index}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :org_team_view}}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.TeamLive.Index, :new},
+             {ThamaniDawaWeb.TeamLive.Index, :edit}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :org_roles_manage}}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.StockTakeQueueLive.Index, :index},
+             {ThamaniDawaWeb.StockTakeQueueLive.Index, :approve},
+             {ThamaniDawaWeb.StockTakeQueueLive.Index, :reject},
+             {ThamaniDawaWeb.StockTakeQueueLive.Show, :show}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :dist_stock_take}}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.InventoryDisposalQueueLive.Index, :index},
+             {ThamaniDawaWeb.InventoryDisposalQueueLive.Index, :approve},
+             {ThamaniDawaWeb.InventoryDisposalQueueLive.Index, :reject},
+             {ThamaniDawaWeb.InventoryDisposalQueueLive.Show, :show}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_view}}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.OnboardingKeysLive, :index},
+             {ThamaniDawaWeb.PartnerApiLive, :index},
+             {ThamaniDawaWeb.PartnerApiLive, :new},
+             {ThamaniDawaWeb.PartnerApiLive, :docs},
+             {ThamaniDawaWeb.PartnerApiLive, :webhooks}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.RolesLive.Index, :index},
+             {ThamaniDawaWeb.RolesLive.Index, :new},
+             {ThamaniDawaWeb.RolesLive.Index, :edit}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_admin},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_roles_manage}}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.DistributorDashboardLive, :index},
+             {ThamaniDawaWeb.DistributorShipmentLive.Index, :index},
+             {ThamaniDawaWeb.CustomerLive.Index, :distributor},
+             {ThamaniDawaWeb.CustomerLive.Index, :distributor_new},
+             {ThamaniDawaWeb.CustomerLive.Index, :distributor_edit},
+             {ThamaniDawaWeb.DistributorShipmentLive.Form, :new},
+             {ThamaniDawaWeb.DistributorShipmentLive.Import, :import},
+             {ThamaniDawaWeb.DistributorShipmentLive.Form, :edit},
+             {ThamaniDawaWeb.DistributorShipmentLive.Pack, :pack},
+             {ThamaniDawaWeb.DistributorShipmentLive.BreakBulk, :break_bulk},
+             {ThamaniDawaWeb.DistributorShipmentLive.Document, :delivery_note},
+             {ThamaniDawaWeb.DistributorShipmentLive.Document, :packing_list},
+             {ThamaniDawaWeb.DistributorShipmentLive.Show, :show},
+             {ThamaniDawaWeb.DistributorProductLive.Index, :index},
+             {ThamaniDawaWeb.DistributorProductLive.Index, :new},
+             {ThamaniDawaWeb.DistributorProductLive.Show, :show},
+             {ThamaniDawaWeb.DistributorBatchLive, :show},
+             {ThamaniDawaWeb.DistributorCaseLive, :show},
+             {ThamaniDawaWeb.DistributorInventoryLive, :index},
+             {ThamaniDawaWeb.DistributorReceiveLive.Index, :index},
+             {ThamaniDawaWeb.DistributorReceiveLive.New, :new},
+             {ThamaniDawaWeb.DistributorReceiveLive.Incoming, :show},
+             {ThamaniDawaWeb.DistributorGoodsReceiptLive, :distributor_show},
+             {ThamaniDawaWeb.DistributorReturnsLive.Index, :index},
+             {ThamaniDawaWeb.DistributorReturnsLive.New, :new},
+             {ThamaniDawaWeb.DistributorCustomerReturnLive.Index, :new},
+             {ThamaniDawaWeb.DistributorCustomerReturnLive.Index, :show},
+             {ThamaniDawaWeb.DistributorPartnerImportLive, :index},
+             {ThamaniDawaWeb.DistributorMobileUserLive.Index, :index},
+             {ThamaniDawaWeb.DistributorMobileUserLive.Index, :new},
+             {ThamaniDawaWeb.DistributorMobileUserLive.Index, :edit},
+             {ThamaniDawaWeb.DistributorDataUploadLive, :index},
+             {ThamaniDawaWeb.DistributorUploadSsccLive.Form, :new},
+             {ThamaniDawaWeb.DistributorUploadSsccLive.Pallet, :show},
+             {ThamaniDawaWeb.DistributorUploadSsccLive.Form, :new_on_pallet},
+             {ThamaniDawaWeb.DistributorUploadSsccLive.Shipper, :show}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_portal_page, :distributor}}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
+             {ThamaniDawaWeb.ManufacturerDashboardLive, :index},
+             {ThamaniDawaWeb.ManufacturerProductLive.Index, :index},
+             {ThamaniDawaWeb.ManufacturerProductLive.Serials, :index},
+             {ThamaniDawaWeb.ManufacturerProductLive.Index, :new_serial},
+             {ThamaniDawaWeb.ManufacturerProductLive.Ssccs, :index},
+             {ThamaniDawaWeb.ManufacturerProductLive.Show, :show},
+             {ThamaniDawaWeb.ManufacturerInventoryLive, :index},
+             {ThamaniDawaWeb.ManufacturerBatchLive.Index, :index},
+             {ThamaniDawaWeb.ManufacturerBatchLive.Show, :show},
+             {ThamaniDawaWeb.ManufacturerBatchLive.Pack, :show},
+             {ThamaniDawaWeb.ManufacturerShipmentLive.List, :index},
+             {ThamaniDawaWeb.CustomerLive.Index, :manufacturer},
+             {ThamaniDawaWeb.CustomerLive.Index, :manufacturer_new},
+             {ThamaniDawaWeb.CustomerLive.Index, :manufacturer_edit},
+             {ThamaniDawaWeb.ManufacturerShipmentLive.Form, :new},
+             {ThamaniDawaWeb.ManufacturerShipmentLive.Form, :create},
+             {ThamaniDawaWeb.ManufacturerShipmentLive.Show, :packed},
+             {ThamaniDawaWeb.ManufacturerShipmentLive.Review, :show},
+             {ThamaniDawaWeb.ManufacturerShipmentLive.Show, :packing_list},
+             {ThamaniDawaWeb.ManufacturerShipmentLive.Show, :delivery_note},
+             {ThamaniDawaWeb.ManufacturerShipmentLive.Show, :show},
+             {ThamaniDawaWeb.ManufacturerAggregationLive.Dashboard, :index},
+             {ThamaniDawaWeb.ManufacturerAggregationLive.Prepare, :gs1},
+             {ThamaniDawaWeb.ManufacturerAggregationLive.Prepare, :new},
+             {ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew, :new},
+             {ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew, :edit},
+             {ThamaniDawaWeb.ManufacturerAggregationLive.PalletShow, :show},
+             {ThamaniDawaWeb.ManufacturerAggregationLive.SsccShow, :show},
+             {ThamaniDawaWeb.ManufacturerAggregationLive.Review, :show},
+             {ThamaniDawaWeb.ManufacturerSsccLive.Serials, :show},
+             {ThamaniDawaWeb.ManufacturerSsccLive.Serials, :label},
+             {ThamaniDawaWeb.ManufacturerEpcisLive, :index},
+             {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :index},
+             {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :new},
+             {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :edit}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
+        {ThamaniDawaWeb.UserAuth, {:require_portal_page, :manufacturer}}
+      ]
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -186,13 +420,12 @@ defmodule ThamaniDawaWeb.Router do
     post "/oauth/token", OAuthController, :token
   end
 
-  # The API MCP server on the API and sandbox API hosts (whose names are
-  # configurable, so there is no `host:` here). The gateway lets only those
-  # hosts reach this pipeline, and the plug answers 404 on any other surface.
+  # Public docs MCP on the app host; authenticated API MCP on API/sandbox hosts.
+  # Dispatch by the gateway's surface so configurable hostnames need no fixed scope.
   scope "/", ThamaniDawaWeb do
     pipe_through :api_mcp
 
-    forward "/mcp", MCP.Plug, server: ThamaniDawaWeb.MCP.ApiServer, surfaces: [:api, :sandbox_api]
+    forward "/mcp", MCP.HostPlug
   end
 
   scope "/partner/v1", ThamaniDawaWeb.Partner.V1 do
@@ -252,6 +485,7 @@ defmodule ThamaniDawaWeb.Router do
 
     get "/privacy", PageController, :privacy
     get "/terms", PageController, :terms
+    get "/pricing", PageController, :pricing
     get "/contact", PageController, :contact
     post "/contact", PageController, :send_contact
     get "/developers", PageController, :partner_api_docs
@@ -451,8 +685,29 @@ defmodule ThamaniDawaWeb.Router do
 
     get "/returns", DistributorReturnController, :index
     post "/returns", DistributorReturnController, :create
+    get "/returns/customer", DistributorReturnController, :customer_index
+    post "/returns/customer", DistributorReturnController, :customer_create
+    get "/returns/customer/:id", DistributorReturnController, :customer_show
+    post "/returns/customer/:id/items", DistributorReturnController, :customer_add_item
+
+    delete "/returns/customer/:id/items/:item_id",
+           DistributorReturnController,
+           :customer_remove_item
+
+    post "/returns/customer/:id/receive", DistributorReturnController, :customer_receive
+
+    put "/returns/customer/:id/items/:item_id/condition",
+        DistributorReturnController,
+        :customer_condition
+
+    post "/returns/customer/:id/inspect", DistributorReturnController, :customer_inspect
+    post "/returns/customer/:id/complete", DistributorReturnController, :customer_complete
 
     get "/receiving/incoming", DistributorReceivingController, :incoming
+    get "/receiving/receipts", DistributorReceivingController, :receipts
+    get "/receiving/receipts/:id", DistributorReceivingController, :receipt
+    post "/receiving/units/resolve", DistributorReceivingController, :resolve_unit
+    post "/receiving/units", DistributorReceivingController, :receive_units
     post "/receiving/sscc/resolve", DistributorReceivingController, :resolve_sscc
 
     post "/receiving/consignments/:id/receive",
@@ -536,108 +791,13 @@ defmodule ThamaniDawaWeb.Router do
       live "/confirm-email", ConfirmEmailLive, :index
     end
 
-    live_session :organization,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_admin},
-        {ThamaniDawaWeb.UserAuth, :require_confirmed_email}
-      ] do
-      live "/onboarding", OnboardingLive, :index
-
-      live "/org/dashboard", OrgDashboardLive, :index
-      live "/org/earnings", EarningsLive, :index
-
-      live "/org/sites", SiteLive.Index, :index
-      live "/org/sites/new", SiteLive.Index, :new
-      live "/org/sites/:id", SiteLive.Show, :show
-      live "/org/sites/:id/edit", SiteLive.Index, :edit
-
-      live "/org/products", ProductLive.Index, :index
-      live "/org/products/new", ProductLive.Index, :new
-      live "/org/products/import", ProductLive.Import, :new
-      live "/org/products/:id", ProductLive.Show, :show
-      live "/org/products/:id/batches/new", ProductLive.Show, :new_batch
-      live "/org/products/:id/batches/:batch_id/dispatch", ProductLive.Show, :dispatch_batch
-      live "/org/products/:id/edit", ProductLive.Index, :edit
-
-      live "/org/batches/:id", BatchLive.Show, :show
-
-      live "/org/suppliers", SupplierLive.Index, :index
-      live "/org/suppliers/new", SupplierLive.Index, :new
-      live "/org/suppliers/:id/edit", SupplierLive.Index, :edit
-
-      live "/org/requisitions", RequisitionQueueLive.Index, :index
-      live "/org/requisitions/:id/review", RequisitionQueueLive.Index, :review
-      live "/org/requisitions/:id/reject", RequisitionQueueLive.Index, :reject
-      live "/org/requisitions/:id/fulfill", RequisitionQueueLive.Index, :fulfill
-      live "/org/requisitions/:id", RequisitionQueueLive.Show, :show
-    end
-
-    live_session :organization_receiving,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_authenticated},
-        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
-        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :dist_view}}
-      ] do
-      live "/org/receiving", DistributorReceivingLive, :org_index
-      live "/org/receiving/new", DistributorReceivingLive, :org_new
-      live "/org/receiving/:id", DistributorGoodsReceiptLive, :org_show
-    end
-
-    live_session :organization_team,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_authenticated},
-        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
-        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :org_team_view}}
-      ] do
-      live "/org/team", TeamLive.Index, :index
-    end
-
-    live_session :organization_team_manage,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_authenticated},
-        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
-        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :org_roles_manage}}
-      ] do
-      live "/org/team/new", TeamLive.Index, :new
-      live "/org/team/:id/edit", TeamLive.Index, :edit
-    end
-
-    live_session :organization_stock_takes,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_authenticated},
-        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
-        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :dist_stock_take}}
-      ] do
-      live "/org/stock-takes", StockTakeQueueLive.Index, :index
-      live "/org/stock-takes/:id/approve", StockTakeQueueLive.Index, :approve
-      live "/org/stock-takes/:id/reject", StockTakeQueueLive.Index, :reject
-      live "/org/stock-takes/:id", StockTakeQueueLive.Show, :show
-    end
-
-    live_session :organization_disposals,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_authenticated},
-        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_view}}
-      ] do
-      live "/org/disposals", InventoryDisposalQueueLive.Index, :index
-      live "/org/disposals/:id/approve", InventoryDisposalQueueLive.Index, :approve
-      live "/org/disposals/:id/reject", InventoryDisposalQueueLive.Index, :reject
-      live "/org/disposals/:id", InventoryDisposalQueueLive.Show, :show
-    end
-
     live_session :organization_integrations,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_authenticated},
         {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
         {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
       ] do
-      live "/onboarding/api-keys", OnboardingKeysLive, :index
       live "/org/settings", OrganizationSettingsLive, :index
-      live "/org/partner-api", PartnerApiLive, :index
-      live "/org/partner-api/new", PartnerApiLive, :new
-      live "/org/partner-api/docs", PartnerApiLive, :docs
-      live "/org/partner-api/:id/webhooks", PartnerApiLive, :webhooks
     end
 
     live_session :organization_epcis,
@@ -649,15 +809,260 @@ defmodule ThamaniDawaWeb.Router do
       live "/org/epcis", DistributorEpcisLive, :index
     end
 
-    live_session :roles,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_admin},
-        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_roles_manage}}
-      ] do
+    live_session :operations, on_mount: [{ThamaniDawaWeb.Router, :operations_access}] do
+      live "/onboarding", OnboardingLive, :index
+
+      live "/org/dashboard", OrgDashboardLive, :index
+
+      live "/org/earnings", EarningsLive, :index
+
+      live "/org/sites", SiteLive.Index, :index
+
+      live "/org/sites/new", SiteLive.Index, :new
+
+      live "/org/sites/:id", SiteLive.Show, :show
+
+      live "/org/sites/:id/edit", SiteLive.Index, :edit
+
+      live "/org/products", ProductLive.Index, :index
+
+      live "/org/products/new", ProductLive.Index, :new
+
+      live "/org/products/import", ProductLive.Import, :new
+
+      live "/org/products/:id", ProductLive.Show, :show
+
+      live "/org/products/:id/batches/new", ProductLive.Show, :new_batch
+
+      live "/org/products/:id/batches/:batch_id/dispatch", ProductLive.Show, :dispatch_batch
+
+      live "/org/products/:id/edit", ProductLive.Index, :edit
+
+      live "/org/batches/:id", BatchLive.Show, :show
+
+      live "/org/suppliers", SupplierLive.Index, :index
+
+      live "/org/suppliers/new", SupplierLive.Index, :new
+
+      live "/org/suppliers/:id/edit", SupplierLive.Index, :edit
+
+      live "/org/requisitions", RequisitionQueueLive.Index, :index
+
+      live "/org/requisitions/:id/review", RequisitionQueueLive.Index, :review
+
+      live "/org/requisitions/:id/reject", RequisitionQueueLive.Index, :reject
+
+      live "/org/requisitions/:id/fulfill", RequisitionQueueLive.Index, :fulfill
+
+      live "/org/requisitions/:id", RequisitionQueueLive.Show, :show
+
+      live "/org/receiving", DistributorReceivingLive, :org_index
+
+      live "/org/receiving/new", DistributorReceivingLive, :org_new
+
+      live "/org/receiving/:id", DistributorGoodsReceiptLive, :org_show
+
+      live "/org/team", TeamLive.Index, :index
+
+      live "/org/team/new", TeamLive.Index, :new
+
+      live "/org/team/:id/edit", TeamLive.Index, :edit
+
+      live "/org/stock-takes", StockTakeQueueLive.Index, :index
+
+      live "/org/stock-takes/:id/approve", StockTakeQueueLive.Index, :approve
+
+      live "/org/stock-takes/:id/reject", StockTakeQueueLive.Index, :reject
+
+      live "/org/stock-takes/:id", StockTakeQueueLive.Show, :show
+
+      live "/org/disposals", InventoryDisposalQueueLive.Index, :index
+
+      live "/org/disposals/:id/approve", InventoryDisposalQueueLive.Index, :approve
+
+      live "/org/disposals/:id/reject", InventoryDisposalQueueLive.Index, :reject
+
+      live "/org/disposals/:id", InventoryDisposalQueueLive.Show, :show
+
+      live "/onboarding/api-keys", OnboardingKeysLive, :index
+
+      live "/org/partner-api", PartnerApiLive, :index
+
+      live "/org/partner-api/new", PartnerApiLive, :new
+
+      live "/org/partner-api/docs", PartnerApiLive, :docs
+
+      live "/org/partner-api/:id/webhooks", PartnerApiLive, :webhooks
+
       live "/org/roles", RolesLive.Index, :index
+
       live "/org/roles/new", RolesLive.Index, :new
+
       live "/org/roles/:id/edit", RolesLive.Index, :edit
+
+      live "/distributor", DistributorDashboardLive, :index
+
+      live "/distributor/shipments", DistributorShipmentLive.Index, :index
+
+      live "/distributor/customers", CustomerLive.Index, :distributor
+
+      live "/distributor/customers/new", CustomerLive.Index, :distributor_new
+
+      live "/distributor/customers/:id/edit", CustomerLive.Index, :distributor_edit
+
+      live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
+
+      live "/distributor/shipments/import", DistributorShipmentLive.Import, :import
+
+      live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
+
+      live "/distributor/shipments/:id/pack", DistributorShipmentLive.Pack, :pack
+
+      live "/distributor/shipments/:id/break-bulk", DistributorShipmentLive.BreakBulk, :break_bulk
+
+      live "/distributor/shipments/:id/delivery-note",
+           DistributorShipmentLive.Document,
+           :delivery_note
+
+      live "/distributor/shipments/:id/packing-list",
+           DistributorShipmentLive.Document,
+           :packing_list
+
+      live "/distributor/shipments/:id", DistributorShipmentLive.Show, :show
+
+      live "/distributor/products", DistributorProductLive.Index, :index
+
+      live "/distributor/products/new", DistributorProductLive.Index, :new
+
+      live "/distributor/products/:id", DistributorProductLive.Show, :show
+
+      live "/distributor/batches/:id", DistributorBatchLive, :show
+
+      live "/distributor/cases/:id", DistributorCaseLive, :show
+
+      live "/distributor/inventory", DistributorInventoryLive, :index
+
+      live "/distributor/receiving", DistributorReceiveLive.Index, :index
+
+      live "/distributor/receiving/new", DistributorReceiveLive.New, :new
+
+      live "/distributor/receiving/incoming/:id", DistributorReceiveLive.Incoming, :show
+
+      live "/distributor/receiving/:id", DistributorGoodsReceiptLive, :distributor_show
+
+      live "/distributor/returns", DistributorReturnsLive.Index, :index
+
+      live "/distributor/returns/new", DistributorReturnsLive.New, :new
+
+      live "/distributor/returns/customer/new", DistributorCustomerReturnLive.Index, :new
+
+      live "/distributor/returns/customer/:id", DistributorCustomerReturnLive.Index, :show
+
+      live "/distributor/orders/import", DistributorPartnerImportLive, :index
+
+      live "/distributor/mobile-users", DistributorMobileUserLive.Index, :index
+
+      live "/distributor/mobile-users/new", DistributorMobileUserLive.Index, :new
+
+      live "/distributor/mobile-users/:id/edit", DistributorMobileUserLive.Index, :edit
+
+      live "/distributor/data-upload", DistributorDataUploadLive, :index
+
+      live "/distributor/data-upload/ssccs/new", DistributorUploadSsccLive.Form, :new
+
+      live "/distributor/data-upload/pallets/:id", DistributorUploadSsccLive.Pallet, :show
+
+      live "/distributor/data-upload/pallets/:pallet_id/shippers/new",
+           DistributorUploadSsccLive.Form,
+           :new_on_pallet
+
+      live "/distributor/data-upload/shippers/:id", DistributorUploadSsccLive.Shipper, :show
+
+      live "/manufacturer", ManufacturerDashboardLive, :index
+
+      live "/manufacturer/products", ManufacturerProductLive.Index, :index
+
+      live "/manufacturer/products/:gtin/serials", ManufacturerProductLive.Serials, :index
+
+      live "/manufacturer/products/:gtin/serials/new",
+           ManufacturerProductLive.Index,
+           :new_serial
+
+      live "/manufacturer/products/:gtin/ssccs", ManufacturerProductLive.Ssccs, :index
+
+      live "/manufacturer/products/:id", ManufacturerProductLive.Show, :show
+
+      live "/manufacturer/inventory", ManufacturerInventoryLive, :index
+
+      live "/manufacturer/batches", ManufacturerBatchLive.Index, :index
+
+      live "/manufacturer/batches/:id", ManufacturerBatchLive.Show, :show
+
+      live "/manufacturer/batches/:id/pack", ManufacturerBatchLive.Pack, :show
+
+      live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
+
+      live "/manufacturer/customers", CustomerLive.Index, :manufacturer
+
+      live "/manufacturer/customers/new", CustomerLive.Index, :manufacturer_new
+
+      live "/manufacturer/customers/:id/edit", CustomerLive.Index, :manufacturer_edit
+
+      live "/manufacturer/shipments/new", ManufacturerShipmentLive.Form, :new
+
+      live "/manufacturer/shipments/create", ManufacturerShipmentLive.Form, :create
+
+      live "/manufacturer/shipments/packed/:id", ManufacturerShipmentLive.Show, :packed
+
+      live "/manufacturer/shipments/legacy/:id", ManufacturerShipmentLive.Review, :show
+
+      live "/manufacturer/shipments/:id/packing-list",
+           ManufacturerShipmentLive.Show,
+           :packing_list
+
+      live "/manufacturer/shipments/:id/delivery-note",
+           ManufacturerShipmentLive.Show,
+           :delivery_note
+
+      live "/manufacturer/shipments/:id", ManufacturerShipmentLive.Show, :show
+
+      live "/manufacturer/aggregations", ManufacturerAggregationLive.Dashboard, :index
+
+      live "/manufacturer/aggregations/prepare", ManufacturerAggregationLive.Prepare, :gs1
+
+      live "/manufacturer/aggregations/batches/:id/prepare",
+           ManufacturerAggregationLive.Prepare,
+           :new
+
+      live "/manufacturer/aggregations/pallets/new",
+           ManufacturerAggregationLive.PalletNew,
+           :new
+
+      live "/manufacturer/aggregations/pallets/drafts/:id",
+           ManufacturerAggregationLive.PalletNew,
+           :edit
+
+      live "/manufacturer/aggregations/pallets/:id",
+           ManufacturerAggregationLive.PalletShow,
+           :show
+
+      live "/manufacturer/aggregations/ssccs/:id",
+           ManufacturerAggregationLive.SsccShow,
+           :show
+
+      live "/manufacturer/aggregations/:id", ManufacturerAggregationLive.Review, :show
+
+      live "/manufacturer/sscc/:id/serials", ManufacturerSsccLive.Serials, :show
+
+      live "/manufacturer/sscc/:id/label", ManufacturerSsccLive.Serials, :label
+
+      live "/manufacturer/epcis", ManufacturerEpcisLive, :index
+
+      live "/manufacturer/mobile-users", ManufacturerMobileUserLive.Index, :index
+
+      live "/manufacturer/mobile-users/new", ManufacturerMobileUserLive.Index, :new
+
+      live "/manufacturer/mobile-users/:id/edit", ManufacturerMobileUserLive.Index, :edit
     end
 
     live_session :platform, on_mount: [{ThamaniDawaWeb.UserAuth, :require_superadmin}] do
@@ -777,184 +1182,17 @@ defmodule ThamaniDawaWeb.Router do
     live_session :distributor,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_view}}
-      ] do
-      live "/distributor", DistributorDashboardLive, :index
-
-      live "/distributor/shipments", DistributorShipmentLive.Index, :index
-      live "/distributor/customers", CustomerLive.Index, :distributor
-      live "/distributor/customers/new", CustomerLive.Index, :distributor_new
-      live "/distributor/customers/:id/edit", CustomerLive.Index, :distributor_edit
-      live "/distributor/shipments/new", DistributorShipmentLive.Form, :new
-      live "/distributor/shipments/import", DistributorShipmentLive.Import, :import
-      live "/distributor/shipments/:id/edit", DistributorShipmentLive.Form, :edit
-      live "/distributor/shipments/:id/pack", DistributorShipmentLive.Pack, :pack
-      live "/distributor/shipments/:id/break-bulk", DistributorShipmentLive.BreakBulk, :break_bulk
-
-      live "/distributor/shipments/:id/delivery-note",
-           DistributorShipmentLive.Document,
-           :delivery_note
-
-      live "/distributor/shipments/:id/packing-list",
-           DistributorShipmentLive.Document,
-           :packing_list
-
-      live "/distributor/shipments/:id", DistributorShipmentLive.Show, :show
-
-      live "/distributor/products", DistributorProductLive.Index, :index
-      live "/distributor/products/new", DistributorProductLive.Index, :new
-      live "/distributor/products/:id", DistributorProductLive.Show, :show
-      live "/distributor/batches/:id", DistributorBatchLive, :show
-      live "/distributor/cases/:id", DistributorCaseLive, :show
-      live "/distributor/inventory", DistributorInventoryLive, :index
-      live "/distributor/receiving", DistributorReceiveLive.Index, :index
-      live "/distributor/receiving/new", DistributorReceiveLive.New, :new
-      live "/distributor/receiving/incoming/:id", DistributorReceiveLive.Incoming, :show
-      live "/distributor/receiving/:id", DistributorGoodsReceiptLive, :distributor_show
-
-      live "/distributor/returns", DistributorReturnsLive.Index, :index
-      live "/distributor/returns/new", DistributorReturnsLive.New, :new
-      live "/distributor/returns/customer/new", DistributorCustomerReturnLive.Index, :new
-      live "/distributor/returns/customer/:id", DistributorCustomerReturnLive.Index, :show
-    end
-
-    live_session :distributor_partner_import,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_shipment_prepare}}
-      ] do
-      live "/distributor/orders/import", DistributorPartnerImportLive, :index
-    end
-
-    live_session :distributor_team,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_team_manage}}
-      ] do
-      live "/distributor/mobile-users", DistributorMobileUserLive.Index, :index
-      live "/distributor/mobile-users/new", DistributorMobileUserLive.Index, :new
-      live "/distributor/mobile-users/:id/edit", DistributorMobileUserLive.Index, :edit
-    end
-
-    live_session :distributor_integrations,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
+        {ThamaniDawaWeb.UserAuth, {:require_portal_page, :distributor}}
       ] do
       live "/distributor/settings", OrganizationSettingsLive, :index
-      live "/distributor/data-upload", DistributorDataUploadLive, :index
-      live "/distributor/data-upload/ssccs/new", DistributorUploadSsccLive.Form, :new
-      live "/distributor/data-upload/pallets/:id", DistributorUploadSsccLive.Pallet, :show
 
-      live "/distributor/data-upload/pallets/:pallet_id/shippers/new",
-           DistributorUploadSsccLive.Form,
-           :new_on_pallet
-
-      live "/distributor/data-upload/shippers/:id", DistributorUploadSsccLive.Shipper, :show
-    end
-
-    live_session :distributor_epcis,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_view}}
-      ] do
       live "/distributor/epcis", DistributorEpcisLive, :index
     end
 
     live_session :manufacturer,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :mfg_view}}
-      ] do
-      live "/manufacturer", ManufacturerDashboardLive, :index
-
-      live "/manufacturer/products", ManufacturerProductLive.Index, :index
-      live "/manufacturer/products/:gtin/serials", ManufacturerProductLive.Serials, :index
-
-      live "/manufacturer/products/:gtin/serials/new",
-           ManufacturerProductLive.Index,
-           :new_serial
-
-      live "/manufacturer/products/:gtin/ssccs", ManufacturerProductLive.Ssccs, :index
-      live "/manufacturer/products/:id", ManufacturerProductLive.Show, :show
-
-      live "/manufacturer/inventory", ManufacturerInventoryLive, :index
-      live "/manufacturer/batches", ManufacturerBatchLive.Index, :index
-      live "/manufacturer/batches/:id", ManufacturerBatchLive.Show, :show
-      live "/manufacturer/batches/:id/pack", ManufacturerBatchLive.Pack, :show
-      live "/manufacturer/shipments", ManufacturerShipmentLive.List, :index
-      live "/manufacturer/customers", CustomerLive.Index, :manufacturer
-      live "/manufacturer/customers/new", CustomerLive.Index, :manufacturer_new
-      live "/manufacturer/customers/:id/edit", CustomerLive.Index, :manufacturer_edit
-      live "/manufacturer/shipments/new", ManufacturerShipmentLive.Form, :new
-      live "/manufacturer/shipments/create", ManufacturerShipmentLive.Form, :create
-
-      live "/manufacturer/shipments/packed/:id", ManufacturerShipmentLive.Show, :packed
-
-      live "/manufacturer/shipments/legacy/:id", ManufacturerShipmentLive.Review, :show
-
-      live "/manufacturer/shipments/:id/packing-list",
-           ManufacturerShipmentLive.Show,
-           :packing_list
-
-      live "/manufacturer/shipments/:id/delivery-note",
-           ManufacturerShipmentLive.Show,
-           :delivery_note
-
-      live "/manufacturer/shipments/:id", ManufacturerShipmentLive.Show, :show
-
-      live "/manufacturer/aggregations", ManufacturerAggregationLive.Dashboard, :index
-
-      live "/manufacturer/aggregations/prepare", ManufacturerAggregationLive.Prepare, :gs1
-
-      live "/manufacturer/aggregations/batches/:id/prepare",
-           ManufacturerAggregationLive.Prepare,
-           :new
-
-      live "/manufacturer/aggregations/pallets/new",
-           ManufacturerAggregationLive.PalletNew,
-           :new
-
-      live "/manufacturer/aggregations/pallets/drafts/:id",
-           ManufacturerAggregationLive.PalletNew,
-           :edit
-
-      live "/manufacturer/aggregations/pallets/:id",
-           ManufacturerAggregationLive.PalletShow,
-           :show
-
-      live "/manufacturer/aggregations/ssccs/:id",
-           ManufacturerAggregationLive.SsccShow,
-           :show
-
-      live "/manufacturer/aggregations/:id", ManufacturerAggregationLive.Review, :show
-
-      live "/manufacturer/sscc/:id/serials", ManufacturerSsccLive.Serials, :show
-      live "/manufacturer/sscc/:id/label", ManufacturerSsccLive.Serials, :label
-    end
-
-    live_session :manufacturer_epcis,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_view}}
-      ] do
-      live "/manufacturer/epcis", ManufacturerEpcisLive, :index
-    end
-
-    live_session :manufacturer_team,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_team_manage}}
-      ] do
-      live "/manufacturer/mobile-users", ManufacturerMobileUserLive.Index, :index
-      live "/manufacturer/mobile-users/new", ManufacturerMobileUserLive.Index, :new
-      live "/manufacturer/mobile-users/:id/edit", ManufacturerMobileUserLive.Index, :edit
-    end
-
-    live_session :manufacturer_integrations,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
+        {ThamaniDawaWeb.UserAuth, {:require_portal_page, :manufacturer}}
       ] do
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end

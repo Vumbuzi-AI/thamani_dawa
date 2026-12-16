@@ -181,6 +181,23 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
   end
 
   describe "existing accounts" do
+    test "GS1 sign-in resumes OAuth consent and clears the return cookie", %{conn: conn} do
+      user = user_fixture()
+      stub_gs1(%{"email" => user.email})
+      cookie = ThamaniDawaWeb.OAuthController.return_cookie()
+      return_path = "/oauth/authorize?client_id=test-client"
+
+      conn =
+        conn
+        |> put_resp_cookie(cookie, return_path, sign: true)
+        |> recycle()
+        |> sign_in()
+
+      assert get_session(conn, :user_token)
+      assert redirected_to(conn) == return_path
+      assert conn.resp_cookies[cookie].max_age == 0
+    end
+
     test "a verified email match links the account and signs in", %{conn: conn} do
       user = user_fixture()
       stub_gs1(%{"email" => user.email})

@@ -116,7 +116,7 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
           <h1 class="h1 page-t">{@page_title}</h1>
           <p class="lead page-l">{Strings.t("#{@role}_quickstart_intro")}</p>
         </div>
-        <aside :if={Nav.ai_mcp_visible?()} class="docs-agent-callout">
+        <aside class="docs-agent-callout">
           <div class="docs-agent-head">
             <h3 class="h3">Build with your AI agent</h3>
             <div class="docs-agent-marks" aria-label="Cursor, Claude, Codex, ChatGPT, Gemini, Grok">

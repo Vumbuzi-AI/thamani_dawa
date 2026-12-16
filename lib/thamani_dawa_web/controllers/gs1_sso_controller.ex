@@ -180,9 +180,13 @@ defmodule ThamaniDawaWeb.Gs1SsoController do
   defp connect_error(_), do: "We couldn't connect to GS1 Kenya. Please try again."
 
   defp log_in(conn, user, start_tour?) do
+    {conn, oauth_return} = SessionController.take_oauth_return(conn)
+
     conn
     |> UserAuth.log_in_user(user)
-    |> redirect(to: SessionController.login_redirect_path(user, start_tour?, false))
+    |> redirect(
+      to: oauth_return || SessionController.login_redirect_path(user, start_tour?, false)
+    )
   end
 
   defp current_user(conn) do

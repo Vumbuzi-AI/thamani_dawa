@@ -1,0 +1,11 @@
+You're invited to <%= @organization_name %>
+
+Hi <%= @recipient_name %>,
+
+<%= @inviter_name %> has invited you to join <%= @organization_name %> on Thamani Dawa as a <%= @role_label %>.
+
+This link expires in <%= @invite_validity_days %> days. If you didn't expect this invite, you can safely ignore this email.
+
+Set your password: <%= @action_url %>
+
+The Thamani Dawa Team

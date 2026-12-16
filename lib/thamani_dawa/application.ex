@@ -7,6 +7,10 @@ defmodule ThamaniDawa.Application do
 
   @impl true
   def start(_type, _args) do
+    if Application.get_env(:thamani_dawa, :filter_expected_http_aborts, false) do
+      :ok = ThamaniDawa.ConnectionLogFilter.install()
+    end
+
     children = [
       ThamaniDawaWeb.Telemetry,
       ThamaniDawa.Repo,

@@ -183,12 +183,10 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
   describe "app host" do
     test "keeps serving the app, the existing developer page and the partner API" do
       conn = request("localhost", "/")
-      assert conn.status == 200
-      assert html_response(conn, 200) =~ "Get compliant"
+      assert html_response(conn, 200) =~ "data-hx"
       assert request("localhost", "/login").status == 200
 
-      html = "localhost" |> request("/developers") |> html_response(200)
-      assert html =~ ~s(href="/developers/openapi.yaml")
+      assert "localhost" |> request("/developers") |> redirected_to(302) == "/docs"
 
       conn = request("localhost", "/partner/v1/orders")
       assert conn |> json_response(401) |> get_in(["error", "code"]) == "unauthorized"
@@ -212,21 +210,19 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
   end
 
   describe "/developers redirect" do
-    test "is off by default" do
-      assert request("localhost", "/developers").status == 200
+    test "uses local docs by default" do
+      assert request("localhost", "/developers") |> redirected_to(302) == "/docs"
       assert request("localhost", "/developers/openapi.yaml").status == 200
     end
 
-    test "when enabled, /developers on the app host redirects to the docs host" do
+    test "the old redirect flag never sends visitors to the docs host" do
       enable_redirect()
 
       conn = request("localhost", "/developers")
-      assert conn.status == 301
-      assert redirected_to(conn, 301) == surface_url(:docs, "/")
+      assert redirected_to(conn, 302) == "/docs"
 
       conn = request("localhost", "/developers/openapi.yaml")
-      assert conn.status == 301
-      assert redirected_to(conn, 301) == surface_url(:docs, "/openapi.yaml")
+      assert conn.status == 200
     end
 
     test "when enabled, the docs host itself never redirects" do

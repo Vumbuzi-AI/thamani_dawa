@@ -13,12 +13,18 @@ defmodule ThamaniDawa.CustomerReturns.CustomerReturn do
     field :reason, Ecto.Enum, values: @reasons
     field :notes, :string
     field :document_reference, :string
+    field :mobile_request_key, Ecto.UUID
+    field :mobile_request_fingerprint, :string
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :customer, ThamaniDawa.Customers.Customer
     belongs_to :site, ThamaniDawa.Sites.Site
     belongs_to :shipment, ThamaniDawa.Distributor.Shipment
     belongs_to :received_by, ThamaniDawa.Accounts.User
+    belongs_to :created_by_mobile_user, ThamaniDawa.Distributor.MobileUser
+    belongs_to :received_by_mobile_user, ThamaniDawa.Distributor.MobileUser
+    belongs_to :inspected_by_mobile_user, ThamaniDawa.Distributor.MobileUser
+    belongs_to :completed_by_mobile_user, ThamaniDawa.Distributor.MobileUser
 
     has_many :items, CustomerReturnItem
     has_many :attachments, CustomerReturnAttachment

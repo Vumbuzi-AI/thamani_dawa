@@ -1,1439 +1,354 @@
-<!-- Hero -->
-<section class="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-12 pt-16 lg:grid-cols-[1.2fr_1fr] lg:pt-24">
-  <div>
-    <h1 class="max-w-3xl text-[28px] font-medium leading-[1.2] tracking-[-1.1px] md:text-4xl md:tracking-[-1.44px]">
-      The link between your GS1 codes and Kenya's track and trace system.
-    </h1>
-    <p class="mt-5 max-w-xl text-lg text-td-ink2">
-      From 1 January 2027, medicines made in or imported into Kenya must
-      carry GS1 unit-level serials. Thamani Dawa generates those serials
-      from your GS1 product codes, then reports every commission, pack,
-      ship and receive event to the national track and trace system for you.
-    </p>
-    <div class="mt-8 flex flex-wrap items-center gap-6">
-      <a
-        href={~p"/signup"}
-        class="inline-flex h-10 items-center gap-2 bg-td-ink px-5 text-sm font-medium text-white transition hover:bg-td-inkhover"
-      >
-        Get compliant
-        <svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="nav-shell">
+    <a class="brand" href="/" aria-label="Thamani Dawa home"><img
+      src="/images/logo-transparent.png"
+      alt=""
+      width="56"
+      height="56"
+    /></a>
+    <nav class="desktop-nav" aria-label="Primary navigation">
+      <a href="#features">Features</a><a href="#results">Why Thamani</a><a href="/contact">Contact</a>
+    </nav>
+    <div class="desktop-actions">
+      <%= if @current_scope do %>
+        <a
+          class="rounded-full aspect-square"
+          href={dashboard_path(@current_scope)}
+          aria-label="Open dashboard"
         >
-          <line x1="5" y1="12" x2="19" y2="12" />
-          <polyline points="12 5 19 12 12 19" />
-        </svg>
-      </a>
-      <a
-        href={~p"/contact"}
-        class="text-sm font-medium underline underline-offset-4 hover:no-underline"
-      >Book a walkthrough</a>
+          <ThamaniDawaWeb.GlassOrb.glass_orb
+            seed={@current_scope.user.email || @current_scope.user.name || ""}
+            id="landing"
+            class="orb"
+            style="width:100%;height:100%;border-radius:50%"
+          />
+        </a>
+        <a class="button button-dark" href={dashboard_path(@current_scope)}>Dashboard</a>
+      <% else %>
+        <a class="button button-light login-cta" href="/login">Log in</a><a
+          class="button button-dark"
+          href="/signup"
+        >Get started</a>
+      <% end %>
+    </div>
+    <button
+      class="menu-button"
+      type="button"
+      aria-label="Open menu"
+      aria-controls="mobile-menu"
+      aria-expanded="false"
+    ><span></span><span></span><span></span></button>
+  </div>
+</header>
+<dialog class="mobile-menu" id="mobile-menu" aria-label="Site menu">
+  <div class="menu-top">
+    <a class="brand" href="/" aria-label="Thamani Dawa home"><img
+      src="/images/logo-transparent.png"
+      alt=""
+      width="56"
+      height="56"
+    /></a><button class="menu-close" type="button" aria-label="Close menu"><span></span><span></span></button>
+  </div>
+  <div class="menu-groups">
+    <div>
+      <p>Product</p><a href="#features">Features</a><a href="/login">Log in</a><a href="/signup">Create account</a>
+    </div><div>
+      <p>Company</p><a href="#results">Why Thamani</a><a href="/contact">Contact</a>
+    </div><div>
+      <p>Legal</p><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a>
     </div>
   </div>
-  <div class="mx-auto w-full max-w-[440px]">
-    <script defer src="/landing/uzskicraft-ledger-interactive.js">
-    </script>
-    <uzski-ledger-live
-      data-theme="light"
-      tabindex="0"
-      role="group"
-      class="block aspect-[440/451] w-full cursor-grab outline-none"
-      aria-label="Interactive packing assembly. Drag left or right to rotate. Press Enter to bounce."
-    >
-      <script type="application/json" data-ledger-recipe>
-        {"version":2,"kind":"procedural-ledger","settings":{"rows":4,"columns":4,"separation":40,"spacing":0.35,"height":70,"highlight":true,"lift":70,"pallet":true,"guides":true,"detail":true,"theme":"light","stroke":1.05,"scale":99,"seed":2082,"orientation":{"position":[-7.6247016735946,5.192719822485576,9.391085412978136],"up":[0.24863531342382958,0.9189125139164346,-0.3062356489476887]}},"motion":{"overlap":76,"highlightDelay":14,"balance":42,"hold":20},"duration":1.2,"frame":{"x":-362.91833776635565,"y":-316.60381432849454,"width":725.8366755327113,"height":716.4642311746392}}
-      </script><img
-        data-ledger-fallback
-        src="/images/landing/brand-graphics-interactive-ledger-light.png"
-        alt="Packed medicine cartons arranged on a pallet"
-        width="440"
-        height="451"
-        class="w-full"
-      />
-    </uzski-ledger-live>
-  </div>
-</section>
-
-<!-- App demo: CSS-only tabs -->
-<div id="hx" data-rv class="group mx-auto max-w-6xl px-5 pb-20" aria-label="Thamani Dawa app demo">
-  <input type="radio" name="hx" id="hx-s" class="sr-only" checked />
-  <input type="radio" name="hx" id="hx-a" class="sr-only" />
-  <input type="radio" name="hx" id="hx-r" class="sr-only" />
-
-  <div class="grid gap-4 sm:grid-cols-3">
-    <label
-      for="hx-s"
-      class="cursor-pointer py-4 pr-4 text-td-ink3 transition hover:text-td-ink group-has-[#hx-s:checked]:text-td-ink"
-    ><span class="mb-3 block h-0.5 bg-td-line"><i
-      data-bar="s"
-      class="block h-full origin-left scale-x-0 bg-td-ink"
-    ></i></span><span class="block font-mono text-xs">01</span><span class="mt-1 block font-medium">Serialise</span><span class="mt-1 block text-sm">Issue a GS1 serial for each pack in a batch.</span></label><label
-      for="hx-a"
-      class="cursor-pointer py-4 pr-4 text-td-ink3 transition hover:text-td-ink group-has-[#hx-a:checked]:text-td-ink"
-    ><span class="mb-3 block h-0.5 bg-td-line"><i
-      data-bar="a"
-      class="block h-full origin-left scale-x-0 bg-td-ink"
-    ></i></span><span class="block font-mono text-xs">02</span><span class="mt-1 block font-medium">Aggregate</span><span class="mt-1 block text-sm">Pack serialised units into shippers and group shippers onto pallets.</span></label><label
-      for="hx-r"
-      class="cursor-pointer py-4 pr-4 text-td-ink3 transition hover:text-td-ink group-has-[#hx-r:checked]:text-td-ink"
-    ><span class="mb-3 block h-0.5 bg-td-line"><i
-      data-bar="r"
-      class="block h-full origin-left scale-x-0 bg-td-ink"
-    ></i></span><span class="block font-mono text-xs">03</span><span class="mt-1 block font-medium">Receive</span><span class="mt-1 block text-sm">Scan or enter an SSCC to receive a case.</span></label>
-  </div>
-
-  <div class="mt-6 overflow-hidden border border-td-line bg-td-canvas text-[13px] md:grid md:grid-cols-[220px_1fr]">
-    <!-- Sidebar -->
-    <aside class="hidden flex-col gap-1 border-r border-td-line bg-white p-3 md:flex">
-      <div class="mb-3">
-        <img
-          src="/images/landing/brand-thamani-wordmark.png"
-          width="110"
-          height="15"
-          alt="Thamani Dawa"
-          class=""
-        />
-      </div>
-      <div class="mb-2 flex items-center gap-2 border border-td-line p-2">
-        <span class="flex h-7 w-7 items-center justify-center bg-td-control">
-          <svg
-            class="h-4 w-4"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-            <polyline points="9 22 9 12 15 12 15 22" />
-          </svg>
-        </span>
-        <span class="leading-tight">
-          <b class="block font-medium group-has-[#hx-r:checked]:hidden">Industrial Area Plant</b>
-          <span class="block text-td-ink3 group-has-[#hx-r:checked]:hidden">Manufacturing</span>
-          <b class="hidden font-medium group-has-[#hx-r:checked]:block">Embakasi Warehouse</b>
-          <span class="hidden text-td-ink3 group-has-[#hx-r:checked]:block">Distribution</span>
-        </span>
-      </div>
-      <div class="px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-td-ink3">
-        <span class="group-has-[#hx-r:checked]:hidden">Manufacturer</span><span class="hidden group-has-[#hx-r:checked]:inline">Distributor</span>
-      </div>
-      <!-- Manufacturer nav -->
-      <nav class="flex flex-col group-has-[#hx-r:checked]:hidden">
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <rect x="3" y="3" width="7" height="7" />
-                  <rect x="14" y="3" width="7" height="7" />
-                  <rect x="14" y="14" width="7" height="7" />
-                  <rect x="3" y="14" width="7" height="7" /></svg>Dashboard</span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2 group-has-[#hx-s:checked]:bg-td-control group-has-[#hx-s:checked]:text-td-ink"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <path
-                    d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"
-                  />
-                  <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                  <line x1="12" y1="22.08" x2="12" y2="12" /></svg>Products</span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <polyline points="21 8 21 21 3 21 3 8" />
-                  <rect x="1" y="3" width="22" height="5" />
-                  <line x1="10" y1="12" x2="14" y2="12" /></svg>Inventory</span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <rect x="1" y="3" width="15" height="13" />
-                  <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
-                  <circle cx="5.5" cy="18.5" r="2.5" />
-                  <circle cx="18.5" cy="18.5" r="2.5" /></svg>Shipments<span class="ml-auto bg-td-control px-1.5 text-[11px]">2</span></span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2 group-has-[#hx-a:checked]:bg-td-control group-has-[#hx-a:checked]:text-td-ink"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <polygon points="12 2 2 7 12 12 22 7 12 2" />
-                  <polyline points="2 17 12 22 22 17" />
-                  <polyline points="2 12 12 17 22 12" /></svg>Aggregation</span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <rect x="5" y="2" width="14" height="20" rx="2" />
-                  <line x1="12" y1="18" x2="12.01" y2="18" /></svg>Mobile users</span>
-      </nav>
-      <!-- Distributor nav -->
-      <nav class="hidden flex-col group-has-[#hx-r:checked]:flex">
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <rect x="3" y="3" width="7" height="7" />
-                  <rect x="14" y="3" width="7" height="7" />
-                  <rect x="14" y="14" width="7" height="7" />
-                  <rect x="3" y="14" width="7" height="7" /></svg>Dashboard</span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <path
-                    d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"
-                  />
-                  <rect x="8" y="2" width="8" height="4" rx="1" /></svg>Orders<span class="ml-auto bg-td-control px-1.5 text-[11px]">3</span></span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <rect x="1" y="3" width="15" height="13" />
-                  <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
-                  <circle cx="5.5" cy="18.5" r="2.5" />
-                  <circle cx="18.5" cy="18.5" r="2.5" /></svg>Shipments</span>
-        <span class="flex items-center gap-2 bg-td-control px-2 py-1.5 text-td-ink"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
-                  <path
-                    d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"
-                  /></svg>Receiving</span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <polyline points="9 14 4 9 9 4" />
-                  <path d="M20 20v-7a4 4 0 0 0-4-4H4" /></svg>Supplier returns</span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <polyline points="9 14 4 9 9 4" />
-                  <path d="M20 20v-7a4 4 0 0 0-4-4H4" /></svg>Customer returns<span class="ml-auto bg-td-control px-1.5 text-[11px]">2</span></span>
-        <span class="flex items-center gap-2 px-2 py-1.5 text-td-ink2"><svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-                  <polyline points="21 8 21 21 3 21 3 8" />
-                  <rect x="1" y="3" width="22" height="5" />
-                  <line x1="10" y1="12" x2="14" y2="12" /></svg>Stock</span>
-      </nav>
-      <div class="mt-auto flex items-center gap-2 border-t border-td-line pt-3">
-        <span class="flex h-7 w-7 items-center justify-center bg-td-ink text-[11px] font-medium text-td-lime">
-          <span class="group-has-[#hx-r:checked]:hidden">AO</span><span class="hidden group-has-[#hx-r:checked]:inline">BM</span>
-        </span>
-        <span class="leading-tight">
-          <b class="block font-medium group-has-[#hx-r:checked]:hidden">Amina Otieno</b>
-          <span class="block text-td-ink3 group-has-[#hx-r:checked]:hidden">Manufacturing admin</span>
-          <b class="hidden font-medium group-has-[#hx-r:checked]:block">Brian Mutua</b>
-          <span class="hidden text-td-ink3 group-has-[#hx-r:checked]:block">Distribution admin</span>
-        </span>
-      </div>
-    </aside>
-
-    <!-- Main pane -->
-    <div class="min-w-0">
-      <div class="flex items-center gap-4 border-b border-td-line bg-white px-4 py-2.5">
-        <div class="truncate text-td-ink3">
-          <span class="group-has-[#hx-r:checked]:hidden">Industrial Area Plant</span><span class="hidden group-has-[#hx-r:checked]:inline">Embakasi Warehouse</span>
-          <i class="px-1 not-italic">/</i>
-          <span class="group-has-[#hx-s:checked]:inline hidden">Products</span><span class="group-has-[#hx-a:checked]:inline hidden">Aggregation</span><span class="group-has-[#hx-r:checked]:inline hidden">Receiving</span>
-          <i class="px-1 not-italic">/</i>
-          <b class="font-medium text-td-ink"><span class="group-has-[#hx-r:checked]:hidden">Ceftriaxone 1g injection</span><span class="hidden group-has-[#hx-r:checked]:inline">Delivery from Kilele Pharma</span></b>
+</dialog>
+<main id="main">
+  <div class="hero-fold">
+    <section class="hero-section hero-section-blush">
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <h1>Every batch tracked. Every branch connected.</h1><p class="hero-intro">
+            Manage pharmacy, laboratory, distribution, and warehouse operations in one connected
+            platform. Keep teams, inventory, and essential workflows organized with greater clarity
+            and control.
+          </p><div class="hero-actions">
+            <a class="button button-dark" href="/signup">Get started</a><a
+              class="button button-light"
+              href="/contact"
+            >Book a walkthrough</a>
+          </div>
         </div>
-        <div class="ml-auto hidden items-center gap-2 border border-td-line bg-td-canvas px-2.5 py-1 text-td-ink3 lg:flex">
-          <svg
-            class="h-3.5 w-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="11" cy="11" r="8" />
-            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-          </svg>
-          Search serials, batches, SSCCs
-          <kbd class="border border-td-line bg-white px-1 font-sans text-[11px]">⌘K</kbd>
+        <div class="hero-visual">
+          <div class="hero-image-wrap">
+            <img
+              src="/images/hero-pharmacy-scan.webp"
+              alt="Two pharmacy staff in a stocked warehouse aisle, one scanning a medicine carton with a handheld barcode scanner, the other reviewing inventory on a tablet"
+            />
+          </div><div class="hero-dashboard">
+            <div><small>Live network</small><strong>4 branches connected</strong></div><div
+              class="network-pulse"
+              aria-hidden="true"
+            >
+              <i></i><i></i><i></i><i></i><i></i><i></i>
+            </div><span>All synced</span>
+          </div>
         </div>
       </div>
-
-      <div class="p-4 md:p-6">
-        <section
-          data-view="s"
-          class="hidden space-y-4 group-has-[#hx-s:checked]:block"
-          aria-label="Serialise"
+    </section>
+    <section class="capabilities-section" aria-label="What Thamani Dawa covers">
+      <div class="container capabilities-row reveal">
+        <div class="capability-item">
+          <span class="capability-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M4 5v14M8 5v14M11 5v14M15 5v14M17 5v14M20 5v14" /></svg>
+        </span>GS1 standards support
+        </div>
+        <div class="capability-item">
+          <span class="capability-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z" /></svg>
+        </span>Traceability &amp; batch control
+        </div>
+        <div class="capability-item">
+          <span class="capability-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M10.5 20.5 20.5 10.5a4.95 4.95 0 0 0-7-7L3.5 13.5a4.95 4.95 0 0 0 7 7Z" /><path d="M8 11l5 5" /></svg>
+        </span>Pharmacies
+        </div>
+        <div class="capability-item">
+          <span class="capability-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3" /></svg>
+        </span>Laboratories
+        </div>
+        <div class="capability-item">
+          <span class="capability-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z" /><circle cx="7" cy="18" r="1.6" /><circle cx="17.5" cy="18" r="1.6" /></svg>
+        </span>Distributors
+        </div>
+        <div class="capability-item">
+          <span class="capability-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 3 4 7v10l8 4 8-4V7z" /><path d="M4 7l8 4 8-4M12 11v10" /></svg>
+        </span>Warehouses
+        </div>
+      </div>
+    </section>
+  </div>
+  <section class="standards-section">
+    <div class="container standards-layout reveal">
+      <div class="standards-copy">
+        <h2>Complex operations. Clear decisions.</h2><p>
+          Keep products, teams, and records connected, with clearer visibility across your operations.
+        </p><div
+          class="medicine-journey"
+          aria-label="Medicine traceability journey"
         >
-          <div class="flex flex-wrap items-start gap-3">
-            <div>
-              <h3 class="text-lg font-medium">Ceftriaxone 1g injection</h3><p class="text-td-ink2">
-                GTIN <span class="font-mono">06289001005678</span> · 1 batch
+          <span>Manufacturer</span><span>Receiving</span><span>Branch</span><span>Dispensing</span><span>Patient</span>
+        </div>
+      </div><div class="standards-list">
+        <div><strong>Traceable products</strong><span>GS1, batches &amp; expiry</span></div><div>
+          <strong>Connected locations</strong><span>One view across sites</span>
+        </div><div>
+          <strong>Purposeful access</strong><span>The right access for each role</span>
+        </div><div>
+          <strong>Reliable records</strong><span>A clear history of activity</span>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="section" id="platform">
+    <div class="container">
+      <div class="platform-title reveal">
+        <h2>Less switching.<br />More certainty.</h2><p>
+          Give every team one reliable source of truth, from receiving to the final dispense.
+        </p>
+      </div>
+      <div class="product-showcase reveal">
+        <div class="workflow-switcher" role="tablist" aria-label="Pharmacy workflows">
+          <button
+            class="is-active"
+            type="button"
+            role="tab"
+            id="tab-dispense"
+            aria-selected="true"
+            aria-controls="panel-dispense"
+            data-workflow="dispense"
+          ><span>01</span>Dispense</button><button
+            type="button"
+            role="tab"
+            id="tab-inventory"
+            aria-selected="false"
+            aria-controls="panel-inventory"
+            data-workflow="inventory"
+          ><span>02</span>Inventory</button><button
+            type="button"
+            role="tab"
+            id="tab-compliance"
+            aria-selected="false"
+            aria-controls="panel-compliance"
+            data-workflow="compliance"
+          ><span>03</span>Compliance</button>
+        </div>
+        <div class="showcase-grid">
+          <div class="showcase-canvas">
+            <img src="/images/dawas.png" alt="Medicine bottles arranged inside a modern pharmacy" /><div class="product-window">
+              <div class="window-bar">
+                <span></span><span></span><span></span><strong>Thamani Dawa / Branch 01</strong>
+              </div><div
+                class="interface-panel is-active"
+                id="panel-dispense"
+                role="tabpanel"
+                aria-labelledby="tab-dispense"
+                data-panel="dispense"
+              >
+                <small>Product scanned</small><h3>Amoxicillin 500 mg</h3><p>Batch KE2408</p><strong class="status-positive">Verified for dispense</strong>
+              </div><div
+                class="interface-panel"
+                id="panel-inventory"
+                role="tabpanel"
+                aria-labelledby="tab-inventory"
+                data-panel="inventory"
+                hidden=""
+              >
+                <small>Live inventory</small><div class="inventory-numbers">
+                  <div><strong>1,284</strong><span>Available</span></div><div>
+                    <strong>04</strong><span>Branches</span>
+                  </div>
+                </div><p class="stock-signal"><i></i>Stock synchronized now</p>
+              </div><div
+                class="interface-panel"
+                id="panel-compliance"
+                role="tabpanel"
+                aria-labelledby="tab-compliance"
+                data-panel="compliance"
+                hidden=""
+              >
+                <small>Register status</small><h3>All records complete</h3><p>
+                  Last verified two minutes ago
+                </p><div class="audit-progress"><i></i></div><strong class="status-positive">Audit ready</strong>
+              </div>
+            </div>
+          </div>
+          <div class="workflow-narrative">
+            <article class="is-active" data-copy="dispense">
+              <span>01 / Dispense</span><h3>Confidence at the counter.</h3><p>
+                Confirm the correct product and preserve a clear chain of custody without slowing the team.
               </p>
-            </div>
-            <div class="ml-auto flex gap-2">
-              <span class="inline-flex h-8 items-center gap-1.5 border border-td-line bg-white px-3"><svg
-                class="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              ><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>Export CSV</span>
-              <span
-                data-press
-                class="inline-flex h-8 items-center gap-1.5 bg-td-ink px-3 text-white transition-opacity"
-              ><svg
-                class="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              ><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>Generate serials</span>
-            </div>
-          </div>
-          <div class="grid grid-cols-2 gap-4 border border-td-line bg-white p-4 sm:grid-cols-5">
-            <div>
-              <span class="block text-td-ink3">Batch</span><b class="font-mono font-medium">CFX-2411-01</b>
-            </div>
-            <div>
-              <span class="block text-td-ink3">Serials</span><b
-                class="font-medium tabular-nums"
-                data-k="ser"
-              >500</b>
-            </div>
-            <div>
-              <span class="block text-td-ink3">Produced</span><b class="font-medium">23 Nov 2026</b>
-            </div>
-            <div>
-              <span class="block text-td-ink3">Expires</span><b class="font-medium">22 Nov 2028</b>
-            </div>
-            <div>
-              <span class="block text-td-ink3">Packed</span><b class="font-medium">0 of 500</b>
-            </div>
-          </div>
-          <div class="border border-td-line bg-white">
-            <div class="border-b border-td-line p-4">
-              <b class="block font-medium">Serials in CFX-2411-01</b><span class="text-td-ink2">The first 8 of 500. Print or export the whole batch from here.</span>
-            </div>
-            <table class="w-full text-left">
-              <thead class="text-td-ink3">
-                <tr class="border-b border-td-line">
-                  <th class="px-4 py-2 font-normal">Serial (SGTIN)</th><th class="w-36 px-4 py-2 font-normal">
-                    State
-                  </th><th class="hidden w-40 px-4 py-2 font-normal sm:table-cell">
-                    Shipper SSCC
-                  </th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-td-line">
-                <tr
-                  data-row
-                  class="opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-                >
-                  <td class="px-4 py-2 font-mono text-xs">(01)06289001005678(21)WK3DEGZDPC</td><td class="px-4 py-2">
-                    <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                  </td><td class="hidden px-4 py-2 text-td-ink3 sm:table-cell">Not packed</td>
-                </tr><tr
-                  data-row
-                  class="opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-                >
-                  <td class="px-4 py-2 font-mono text-xs">(01)06289001005678(21)F54ERF5DHQ</td><td class="px-4 py-2">
-                    <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                  </td><td class="hidden px-4 py-2 text-td-ink3 sm:table-cell">Not packed</td>
-                </tr><tr
-                  data-row
-                  class="opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-                >
-                  <td class="px-4 py-2 font-mono text-xs">(01)06289001005678(21)D3DQCJU4KH</td><td class="px-4 py-2">
-                    <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                  </td><td class="hidden px-4 py-2 text-td-ink3 sm:table-cell">Not packed</td>
-                </tr><tr
-                  data-row
-                  class="opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-                >
-                  <td class="px-4 py-2 font-mono text-xs">(01)06289001005678(21)VMGNZGEDP9</td><td class="px-4 py-2">
-                    <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                  </td><td class="hidden px-4 py-2 text-td-ink3 sm:table-cell">Not packed</td>
-                </tr><tr
-                  data-row
-                  class="opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-                >
-                  <td class="px-4 py-2 font-mono text-xs">(01)06289001005678(21)5W77ZVRMRF</td><td class="px-4 py-2">
-                    <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                  </td><td class="hidden px-4 py-2 text-td-ink3 sm:table-cell">Not packed</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div
-            data-note
-            class="flex items-center gap-2 border border-[#1c5b2f]/20 bg-td-okbg px-4 py-3 text-td-okfg opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-          >
-            <svg
-              class="h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            ><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg>Generated 500 serials for batch CFX-2411-01.
-          </div>
-        </section>
-
-        <section
-          data-view="a"
-          class="hidden space-y-4 group-has-[#hx-a:checked]:block"
-          aria-label="Aggregate"
-        >
-          <div class="flex flex-wrap items-start gap-3">
-            <div>
-              <h3 class="text-lg font-medium">Pack a shipper</h3><p class="text-td-ink2">
-                Ceftriaxone 1g injection · batch <span class="font-mono">CFX-2411-01</span>
-                · 50 units per shipper
+            </article><article data-copy="inventory" hidden="">
+              <span>02 / Inventory</span><h3>Stock answers in real time.</h3><p>
+                Track quantities, batches and expiry dates across every location in one shared view.
               </p>
-            </div>
-            <div class="ml-auto flex gap-3 text-td-ink3">
-              <span class="flex items-center gap-1.5 text-td-ink"><i class="flex h-5 w-5 items-center justify-center bg-td-ink text-[11px] not-italic text-white">1</i>Select serials</span>
-              <span class="flex items-center gap-1.5"><i class="flex h-5 w-5 items-center justify-center bg-td-control text-[11px] not-italic">2</i>Parties</span>
-              <span class="flex items-center gap-1.5"><i class="flex h-5 w-5 items-center justify-center bg-td-control text-[11px] not-italic">3</i>Review</span>
-            </div>
-          </div>
-          <div class="grid gap-4 lg:grid-cols-[1fr_260px]">
-            <div class="border border-td-line bg-white">
-              <div class="border-b border-td-line p-4">
-                <label class="mb-1.5 block text-td-ink2">Scan or type a serial</label><div
-                  class="flex items-center gap-2 border border-td-line px-3 py-2 transition-colors data-[on]:border-td-ink"
-                  data-in="a"
-                >
-                  <svg
-                    class="h-4 w-4 shrink-0 text-td-ink3"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  ><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg><span
-                    class="font-mono text-xs"
-                    data-v
-                  ></span><span class="-ml-1.5 h-4 w-px animate-pulse bg-td-ink" data-car></span><span
-                    class="font-mono text-xs text-td-ink3"
-                    data-ph
-                  >(01)06289001005678(21)</span><span
-                    class="ml-auto scale-90 bg-td-okbg px-2 py-0.5 text-xs text-td-okfg opacity-0 transition duration-200 data-[on]:scale-100 data-[on]:opacity-100"
-                    data-ok
-                  >Matched</span>
-                </div><span class="mt-1.5 block text-td-ink3">Scan a unit to add or remove it from this shipper.</span>
-              </div>
-              <div class="flex items-center gap-3 border-b border-td-line px-4 py-2.5">
-                <span data-press class="border border-td-line px-3 py-1 transition-transform">Select first 50 unpacked</span>
-                <span class="ml-auto whitespace-nowrap text-td-ink2"><b
-                  class="tabular-nums text-td-ink"
-                  data-k="sel"
-                >0</b>
-                selected · <b class="tabular-nums text-td-ink" data-k="left">500</b>
-                unpacked left</span>
-              </div>
-              <table class="w-full text-left">
-                <thead class="text-td-ink3">
-                  <tr class="border-b border-td-line">
-                    <th class="w-11 px-4 py-2"></th><th class="px-2 py-2 font-normal">
-                      Serial (SGTIN)
-                    </th><th class="hidden w-28 px-4 py-2 font-normal sm:table-cell">Expires</th><th class="hidden w-28 px-4 py-2 font-normal sm:table-cell">
-                      State
-                    </th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-td-line">
-                  <tr data-cb class="group/r transition-colors data-[on]:bg-td-lime/30">
-                    <td class="px-4 py-2">
-                      <span class="flex h-4 w-4 items-center justify-center border border-td-ink3 text-white transition group-data-[on]/r:border-td-ink group-data-[on]/r:bg-td-ink"><svg
-                        class="h-3 w-3 opacity-0 transition group-data-[on]/r:opacity-100"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      ><polyline points="20 6 9 17 4 12" /></svg></span>
-                    </td><td class="px-2 py-2 font-mono text-xs">
-                      (01)06289001005678(21)WK3DEGZDPC
-                    </td><td class="hidden px-4 py-2 sm:table-cell">22 Nov 2028</td><td class="hidden px-4 py-2 sm:table-cell">
-                      <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                    </td>
-                  </tr><tr data-cb class="group/r transition-colors data-[on]:bg-td-lime/30">
-                    <td class="px-4 py-2">
-                      <span class="flex h-4 w-4 items-center justify-center border border-td-ink3 text-white transition group-data-[on]/r:border-td-ink group-data-[on]/r:bg-td-ink"><svg
-                        class="h-3 w-3 opacity-0 transition group-data-[on]/r:opacity-100"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      ><polyline points="20 6 9 17 4 12" /></svg></span>
-                    </td><td class="px-2 py-2 font-mono text-xs">
-                      (01)06289001005678(21)F54ERF5DHQ
-                    </td><td class="hidden px-4 py-2 sm:table-cell">22 Nov 2028</td><td class="hidden px-4 py-2 sm:table-cell">
-                      <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                    </td>
-                  </tr><tr data-cb class="group/r transition-colors data-[on]:bg-td-lime/30">
-                    <td class="px-4 py-2">
-                      <span class="flex h-4 w-4 items-center justify-center border border-td-ink3 text-white transition group-data-[on]/r:border-td-ink group-data-[on]/r:bg-td-ink"><svg
-                        class="h-3 w-3 opacity-0 transition group-data-[on]/r:opacity-100"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      ><polyline points="20 6 9 17 4 12" /></svg></span>
-                    </td><td class="px-2 py-2 font-mono text-xs">
-                      (01)06289001005678(21)D3DQCJU4KH
-                    </td><td class="hidden px-4 py-2 sm:table-cell">22 Nov 2028</td><td class="hidden px-4 py-2 sm:table-cell">
-                      <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                    </td>
-                  </tr><tr data-cb class="group/r transition-colors data-[on]:bg-td-lime/30">
-                    <td class="px-4 py-2">
-                      <span class="flex h-4 w-4 items-center justify-center border border-td-ink3 text-white transition group-data-[on]/r:border-td-ink group-data-[on]/r:bg-td-ink"><svg
-                        class="h-3 w-3 opacity-0 transition group-data-[on]/r:opacity-100"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      ><polyline points="20 6 9 17 4 12" /></svg></span>
-                    </td><td class="px-2 py-2 font-mono text-xs">
-                      (01)06289001005678(21)VMGNZGEDP9
-                    </td><td class="hidden px-4 py-2 sm:table-cell">22 Nov 2028</td><td class="hidden px-4 py-2 sm:table-cell">
-                      <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                    </td>
-                  </tr><tr data-cb class="group/r transition-colors data-[on]:bg-td-lime/30">
-                    <td class="px-4 py-2">
-                      <span class="flex h-4 w-4 items-center justify-center border border-td-ink3 text-white transition group-data-[on]/r:border-td-ink group-data-[on]/r:bg-td-ink"><svg
-                        class="h-3 w-3 opacity-0 transition group-data-[on]/r:opacity-100"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      ><polyline points="20 6 9 17 4 12" /></svg></span>
-                    </td><td class="px-2 py-2 font-mono text-xs">
-                      (01)06289001005678(21)5W77ZVRMRF
-                    </td><td class="hidden px-4 py-2 sm:table-cell">22 Nov 2028</td><td class="hidden px-4 py-2 sm:table-cell">
-                      <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                    </td>
-                  </tr><tr data-cb class="group/r transition-colors data-[on]:bg-td-lime/30">
-                    <td class="px-4 py-2">
-                      <span class="flex h-4 w-4 items-center justify-center border border-td-ink3 text-white transition group-data-[on]/r:border-td-ink group-data-[on]/r:bg-td-ink"><svg
-                        class="h-3 w-3 opacity-0 transition group-data-[on]/r:opacity-100"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="2"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      ><polyline points="20 6 9 17 4 12" /></svg></span>
-                    </td><td class="px-2 py-2 font-mono text-xs">
-                      (01)06289001005678(21)V9X6UEH4LX
-                    </td><td class="hidden px-4 py-2 sm:table-cell">22 Nov 2028</td><td class="hidden px-4 py-2 sm:table-cell">
-                      <span class="bg-td-control px-2 py-0.5 text-xs">Unpacked</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="flex flex-col border border-td-line bg-white">
-              <div class="border-b border-td-line p-4">
-                <b class="block font-medium">This shipper</b><span class="text-td-ink2">One shipper SSCC holds the serials you select.</span>
-              </div>
-              <dl class="space-y-2 p-4">
-                <div class="flex justify-between">
-                  <dt class="text-td-ink3">Batch</dt><dd class="font-mono">CFX-2411-01</dd>
-                </div>
-                <div class="flex justify-between">
-                  <dt class="text-td-ink3">Units per shipper</dt><dd>50</dd>
-                </div>
-                <div class="flex justify-between">
-                  <dt class="text-td-ink3">Selected</dt><dd class="tabular-nums">
-                    <span data-k="sel2">0</span> of 50
-                  </dd>
-                </div>
-                <div class="flex justify-between">
-                  <dt class="text-td-ink3">Unpacked in batch</dt><dd>500</dd>
-                </div>
-              </dl>
-              <div class="mx-4 h-1 bg-td-control">
-                <i data-k="bar" class="block h-full origin-left scale-x-0 bg-td-ink"></i>
-              </div>
-              <div class="mt-auto flex items-center gap-2 p-4">
-                <span class="text-td-ink2"><b class="tabular-nums text-td-ink" data-k="sel3">0</b>
-                serials selected</span>
-                <span
-                  data-k="next"
-                  class="ml-auto inline-flex h-8 items-center gap-1.5 bg-td-ink px-3 text-white transition-opacity opacity-50 data-[on]:opacity-100"
-                >Next<svg
-                  class="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                ><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg></span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section
-          data-view="r"
-          class="hidden space-y-4 group-has-[#hx-r:checked]:block"
-          aria-label="Receive"
-        >
-          <div class="flex flex-wrap items-start gap-3">
-            <div>
-              <h3 class="text-lg font-medium">Receive delivery</h3><p class="text-td-ink2">
-                Check a delivery in to Embakasi Warehouse.
+            </article><article data-copy="compliance" hidden="">
+              <span>03 / Compliance</span><h3>Always ready for review.</h3><p>
+                Maintain permission-based records that are complete before an audit begins.
               </p>
-            </div>
-            <div class="ml-auto flex gap-2">
-              <span class="inline-flex h-8 items-center border border-td-line bg-white px-3">Cancel</span>
-              <span
-                data-k="accept"
-                class="inline-flex h-8 items-center gap-1.5 bg-td-ink px-3 text-white transition-opacity opacity-50 data-[on]:opacity-100"
-              ><svg
-                class="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              ><polyline points="20 6 9 17 4 12" /></svg>Accept delivery</span>
-            </div>
+            </article>
           </div>
-          <div class="grid gap-4 lg:grid-cols-[240px_1fr]">
-            <div class="border border-td-line bg-white">
-              <div class="border-b border-td-line p-4">
-                <b class="block font-medium">Delivery</b><span class="text-td-ink2">Who sent it and the paperwork that came with it.</span>
-              </div>
-              <div class="space-y-1 p-4">
-                <span class="block text-td-ink3">Received from</span>
-                <span class="flex items-center gap-2 font-medium">Kilele Pharma
-                <span class="bg-td-okbg px-2 py-0.5 text-xs font-normal text-td-okfg">Verified</span></span>
-                <span class="block text-td-ink3">Industrial Area, Nairobi · supplier</span>
-                <span class="block font-mono">6160034500018</span>
-                <span class="block text-td-ink3">GS1 confirmed this GLN.</span>
-              </div>
-            </div>
-            <div class="min-w-0 border border-td-line bg-white">
-              <div class="border-b border-td-line p-4">
-                <b class="block font-medium">Items in this delivery</b><span class="text-td-ink2"><span
-                  class="tabular-nums"
-                  data-k="sh"
-                >0</span>
-                of 3 shippers scanned · 3,200 units expected</span>
-              </div>
-              <div class="border-b border-td-line p-4">
-                <label class="mb-1.5 block text-td-ink2">Shipper SSCC or product barcode</label><div
-                  class="flex items-center gap-2 border border-td-line px-3 py-2 transition-colors data-[on]:border-td-ink"
-                  data-in="r"
-                >
-                  <svg
-                    class="h-4 w-4 shrink-0 text-td-ink3"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  ><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" /></svg><span
-                    class="font-mono text-xs"
-                    data-v
-                  ></span><span class="-ml-1.5 h-4 w-px animate-pulse bg-td-ink" data-car></span><span
-                    class="font-mono text-xs text-td-ink3"
-                    data-ph
-                  ></span><span
-                    class="ml-auto scale-90 bg-td-okbg px-2 py-0.5 text-xs text-td-okfg opacity-0 transition duration-200 data-[on]:scale-100 data-[on]:opacity-100"
-                    data-ok
-                  >Matched</span>
-                </div>
-              </div>
-              <div class="overflow-x-auto">
-                <table class="w-full text-left">
-                  <thead class="text-td-ink3">
-                    <tr class="border-b border-td-line">
-                      <th class="px-4 py-2 font-normal">SSCC</th><th class="px-4 py-2 font-normal">
-                        Product
-                      </th><th class="hidden px-4 py-2 text-right font-normal sm:table-cell">
-                        Expected
-                      </th><th class="hidden px-4 py-2 text-right font-normal sm:table-cell">
-                        Received
-                      </th><th class="px-4 py-2 font-normal">Check</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-td-line">
-                    <tr
-                      data-row
-                      class="opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-                    >
-                      <td class="px-4 py-2 font-mono text-xs">361640010000004127</td><td class="px-4 py-2">
-                        Amoxicillin 500mg capsules
-                      </td><td class="hidden px-4 py-2 text-right sm:table-cell">1,200</td><td class="hidden px-4 py-2 text-right sm:table-cell">
-                        1,200
-                      </td><td class="px-4 py-2">
-                        <span class="whitespace-nowrap bg-td-okbg text-td-okfg px-2 py-0.5 text-xs">Matches</span>
-                      </td>
-                    </tr><tr
-                      data-row
-                      class="opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-                    >
-                      <td class="px-4 py-2 font-mono text-xs">361640010000004134</td><td class="px-4 py-2">
-                        Paracetamol 500mg tablets
-                      </td><td class="hidden px-4 py-2 text-right sm:table-cell">1,200</td><td class="hidden px-4 py-2 text-right sm:table-cell">
-                        1,150
-                      </td><td class="px-4 py-2">
-                        <span class="whitespace-nowrap bg-td-wabg text-td-wafg px-2 py-0.5 text-xs">Short 50</span>
-                      </td>
-                    </tr><tr
-                      data-row
-                      class="opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-                    >
-                      <td class="px-4 py-2 font-mono text-xs">361640010000004141</td><td class="px-4 py-2">
-                        ORS sachets
-                      </td><td class="hidden px-4 py-2 text-right sm:table-cell">800</td><td class="hidden px-4 py-2 text-right sm:table-cell">
-                        800
-                      </td><td class="px-4 py-2">
-                        <span class="whitespace-nowrap bg-td-dgbg text-td-dgfg px-2 py-0.5 text-xs">20 damaged</span>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-          <div
-            data-note
-            class="flex items-start gap-2 border border-[#704308]/20 bg-td-wabg px-4 py-3 text-td-wafg opacity-0 translate-y-2 blur-[2px] transition duration-500 ease-out data-[on]:translate-y-0 data-[on]:opacity-100 data-[on]:blur-0"
-          >
-            <svg
-              class="mt-0.5 h-4 w-4 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            ><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>2 lines don't match what was sent. They will be recorded as discrepancies on the receipt for you to resolve.
-          </div>
-        </section>
+        </div>
       </div>
     </div>
-  </div>
-</div>
-
-<!-- Standards -->
-<section data-rv class="border-y border-td-line bg-td-canvas">
-  <div class="mx-auto max-w-6xl px-5 py-14">
-    <p class="text-sm text-td-ink2">Built on GS1 standards</p>
-    <div class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-      <div>
-        <span class="block font-mono text-lg font-medium">GTIN</span><span class="text-td-ink2">identifies the product</span>
+  </section>
+  <section class="section dark-section" id="features">
+    <div class="container">
+      <div class="feature-intro reveal">
+        <h2>Every workflow<br />has a clear home.</h2><p>
+          Six connected tools replace the scattered systems that slow operations down, wherever they run.
+        </p>
+      </div><div class="feature-list">
+        <article tabindex="0">
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM15 14h1v1h-1zM19 14h1v3h-1zM14 18h3v2h-3zM19 19h1v1h-1z">
+          </path></svg></span><h3>GS1 traceability</h3><p>
+            Scan products at receiving, transfer, or dispensing and keep every batch linked to the correct record.
+          </p><span class="workflow-signal">Batch verified</span>
+        </article><article tabindex="0">
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v5l-5 9a3 3 0 0 0 2.6 4h8.8A3 3 0 0 0 19 17l-5-9V3M8 14h8">
+          </path></svg></span><h3>Inventory control</h3><p>
+            Monitor live stock, expiry risk, receiving and transfers from one consistent view.
+          </p><span class="workflow-signal">Stock synchronized</span>
+        </article><article tabindex="0">
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3h8M10 3v6l-5 8a3 3 0 0 0 2.6 4h8.8A3 3 0 0 0 19 17l-5-8V3M8 15h8M9 18h.01M13 17h.01">
+          </path></svg></span><h3>Laboratory workflows</h3><p>
+            Order tests, follow samples and deliver results without losing the thread between teams.
+          </p><span class="workflow-signal">Sample traceable</span>
+        </article><article tabindex="0">
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.6 2.9 8.4 7 10 4.1-1.6 7-5.4 7-10V6zM9 12l2 2 4-4">
+          </path></svg></span><h3>Compliance &amp; audit</h3><p>
+            Use permission-based access and automatic logs to protect every product, patient, and staff member.
+          </p><span class="workflow-signal">Register complete</span>
+        </article><article tabindex="0">
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V8l8-5 8 5v13M8 21v-5h8v5M8 10h.01M12 10h.01M16 10h.01">
+          </path></svg></span><h3>Multi branch oversight</h3><p>
+            Compare performance, people and stock across locations without separate spreadsheets.
+          </p><span class="workflow-signal">Branches aligned</span>
+        </article><article tabindex="0">
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6zM14 3v4h4M9 11h6M9 15h6M9 19h4">
+          </path></svg></span><h3>Full activity history</h3><p>
+            Keep a reliable record from order through final dispensing or shipment, across every site.
+          </p><span class="workflow-signal">History preserved</span>
+        </article>
       </div>
-      <div>
-        <span class="block font-mono text-lg font-medium">GLN</span><span class="text-td-ink2">identifies the organisation or site</span>
-      </div>
-      <div>
-        <span class="block font-mono text-lg font-medium">SSCC</span><span class="text-td-ink2">identifies the shipper or pallet</span>
-      </div>
-      <div>
-        <span class="block font-mono text-lg font-medium">EPCIS</span><span class="text-td-ink2">records the traceability events</span>
-      </div>
     </div>
-  </div>
-</section>
-
-<!-- Statement -->
-<section class="mx-auto max-w-6xl px-5 py-20">
-  <p
-    data-rv
-    class="max-w-4xl text-2xl font-medium leading-snug tracking-[-0.8px] md:text-3xl"
-  >
-    Manufacturers serialise packs and pack them into shippers and pallets,
-    and distributors receive, check and dispatch that stock.
-    <span class="text-td-ink3">Thamani Dawa records commissioning, packing, shipping and receiving
-    events.</span>
-  </p>
-</section>
-
-<!-- Manufacturers -->
-<section id="manufacturers" class="scroll-mt-20 border-t border-td-line">
-  <div
-    data-rv
-    class="mx-auto grid max-w-6xl gap-6 px-5 py-16 lg:grid-cols-2 lg:items-end"
-  >
-    <div>
-      <span class="text-sm font-medium text-td-ink2">For manufacturers</span>
-      <h2 class="mt-3 max-w-3xl text-2xl font-medium leading-[1.3] tracking-[-0.96px]">
-        Serialise packs and pack them into labelled shippers and pallets.
-      </h2>
-    </div>
-    <p class="text-td-ink2">
-      Generate GS1 serials, pack them into shippers and pallets, and
-      record commissioning, packing and shipping events.
-    </p>
-  </div>
-  <div class="mx-auto grid max-w-6xl border-t border-td-line lg:grid-cols-3 lg:divide-x lg:divide-td-line">
-    <article data-rv class="border-b border-td-line p-5 lg:border-b-0">
-      <header>
-        <span class="font-mono text-xs text-td-ink3">01</span>
-        <h3 class="mt-1 font-medium">Serialise</h3>
-        <p class="mt-1 text-sm text-td-ink2">
-          Issue a GS1 serial for each pack in a batch.
-        </p>
-      </header>
-      <div class="mt-6 space-y-4">
-        <figure>
-          <img
-            src="/images/landing/merged-shots-story-toast-l.png"
-            width="459"
-            height="66"
-            alt="Generated 500 serials for batch CFX-2411-01."
-            class="w-full border border-td-line"
-          />
-        </figure>
-        <figure>
-          <img
-            src="/images/landing/merged-shots-story-label-l.png"
-            width="232"
-            height="158"
-            alt="Label for Ceftriaxone 1g injection, serial WK3DEGZDPC."
-            loading="lazy"
-            class="w-full max-w-[232px] border border-td-line"
-          />
-          <figcaption class="mt-2 text-sm text-td-ink3">
-            One label per pack.
-          </figcaption>
-        </figure>
-      </div>
-    </article>
-    <article data-rv class="border-b border-td-line p-5 lg:border-b-0">
-      <header>
-        <span class="font-mono text-xs text-td-ink3">02</span>
-        <h3 class="mt-1 font-medium">Aggregate</h3>
-        <p class="mt-1 text-sm text-td-ink2">
-          Pack serialised units into shippers and group shippers onto
-          pallets.
-        </p>
-      </header>
-      <div class="mt-6 space-y-4">
-        <figure>
-          <img
-            src="/images/landing/merged-shots-story-ship-l.png"
-            width="228"
-            height="198"
-            alt="Shipper for batch CFX-2411-01 with 50 of 50 serials selected."
-            loading="lazy"
-            class="w-full max-w-[228px] border border-td-line"
-          />
-          <figcaption class="mt-2 text-sm text-td-ink3">
-            50 serials fill one shipper.
-          </figcaption>
-        </figure>
-        <figure>
-          <img
-            src="/images/landing/merged-shots-story-pallet-l.png"
-            width="968"
-            height="128"
-            alt="Pallet of 6 shippers and 300 units, aggregation recorded."
-            loading="lazy"
-            class="w-full border border-td-line"
-          /><figcaption class="mt-2 text-sm text-td-ink3">
-            Six shippers, 300 packs, one pallet. Aggregation recorded.
-          </figcaption>
-        </figure>
-      </div>
-    </article>
-    <article data-rv class="p-5">
-      <header>
-        <span class="font-mono text-xs text-td-ink3">03</span>
-        <h3 class="mt-1 font-medium">Commission</h3>
-        <p class="mt-1 text-sm text-td-ink2">
-          Record a commissioning event when each serial enters
-          circulation.
-        </p>
-      </header>
-      <div class="mt-6 border border-td-line bg-td-canvas p-4 text-sm">
-        <p class="text-xs uppercase tracking-wide text-td-ink3">
-          What gets stored
-        </p>
-        <p class="mt-1 font-medium">
-          A commissioning event for each serial.
-        </p>
-        <ul class="mt-4 divide-y divide-td-line">
-          <li class="flex justify-between py-2">
-            <span class="text-td-ink3">Batch</span><strong class="font-mono font-medium">CFX-2411-01</strong>
-          </li>
-          <li class="flex justify-between py-2">
-            <span class="text-td-ink3">GTIN</span><strong class="font-mono font-medium">06289001005678</strong>
-          </li>
-          <li class="flex justify-between py-2">
-            <span class="text-td-ink3">Serials</span><strong class="font-medium">500</strong>
-          </li>
-          <li class="flex justify-between py-2">
-            <span class="text-td-ink3">When</span><strong class="font-medium">As the pack is issued</strong>
-          </li>
-        </ul>
-      </div>
-    </article>
-  </div>
-</section>
-
-<!-- Distributors -->
-<section id="distributors" class="scroll-mt-20 border-t border-td-line">
-  <div
-    data-rv
-    class="mx-auto grid max-w-6xl gap-6 px-5 py-16 lg:grid-cols-2 lg:items-end"
-  >
-    <div>
-      <span class="text-sm font-medium text-td-ink2">For distributors</span>
-      <h2 class="mt-3 max-w-3xl text-2xl font-medium leading-[1.3] tracking-[-0.96px]">
-        Receive serialised stock, check it and prepare the next shipment.
-      </h2>
-    </div>
-    <p class="text-td-ink2">
-      Receive stock by SSCC, check it, then pack and approve the next
-      shipment.
-    </p>
-  </div>
-  <div class="mx-auto max-w-6xl px-5">
-    <img
-      data-rv
-      src="/images/landing/merged-shots-dist-dl.png"
-      width="1278"
-      height="447"
-      alt="For distributors product workflow"
-      loading="lazy"
-      class="w-full"
-    />
-  </div>
-  <div class="mx-auto max-w-6xl px-5 py-12">
-    <ol class="divide-y divide-td-line border-y border-td-line">
-      <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-        <span class="font-mono text-xs text-td-ink3">01</span><span class="font-medium">Receive</span>
-        <p class="text-td-ink2">
-          Scan or enter an SSCC to receive a case.
-        </p>
-      </li>
-      <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-        <span class="font-mono text-xs text-td-ink3">02</span><span class="font-medium">Verify</span>
-        <p class="text-td-ink2">
-          Check scanned units against received batches and resolve
-          differences.
-        </p>
-      </li>
-      <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-        <span class="font-mono text-xs text-td-ink3">03</span><span class="font-medium">Ship</span>
-        <p class="text-td-ink2">
-          Pack orders into shippers, then approve the shipment and issue
-          its SSCC labels.
-        </p>
-      </li>
-      <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-        <span class="font-mono text-xs text-td-ink3">04</span><span class="font-medium">Custody</span>
-        <p class="text-td-ink2">
-          See who received, packed and approved each shipment.
-        </p>
-      </li>
-    </ol>
-    <p class="mt-4 text-sm text-td-ink3">
-      Pharmacies and laboratories also receive stock and manage lab
-      orders.
-    </p>
-  </div>
-</section>
-
-<!-- Compliance -->
-<section id="compliance" class="scroll-mt-20 border-t border-td-line">
-  <div
-    data-rv
-    class="mx-auto grid max-w-6xl gap-6 px-5 py-16 lg:grid-cols-2 lg:items-end"
-  >
-    <div>
-      <span class="text-sm font-medium text-td-ink2">Compliance</span>
-      <h2 class="mt-3 max-w-3xl text-2xl font-medium leading-[1.3] tracking-[-0.96px]">
-        Kenya's track and trace (TNT) requirements.
-      </h2>
-    </div>
-    <p class="text-td-ink2">
-      The Pharmacy and Poisons Board issued these track and trace (TNT)
-      dates on 21 July 2026.
-    </p>
-  </div>
-  <div class="mx-auto max-w-6xl px-5">
-    <ol class="divide-y divide-td-line border-y border-td-line">
-      <li class="grid gap-1 py-4 md:grid-cols-[60px_280px_1fr]">
-        <span class="font-mono text-xs text-td-ink3">01</span><span class="font-medium">3 August 2026</span>
-        <p class="text-td-ink2">
-          The system went live, and batch-level traceability began with
-          batch numbers declared to the Board.
-        </p>
-      </li>
-      <li class="grid gap-1 py-4 md:grid-cols-[60px_280px_1fr]">
-        <span class="font-mono text-xs text-td-ink3">02</span><span class="font-medium">31 December 2026</span>
-        <p class="text-td-ink2">
-          The transition period ends, and the Ministry of Health has set
-          this GS1 deadline for manufacturers.
-        </p>
-      </li>
-      <li class="grid gap-1 py-4 md:grid-cols-[60px_280px_1fr]">
-        <span class="font-mono text-xs text-td-ink3">03</span><span class="font-medium">1 January 2027</span>
-        <p class="text-td-ink2">
-          Medicines made in or imported into Kenya must have batch-level
-          traceability and GS1 unit-level serials.
-        </p>
-      </li>
-      <li class="grid gap-1 py-4 md:grid-cols-[60px_280px_1fr]">
-        <span class="font-mono text-xs text-td-ink3">04</span><span class="font-medium">Distributors and downstream businesses</span>
-        <p class="text-td-ink2">
-          Distributors, wholesalers and pharmacies will be onboarded on
-          the same timeline, with further Board guidance.
-        </p>
-      </li>
-    </ol>
-    <p class="mt-4 text-sm text-td-ink3">
-      Source: Pharmacy and Poisons Board regulatory notice, 21 July 2026.
-    </p>
-    <img
-      data-rv
-      src="/images/landing/merged-shots-tnt-dl.png"
-      width="1198"
-      height="561"
-      alt="TNT reporting and recorded EPCIS events"
-      loading="lazy"
-      class="mt-10 w-full"
-    />
-  </div>
-</section>
-
-<!-- Tools -->
-<section class="mx-auto max-w-6xl px-5 py-20">
-  <h2 class="max-w-3xl text-2xl font-medium leading-[1.3] tracking-[-0.96px]">
-    Tools for serialising, packing and reporting medicine stock.
-  </h2>
-  <div
-    data-rv
-    class="mt-10 grid gap-px border border-td-line bg-td-line sm:grid-cols-2 lg:grid-cols-3"
-  >
-    <div class="bg-white p-6">
-      <svg
-        class="h-6 w-6"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
-        <line x1="8" y1="8" x2="8" y2="16" />
-        <line x1="12" y1="8" x2="12" y2="16" />
-        <line x1="16" y1="8" x2="16" y2="16" />
-      </svg>
-      <h3 class="mt-4 font-medium">Scanning</h3>
-      <p class="mt-1 text-sm text-td-ink2">
-        Staff scan GS1 codes on packs and shippers in the app.
-      </p>
-    </div>
-    <div class="bg-white p-6">
-      <svg
-        class="h-6 w-6"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <line x1="18" y1="20" x2="18" y2="10" />
-        <line x1="12" y1="20" x2="12" y2="4" />
-        <line x1="6" y1="20" x2="6" y2="14" />
-      </svg>
-      <h3 class="mt-4 font-medium">Reporting</h3>
-      <p class="mt-1 text-sm text-td-ink2">
-        The TNT reporting screen lists recorded EPCIS events.
-      </p>
-    </div>
-    <div class="bg-white p-6">
-      <svg
-        class="h-6 w-6"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
-        <line x1="7" y1="7" x2="7.01" y2="7" />
-      </svg>
-      <h3 class="mt-4 font-medium">Labels</h3>
-      <p class="mt-1 text-sm text-td-ink2">
-        Preview and export serial labels, and print SSCC labels.
-      </p>
-    </div>
-    <div class="bg-white p-6">
-      <svg
-        class="h-6 w-6"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <polyline points="23 4 23 10 17 10" />
-        <polyline points="1 20 1 14 7 14" />
-        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-      </svg>
-      <h3 class="mt-4 font-medium">Traceability events</h3>
-      <p class="mt-1 text-sm text-td-ink2">
-        Commissioning, packing, shipping and receiving are recorded.
-      </p>
-    </div>
-    <div class="bg-white p-6">
-      <svg
-        class="h-6 w-6"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <polyline points="9 14 4 9 9 4" />
-        <path d="M20 20v-7a4 4 0 0 0-4-4H4" />
-      </svg>
-      <h3 class="mt-4 font-medium">Returns</h3>
-      <p class="mt-1 text-sm text-td-ink2">
-        Customer returns are recorded as receiving events.
-      </p>
-    </div>
-    <div class="bg-white p-6">
-      <svg
-        class="h-6 w-6"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-        <polyline points="22 4 12 14.01 9 11.01" />
-      </svg>
-      <h3 class="mt-4 font-medium">Approvals</h3>
-      <p class="mt-1 text-sm text-td-ink2">
-        Approving a shipment records packing and shipping events.
-      </p>
-    </div>
-  </div>
-</section>
-
-<!-- Workflow -->
-<section class="mx-auto max-w-6xl px-5 pb-20">
-  <span class="text-sm font-medium text-td-ink2">How it works</span>
-  <h2 class="mt-3 max-w-3xl text-2xl font-medium leading-[1.3] tracking-[-0.96px]">
-    From production batch to onward shipment.
-  </h2>
-  <ol data-rv class="mt-12 divide-y divide-td-line border-y border-td-line">
-    <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-      <span class="font-mono text-xs text-td-ink3">01</span><span class="font-medium">Serialise</span>
-      <p class="text-td-ink2">
-        The manufacturer generates GS1 serials for a batch.
-      </p>
-    </li>
-    <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-      <span class="font-mono text-xs text-td-ink3">02</span><span class="font-medium">Pack</span>
-      <p class="text-td-ink2">
-        Units are packed into shippers, and shippers onto pallets.
-      </p>
-    </li>
-    <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-      <span class="font-mono text-xs text-td-ink3">03</span><span class="font-medium">Ship</span>
-      <p class="text-td-ink2">
-        The shipment is approved and dispatched to the distributor.
-      </p>
-    </li>
-    <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-      <span class="font-mono text-xs text-td-ink3">04</span><span class="font-medium">Receive</span>
-      <p class="text-td-ink2">
-        The distributor receives the stock by SSCC and checks it.
-      </p>
-    </li>
-    <li class="grid gap-1 py-4 md:grid-cols-[60px_200px_1fr]">
-      <span class="font-mono text-xs text-td-ink3">05</span><span class="font-medium">Supply onward</span>
-      <p class="text-td-ink2">
-        The distributor packs and approves the next shipment.
-      </p>
-    </li>
-  </ol>
-</section>
-
-<!-- Final CTA -->
-<section class="bg-td-ink text-white dark:border-y dark:border-td-line dark:bg-td-canvas dark:text-td-ink">
-  <div class="mx-auto max-w-6xl px-5 py-20">
-    <h2 class="max-w-3xl text-2xl font-medium leading-[1.3] tracking-[-0.96px] md:text-3xl">
-      Prepare your serialisation records before 1 January 2027.
-    </h2>
-    <p class="mt-4 text-white/70 dark:text-td-ink2">
-      Create an account with your GS1 member key, or book a walkthrough.
-    </p>
-    <div class="mt-8 flex flex-wrap items-center gap-6">
-      <a
-        href={~p"/signup"}
-        class="inline-flex h-10 items-center gap-2 bg-td-lime px-5 text-sm font-medium text-td-onlime transition hover:bg-td-limehover"
-      >
-        Get compliant
-        <svg
-          class="h-4 w-4"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+  </section>
+  <section class="section results-section" id="results">
+    <div class="container results-shell reveal">
+      <div class="results-copy">
+        <h2>See the full picture before the next decision.</h2><button
+          class="result-item is-active"
+          type="button"
+          data-result="patients"
+          aria-pressed="true"
+        ><span>01</span><div>
+          <h3>Protect patients</h3><p>
+            Give every team the right safety and stock context at the point of handling.
+          </p>
+        </div></button><button
+          class="result-item"
+          type="button"
+          data-result="drag"
+          aria-pressed="false"
+        ><span>02</span><div>
+          <h3>Reduce drag</h3><p>
+            Replace repeated entry and disconnected branch reports with one workflow.
+          </p>
+        </div></button><button
+          class="result-item"
+          type="button"
+          data-result="risk"
+          aria-pressed="false"
+        ><span>03</span><div>
+          <h3>Spot risk</h3><p>
+            See low stock, expiring products and unusual movement before they become problems.
+          </p>
+        </div></button>
+      </div><div class="results-visual">
+        <img src="/images/site.webp" alt="Modern pharmacy operations workspace" /><div
+          class="result-overlay is-active"
+          data-result-panel="patients"
         >
-          <line x1="5" y1="12" x2="19" y2="12" />
-          <polyline points="12 5 19 12 12 19" />
-        </svg>
-      </a>
-      <a
-        href={~p"/contact"}
-        class="text-sm font-medium underline underline-offset-4 hover:no-underline"
-      >Book a walkthrough</a>
+          <small>Patient safety</small><strong>Interaction check complete</strong><span>Prescription and stock context aligned</span>
+        </div><div class="result-overlay" data-result-panel="drag" hidden="">
+          <small>Branch workflow</small><strong>One shared record</strong><span>Receiving, transfers and dispensing connected</span>
+        </div><div class="result-overlay" data-result-panel="risk" hidden="">
+          <small>Risk signal</small><strong>Expiry attention required</strong><span>Flagged before the next dispense</span>
+        </div><span class="orbit-dot" aria-hidden="true"></span>
+      </div>
     </div>
-  </div>
-</section>
-<script>
-  // App demo autoplay: drives the CSS tabs (radio inputs) and plays each view's timeline.
-  (function () {
-    var root = document.getElementById("hx");
-    if (!root) return;
-    var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var order = ["s", "a", "r"], len = { s: 6200, a: 7600, r: 8200 }, gap = 1400;
-    var G = "(01)06289001005678(21)", SER = ["WK3DEGZDPC", "F54ERF5DHQ", "D3DQCJU4KH"];
-    var SSCC = ["361640010000004127", "361640010000004134", "361640010000004141"];
-    var cur = "s", t = 0, last = 0, done = [], tweens = [], hover = false, off = false;
-    var $ = function (sel, el) { return (el || root).querySelector(sel); };
-    var $$ = function (sel, el) { return [].slice.call((el || root).querySelectorAll(sel)); };
-    var view = function (k) { return $('[data-view="' + k + '"]'); };
-    var on = function (el, v) { if (el) v === false ? el.removeAttribute("data-on") : el.setAttribute("data-on", ""); };
-    var k = function (name) { return $('[data-k="' + name + '"]'); };
-    var fmt = function (n) { return Math.round(n).toLocaleString("en-US"); };
-    function tween(fn, from, to, ms) { reduce ? fn(to) : tweens.push({ fn: fn, from: from, to: to, ms: ms, st: t }); }
-    function press(el) { if (!el || reduce) return; el.style.transform = "scale(.96)"; setTimeout(function () { el.style.transform = ""; }, 160); }
-    function type(key, text, ms) {
-      var box = $('[data-in="' + key + '"]');
-      on(box); on($("[data-ok]", box), false); $("[data-ph]", box).hidden = true; $("[data-car]", box).hidden = false;
-      tween(function (x) { $("[data-v]", box).textContent = text.slice(0, Math.round(x)); }, 0, text.length, ms);
-    }
-    function matched(key) { var box = $('[data-in="' + key + '"]'); on($("[data-ok]", box)); $("[data-car]", box).hidden = true; }
-    var sel = 0;
-    function setSel(n) {
-      sel = Math.max(0, Math.min(50, Math.round(n)));
-      k("sel").textContent = k("sel2").textContent = k("sel3").textContent = sel;
-      k("left").textContent = 500 - sel;
-      k("bar").style.transform = "scaleX(" + sel / 50 + ")";
-      on(k("next"), sel === 50);
-    }
-    var tick = function (i) { on($$('[data-view="a"] [data-cb]')[i]); };
-    var TL = {
-      s: [[0, function () { press($('[data-view="s"] [data-press]')); }],
-          [300, function () { tween(function (x) { k("ser").textContent = fmt(x); }, 0, 500, 2600); }]]
-        .concat([0, 1, 2, 3, 4].map(function (i) { return [400 + i * 380, function () { on($$('[data-view="s"] [data-row]')[i]); }]; }))
-        .concat([[3400, function () { on($('[data-view="s"] [data-note]')); }]]),
-      a: [[200, function () { type("a", G + SER[0], 900); }], [1200, function () { matched("a"); tick(0); setSel(1); }],
-          [1900, function () { type("a", G + SER[1], 700); }], [2700, function () { matched("a"); tick(1); setSel(2); }],
-          [3300, function () { type("a", G + SER[2], 600); }], [4000, function () { matched("a"); tick(2); setSel(3); }],
-          [4700, function () { press($('[data-view="a"] [data-press]')); [3, 4, 5].forEach(tick); tween(setSel, 3, 50, 1500); }]],
-      r: [0, 1, 2].reduce(function (acc, i) {
-            return acc.concat([[200 + i * 1650, function () { type("r", SSCC[i], 800 - (i ? 100 : 0)); }],
-              [1100 + i * 1600, function () { matched("r"); on($$('[data-view="r"] [data-row]')[i]); k("sh").textContent = i + 1; }]]);
-          }, []).concat([[5100, function () { on($('[data-view="r"] [data-note]')); on(k("accept")); }]])
-    };
-    function reset(key) {
-      var v = view(key);
-      $$("[data-row],[data-note],[data-cb],[data-ok],[data-in]", v).forEach(function (el) { on(el, false); });
-      $$("[data-in]", v).forEach(function (box) { $("[data-v]", box).textContent = ""; $("[data-ph]", box).hidden = false; $("[data-car]", box).hidden = true; });
-      if (key === "s") k("ser").textContent = "0";
-      if (key === "a") setSel(0);
-      if (key === "r") { k("sh").textContent = "0"; on(k("accept"), false); }
-    }
-    function finish(key) { TL[key].forEach(function (e, i) { if (done.indexOf(i) < 0) { done.push(i); e[1](); } }); tweens.forEach(function (w) { w.fn(w.to); }); tweens = []; }
-    function show(key, fromUser) {
-      cur = key; t = 0; done = []; tweens = [];
-      document.getElementById("hx-" + key).checked = true;
-      $$("[data-bar]").forEach(function (b) { b.style.transform = "scaleX(0)"; });
-      reset(key);
-      if (reduce || fromUser === "instant") finish(key);
-    }
-    order.forEach(function (key) {
-      document.getElementById("hx-" + key).addEventListener("change", function () { show(key); });
-    });
-    root.addEventListener("mouseenter", function () { hover = true; });
-    root.addEventListener("mouseleave", function () { hover = false; });
-    if ("IntersectionObserver" in window) new IntersectionObserver(function (e) { off = !e[0].isIntersecting; }).observe(root);
-    function frame(now) {
-      var dt = last ? Math.min(64, now - last) : 0; last = now;
-      var paused = (hover || off || document.hidden) && (cur !== "s" || t >= 400);
-      if (!paused && !reduce) {
-        t += dt;
-        TL[cur].forEach(function (e, i) { if (done.indexOf(i) < 0 && t >= e[0]) { done.push(i); e[1](); } });
-        tweens = tweens.filter(function (w) { var p = Math.min(1, (t - w.st) / w.ms); w.fn(w.from + (w.to - w.from) * (1 - Math.pow(1 - p, 3))); return p < 1; });
-        $('[data-bar="' + cur + '"]').style.transform = "scaleX(" + Math.min(1, t / (len[cur] + gap)) + ")";
-        if (t >= len[cur] + gap) show(order[(order.indexOf(cur) + 1) % 3]);
-      }
-      requestAnimationFrame(frame);
-    }
-    show("s");
-    requestAnimationFrame(frame);
-  })();
-
-  // Scroll reveal: fade up with a soft blur, as in the original site.
-  (function () {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window) || !Element.prototype.animate) return;
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (!e.isIntersecting) return;
-        e.target.animate(
-          [{ opacity: 0, transform: "translateY(8px)", filter: "blur(4px)" }, { opacity: 1, transform: "none", filter: "none" }],
-          { duration: 550, easing: "cubic-bezier(.22,1,.36,1)", fill: "backwards" }
-        );
-        io.unobserve(e.target);
-      });
-    }, { rootMargin: "0px 0px -10% 0px" });
-    document.querySelectorAll("[data-rv]").forEach(function (el) {
-      // Only animate things that start below the fold, so nothing visible on load flickers.
-      if (el.getBoundingClientRect().top > innerHeight) io.observe(el);
-    });
-  })();
-</script>
+  </section>
+  <section class="testimonial-section" id="customers">
+    <div class="container testimonial-layout reveal">
+      <h2>Built for the pressure behind every handoff.</h2><figure>
+        <blockquote>
+          “I’m excited to be working with a platform that does more than count pills. It has given us real intelligence about our stock, our compliance, and our branches.”
+        </blockquote><figcaption>
+          <strong>Dr. Amina Kariuki</strong><span>Head of Pharmacy, Nairobi General Medical Centre</span>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+  <section class="cta-section">
+    <div class="container cta-shell reveal">
+      <h2>Bring your network into focus.</h2><p>
+        Start with one branch. See the difference across all of them.
+      </p><div class="cta-actions">
+        <a class="button button-lime" href="/signup">Create your account</a><a
+          class="button button-ghost"
+          href="/contact"
+        >Talk to the team</a>
+      </div>
+    </div>
+  </section>
+</main>

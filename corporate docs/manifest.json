@@ -1,0 +1,70 @@
+{
+  "exportedOn": "2026-12-16",
+  "canvasId": "LQFIZlhE35",
+  "pageId": "OTgR3XKDpS",
+  "documents": [
+    {
+      "file": "invoice.html",
+      "frameId": "QMUvvAVi97",
+      "name": "Corporate · Invoice · Reference base · US Letter",
+      "source": "https://doop.design/c/LQFIZlhE35?page=OTgR3XKDpS&frame=QMUvvAVi97",
+      "width": 816,
+      "height": 1056,
+      "updatedAt": "2026-12-15T09:55:52.790Z"
+    },
+    {
+      "file": "quotation.html",
+      "frameId": "7BpiZUmFRb",
+      "name": "Corporate · Quotation · Reference base · US Letter",
+      "source": "https://doop.design/c/LQFIZlhE35?page=OTgR3XKDpS&frame=7BpiZUmFRb",
+      "width": 816,
+      "height": 1056,
+      "updatedAt": "2026-12-15T09:59:41.944Z"
+    },
+    {
+      "file": "payment-receipt.html",
+      "frameId": "K_DmX0HNdp",
+      "name": "Corporate · Payment receipt · Reference base · US Letter",
+      "source": "https://doop.design/c/LQFIZlhE35?page=OTgR3XKDpS&frame=K_DmX0HNdp",
+      "width": 816,
+      "height": 1056,
+      "updatedAt": "2026-12-15T09:59:43.835Z"
+    },
+    {
+      "file": "official-letter.html",
+      "frameId": "xsLQ6ZXXbP",
+      "name": "Corporate · Official letter · Reference base · US Letter",
+      "source": "https://doop.design/c/LQFIZlhE35?page=OTgR3XKDpS&frame=xsLQ6ZXXbP",
+      "width": 816,
+      "height": 1056,
+      "updatedAt": "2026-12-15T09:58:04.772Z"
+    },
+    {
+      "file": "service-and-handover-report.html",
+      "frameId": "LjG6ZmgLzk",
+      "name": "Corporate · Service and handover report · Reference base · US Letter",
+      "source": "https://doop.design/c/LQFIZlhE35?page=OTgR3XKDpS&frame=LjG6ZmgLzk",
+      "width": 816,
+      "height": 1056,
+      "updatedAt": "2026-12-15T09:59:45.725Z"
+    },
+    {
+      "file": "credit-note.html",
+      "frameId": "kedt37e0Ff",
+      "name": "Corporate · Credit note · Reference base · US Letter",
+      "source": "https://doop.design/c/LQFIZlhE35?page=OTgR3XKDpS&frame=kedt37e0Ff",
+      "width": 816,
+      "height": 1056,
+      "updatedAt": "2026-12-15T09:59:47.614Z"
+    },
+    {
+      "file": "statement-of-account.html",
+      "frameId": "18rJZjpYcT",
+      "name": "Corporate · Statement of account · Reference base · US Letter",
+      "source": "https://doop.design/c/LQFIZlhE35?page=OTgR3XKDpS&frame=18rJZjpYcT",
+      "width": 816,
+      "height": 1056,
+      "updatedAt": "2026-12-15T09:59:49.516Z"
+    }
+  ]
+}

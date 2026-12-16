@@ -1,0 +1,11 @@
+Batch recalled
+
+Hi Sample Recipient,
+
+Batch SAMPLE-BATCH-001 (GTIN 00000000000000) held by your organization has been recalled.
+
+Incident reference: SAMPLE-RECALL-001
+
+Quarantine any remaining stock from this batch immediately and do not dispense or ship it onward.
+
+The Thamani Dawa Team

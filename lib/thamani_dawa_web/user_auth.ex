@@ -524,6 +524,11 @@ defmodule ThamaniDawaWeb.UserAuth do
     end
   end
 
+  def on_mount({:require_portal_page, portal}, params, session, socket) do
+    capability = Portals.page_capability(portal, socket.view)
+    on_mount({:require_cap, capability}, params, session, socket)
+  end
+
   def on_mount({:require_cap, capability}, _params, _session, socket) do
     scope = socket.assigns[:current_scope]
 

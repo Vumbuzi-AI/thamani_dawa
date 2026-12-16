@@ -17,6 +17,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReturnControllerTest do
     mobile =
       organization.id
       |> mobile_user_fixture(%{
+        "site_id" => warehouse.id,
         "capabilities" => [Catalog.key_string(:dist_returns)]
       })
       |> MobileUser.pin_changeset("4321")
@@ -24,7 +25,10 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReturnControllerTest do
 
     viewer =
       organization.id
-      |> mobile_user_fixture(%{"capabilities" => [Catalog.key_string(:dist_view)]})
+      |> mobile_user_fixture(%{
+        "site_id" => warehouse.id,
+        "capabilities" => [Catalog.key_string(:dist_view)]
+      })
       |> MobileUser.pin_changeset("4321")
       |> Repo.update!()
 
@@ -70,13 +74,15 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReturnControllerTest do
     assert row["customer_return_id"] == customer_return.id
     assert row["shipment_id"] == nil
 
-    created =
-      post(authed.(), ~p"/api/v1/distributor/returns", %{
-        "site_id" => warehouse.id,
-        "destination_gln" => supplier.gln,
-        "reason" => "damaged",
-        "order_number" => "RMA-9"
-      })
+    attrs = %{
+      "request_key" => Ecto.UUID.generate(),
+      "site_id" => warehouse.id,
+      "destination_gln" => supplier.gln,
+      "reason" => "damaged",
+      "order_number" => "RMA-9"
+    }
+
+    created = post(authed.(), ~p"/api/v1/distributor/returns", attrs)
 
     body = json_response(created, 201)["data"]
     assert body["is_return"] == true
@@ -86,6 +92,21 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReturnControllerTest do
     assert body["destination_gln"] == supplier.gln
     assert body["goods_receipt_id"] == nil
     assert body["id"]
+
+    assert json_response(post(authed.(), ~p"/api/v1/distributor/returns", attrs), 201)["data"][
+             "id"
+           ] == body["id"]
+
+    assert json_response(
+             post(authed.(), ~p"/api/v1/distributor/returns", %{attrs | "reason" => "overstock"}),
+             409
+           )["error"]["code"] == "idempotency_conflict"
+
+    # Returns permission creates a draft; it does not grant packing or dispatch.
+    pack = post(authed.(), ~p"/api/v1/distributor/shipments/#{body["id"]}/packing/prepare")
+    assert json_response(pack, 403)["error"]["code"] == "forbidden"
+    submit = post(authed.(), ~p"/api/v1/distributor/shipments/#{body["id"]}/submit")
+    assert json_response(submit, 403)["error"]["code"] == "forbidden"
 
     supplier_only = get(authed.(), ~p"/api/v1/distributor/returns?direction=supplier")
     assert [supplier_row] = json_response(supplier_only, 200)["data"]
@@ -113,6 +134,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReturnControllerTest do
 
     created =
       post(authed.(), ~p"/api/v1/distributor/returns", %{
+        "request_key" => Ecto.UUID.generate(),
         "site_id" => warehouse.id,
         "destination_gln" => "6160000000001",
         "reason" => "damaged",
@@ -125,6 +147,52 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReturnControllerTest do
              "You do not have permission for this action."
   end
 
+  test "customer return routes require a site and a retry key", %{
+    organization: organization,
+    warehouse: warehouse,
+    mobile: mobile,
+    viewer: viewer
+  } do
+    {:ok, customer} =
+      Customers.create_customer(
+        organization.id,
+        %{"name" => "Pharmacy", "customer_type" => "pharmacy"},
+        warehouse.id
+      )
+
+    authed = sign_in(nil, mobile)
+    attrs = %{"request_key" => Ecto.UUID.generate(), "customer_id" => customer.id}
+    created = post(authed.(), ~p"/api/v1/distributor/returns/customer", attrs)
+    id = json_response(created, 201)["data"]["id"]
+    assert id
+
+    assert json_response(post(authed.(), ~p"/api/v1/distributor/returns/customer", attrs), 201)[
+             "data"
+           ]["id"] == id
+
+    assert json_response(get(authed.(), ~p"/api/v1/distributor/returns/customer/#{id}"), 200)[
+             "data"
+           ]["id"] == id
+
+    assert [%{"id" => ^id}] =
+             json_response(get(authed.(), ~p"/api/v1/distributor/returns/customer"), 200)["data"]
+
+    assert json_response(
+             post(authed.(), ~p"/api/v1/distributor/returns/customer", %{
+               "customer_id" => customer.id
+             }),
+             400
+           )["error"]["code"] == "bad_request"
+
+    assert json_response(
+             post(authed.(), ~p"/api/v1/distributor/returns/customer/#{id}/receive"),
+             422
+           )["error"]["code"] == "no_items"
+
+    denied = get(sign_in(nil, viewer).(), ~p"/api/v1/distributor/returns/customer/#{id}")
+    assert json_response(denied, 403)["error"]["code"] == "forbidden"
+  end
+
   test "a return needs a known reason and warehouse", %{
     conn: conn,
     mobile: mobile,
@@ -135,6 +203,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReturnControllerTest do
 
     bad_reason =
       post(authed.(), ~p"/api/v1/distributor/returns", %{
+        "request_key" => Ecto.UUID.generate(),
         "site_id" => warehouse.id,
         "destination_gln" => supplier.gln,
         "reason" => "bored",
@@ -152,10 +221,10 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReturnControllerTest do
         "order_number" => "RMA-9"
       })
 
-    assert json_response(bad_site, 422)["error"]["code"] == "site_not_found"
+    assert json_response(bad_site, 403)["error"]["code"] == "not_assigned"
 
-    assert json_response(bad_site, 422)["error"]["message"] ==
-             "Choose the warehouse the stock leaves from."
+    assert json_response(bad_site, 403)["error"]["message"] ==
+             "You are not assigned to that site."
   end
 
   defp sign_in(_conn, %MobileUser{} = mobile) do
