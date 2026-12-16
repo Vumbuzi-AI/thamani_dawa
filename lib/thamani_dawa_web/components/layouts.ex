@@ -295,7 +295,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def org_shell(assigns) do
     nav_groups =
       [
-        {nil, org_items(multi_site?(assigns.current_scope))}
+        {nil, org_items(assigns.current_scope, multi_site?(assigns.current_scope))}
         | org_management_groups(assigns.current_scope)
       ]
       |> filter_nav_groups(assigns.current_scope)
@@ -1151,7 +1151,7 @@ defmodule ThamaniDawaWeb.Layouts do
       ops_visible?(scope, :manufacturer, site),
       manufacturer_items()
     )
-    |> put_ops_group(:org, org_ops_visible?(scope, site), org_items(multi_site?))
+    |> put_ops_group(:org, org_ops_visible?(scope, site), org_items(scope, multi_site?))
   end
 
   defp put_ops_group(groups, _portal, false, _items), do: groups
@@ -1302,7 +1302,7 @@ defmodule ThamaniDawaWeb.Layouts do
     ]
   end
 
-  defp org_items(multi_site?) do
+  defp org_items(scope, multi_site?) do
     [
       {"Dashboard", "squares-four", ~p"/org/dashboard"},
       {"Receiving", "download-simple", ~p"/org/receiving"},
@@ -1310,7 +1310,19 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Transactions", "currency-circle-dollar", ~p"/org/earnings"}
     ]
     |> reject_single_site_requisitions(multi_site?)
+    |> reject_supply_chain_earnings(supply_chain_org?(scope))
   end
+
+  # Earnings are pharmacy and lab revenue; manufacturers and distributors have none.
+  defp reject_supply_chain_earnings(items, false), do: items
+
+  defp reject_supply_chain_earnings(items, true),
+    do: Enum.reject(items, fn {_label, _icon, path} -> path == "/org/earnings" end)
+
+  defp supply_chain_org?(%Scope{} = scope),
+    do: Portals.manufacturer_organization?(scope) or Portals.distributor_organization?(scope)
+
+  defp supply_chain_org?(_scope), do: false
 
   defp reject_single_site_requisitions(items, true), do: items
 

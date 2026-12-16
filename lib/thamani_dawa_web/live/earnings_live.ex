@@ -34,7 +34,20 @@ defmodule ThamaniDawaWeb.EarningsLive do
     search: ""
   }
 
-  def mount(_params, _session, socket) do
+  def mount(_params, _session, %{assigns: %{live_action: :index}} = socket) do
+    scope = socket.assigns.current_scope
+
+    if ThamaniDawaWeb.Portals.manufacturer_organization?(scope) or
+         ThamaniDawaWeb.Portals.distributor_organization?(scope) do
+      {:ok, push_navigate(socket, to: ~p"/org/dashboard")}
+    else
+      mount_earnings(socket)
+    end
+  end
+
+  def mount(_params, _session, socket), do: mount_earnings(socket)
+
+  defp mount_earnings(socket) do
     organization_id = socket.assigns.current_scope.organization_id
     sites = Sites.list_sites(organization_id)
     multi_site? = length(sites) > 1

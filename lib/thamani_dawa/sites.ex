@@ -144,4 +144,62 @@ defmodule ThamaniDawa.Sites do
     |> ThamaniDawa.ContractManufacturers.verify_site()
     |> Repo.audited_update()
   end
+
+  @doc """
+  Per-site supply-chain overview for an organization: stock on hand, products
+  in stock, and shipments out of and into each site.
+  """
+  def supply_chain_overview(organization_id) do
+    sites = list_sites(organization_id)
+    site_ids = Enum.map(sites, & &1.id)
+    stock = stock_by_site(organization_id)
+    outbound = count_by(ThamaniDawa.Distributor.Shipment, :origin_site_id, site_ids)
+
+    inbound =
+      Map.merge(
+        count_by(ThamaniDawa.Distributor.Shipment, :destination_site_id, site_ids),
+        count_by(ThamaniDawa.Manufacturing.Shipment, :destination_site_id, site_ids),
+        fn _id, a, b -> a + b end
+      )
+
+    sites
+    |> Enum.sort_by(&{!&1.is_active, String.downcase(&1.name || "")})
+    |> Enum.map(fn site ->
+      {units, products} = Map.get(stock, site.id, {0, 0})
+
+      %{
+        site: site,
+        units: units,
+        products: products,
+        shipped_out: Map.get(outbound, site.id, 0),
+        incoming: Map.get(inbound, site.id, 0)
+      }
+    end)
+  end
+
+  defp stock_by_site(organization_id) do
+    from(b in ThamaniDawa.Batches.Batch,
+      where:
+        b.organization_id == ^organization_id and not is_nil(b.site_id) and
+          b.remaining_quantity > 0,
+      group_by: b.site_id,
+      select:
+        {b.site_id,
+         {type(coalesce(sum(b.remaining_quantity), 0), :integer), count(b.product_id, :distinct)}}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  defp count_by(_schema, _field, []), do: %{}
+
+  defp count_by(schema, field, site_ids) do
+    from(s in schema,
+      where: field(s, ^field) in ^site_ids and s.status not in ["draft", "cancelled"],
+      group_by: field(s, ^field),
+      select: {field(s, ^field), count(s.id)}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
 end
