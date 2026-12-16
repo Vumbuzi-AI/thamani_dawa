@@ -24,28 +24,22 @@ defmodule ThamaniDawa.Repo do
     Process.put(@audit_actor_key, actor)
   end
 
-  def with_audit_actor(actor, fun) when is_function(fun, 0) do
-    previous = Process.get(@audit_actor_key)
-    put_audit_actor(actor)
-
-    try do
-      fun.()
-    after
-      if previous, do: Process.put(@audit_actor_key, previous), else: clear_audit_actor()
-    end
-  end
-
   @doc "Returns the audit actor attached to the current process, if any."
   def get_audit_actor, do: Process.get(@audit_actor_key)
 
   @doc """
-  Runs `fun` with `actor` (as returned by `get_audit_actor/0`) attached, so
+  Runs `fun` with a user or `actor` (as returned by `get_audit_actor/0`) attached, so
   audited writes inside a `start_async`/`Task` keep the caller's actor.
   """
   def with_audit_actor(nil, fun), do: fun.()
 
-  def with_audit_actor(actor, fun) do
-    previous = Process.put(@audit_actor_key, actor)
+  def with_audit_actor(actor, fun) when is_function(fun, 0) do
+    previous = Process.get(@audit_actor_key)
+
+    case actor do
+      %_{} -> put_audit_actor(actor)
+      actor -> Process.put(@audit_actor_key, actor)
+    end
 
     try do
       fun.()
