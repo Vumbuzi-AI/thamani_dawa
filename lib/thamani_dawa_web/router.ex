@@ -1224,6 +1224,18 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end
 
+    live_session :distributor_notifications,
+      session: %{"notification_portal" => "distributor"},
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_settings}}
+      ] do
+      live "/distributor/email-rules", ManufacturerNotificationLive.Index, :index
+      live "/distributor/email-rules/sent", ManufacturerNotificationLive.Index, :sent
+      live "/distributor/email-rules/new", ManufacturerNotificationLive.New, :new
+      live "/distributor/email-rules/:id", ManufacturerNotificationLive.Setup, :edit
+    end
+
     live_session :manufacturer_notifications,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},

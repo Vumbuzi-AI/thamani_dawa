@@ -425,7 +425,24 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         end
 
       {:error, changeset} ->
-        {:noreply, assign(socket, :form, to_form(changeset, as: :site))}
+        {:noreply,
+         socket
+         |> put_flash(:error, save_error_message(changeset))
+         |> assign(:form, to_form(changeset, as: :site))}
+    end
+  end
+
+  defp save_error_message(changeset) do
+    changeset
+    |> Ecto.Changeset.traverse_errors(fn {msg, opts} ->
+      Enum.reduce(opts, msg, fn {k, v}, acc -> String.replace(acc, "%{#{k}}", to_string(v)) end)
+    end)
+    |> Enum.map_join(". ", fn {field, msgs} ->
+      Phoenix.Naming.humanize(field) <> " " <> Enum.join(msgs, ", ")
+    end)
+    |> case do
+      "" -> "Could not save this site."
+      msg -> "Could not save this site: " <> msg
     end
   end
 
@@ -887,7 +904,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         <span class="thamani-label">
           GS1 Global Location Number (GLN)<span class="text-error">&nbsp;*</span>
         </span>
-        <span :if={is_nil(@selected_row)} class="text-xs tabular-nums text-thamani-pewter">
+        <span :if={is_nil(@selected_row)} class="text-xs tabular-nums text-td-ink-3">
           {number(@available)} of {number(length(@rows))} available
         </span>
       </div>
@@ -895,25 +912,25 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
       <%= if @selected_row do %>
         <div
           id="gln-picker-selected"
-          class="flex items-start gap-3 rounded-xl border border-thamani-forest/30 bg-[color-mix(in_srgb,var(--thamani-lime)_10%,white)] p-3"
+          class="flex items-start gap-3 rounded-td-card border border-td-border bg-td-wash p-3"
         >
-          <span class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-thamani-forest text-white">
-            <.icon name="hero-map-pin" class="size-4 bg-white" />
+          <span class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-td-control text-td-ink-2">
+            <.icon name="hero-map-pin" class="size-4" />
           </span>
           <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-semibold text-thamani-forest">
+            <p class="truncate text-sm font-medium text-td-ink">
               {gln_name(@selected_row)}
             </p>
-            <p :if={gln_place(@selected_row) != ""} class="truncate text-xs text-thamani-pewter">
+            <p :if={gln_place(@selected_row) != ""} class="truncate text-xs text-td-ink-3">
               {gln_place(@selected_row)}
             </p>
-            <p class="mt-1 font-mono text-xs tabular-nums text-thamani-forest/80">{@selected}</p>
+            <p class="mt-1 font-mono text-xs tabular-nums text-td-ink-2">{@selected}</p>
           </div>
           <button
             type="button"
             id="gln-picker-change"
             phx-click="clear_gln"
-            class="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-thamani-forest transition hover:bg-thamani-forest/10"
+            class="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium text-td-ink-2 transition hover:bg-td-hover hover:text-td-ink"
           >
             Change
           </button>
@@ -931,9 +948,9 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         <ul
           id="gln-picker-list"
           role="listbox"
-          class="mt-2 max-h-80 divide-y divide-thamani-stone/70 overflow-y-auto rounded-xl border border-thamani-stone bg-white"
+          class="mt-2 max-h-80 divide-y divide-td-hairline overflow-y-auto rounded-td-card border border-td-border bg-td-surface"
         >
-          <li :if={@filtered == []} class="px-4 py-6 text-center text-sm text-thamani-pewter">
+          <li :if={@filtered == []} class="px-4 py-6 text-center text-sm text-td-ink-3">
             No GLNs match “{@query}”.
           </li>
           <li :for={row <- @filtered} id={"gln-option-#{row["gln"]}"}>
@@ -956,10 +973,10 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
                 <.icon name="hero-building-office-2" class="size-4" />
               </span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate text-sm font-medium text-thamani-forest">
+                <span class="block truncate text-sm font-medium text-td-ink">
                   {gln_name(row)}
                 </span>
-                <span class="block truncate text-xs text-thamani-pewter">
+                <span class="block truncate text-xs text-td-ink-3">
                   <span class="font-mono tabular-nums">{row["gln"]}</span>
                   <span :if={gln_place(row) != ""}> · {gln_place(row)}</span>
                 </span>
@@ -970,13 +987,13 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
                     Already added
                   </span>
                 <% not gln_active?(row) -> %>
-                  <span class="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                  <span class="shrink-0 rounded-full bg-td-warning-tint px-2 py-0.5 text-[11px] font-medium text-td-warning">
                     Inactive
                   </span>
                 <% true -> %>
                   <.icon
                     name="hero-chevron-right"
-                    class="size-4 shrink-0 text-thamani-pewter/60 transition group-hover:translate-x-0.5 group-hover:text-thamani-forest"
+                    class="size-4 shrink-0 text-td-ink-3/60 transition group-hover:translate-x-0.5 group-hover:text-td-ink"
                   />
               <% end %>
             </button>
@@ -1056,7 +1073,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
             <p
               :if={@gs1_glns_error}
               id="member-glns-error"
-              class="td-note mb-3 text-red-700"
+              class="td-gln-status is-danger"
             >
               {@gs1_glns_error}
             </p>
@@ -1073,36 +1090,36 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
         <%= case @gln_check do %>
           <% :checking -> %>
-            <p class="mb-4 mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-thamani-pewter">
+            <p class="mb-4 mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-td-ink-3">
               <.icon name="hero-arrow-path" class="size-3.5 motion-safe:animate-spin" />
               Checking with the GS1 registry&hellip;
             </p>
           <% {:matched, _name, _address} -> %>
-            <div class="mb-4 mt-2 rounded-lg bg-[color-mix(in_srgb,var(--color-td-accent-tint)_18%,white)] px-3 py-2.5 text-xs font-semibold text-thamani-forest">
+            <div class="td-gln-status is-success">
               <p class="inline-flex items-center gap-1.5">
                 <.icon name="hero-check-circle" class="size-4" /> Verified with GS1
               </p>
             </div>
           <% {:inactive, name, address} when is_binary(name) -> %>
-            <div class="mb-4 mt-2 rounded-lg bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800">
+            <div class="td-gln-status is-warning">
               <p class="inline-flex items-center gap-1.5">
                 <.icon name="hero-exclamation-triangle" class="size-4" />
                 Found · {name} · not currently active in the GS1 registry.
               </p>
-              <p :if={address} class="mt-1 font-normal text-amber-700">{address}</p>
+              <p :if={address} class="td-gln-status-sub">{address}</p>
             </div>
           <% {:inactive, nil, _address} -> %>
-            <p class="mb-4 mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+            <p class="td-gln-status is-warning">
               <.icon name="hero-exclamation-triangle" class="size-4" />
               Found in the GS1 registry, but not currently active.
             </p>
           <% {:taken, _name, _address} -> %>
-            <p class="mb-4 mt-2 inline-flex items-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
+            <p class="td-gln-status is-danger">
               <.icon name="hero-exclamation-triangle" class="size-4" />
               This GLN is already registered to another location. Double-check the number, or use a different GLN.
             </p>
           <% :not_found -> %>
-            <p class="mb-4 mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+            <p class="td-gln-status is-warning">
               <.icon name="hero-exclamation-triangle" class="size-4" />
               We couldn't find this GLN in the GS1 registry. Double-check the number before continuing.
             </p>
@@ -1110,17 +1127,17 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           <% :prefix_mismatch -> %>
             <p
               id="site-gln-prefix-mismatch"
-              class="mb-4 mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800"
+              class="td-gln-status is-warning"
             >
               <.icon name="hero-exclamation-triangle" class="size-4" />
               This GLN does not belong to your verified GS1 company prefix.
             </p>
           <% :unavailable -> %>
-            <p class="mb-4 mt-2 text-xs text-thamani-pewter">
+            <p class="mb-4 mt-2 text-xs text-td-ink-3">
               We couldn't reach the GS1 registry to verify this GLN. Try again in a moment.
             </p>
           <% _ -> %>
-            <p class="mb-4 mt-2 text-xs text-thamani-pewter">
+            <p class="mb-4 mt-2 text-xs text-td-ink-3">
               We verify this with the GS1 registry as soon as you enter it.
             </p>
         <% end %>
@@ -1134,7 +1151,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
         <%= if match?({:matched, _, _}, @gln_check) do %>
           <%= if @canonical_location do %>
-            <p id="site-canonical-location" class="mb-4 text-xs text-thamani-pewter">
+            <p id="site-canonical-location" class="mb-4 text-xs text-td-ink-3">
               Location details come from the GS1 directory for this GLN.
             </p>
             <input type="hidden" name="site[name]" value={@canonical_location.name} />
@@ -1172,7 +1189,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
           <%= case site_activity_choices(@operating_models) do %>
             <% [] -> %>
-              <p class="mb-4 text-xs text-red-700">
+              <p class="td-gln-status is-danger">
                 No site activities are available for this organization's operating models.
               </p>
             <% [only] -> %>
@@ -1190,7 +1207,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
               </div>
             <% choices -> %>
               <fieldset class="mb-4">
-                <legend class="mb-2 text-sm font-medium text-thamani-forest">
+                <legend class="mb-2 text-sm font-medium text-td-ink">
                   What happens at this location?<span class="text-error">&nbsp;*</span>
                 </legend>
                 <div class="grid grid-cols-1 gap-2">
@@ -1234,14 +1251,14 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         <p
           :if={@gln_directory == :loading}
           id="site-gln-directory-loading"
-          class="mb-4 text-xs text-thamani-pewter"
+          class="mb-4 text-xs text-td-ink-3"
         >
           Checking this GLN in the GS1 directory…
         </p>
         <p
           :if={@gln_directory == :unavailable}
           id="site-gln-directory-unavailable"
-          class="mb-4 text-xs text-thamani-pewter"
+          class="mb-4 text-xs text-td-ink-3"
         >
           The GS1 directory didn't respond. The saved address is unchanged.
         </p>
@@ -1265,7 +1282,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
             </div>
           <% choices -> %>
             <fieldset class="mb-4">
-              <legend class="mb-2 text-sm font-medium text-thamani-forest">
+              <legend class="mb-2 text-sm font-medium text-td-ink">
                 What happens at this location?<span class="text-error">&nbsp;*</span>
               </legend>
               <div class="grid grid-cols-1 gap-2">
@@ -1307,12 +1324,12 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
       <p class="text-sm font-medium text-thamani-forest">{@location.name}</p>
       <p
         :if={@location.address not in [nil, ""]}
-        class="mt-1 text-sm leading-5 text-thamani-pewter"
+        class="mt-1 text-sm leading-5 text-td-ink-3"
       >
         {@location.address}
       </p>
-      <p class="mt-2 font-mono text-xs tabular-nums text-thamani-pewter">{@location.gln}</p>
-      <p class="mt-2 text-xs text-thamani-pewter">GS1 location directory</p>
+      <p class="mt-2 font-mono text-xs tabular-nums text-td-ink-3">{@location.gln}</p>
+      <p class="mt-2 text-xs text-td-ink-3">GS1 location directory</p>
     </div>
     <input type="hidden" name="site[name]" value={@location.name} />
     <input type="hidden" name="site[gln]" value={@location.gln} />
@@ -1340,11 +1357,11 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
       <p class="text-sm font-medium text-thamani-forest">{@form[:name].value}</p>
       <p
         :if={@form[:address].value not in [nil, ""]}
-        class="mt-1 text-sm leading-5 text-thamani-pewter"
+        class="mt-1 text-sm leading-5 text-td-ink-3"
       >
         {@form[:address].value}
       </p>
-      <p class="mt-2 font-mono text-xs tabular-nums text-thamani-pewter">{@form[:gln].value}</p>
+      <p class="mt-2 font-mono text-xs tabular-nums text-td-ink-3">{@form[:gln].value}</p>
     </div>
     <input type="hidden" name="site[name]" value={@form[:name].value} />
     <input type="hidden" name="site[gln]" value={@form[:gln].value} />
@@ -1383,7 +1400,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         <div class="flex items-start justify-between gap-5">
           <div>
             <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">Branches</h2>
-            <p class="mt-2 text-sm leading-6 text-thamani-pewter">
+            <p class="mt-2 text-sm leading-6 text-td-ink-3">
               Locations registered for this organization so far.
             </p>
           </div>
@@ -1406,7 +1423,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
             <.icon name="hero-building-office-2" class="size-6" />
           </span>
           <h3 class="mt-4 text-base font-semibold text-thamani-forest">No branches yet</h3>
-          <p class="mt-1 max-w-xs text-sm leading-6 text-thamani-pewter">
+          <p class="mt-1 max-w-xs text-sm leading-6 text-td-ink-3">
             Your primary location is already set up — add another when you're ready.
           </p>
         </div>
@@ -1417,7 +1434,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           </h3>
 
           <div class="overflow-hidden rounded-2xl border border-[var(--thamani-stone)]">
-            <div class="grid grid-cols-[1fr_auto_auto] gap-4 bg-[color-mix(in_srgb,var(--thamani-stone)_35%,white)] px-4 py-2.5 text-xs font-medium text-thamani-pewter">
+            <div class="grid grid-cols-[1fr_auto_auto] gap-4 bg-[color-mix(in_srgb,var(--thamani-stone)_35%,white)] px-4 py-2.5 text-xs font-medium text-td-ink-3">
               <span>Name</span>
               <span class="w-40">Activities</span>
               <span class="w-20 text-right">Status</span>
@@ -1430,7 +1447,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
                 class="grid grid-cols-[1fr_auto_auto] items-center gap-4 px-4 py-3"
               >
                 <span class="min-w-0 truncate text-sm text-thamani-forest">{site.name}</span>
-                <span class="w-40 truncate text-sm text-thamani-pewter">
+                <span class="w-40 truncate text-sm text-td-ink-3">
                   {activity_labels(site)}
                 </span>
                 <span class="flex w-20 justify-end">
@@ -1610,7 +1627,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
                   <h2 class="truncate text-base font-semibold leading-6 text-thamani-forest">
                     {site.name}
                   </h2>
-                  <p class="mt-0.5 text-sm text-thamani-pewter">
+                  <p class="mt-0.5 text-sm text-td-ink-3">
                     {activity_labels(site)}
                   </p>
                   <.td_badge
@@ -1627,13 +1644,13 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
               <dl class="mt-4 grid grid-cols-2 border-t border-thamani-stone/80 pt-4">
                 <div class="min-w-0 pr-4">
-                  <dt class="text-sm text-thamani-pewter">GLN</dt>
+                  <dt class="text-sm text-td-ink-3">GLN</dt>
                   <dd class="mt-1 truncate text-sm font-medium tabular-nums text-td-ink">
                     {site.gln}
                   </dd>
                 </div>
                 <div class="min-w-0 border-l border-thamani-stone/80 pl-4">
-                  <dt class="text-sm text-thamani-pewter">Address</dt>
+                  <dt class="text-sm text-td-ink-3">Address</dt>
                   <dd class="mt-1 line-clamp-2 text-sm font-medium leading-5 text-td-ink">
                     {site.address}
                   </dd>

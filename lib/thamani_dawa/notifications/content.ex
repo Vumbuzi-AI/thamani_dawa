@@ -52,10 +52,70 @@ defmodule ThamaniDawa.Notifications.Content do
     |> Repo.all()
   end
 
+  def lines(organization_id, "shipment_dispatched", %{"distributor_shipment_id" => id}) do
+    Repo.all(
+      from i in ThamaniDawa.Distributor.ShipmentItem,
+        join: shipment in ThamaniDawa.Distributor.Shipment,
+        on: shipment.id == i.shipment_id and shipment.organization_id == i.organization_id,
+        left_join: shipper in ThamaniDawa.Distributor.Shipper,
+        on: shipper.id == i.shipper_id and shipper.organization_id == i.organization_id,
+        left_join: pallet in ThamaniDawa.Distributor.Shipper,
+        on: pallet.id == shipper.parent_shipper_id,
+        where: i.organization_id == ^organization_id and shipment.id == ^id,
+        order_by: [asc: i.gtin, asc: i.batch, asc: i.serial],
+        select: %{
+          product_id: i.product_id,
+          product: i.product_name,
+          gtin: i.gtin,
+          batch: i.batch,
+          expiry: i.expiry_date,
+          serial: i.serial,
+          shipper: shipper.sscc,
+          pallet: pallet.sscc
+        }
+    )
+  end
+
+  def lines(organization_id, "stock_received", %{"goods_receipt_id" => id}) do
+    Repo.all(
+      from b in ThamaniDawa.Batches.Batch,
+        join: p in ThamaniDawa.Products.Product,
+        on: p.id == b.product_id and p.organization_id == b.organization_id,
+        where: b.organization_id == ^organization_id and b.goods_receipt_id == ^id,
+        order_by: [asc: b.gtin, asc: b.batch_no, asc: b.id],
+        select: %{
+          product_id: p.id,
+          product: coalesce(p.brand_name, p.generic_name),
+          gtin: b.gtin,
+          batch: b.batch_no,
+          expiry: b.expiry_date,
+          serials: b.serials,
+          quantity: b.quantity,
+          shipper: b.sscc,
+          pallet: nil
+        }
+    )
+    |> Enum.flat_map(fn line ->
+      {serials, line} = Map.pop(line, :serials)
+
+      case serials do
+        [_ | _] -> Enum.map(serials, &Map.merge(line, %{serial: &1, quantity: 1}))
+        _ -> [Map.put(line, :serial, nil)]
+      end
+    end)
+  end
+
   def lines(_organization_id, _trigger, _ref), do: []
 
   def shipment(organization_id, %{"shipment_id" => id}) do
     Repo.one(from s in Shipment, where: s.id == ^id and s.organization_id == ^organization_id)
+  end
+
+  def shipment(organization_id, %{"distributor_shipment_id" => id}) do
+    Repo.one(
+      from s in ThamaniDawa.Distributor.Shipment,
+        where: s.id == ^id and s.organization_id == ^organization_id
+    )
   end
 
   def shipment(_organization_id, _ref), do: nil
@@ -91,7 +151,13 @@ defmodule ThamaniDawa.Notifications.Content do
     lines
     |> Enum.group_by(&{&1.product_id, &1.product, &1.gtin, &1.batch, &1.expiry})
     |> Enum.map(fn {{_id, product, gtin, batch, expiry}, rows} ->
-      %{product: product, gtin: gtin, batch: batch, expiry: expiry, quantity: length(rows)}
+      %{
+        product: product,
+        gtin: gtin,
+        batch: batch,
+        expiry: expiry,
+        quantity: Enum.sum(Enum.map(rows, &Map.get(&1, :quantity, 1)))
+      }
     end)
     |> Enum.sort_by(&{&1.product, &1.batch})
   end
@@ -142,6 +208,7 @@ defmodule ThamaniDawa.Notifications.Content do
     csv("serials-#{ctx.slug}.csv", cols, rows)
   end
 
+  defp serial_value(l, "quantity"), do: Map.get(l, :quantity, 1)
   defp serial_value(l, "serial"), do: l.serial
   defp serial_value(l, "gtin"), do: l.gtin
   defp serial_value(l, "product"), do: l.product
@@ -157,8 +224,12 @@ defmodule ThamaniDawa.Notifications.Content do
   def columns(%{trigger: "pallet_built", grouping: "together"}),
     do: ~w(pallet_sscc shippers quantity)
 
-  def columns(%{trigger: trigger}) when trigger in ~w(dispatched shipper_packed pallet_built),
-    do: ~w(serial gtin product batch expiry shipper_sscc pallet_sscc)
+  def columns(%{trigger: "stock_received"}),
+    do: ~w(serial gtin product batch expiry shipper_sscc quantity)
+
+  def columns(%{trigger: trigger})
+      when trigger in ~w(dispatched shipper_packed pallet_built shipment_dispatched),
+      do: ~w(serial gtin product batch expiry shipper_sscc pallet_sscc)
 
   def columns(_rule), do: ~w(serial gtin product batch expiry)
 

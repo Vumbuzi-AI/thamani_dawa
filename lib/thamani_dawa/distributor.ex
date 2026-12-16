@@ -3790,6 +3790,11 @@ defmodule ThamaniDawa.Distributor do
 
       shipment = finish_shipment_approval(shipment, opened)
       log_event!(shipment, "shipped", user: user)
+
+      ThamaniDawa.Notifications.event(organization_id, "shipment_dispatched", %{
+        "distributor_shipment_id" => shipment.id
+      })
+
       preload_shipment(shipment)
     end)
     |> case do
@@ -4024,8 +4029,15 @@ defmodule ThamaniDawa.Distributor do
     log_event!(shipment, "approved", details: %{partner_integration_id: integration.id})
 
     case ThamaniDawa.Epcis.record_partner_distributor_dispatch(shipment, event_time) do
-      {:ok, _events} -> shipment
-      {:error, _reason} -> Repo.rollback(:reporting_unbuildable)
+      {:ok, _events} ->
+        ThamaniDawa.Notifications.event(shipment.organization_id, "shipment_dispatched", %{
+          "distributor_shipment_id" => shipment.id
+        })
+
+        shipment
+
+      {:error, _reason} ->
+        Repo.rollback(:reporting_unbuildable)
     end
   end
 

@@ -1,5 +1,5 @@
 defmodule ThamaniDawa.Notifications do
-  @moduledoc "Email notification rules an organization admin sets up for manufacturing steps."
+  @moduledoc "Email notification rules an organization admin sets up for manufacturing and distribution steps."
 
   import Ecto.Query, warn: false
 
@@ -27,16 +27,20 @@ defmodule ThamaniDawa.Notifications do
   @link_days 14
   @grouped ~w(shipper_packed pallet_built)
 
-  def list_rules(organization_id) do
+  def list_rules(organization_id, portal \\ :manufacturer) do
+    triggers = triggers(portal)
+
     Repo.all(
       from r in Rule,
-        where: r.organization_id == ^organization_id,
+        where: r.organization_id == ^organization_id and r.trigger in ^triggers,
         order_by: [desc: r.inserted_at, desc: r.id]
     )
   end
 
-  def get_rule!(organization_id, id) do
-    Repo.one!(from r in Rule, where: r.organization_id == ^organization_id and r.id == ^id)
+  def get_rule!(organization_id, id, portal \\ nil) do
+    query = from r in Rule, where: r.organization_id == ^organization_id and r.id == ^id
+    query = if portal, do: where(query, [r], r.trigger in ^triggers(portal)), else: query
+    Repo.one!(query)
   end
 
   def change_rule(%Rule{} = rule, attrs \\ %{}), do: Rule.draft_changeset(rule, attrs)
@@ -117,16 +121,52 @@ defmodule ThamaniDawa.Notifications do
     }
   ]
 
-  def templates, do: @templates
+  @distributor_templates [
+    %{
+      id: "received_team",
+      title: "Tell your team when stock arrives",
+      body: "When stock is received, email the products and quantities.",
+      icon: "download-simple",
+      attrs: %{trigger: "stock_received", attach_csv: true}
+    },
+    %{
+      id: "distributor_dispatch",
+      title: "Send dispatch details to a partner",
+      body: "When a shipment leaves, email its contents and serial numbers.",
+      icon: "truck",
+      attrs: %{trigger: "shipment_dispatched", attach_csv: true}
+    }
+  ]
 
-  def create_from_template(%Scope{} = scope, id) do
-    case Enum.find(@templates, &(&1.id == id)) do
-      nil -> create_draft(scope, %{trigger: "serials_created"})
+  def templates(portal \\ :manufacturer)
+  def templates(:distributor), do: @distributor_templates
+  def templates(:manufacturer), do: @templates
+
+  def triggers(:distributor), do: ~w(stock_received shipment_dispatched)
+
+  def triggers(:manufacturer),
+    do: ~w(serials_created shipper_packed pallet_built dispatched damaged)
+
+  def default_trigger(:distributor), do: "stock_received"
+  def default_trigger(:manufacturer), do: "serials_created"
+
+  defp product_source(:distributor), do: ThamaniDawa.Products.Product
+  defp product_source(:manufacturer), do: Product
+
+  defp rule_portal(rule),
+    do: if(rule.trigger in triggers(:distributor), do: :distributor, else: :manufacturer)
+
+  def create_from_template(%Scope{} = scope, id, portal \\ :manufacturer) do
+    case Enum.find(templates(portal), &(&1.id == id)) do
+      nil -> create_draft(scope, %{trigger: default_trigger(portal)})
       template -> create_draft(scope, template.attrs)
     end
   end
 
   @doc "Plain-language description of when a rule sends."
+  def when_text(%Rule{trigger: "stock_received"}), do: "Stock is received"
+  def when_text(%Rule{trigger: "shipment_dispatched"}), do: "A shipment is dispatched"
+
   def when_text(%Rule{trigger: "serials_created"}), do: "Serials are created"
 
   def when_text(%Rule{trigger: "shipper_packed", grouping: "together"}),
@@ -142,8 +182,10 @@ defmodule ThamaniDawa.Notifications do
   def when_text(%Rule{trigger: "damaged"}), do: "Packs are removed as damaged"
   def when_text(_), do: "Not chosen yet"
 
-  def get_delivery!(organization_id, id) do
-    Repo.one!(from d in Delivery, where: d.organization_id == ^organization_id and d.id == ^id)
+  def get_delivery!(organization_id, id, portal \\ nil) do
+    query = from d in Delivery, where: d.organization_id == ^organization_id and d.id == ^id
+    query = if portal, do: where(query, [d], d.trigger in ^triggers(portal)), else: query
+    Repo.one!(query)
   end
 
   @doc "Sends a failed or cancelled email again with a fresh download link."
@@ -191,14 +233,10 @@ defmodule ThamaniDawa.Notifications do
     product_id = List.first(rule.product_ids)
 
     product =
-      Repo.one(
-        from p in Product,
-          where: p.organization_id == ^organization_id,
-          where: ^is_nil(product_id) or p.id == ^(product_id || 0),
-          order_by: p.name,
-          limit: 1,
-          select: %{name: p.name, gtin: p.gtin}
-      ) || %{name: "Paracetamol 500mg", gtin: "06164005056494"}
+      organization_id
+      |> list_products(rule_portal(rule))
+      |> Enum.find(fn product -> is_nil(product_id) or product.id == product_id end)
+      |> Kernel.||(%{name: "Paracetamol 500mg", gtin: "06164005056494"})
 
     %{
       product: product.name,
@@ -213,7 +251,18 @@ defmodule ThamaniDawa.Notifications do
     Repo.one(from o in Organization, where: o.id == ^organization_id, select: o.name)
   end
 
-  def list_products(organization_id) do
+  def list_products(organization_id, portal \\ :manufacturer)
+
+  def list_products(organization_id, :distributor) do
+    Repo.all(
+      from p in ThamaniDawa.Products.Product,
+        where: p.organization_id == ^organization_id,
+        order_by: p.generic_name,
+        select: %{id: p.id, name: coalesce(p.brand_name, p.generic_name), gtin: p.gtin}
+    )
+  end
+
+  def list_products(organization_id, :manufacturer) do
     Repo.all(
       from p in Product,
         where: p.organization_id == ^organization_id,
@@ -233,10 +282,12 @@ defmodule ThamaniDawa.Notifications do
     )
   end
 
-  def list_deliveries(organization_id, limit \\ 100) do
+  def list_deliveries(organization_id, limit \\ 100, portal \\ :manufacturer) do
+    triggers = triggers(portal)
+
     Repo.all(
       from d in Delivery,
-        where: d.organization_id == ^organization_id,
+        where: d.organization_id == ^organization_id and d.trigger in ^triggers,
         order_by: [desc: d.inserted_at, desc: d.id],
         limit: ^limit,
         preload: [:rule]
@@ -244,7 +295,7 @@ defmodule ThamaniDawa.Notifications do
   end
 
   @doc """
-  Queues a notification job for a manufacturing event. Call inside the
+  Queues a notification job for an operations event. Call inside the
   transaction that records the event so the job only exists if it commits.
   Never fails the caller.
   """
@@ -492,7 +543,7 @@ defmodule ThamaniDawa.Notifications do
       {:ok, ids} when ids != [] ->
         owned =
           Repo.all(
-            from p in Product,
+            from p in product_source(rule_portal(Ecto.Changeset.apply_changes(changeset))),
               where: p.organization_id == ^organization_id and p.id in ^ids,
               select: p.id
           )

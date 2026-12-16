@@ -2,7 +2,7 @@ defmodule ThamaniDawa.Notifications.Rule do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @triggers ~w(serials_created shipper_packed pallet_built dispatched damaged)
+  @triggers ~w(serials_created shipper_packed pallet_built dispatched damaged stock_received shipment_dispatched)
   @groupable ~w(shipper_packed pallet_built)
   @groupings ~w(each together)
   @statuses ~w(draft active paused)

@@ -939,6 +939,7 @@ defmodule ThamaniDawa.GoodsReceipts do
       if inserted != 1, do: Repo.rollback(:already_received)
     end)
 
+    notify_received(receipt)
     preload_receipt(receipt)
   end
 
@@ -1224,12 +1225,25 @@ defmodule ThamaniDawa.GoodsReceipts do
     record_receipt_event!(receipt, site, ssccs)
   end
 
-  defp record_receipt_event!(receipt, _site, []), do: preload_receipt(receipt)
+  defp notify_received(receipt) do
+    ThamaniDawa.Notifications.event(receipt.organization_id, "stock_received", %{
+      "goods_receipt_id" => receipt.id
+    })
+  end
+
+  defp record_receipt_event!(receipt, _site, []) do
+    notify_received(receipt)
+    preload_receipt(receipt)
+  end
 
   defp record_receipt_event!(receipt, site, ssccs) do
     case ThamaniDawa.Epcis.record_consignment_receipt(receipt, site, ssccs) do
-      {:ok, _event} -> preload_receipt(receipt)
-      {:error, reason} -> Repo.rollback({:epcis, reason})
+      {:ok, _event} ->
+        notify_received(receipt)
+        preload_receipt(receipt)
+
+      {:error, reason} ->
+        Repo.rollback({:epcis, reason})
     end
   end
 
@@ -1612,9 +1626,15 @@ defmodule ThamaniDawa.GoodsReceipts do
         if return_opts[:declare_damage], do: declare_receiving_problems!(receipt)
 
         case ThamaniDawa.Epcis.record_goods_receipt(receipt) do
-          {:ok, _events} -> preload_receipt(receipt)
-          {:error, reason} -> Repo.rollback(reason)
-          other -> Repo.rollback(other)
+          {:ok, _events} ->
+            notify_received(receipt)
+            preload_receipt(receipt)
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+
+          other ->
+            Repo.rollback(other)
         end
 
       {:error, changeset} ->

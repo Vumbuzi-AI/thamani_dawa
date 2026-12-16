@@ -37,7 +37,8 @@ defmodule ThamaniDawa.Notifications.Email do
     summary = [sample]
 
     shipment =
-      if rule.trigger == "dispatched" or rule.grouping == "together", do: sample_shipment()
+      if rule.trigger in ["dispatched", "shipment_dispatched"] or rule.grouping == "together",
+        do: sample_shipment()
 
     expires_at = DateTime.add(DateTime.utc_now(:second), 14, :day)
 
@@ -65,6 +66,7 @@ defmodule ThamaniDawa.Notifications.Email do
 
   defp sample_file(%{trigger: "shipper_packed", grouping: "together"}), do: "Shipper list (CSV)"
   defp sample_file(%{trigger: "pallet_built", grouping: "together"}), do: "Pallet list (CSV)"
+  defp sample_file(%{trigger: "stock_received"}), do: "Received stock (CSV)"
   defp sample_file(_), do: "Serial numbers (CSV)"
 
   def subject_context(summary, shipment) do

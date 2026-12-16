@@ -1262,6 +1262,7 @@ defmodule ThamaniDawaWeb.Layouts do
          {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
          {"Developer docs", "hero-code-bracket", "/docs"},
+         {"Email rules", "envelope-simple", ~p"/distributor/email-rules"},
          {"Org settings", "gear", ~p"/distributor/settings"}
        ]}
     ]
@@ -1376,6 +1377,7 @@ defmodule ThamaniDawaWeb.Layouts do
   defp nav_capability("/distributor/settings"), do: :integrations_manage
   defp nav_capability("/manufacturer/mobile-users"), do: :org_team_manage
   defp nav_capability("/manufacturer/settings"), do: :integrations_manage
+  defp nav_capability("/distributor/email-rules"), do: :org_settings
   defp nav_capability("/manufacturer/email-rules"), do: :org_settings
   defp nav_capability(_path), do: nil
 

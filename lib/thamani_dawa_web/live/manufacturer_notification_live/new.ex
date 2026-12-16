@@ -5,11 +5,16 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.New do
 
   alias ThamaniDawa.Notifications
 
-  def mount(_params, _session, socket) do
+  import ThamaniDawaWeb.NotificationLive.Helpers
+
+  def mount(_params, session, socket) do
+    portal = notification_portal(session)
+
     {:ok,
      socket
+     |> assign(:notification_portal, portal)
      |> assign(:page_title, "New email rule")
-     |> assign(:templates, Notifications.templates())}
+     |> assign(:templates, Notifications.templates(portal))}
   end
 
   def handle_event("pick", %{"id" => id}, socket) do
@@ -17,15 +22,24 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.New do
 
     result =
       if id == "blank",
-        do: Notifications.create_draft(scope, %{trigger: "serials_created"}),
-        else: Notifications.create_from_template(scope, id)
+        do:
+          Notifications.create_draft(scope, %{
+            trigger: Notifications.default_trigger(socket.assigns.notification_portal)
+          }),
+        else: Notifications.create_from_template(scope, id, socket.assigns.notification_portal)
 
     case result do
       {:ok, rule} ->
         step = if id == "blank", do: "when", else: "who"
 
         {:noreply,
-         push_navigate(socket, to: ~p"/manufacturer/email-rules/#{rule.id}?#{params(id, step)}")}
+         push_navigate(socket,
+           to:
+             notification_path(
+               socket.assigns.notification_portal,
+               "/#{rule.id}?#{URI.encode_query(params(id, step))}"
+             )
+         )}
 
       _ ->
         {:noreply, put_flash(socket, :error, "Couldn't start the rule. Try again.")}
@@ -37,15 +51,16 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.New do
 
   def render(assigns) do
     ~H"""
-    <Layouts.manufacturer_shell
+    <.notification_shell
+      portal={@notification_portal}
       flash={@flash}
       current_scope={@current_scope}
-      current_path={~p"/manufacturer/email-rules"}
+      current_path={notification_path(@notification_portal)}
     >
       <.td_detail_page
         title="New email rule"
         subtitle="Start from a common rule below, or build your own from scratch."
-        back={~p"/manufacturer/email-rules"}
+        back={notification_path(@notification_portal)}
       >
         <:actions>
           <.td_button
@@ -75,7 +90,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.New do
           </div>
         </:body>
       </.td_detail_page>
-    </Layouts.manufacturer_shell>
+    </.notification_shell>
     """
   end
 end

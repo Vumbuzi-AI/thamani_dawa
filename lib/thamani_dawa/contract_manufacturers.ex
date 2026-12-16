@@ -260,7 +260,7 @@ defmodule ThamaniDawa.ContractManufacturers do
             gln_verified_at: DateTime.utc_now(:second),
             gln_verification_source: Map.get(licence, "verificationSource", "gs1_grp")
           )
-          |> register_gs1_origin()
+          |> maybe_register_gs1_origin(licence)
 
         _ ->
           Changeset.add_error(changeset, :gln, "must be verified as active with GS1")
@@ -290,6 +290,10 @@ defmodule ThamaniDawa.ContractManufacturers do
       end
     end
   end
+
+  # A GLN already listed in the company's GS1 directory exists; only new ones are registered.
+  defp maybe_register_gs1_origin(changeset, %{"verificationSource" => "gs1_api"}), do: changeset
+  defp maybe_register_gs1_origin(changeset, _licence), do: register_gs1_origin(changeset)
 
   defp register_gs1_origin(changeset) do
     organization_id = Changeset.get_field(changeset, :organization_id)

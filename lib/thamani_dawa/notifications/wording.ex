@@ -8,6 +8,9 @@ defmodule ThamaniDawa.Notifications.Wording do
   def message(%{message: message}) when is_binary(message) and message != "", do: message
   def message(%{trigger: trigger, grouping: grouping}), do: default_message(trigger, grouping)
 
+  def heading("stock_received", _), do: "Stock received"
+  def heading("shipment_dispatched", _), do: "Shipment dispatched"
+
   def heading("serials_created", _), do: "Serial numbers created"
   def heading("shipper_packed", "together"), do: "Shipment dispatched"
   def heading("shipper_packed", _), do: "Shipper packed"
@@ -15,6 +18,9 @@ defmodule ThamaniDawa.Notifications.Wording do
   def heading("pallet_built", _), do: "Pallet built"
   def heading("dispatched", _), do: "Shipment dispatched"
   def heading("damaged", _), do: "Damaged packs removed"
+
+  def subject("stock_received", _, ctx), do: "Stock received: #{ctx[:product]}"
+  def subject("shipment_dispatched", _, ctx), do: "Shipment #{ctx[:shipment]} has left"
 
   def subject("serials_created", _, ctx),
     do:
@@ -37,6 +43,9 @@ defmodule ThamaniDawa.Notifications.Wording do
 
   defp batch_suffix(batch) when batch in [nil, ""], do: ""
   defp batch_suffix(batch), do: " (batch #{batch})"
+
+  defp body("stock_received", _), do: "The stock below has been received at our site."
+  defp body("shipment_dispatched", _), do: "The shipment below has left our site today."
 
   defp body("serials_created", _),
     do: "Serial numbers have been created for the batch below."

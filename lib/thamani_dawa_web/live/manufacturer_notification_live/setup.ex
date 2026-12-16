@@ -7,6 +7,8 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.Notifications
+
+  import ThamaniDawaWeb.NotificationLive.Helpers
   alias ThamaniDawa.Notifications.{Content, Email, EmailCheck, Wording}
 
   @steps ~w(when products who files review)
@@ -17,16 +19,25 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
     {"dispatched", "Dispatched", "A shipment leaves your site", "truck"}
   ]
 
-  def mount(%{"id" => id}, _session, socket) do
+  defp distributor_journey do
+    [
+      {"stock_received", "Stock received", "Stock is posted at your site", "download-simple"},
+      {"shipment_dispatched", "Shipment dispatched", "A shipment leaves your site", "truck"}
+    ]
+  end
+
+  def mount(%{"id" => id}, session, socket) do
     org_id = socket.assigns.current_scope.organization_id
-    rule = Notifications.get_rule!(org_id, id)
+    portal = notification_portal(session)
+    rule = Notifications.get_rule!(org_id, id, portal)
 
     {:ok,
      socket
+     |> assign(:notification_portal, portal)
      |> assign(:page_title, "Email rule")
      |> assign(:rule, rule)
      |> assign(:org_name, Notifications.organization_name(org_id))
-     |> assign(:products, Notifications.list_products(org_id))
+     |> assign(:products, Notifications.list_products(org_id, portal))
      |> assign(:product_query, "")
      |> assign(:email_input, "")
      |> assign(:email_error, nil)
@@ -35,7 +46,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
      |> assign(:modal_snapshot, nil)
      |> assign(:confirming_delete, false)
      |> assign(:done, false)
-     |> assign(:journey, @journey)
+     |> assign(:journey, if(portal == :distributor, do: distributor_journey(), else: @journey))
      |> assign_preview()}
   end
 
@@ -51,7 +62,9 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
   defp initial_step(_rule), do: "review"
 
   def handle_event("set_trigger", %{"choice" => trigger}, socket) do
-    {:noreply, save(socket, %{trigger: trigger})}
+    if trigger in Notifications.triggers(socket.assigns.notification_portal),
+      do: {:noreply, save(socket, %{trigger: trigger})},
+      else: {:noreply, socket}
   end
 
   def handle_event("set_grouping", %{"choice" => grouping}, socket) do
@@ -206,7 +219,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
     {:noreply,
      socket
      |> put_flash(:info, "Rule deleted.")
-     |> push_navigate(to: ~p"/manufacturer/email-rules")}
+     |> push_navigate(to: notification_path(socket.assigns.notification_portal))}
   end
 
   defp add_recipients(socket, emails) do
@@ -241,7 +254,14 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
 
   defp patch_step(socket, step) do
     params = if socket.assigns.quick?, do: [step: step, flow: "quick"], else: [step: step]
-    push_patch(socket, to: ~p"/manufacturer/email-rules/#{socket.assigns.rule.id}?#{params}")
+
+    push_patch(socket,
+      to:
+        notification_path(
+          socket.assigns.notification_portal,
+          "/#{socket.assigns.rule.id}?#{URI.encode_query(params)}"
+        )
+    )
   end
 
   defp next_step(flow, step) do
@@ -273,15 +293,16 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
 
   def render(assigns) do
     ~H"""
-    <Layouts.manufacturer_shell
+    <.notification_shell
+      portal={@notification_portal}
       flash={@flash}
       current_scope={@current_scope}
-      current_path={~p"/manufacturer/email-rules"}
+      current_path={notification_path(@notification_portal)}
     >
       <section class="td-recipe">
         <.td_page_header
           title={if @rule.status == "draft", do: "New email rule", else: "Email rule"}
-          back={~p"/manufacturer/email-rules"}
+          back={notification_path(@notification_portal)}
         >
           <:status>
             <.td_badge
@@ -444,22 +465,26 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
         title="Rule turned on"
         subtitle={"The next email goes to #{length(@rule.recipients)} #{if length(@rule.recipients) == 1, do: "person", else: "people"} when #{String.downcase(Notifications.when_text(@rule))}."}
         width={460}
-        on_cancel={JS.navigate(~p"/manufacturer/email-rules")}
+        on_cancel={JS.navigate(notification_path(@notification_portal))}
       >
         <:body>
           <p class="td-note">You can pause or change it at any time from Email rules.</p>
         </:body>
         <:footer>
-          <.td_button id="done-back" label="Back to rules" navigate={~p"/manufacturer/email-rules"} />
+          <.td_button
+            id="done-back"
+            label="Back to rules"
+            navigate={notification_path(@notification_portal)}
+          />
           <.td_button
             id="done-another"
             variant="primary"
             label="Set up another rule"
-            navigate={~p"/manufacturer/email-rules/new"}
+            navigate={notification_path(@notification_portal, "/new")}
           />
         </:footer>
       </.td_modal>
-    </Layouts.manufacturer_shell>
+    </.notification_shell>
     """
   end
 
@@ -529,8 +554,10 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
       </div>
     </div>
 
-    <p class="td-notif-sub">Or when something goes wrong</p>
-    <div class="td-notif-options">
+    <p :if={Enum.any?(@journey, &(elem(&1, 0) == "serials_created"))} class="td-notif-sub">
+      Or when something goes wrong
+    </p>
+    <div :if={Enum.any?(@journey, &(elem(&1, 0) == "serials_created"))} class="td-notif-options">
       <.td_option_card
         id="trigger-damaged"
         title="Packs are removed as damaged"
@@ -770,6 +797,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
 
   defp file_label(%{trigger: "shipper_packed", grouping: "together"}), do: "Shipper list (CSV)"
   defp file_label(%{trigger: "pallet_built", grouping: "together"}), do: "Pallet list (CSV)"
+  defp file_label(%{trigger: "stock_received"}), do: "Received stock (CSV)"
   defp file_label(_), do: "Serial numbers (CSV)"
 
   defp file_body(%{trigger: "shipper_packed", grouping: "together"}),
@@ -778,7 +806,10 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
   defp file_body(%{trigger: "pallet_built", grouping: "together"}),
     do: "Every pallet on the shipment, with its shipper count"
 
-  defp file_body(%{trigger: "dispatched"}),
+  defp file_body(%{trigger: "stock_received"}),
+    do: "Received products, batches, quantities and any serial numbers"
+
+  defp file_body(%{trigger: trigger}) when trigger in ["dispatched", "shipment_dispatched"],
     do: "Every serial number, with product, batch, expiry, shipper and pallet"
 
   defp file_body(_), do: "Every serial number, with product, batch and expiry"

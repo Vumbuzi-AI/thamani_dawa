@@ -6506,3 +6506,25 @@ body:has(#pricing) {
 #contract-manufacturers-table td.td-row-actions .td-btn + .td-btn,
 #contract-glns-table td.td-row-actions .td-btn + .td-btn { margin-left: 8px; }
 #contract-manufacturers-table tr.is-selected td { background: var(--color-td-wash); }
+
+/* Site form: GLN verification status callouts (token-driven, dark-mode safe) */
+.td-modal-form > .td-btn { align-self: flex-start; }
+.td-gln-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-td-hairline);
+  border-radius: var(--radius-td-card, 10px);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-td-ink);
+  background: var(--color-td-wash);
+}
+.td-gln-status > p { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+.td-gln-status-sub { font-weight: 400; color: var(--color-td-ink-2); }
+.td-gln-status:is(p) { flex-direction: row; align-items: center; gap: 6px; }
+.td-gln-status.is-success { border-color: var(--color-td-success-line); background: var(--color-td-success-tint); color: var(--color-td-success); }
+.td-gln-status.is-warning { border-color: var(--color-td-warning-line); background: var(--color-td-warning-tint); color: var(--color-td-warning); }
+.td-gln-status.is-danger { border-color: var(--color-td-danger-line); background: var(--color-td-danger-tint); color: var(--color-td-danger); }
