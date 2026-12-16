@@ -3,232 +3,124 @@ defmodule ThamaniDawa.Emails.TemplateTest do
 
   alias ThamaniDawa.Emails.Template
 
-  describe "render/1 HTML template CTA safety" do
-    test "renders CTA button for valid https URL" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Go to dashboard", url: "https://thamanidawa.example/dashboard"}
-        })
+  @values %{
+    recipient_name: "Jane <Admin> & Co",
+    organization_name: "Acme & Sons",
+    inviter_name: "Alex",
+    role_label: "Pharmacist",
+    invite_validity_days: 7,
+    confirm_validity_days: 3,
+    reset_validity_days: 1,
+    action_url: "https://thamanidawa.com/invites/token?x=1&y=2",
+    username: "jane-scanner",
+    pin: "SAMPLE-PIN",
+    download_url: "https://thamanidawa.com/download-app",
+    batch_number: "BATCH-1",
+    gtin: "00123456789012",
+    incident_reference: "INC-1"
+  }
 
-      assert html =~ ~s(href="https://thamanidawa.example/dashboard")
-      assert html =~ "Go to dashboard"
-    end
+  test "every approved design renders with the canonical brand and a readable text version" do
+    for type <- [
+          :web_user_invite,
+          :confirm_email,
+          :reset_password,
+          :mobile_pin,
+          :mobile_pin_manufacturer,
+          :mobile_pin_distributor,
+          :recall_notice,
+          :proposed_password_changed
+        ] do
+      html = Template.render(type, @values)
+      text = Template.render_text(type, @values)
 
-    test "renders CTA button for valid http URL" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Local dev", url: "http://localhost:4000/dashboard"}
-        })
-
-      assert html =~ ~s(href="http://localhost:4000/dashboard")
-      assert html =~ "Local dev"
-    end
-
-    test "renders CTA button for valid relative URL" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Relative link", url: "/dashboard"}
-        })
-
-      assert html =~ ~s(href="/dashboard")
-      assert html =~ "Relative link"
-    end
-
-    test "omits CTA button for unsafe javascript: scheme" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Click me", url: "javascript:alert(1)"}
-        })
-
-      refute html =~ "javascript:"
-      refute html =~ "Click me"
-    end
-
-    test "omits CTA button for unsafe data: scheme" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Data URI", url: "data:text/html,<script>alert(1)</script>"}
-        })
-
-      refute html =~ "data:text"
-      refute html =~ "Data URI"
-    end
-
-    test "omits CTA button for protocol-relative // URLs" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "External unsafe", url: "//evil.com/phish"}
-        })
-
-      refute html =~ "//evil.com/phish"
-      refute html =~ "External unsafe"
-    end
-
-    test "renders CTA button for the test-harness [TOKEN]...[TOKEN] placeholder" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Confirm", url: "[TOKEN]abc123[TOKEN]"}
-        })
-
-      assert html =~ ~s(href="[TOKEN]abc123[TOKEN]")
-      assert html =~ "Confirm"
-    end
-
-    test "renders a bottom download button without the secure-link box" do
-      html =
-        Template.render(%{
-          title: "Your PIN",
-          footer_cta: %{
-            note: "If you don't have the app, download it.",
-            label: "Download the app",
-            url: "https://thamanidawa.com/download-app"
-          }
-        })
-
-      assert html =~ "Download the app"
-      assert html =~ ~s(href="https://thamanidawa.com/download-app")
-      refute html =~ "Button not working?"
-    end
-
-    test "omits an unsafe footer download button" do
-      html =
-        Template.render(%{
-          title: "Your PIN",
-          footer_cta: %{
-            note: "If you don't have the app, download it.",
-            label: "Download the app",
-            url: "javascript:alert(1)"
-          }
-        })
-
-      refute html =~ "javascript:"
-      refute html =~ "Download the app"
-    end
-
-    test "omits CTA button for a bare hostname without a scheme" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Bare host", url: "evil.com/phish"}
-        })
-
-      refute html =~ ~s(href="evil.com/phish")
-      refute html =~ "Bare host"
-    end
-  end
-
-  describe "render_text/1 plain text CTA safety" do
-    test "includes CTA link for safe URL" do
-      text =
-        Template.render_text(%{
-          title: "Welcome",
-          cta: %{label: "Go to dashboard", url: "https://thamanidawa.example/dashboard"}
-        })
-
-      assert text =~ "Go to dashboard: https://thamanidawa.example/dashboard"
-    end
-
-    test "omits CTA link for unsafe URL scheme" do
-      text =
-        Template.render_text(%{
-          title: "Welcome",
-          cta: %{label: "Click me", url: "javascript:alert(1)"}
-        })
-
-      refute text =~ "javascript:"
-      refute text =~ "Click me"
-    end
-
-    test "ends with the Thamani Dawa sign-off" do
-      text = Template.render_text(%{title: "Welcome"})
-
+      assert html =~ ~s(src="https://thamanidawa.com/images/logo.png")
+      assert html =~ "background-color:#EFEFF0"
+      assert html =~ "Inter,Arial,Helvetica,sans-serif"
+      assert html =~ "max-width:600px"
+      assert html =~ "Jane &lt;Admin&gt; &amp; Co"
+      assert text =~ "Jane <Admin> & Co"
       assert text =~ "The Thamani Dawa Team"
+      refute html =~ "{{"
+      refute html =~ "doop.design"
+      refute html =~ "fonts.googleapis.com"
+      refute html =~ "SAMPLE-PIN</span>"
     end
   end
 
-  describe "rich/1" do
-    test "wraps a :bold segment in <strong>, escaping its content" do
-      assert Template.rich(["Hi ", {:bold, "Jane"}, "!"]) ==
-               {:safe, "Hi <strong>Jane</strong>!", "Hi Jane!"}
+  test "account action URLs are escaped in HTML and preserved in text and fallback links" do
+    html = Template.render(:web_user_invite, @values)
+    text = Template.render_text(:web_user_invite, @values)
+
+    assert html =~ "https://thamanidawa.com/invites/token?x=1&amp;y=2"
+    assert html =~ "Button not working?"
+    assert text =~ @values.action_url
+  end
+
+  test "dynamic values cannot inject HTML or become template expressions" do
+    values = %{@values | recipient_name: ~s|<img src=x onerror="alert(1)"> {{pin}}|}
+    html = Template.render(:confirm_email, values)
+
+    refute html =~ "<img src=x"
+    assert html =~ "&lt;img"
+    assert html =~ "{{pin}}"
+    refute html =~ "SAMPLE-PIN"
+  end
+
+  test "mobile credentials are in the message but never the hidden preheader" do
+    html = Template.render(:mobile_pin, @values)
+    document = LazyHTML.from_document(html)
+    preheader = document |> LazyHTML.filter("span") |> LazyHTML.text()
+
+    refute preheader =~ @values.pin
+    refute preheader =~ @values.username
+    assert html =~ @values.pin
+    assert html =~ "app-store.png"
+    assert html =~ "google-play.png"
+    assert html =~ "Download on the App Store"
+    assert html =~ "Get it on Google Play"
+    refute html =~ ".svg"
+  end
+
+  test "recall retains the GTIN, batch, incident and quarantine instruction" do
+    text = Template.render_text(:recall_notice, @values)
+
+    assert text =~ "00123456789012"
+    assert text =~ "BATCH-1"
+    assert text =~ "INC-1"
+    assert text =~ "Quarantine any remaining stock"
+  end
+
+  test "incomplete messages fail before they can be sent" do
+    assert_raise KeyError, fn ->
+      Template.render(:web_user_invite, Map.delete(@values, :organization_name))
     end
 
-    test "escapes a plain (non-bold) segment the same as any other body text" do
-      assert {:safe, html, plain} = Template.rich([{:bold, "<script>"}, " & friends"])
-      assert html == "<strong>&lt;script&gt;</strong> &amp; friends"
-      assert plain == "<script> & friends"
-    end
-
-    test "render/1 emits a rich intro/body paragraph's HTML unescaped, but as the safe markup rich/1 built" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          intro: Template.rich(["Hi ", {:bold, "Jane"}, ","]),
-          body: [Template.rich(["Assigned to ", {:bold, "Medpoint CBD"}, "."])]
-        })
-
-      assert html =~ "Hi <strong>Jane</strong>,"
-      assert html =~ "Assigned to <strong>Medpoint CBD</strong>."
-    end
-
-    test "render_text/1 renders a rich paragraph as plain text, with no <strong> tags" do
-      text =
-        Template.render_text(%{
-          title: "Welcome",
-          intro: Template.rich(["Hi ", {:bold, "Jane"}, ","])
-        })
-
-      assert text =~ "Hi Jane,"
-      refute text =~ "<strong>"
+    assert_raise ArgumentError, fn ->
+      Template.render_text(:mobile_pin, %{@values | pin: nil})
     end
   end
 
-  describe "logo" do
-    test "render/1 uses the real logo image, not a placeholder mark" do
-      html = Template.render(%{title: "Welcome"})
-
-      assert html =~ ~s(<img src="http)
-      assert html =~ "/images/logo.png"
-      assert html =~ ~s(alt="Thamani Dawa")
+  test "unsafe action URLs are rejected in both message formats" do
+    for url <- [
+          "javascript:alert(1)",
+          "data:text/html,test",
+          "//evil.com",
+          "evil.com",
+          "https://good.com\\@evil.com",
+          "https://user@evil.com",
+          "https://",
+          " /invites/x"
+        ] do
+      values = %{@values | action_url: url}
+      assert_raise ArgumentError, fn -> Template.render(:confirm_email, values) end
+      assert_raise ArgumentError, fn -> Template.render_text(:confirm_email, values) end
     end
   end
 
-  describe "brand color" do
-    test "the CTA button uses brand forest, not a neutral dark" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Go", url: "https://thamanidawa.example"}
-        })
-
-      assert html =~ "background-color:#294636"
-    end
-
-    test "headings use brand forest" do
-      html = Template.render(%{title: "Welcome"})
-
-      assert html =~ "color:#294636"
-    end
-  end
-
-  describe "design system" do
-    test "uses the current snow, warm-stone, and typography tokens" do
-      html =
-        Template.render(%{
-          title: "Welcome",
-          cta: %{label: "Continue", url: "https://thamanidawa.example"}
-        })
-
-      assert html =~ "background-color:#fffefa"
-      assert html =~ "background-color:#f0efea"
-      assert html =~ "'Rethink Sans','Inter',Arial,sans-serif"
-      assert html =~ "border-radius:12px"
+  test "local and account-test token URLs remain supported" do
+    for url <- ["http://localhost:5780/invites/x", "/invites/x", "[TOKEN]abc[TOKEN]"] do
+      assert Template.render_text(:confirm_email, %{@values | action_url: url}) =~ url
     end
   end
 end

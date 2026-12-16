@@ -99,38 +99,41 @@ defmodule ThamaniDawaWeb.PageComponents do
             <a href="/" class="text-td-16 font-td-medium tracking-td text-td-ink no-underline">
               Thamani Dawa
             </a>
+
             <p class="mt-td-3 max-w-[200px] text-td-14 leading-normal text-td-ink-2">
               Seamless pharmacy management for Kenya.
             </p>
           </div>
-
           <%!-- Product --%>
           <div>
             <p class="mb-td-4 text-td-12 font-td-medium tracking-td text-td-ink-2 normal-case">
               Product
             </p>
+
             <ul class="m-0 flex list-none flex-col gap-td-3 p-0">
               <li><a href="/login" class={footer_link_classes(false)}>Log In</a></li>
+
               <li><a href="/signup" class={footer_link_classes(false)}>Sign Up</a></li>
+
               <li><a href="/#features" class={footer_link_classes(false)}>Features</a></li>
             </ul>
           </div>
-
           <%!-- Company --%>
           <div>
             <p class="mb-td-4 text-td-12 font-td-medium tracking-td text-td-ink-2 normal-case">
               Company
             </p>
+
             <ul class="m-0 flex list-none flex-col gap-td-3 p-0">
               <li><a href="/contact" class={footer_link_classes(false)}>Contact</a></li>
             </ul>
           </div>
-
           <%!-- Legal — active link is pattern-matched --%>
           <div>
             <p class="mb-td-4 text-td-12 font-td-medium tracking-td text-td-ink-2 normal-case">
               Legal
             </p>
+
             <ul class="m-0 flex list-none flex-col gap-td-3 p-0">
               <li>
                 <a href="/privacy" class={footer_link_classes(@active_link == :privacy)}>
@@ -141,6 +144,7 @@ defmodule ThamaniDawaWeb.PageComponents do
                   <% end %>
                 </a>
               </li>
+
               <li>
                 <a href="/terms" class={footer_link_classes(@active_link == :terms)}>
                   <%= if @active_link == :terms do %>
@@ -237,9 +241,11 @@ defmodule ThamaniDawaWeb.PageComponents do
     <section class="border-b border-td-line">
       <div class="mx-auto max-w-3xl px-5 pb-14 pt-16 lg:pt-24">
         <p class="font-mono text-xs text-td-ink3">{@badge_label} · {@date_label}</p>
+
         <h1 class="mt-3 text-4xl font-medium tracking-tight sm:text-5xl">
           {@title}
         </h1>
+
         <p class="mt-5 max-w-xl text-lg text-td-ink2">
           {@subtitle}
         </p>
@@ -273,6 +279,7 @@ defmodule ThamaniDawaWeb.PageComponents do
     ~H"""
     <div class="mb-14">
       <p class="mb-3 font-mono text-xs text-td-ink3">Contents</p>
+
       <ol class="grid border-t border-td-line">
         <%= for {{anchor, label}, idx} <- Enum.with_index(@entries, 1) do %>
           <li class="border-b border-td-line">
@@ -373,16 +380,29 @@ defmodule ThamaniDawaWeb.PageComponents do
         </a>
 
         <nav class="td-public-nav-links" aria-label="Primary">
-          <a href="/#features">Features</a>
-          <a href="/docs">Developers</a>
+          <a href="/#features">Features</a> <a href="/docs">Developers</a>
           <a href="/contact">Contact</a>
         </nav>
 
         <div class="td-public-nav-actions">
           <%= if @current_scope do %>
+            <div
+              class="flex items-center justify-center shrink-0 w-[36px] h-[36px] min-w-[36px] min-h-[36px] aspect-square rounded-full font-semibold text-sm transition-transform hover:scale-105"
+              style="border-radius: 9999px; overflow: hidden;"
+              title={@current_scope.user.name}
+            >
+              <ThamaniDawaWeb.GlassOrb.glass_orb
+                seed={@current_scope.user.email || @current_scope.user.name || ""}
+                id="navbar"
+                class="orb"
+                style="width:36px;height:36px;border-radius:50%"
+              />
+            </div>
+
             <.td_button variant="primary" href={dashboard_path(@current_scope)}>
               Dashboard
             </.td_button>
+
             <.link href="/logout" method="delete" class="td-public-nav-logout">
               Log out
             </.link>

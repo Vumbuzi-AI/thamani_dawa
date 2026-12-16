@@ -23,6 +23,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
      |> assign(:back_path, ThamaniDawaWeb.ReturnTo.path(params, index_path))
      |> assign(:resolving_id, nil)
      |> assign(:resolving_status, nil)
+     |> assign(:resolving_quantity, 1)
      |> assign(:resolution_reference, "")
      |> assign(:print, nil)
      |> assign(:grn_preview, false)
@@ -59,6 +60,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
      socket
      |> assign(:resolving_id, String.to_integer(id))
      |> assign(:resolving_status, status)
+     |> assign(:resolving_quantity, discrepancy_quantity(socket.assigns.receipt, id))
      |> assign(:resolution_reference, "")}
   end
 
@@ -147,6 +149,13 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
     {:noreply, assign(socket, :download_ready, nil)}
   end
 
+  defp discrepancy_quantity(receipt, id) do
+    case Enum.find(receipt.discrepancies, &(to_string(&1.id) == to_string(id))) do
+      %{quantity: quantity} -> quantity
+      nil -> 1
+    end
+  end
+
   defp resolve_open_discrepancy(socket, id, status, reference, params) do
     organization_id = socket.assigns.current_scope.organization_id
     discrepancy = GoodsReceipts.get_discrepancy!(organization_id, id)
@@ -160,6 +169,11 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
     end
   end
 
+  defp closed_message("found", _organization_id), do: "Line closed as found."
+
+  defp closed_message(status, organization_id),
+    do: "Line closed as #{status}. #{ThamaniDawaWeb.TntNotice.report_note(organization_id)}"
+
   defp apply_discrepancy_resolution(socket, discrepancy, status, reference, params) do
     case GoodsReceipts.resolve_discrepancy(
            discrepancy,
@@ -167,14 +181,14 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
            %{
              "status" => status,
              "resolution_reference" => reference,
-             "outcome" => blank_to_nil(params["outcome"]),
+             "quantity" => params["quantity"],
              "resolution_note" => blank_to_nil(params["resolution_note"])
            }
          ) do
       {:ok, _discrepancy} ->
         {:noreply,
          socket
-         |> put_flash(:info, "Line closed as #{status}.")
+         |> put_flash(:info, closed_message(status, socket.assigns.current_scope.organization_id))
          |> assign(:resolving_id, nil)
          |> reload_receipt()}
 
@@ -328,6 +342,13 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
   defp received_lines(lines), do: Enum.reject(lines, & &1.discrepancy_id)
   defp follow_up_lines(lines), do: Enum.filter(lines, & &1.discrepancy_id)
 
+  defp unconfirmed_count(lines) do
+    lines
+    |> Enum.filter(&is_nil(&1.condition))
+    |> Enum.map(&max((&1.quantity || 0) - length(&1.serials), 0))
+    |> Enum.sum()
+  end
+
   defp serial_entries(lines) do
     Enum.flat_map(lines, fn line ->
       Enum.map(line.serials, fn serial -> %{serial: serial, condition: line.condition} end)
@@ -348,6 +369,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
       |> assign(:serial_entries, serial_entries(Enum.filter(received, &(&1.serials != []))))
       |> assign(:received_qty, received |> Enum.map(&(&1.quantity || 0)) |> Enum.sum())
       |> assign(:show_main, received != [])
+      |> assign(:unconfirmed, unconfirmed_count(received))
       |> assign(:follow_up, follow_up_lines(assigns.batch.lines))
 
     ~H"""
@@ -355,7 +377,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
       <td>
         <span class={["td-sscc-unit", @nested && "is-nested"]}>
           <button
-            :if={@serial_entries != []}
+            :if={@serial_entries != [] or @unconfirmed > 0}
             type="button"
             class="td-sscc-caret"
             aria-expanded={to_string(@open)}
@@ -365,7 +387,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
           >
             <.td_icon name="caret-right" />
           </button>
-          <span :if={@serial_entries == []} class="td-sscc-caret-spacer"></span>
+          <span :if={@serial_entries == [] and @unconfirmed == 0} class="td-sscc-caret-spacer"></span>
           <span class="td-mono">{@sscc || "No case label"}</span>
         </span>
       </td>
@@ -380,7 +402,12 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
     <tr :if={@show_main and @open} id={"receipt-serials-#{@key}"} class="td-sscc-serials">
       <td colspan="5">
         <div class="td-sscc-serial-group">
-          <div class="td-sscc-chips">
+          <p :if={@unconfirmed > 0} class="td-note" id={"receipt-unconfirmed-#{@key}"}>
+            {number(@unconfirmed)} {if @unconfirmed == 1,
+              do: "pack's serial isn't",
+              else: "packs' serials aren't"} confirmed yet. This shipper was short, so its serials are confirmed as packs are scanned out.
+          </p>
+          <div :if={@serial_entries != []} class="td-sscc-chips">
             <span :for={entry <- @serial_entries} class="td-sscc-chip">
               {entry.serial}
               <.td_badge
@@ -558,46 +585,9 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
         />
       </nav>
 
-      <div :if={@tab == "contents"} class="td-pad" id="receipt-contents">
+      <div :if={@tab == "contents"} class="td-pad td-receive-main" id="receipt-contents">
         <div class="td-receive-layout">
-          <div class="td-receive-main">
-            <section class="td-card" id="receipt-items-card">
-              <.td_card_header title="Received" subtitle="Open an SSCC to see its serials.">
-                <:actions>
-                  <.td_button
-                    :if={serial_keys(@groups) != []}
-                    id="toggle-all-receipt-rows"
-                    label={if all_rows_open?(@groups, @open), do: "Collapse all", else: "Expand all"}
-                    phx-click="toggle_all"
-                  />
-                </:actions>
-              </.td_card_header>
-              <div class="td-list-table td-sscc-tree" id="goods-receipt-items">
-                <table class="td-rows">
-                  <thead>
-                    <tr>
-                      <th>SSCC</th>
-                      <th>Product</th>
-                      <th>Batch</th>
-                      <th>Expiry</th>
-                      <th class="is-num">Units</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <%= for {group, gi} <- Enum.with_index(@groups), {batch, bi} <- Enum.with_index(group.batches) do %>
-                      <.receipt_row
-                        key={"#{gi}-#{bi}"}
-                        sscc={group.sscc}
-                        batch={batch}
-                        nested={false}
-                        open={MapSet.member?(@open, "#{gi}-#{bi}")}
-                      />
-                    <% end %>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </div>
+          <div class="td-receive-main"></div>
 
           <aside class="td-receive-rail">
             <section class="td-card" id="receipt-details">
@@ -632,6 +622,42 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
             </section>
           </aside>
         </div>
+        <section class="td-card" id="receipt-items-card">
+          <.td_card_header title="Received" subtitle="Open an SSCC to see its serials.">
+            <:actions>
+              <.td_button
+                :if={serial_keys(@groups) != []}
+                id="toggle-all-receipt-rows"
+                label={if all_rows_open?(@groups, @open), do: "Collapse all", else: "Expand all"}
+                phx-click="toggle_all"
+              />
+            </:actions>
+          </.td_card_header>
+          <div class="td-list-table td-sscc-tree" id="goods-receipt-items">
+            <table class="td-rows">
+              <thead>
+                <tr>
+                  <th>SSCC</th>
+                  <th>Product</th>
+                  <th>Batch</th>
+                  <th>Expiry</th>
+                  <th class="is-num">Units</th>
+                </tr>
+              </thead>
+              <tbody>
+                <%= for {group, gi} <- Enum.with_index(@groups), {batch, bi} <- Enum.with_index(group.batches) do %>
+                  <.receipt_row
+                    key={"#{gi}-#{bi}"}
+                    sscc={group.sscc}
+                    batch={batch}
+                    nested={false}
+                    open={MapSet.member?(@open, "#{gi}-#{bi}")}
+                  />
+                <% end %>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
 
       <div :if={@tab == "documents"} class="td-pad" id="receipt-documents">
@@ -860,6 +886,37 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
   end
 
   defp received_units(receipt), do: Enum.sum(Enum.map(receipt.items, &(&1.quantity || 0)))
+
+  defp outcome_counts(receipt) do
+    by_status = fn status ->
+      receipt.items
+      |> Enum.filter(&(&1.status == status))
+      |> Enum.map(&(&1.quantity || 0))
+      |> Enum.sum()
+    end
+
+    lines = if is_list(receipt.discrepancies), do: receipt.discrepancies, else: []
+
+    by_line = fn status ->
+      lines |> Enum.filter(&(&1.status == status)) |> Enum.map(& &1.quantity) |> Enum.sum()
+    end
+
+    counts = [
+      {"Damaged", by_status.(:damaged)},
+      {"Expired", by_status.(:expired)},
+      {"Missing", by_line.(:open)},
+      {"Lost", by_line.(:lost)},
+      {"Stolen", by_line.(:stolen)}
+    ]
+
+    expected = received_units(receipt) + by_line.(:open) + by_line.(:lost) + by_line.(:stolen)
+
+    [{"Expected", expected, nil}, {"In stock", by_status.(:active), found_note(by_line.(:found))}] ++
+      for {label, n} <- counts, n > 0, do: {label, n, nil}
+  end
+
+  defp found_note(0), do: nil
+  defp found_note(n), do: "· #{n} found later"
 
   defp shipper_count(groups, receipt) do
     groups
@@ -1201,7 +1258,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
               </div>
             </header>
 
-            <div class="td-pad">
+            <div class="td-pad td-receive-main">
               <div :if={open_count(@receipt) > 0} class="td-ban is-warning" id="receipt-open-banner">
                 <.td_icon name="warning" class="size-4" />
                 <span>Resolve each open line once you have agreed it with the supplier.</span>
@@ -1235,11 +1292,13 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
                         </div>
                       </div>
                     </div>
-                    <div class="td-receive-glance" id="receipt-glance">
-                      <div>
-                        <span>Units</span>
-                        <strong>{ThamaniDawaWeb.DistributorComponents.number(received_units(@receipt))}</strong>
+                    <div class="td-receive-glance" id="receipt-outcome">
+                      <div :for={{label, count, note} <- outcome_counts(@receipt)}>
+                        <span>{label}</span>
+                        <strong>{number(count)}<small :if={note}>{note}</small></strong>
                       </div>
+                    </div>
+                    <div class="td-receive-glance" id="receipt-glance">
                       <div>
                         <span>Shippers</span>
                         <strong>{number(shipper_count(@receipt_groups, @receipt))}</strong>
@@ -1262,77 +1321,6 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
                           }>{months_left(receipt_earliest_expiry(@receipt_groups))}</small>
                         </strong>
                       </div>
-                    </div>
-                  </section>
-
-                  <section class="td-card" id="receipt-items-card">
-                    <.td_card_header
-                      title="Items received"
-                      subtitle="Expand a row to see its serial numbers."
-                    >
-                      <:actions>
-                        <.td_button
-                          :if={serial_keys(@receipt_groups) != []}
-                          id="toggle-all-receipt-rows"
-                          label={
-                            if all_rows_open?(@receipt_groups, @open),
-                              do: "Collapse all",
-                              else: "Expand all"
-                          }
-                          phx-click="toggle_all"
-                        />
-                      </:actions>
-                    </.td_card_header>
-                    <.td_empty
-                      :if={@receipt_groups == []}
-                      title="Nothing on this receipt"
-                      hint="Received batches and missing lines will show here."
-                    />
-                    <div
-                      :if={@receipt_groups != []}
-                      class="td-list-table td-sscc-tree"
-                      id="goods-receipt-items"
-                    >
-                      <table class="td-rows">
-                        <thead>
-                          <tr>
-                            <th>Unit</th>
-                            <th>Product</th>
-                            <th>Batch</th>
-                            <th>Expiry</th>
-                            <th class="is-num">Qty</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr
-                            :if={@receipt.sscc_kind == :pallet}
-                            class="td-sscc-group"
-                            id="receipt-pallet-row"
-                          >
-                            <td>
-                              <span class="td-sscc-unit">
-                                <.td_badge label="Pallet" />
-                                <span class="td-mono">{@receipt.sscc}</span>
-                              </span>
-                            </td>
-                            <td class="td-sscc-sub">
-                              {number(shipper_count(@receipt_groups, @receipt))} shippers
-                            </td>
-                            <td></td>
-                            <td></td>
-                            <td class="is-num">{number(received_units(@receipt))}</td>
-                          </tr>
-                          <%= for {group, gi} <- Enum.with_index(@receipt_groups), {batch, bi} <- Enum.with_index(group.batches) do %>
-                            <.receipt_row
-                              key={"#{gi}-#{bi}"}
-                              sscc={group.sscc}
-                              batch={batch}
-                              nested={@receipt.sscc_kind == :pallet and group.sscc != @receipt.sscc}
-                              open={MapSet.member?(@open, "#{gi}-#{bi}")}
-                            />
-                          <% end %>
-                        </tbody>
-                      </table>
                     </div>
                   </section>
                 </div>
@@ -1406,6 +1394,76 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
                   </section>
                 </aside>
               </div>
+              <section class="td-card" id="receipt-items-card">
+                <.td_card_header
+                  title="Items received"
+                  subtitle="Expand a row to see its serial numbers."
+                >
+                  <:actions>
+                    <.td_button
+                      :if={serial_keys(@receipt_groups) != []}
+                      id="toggle-all-receipt-rows"
+                      label={
+                        if all_rows_open?(@receipt_groups, @open),
+                          do: "Collapse all",
+                          else: "Expand all"
+                      }
+                      phx-click="toggle_all"
+                    />
+                  </:actions>
+                </.td_card_header>
+                <.td_empty
+                  :if={@receipt_groups == []}
+                  title="Nothing on this receipt"
+                  hint="Received batches and missing lines will show here."
+                />
+                <div
+                  :if={@receipt_groups != []}
+                  class="td-list-table td-sscc-tree"
+                  id="goods-receipt-items"
+                >
+                  <table class="td-rows">
+                    <thead>
+                      <tr>
+                        <th>Unit</th>
+                        <th>Product</th>
+                        <th>Batch</th>
+                        <th>Expiry</th>
+                        <th class="is-num">Qty</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        :if={@receipt.sscc_kind == :pallet}
+                        class="td-sscc-group"
+                        id="receipt-pallet-row"
+                      >
+                        <td>
+                          <span class="td-sscc-unit">
+                            <.td_badge label="Pallet" />
+                            <span class="td-mono">{@receipt.sscc}</span>
+                          </span>
+                        </td>
+                        <td class="td-sscc-sub">
+                          {number(shipper_count(@receipt_groups, @receipt))} shippers
+                        </td>
+                        <td></td>
+                        <td></td>
+                        <td class="is-num">{number(received_units(@receipt))}</td>
+                      </tr>
+                      <%= for {group, gi} <- Enum.with_index(@receipt_groups), {batch, bi} <- Enum.with_index(group.batches) do %>
+                        <.receipt_row
+                          key={"#{gi}-#{bi}"}
+                          sscc={group.sscc}
+                          batch={batch}
+                          nested={@receipt.sscc_kind == :pallet and group.sscc != @receipt.sscc}
+                          open={MapSet.member?(@open, "#{gi}-#{bi}")}
+                        />
+                      <% end %>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
             </div>
           </div>
         <% end %>
@@ -1470,13 +1528,14 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
           phx-submit="confirm_resolve"
         >
           <.input
-            type="select"
-            name="outcome"
-            id="resolve-outcome"
-            value=""
-            label="Outcome"
-            prompt="Choose an outcome (optional)"
-            options={outcome_options()}
+            :if={@resolving_quantity > 1}
+            type="number"
+            name="quantity"
+            id="resolve-quantity"
+            value={@resolving_quantity}
+            min="1"
+            max={@resolving_quantity}
+            label={"How many, of the #{@resolving_quantity} missing"}
           />
           <.input
             :if={@resolving_status in ["lost", "stolen"]}
@@ -1498,7 +1557,7 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
             id="resolve-note"
             value=""
             label="Note"
-            placeholder="For example: supplier confirmed by phone, balance comes with the next delivery."
+            placeholder="For example: supplier is issuing credit note CN-88, or the balance comes with the next delivery."
           />
         </.form>
         <:footer>
@@ -1520,13 +1579,6 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
 
   defp blank_to_nil(value) when value in [nil, ""], do: nil
   defp blank_to_nil(value), do: value
-
-  defp outcome_options,
-    do: [
-      {"Supplier is sending the balance", "supplier_sending_balance"},
-      {"Credit note", "credit_note"},
-      {"Write off", "write_off"}
-    ]
 
   defp doc_type_label(:delivery_note), do: "Delivery note"
   defp doc_type_label(:invoice), do: "Invoice"

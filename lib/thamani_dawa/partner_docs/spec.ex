@@ -28,8 +28,8 @@ defmodule ThamaniDawa.PartnerDocs.Spec do
   @raw File.read!(@yaml_path)
   @document YamlElixir.read_from_string!(@raw)
 
-  @servers_block "servers:\n  - url: /partner/v1\n"
-  unless String.contains?(@raw, @servers_block) do
+  @servers_block ~r/^servers:\r?\n  - url: \/partner\/v1\r?\n/m
+  unless Regex.match?(@servers_block, @raw) do
     raise "openapi.yaml must keep its default `servers:` block (#{inspect(@servers_block)}); " <>
             "ThamaniDawa.PartnerDocs.Spec.openapi_yaml/1 replaces it when serving."
   end

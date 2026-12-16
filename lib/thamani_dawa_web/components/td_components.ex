@@ -111,7 +111,8 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :label, :string, required: true
 
   attr :rest, :global,
-    include: ~w(id type disabled phx-click phx-value-product_id phx-value-to navigate patch href)
+    include:
+      ~w(id type disabled phx-click phx-value-id phx-value-product_id phx-value-to navigate patch href)
 
   slot :icon, required: true
 
@@ -711,7 +712,9 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :count, :integer, default: 0
   attr :label_id, :string, default: nil
   attr :icon, :string, required: true
-  attr :rest, :global, include: ~w(href navigate patch id data-tour-target data-tooltip)
+
+  attr :rest, :global,
+    include: ~w(href navigate patch target rel id data-tour-target data-tooltip)
 
   def td_nav_item(assigns) do
     ~H"""

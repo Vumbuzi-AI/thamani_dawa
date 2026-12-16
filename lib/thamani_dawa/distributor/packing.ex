@@ -24,6 +24,12 @@ defmodule ThamaniDawa.Distributor.Packing do
   alias ThamaniDawa.Distributor.Shipper
   alias ThamaniDawa.Repo
 
+  defmacrop unseen_count(status) do
+    quote do
+      fragment("count(*) FILTER (WHERE ? = 'unseen')", unquote(status))
+    end
+  end
+
   @doc """
   The received unit with `sscc` at `site_id`, with the in-stock serials it
   holds (its own and, for a pallet, its shippers'), or an error:
@@ -52,6 +58,14 @@ defmodule ThamaniDawa.Distributor.Packing do
   defp unit_serials(organization_id, unit) do
     unit_ids = [unit.id | child_unit_ids(unit.id)]
 
+    if Repo.exists?(
+         from s in StockSerial, where: s.logistic_unit_id in ^unit_ids and s.status == :unseen
+       ),
+       do: {:error, :unit_short},
+       else: whole_unit_serials(organization_id, unit_ids)
+  end
+
+  defp whole_unit_serials(organization_id, unit_ids) do
     serials =
       Repo.all(
         from s in StockSerial,
@@ -98,7 +112,7 @@ defmodule ThamaniDawa.Distributor.Packing do
           left_join: u in LogisticUnit,
           on: u.id == s.logistic_unit_id,
           where: s.organization_id == ^organization_id and s.site_id == ^site_id,
-          where: s.gtin == ^gtin and s.serial == ^serial and s.status == :in_stock,
+          where: s.gtin == ^gtin and s.serial == ^serial and s.status in [:in_stock, :unseen],
           select: %{
             gtin: s.gtin,
             serial: s.serial,
@@ -127,8 +141,8 @@ defmodule ThamaniDawa.Distributor.Packing do
     shipment
     |> products_query()
     |> where([product: p], ilike(p.generic_name, ^pattern) or ilike(p.brand_name, ^pattern))
-    |> limit(^limit)
-    |> Repo.all()
+    |> product_totals()
+    |> Enum.take(limit)
   end
 
   @doc "The product with `gtin` if it has free stock at the shipment's origin site, else nil."
@@ -136,23 +150,60 @@ defmodule ThamaniDawa.Distributor.Packing do
     shipment
     |> products_query()
     |> where([product: p], p.gtin == ^gtin)
-    |> limit(1)
-    |> Repo.one()
+    |> product_totals()
+    |> List.first()
   end
 
   defp products_query(shipment) do
     shipment
     |> free_serials_query()
     |> join(:inner, [batch: b], p in assoc(b, :product), as: :product)
-    |> group_by([product: p], p.id)
-    |> order_by([s], desc: count(s.id))
-    |> select([s, product: p], %{
+    |> group_by([s, batch: b, product: p], [p.id, s.logistic_unit_id, b.id])
+    |> select([s, batch: b, product: p], %{
       id: p.id,
       name: p.generic_name,
       brand_name: p.brand_name,
       strength: p.strength,
-      packs: count(s.id)
+      unit_id: s.logistic_unit_id,
+      packs: count(s.id),
+      unseen: unseen_count(s.status)
     })
+  end
+
+  defp product_totals(query) do
+    query
+    |> Repo.all()
+    |> less_shortfall()
+    |> Enum.group_by(& &1.id)
+    |> Enum.map(fn {_id, [first | _] = rows} ->
+      first
+      |> Map.take([:id, :name, :brand_name, :strength])
+      |> Map.put(:packs, rows |> Enum.map(& &1.packs) |> Enum.sum())
+    end)
+    |> Enum.filter(&(&1.packs > 0))
+    |> Enum.sort_by(& &1.packs, :desc)
+  end
+
+  defp less_shortfall(rows) do
+    unit_ids =
+      rows |> Enum.filter(&(&1.unseen > 0)) |> Enum.map(& &1.unit_id) |> Enum.uniq()
+
+    shorts =
+      if unit_ids == [],
+        do: %{},
+        else:
+          Map.new(
+            Repo.all(
+              from u in LogisticUnit,
+                where: u.id in ^unit_ids and u.short_count > 0,
+                select: {u.id, u.short_count}
+            )
+          )
+
+    Enum.map(rows, fn row ->
+      short = min(Map.get(shorts, row.unit_id, 0), row.unseen)
+      %{row | packs: max(row.packs - short, 0)}
+    end)
   end
 
   defp escape_like(term), do: String.replace(term, ~r/[\\%_]/, "\\\\\\0")
@@ -179,9 +230,12 @@ defmodule ThamaniDawa.Distributor.Packing do
         expiry_date: b.expiry_date,
         product: p.generic_name,
         gtin: p.gtin,
-        packs: count(s.id)
+        packs: count(s.id),
+        unseen: unseen_count(s.status)
       })
       |> Repo.all()
+      |> less_shortfall()
+      |> Enum.filter(&(&1.packs > 0))
 
     units = rows |> Enum.map(& &1.unit_id) |> load_with_parents()
     taken = taken_unit_ids(shipment)
@@ -210,7 +264,7 @@ defmodule ThamaniDawa.Distributor.Packing do
           |> Enum.reject(&is_nil/1)
           |> Enum.min(Date, fn -> nil end),
         in_shipment?: MapSet.member?(taken, top.id),
-        opened?: top.status != :active,
+        opened?: top.status != :active or Enum.any?(top_rows, &(&1.unseen > 0)),
         inserted_at: top.inserted_at
       }
     end)
@@ -237,9 +291,12 @@ defmodule ThamaniDawa.Distributor.Packing do
         batch_no: b.batch_no,
         expiry_date: b.expiry_date,
         unit_id: u.id,
-        packs: count(s.id)
+        packs: count(s.id),
+        unseen: unseen_count(s.status)
       })
       |> Repo.all()
+      |> less_shortfall()
+      |> Enum.filter(&(&1.packs > 0))
 
     units = rows |> Enum.map(& &1.unit_id) |> Enum.reject(&is_nil/1) |> load_with_parents()
     taken = taken_unit_ids(shipment)
@@ -353,6 +410,7 @@ defmodule ThamaniDawa.Distributor.Packing do
     shipment
     |> free_serials_query()
     |> where([batch: b], b.id == ^batch_id)
+    |> where([s], s.status == :in_stock)
     |> in_unit(logistic_unit_id)
     |> join(:left, [batch: b], p in assoc(b, :product), as: :product)
     |> order_by([s], asc: s.gtin, asc: s.serial)
@@ -427,7 +485,7 @@ defmodule ThamaniDawa.Distributor.Packing do
       as: :batch,
       on: b.id == s.batch_id,
       where: s.organization_id == ^shipment.organization_id,
-      where: s.site_id == ^shipment.origin_site_id and s.status == :in_stock,
+      where: s.site_id == ^shipment.origin_site_id and s.status in [:in_stock, :unseen],
       where:
         not exists(
           from i in ShipmentItem,
@@ -479,14 +537,28 @@ defmodule ThamaniDawa.Distributor.Packing do
     end)
   end
 
+  @doc "True when `unit_id` came in short and still holds packs whose serials aren't confirmed."
+  def short_unit?(nil), do: false
+
+  def short_unit?(unit_id) do
+    Repo.exists?(
+      from s in StockSerial, where: s.logistic_unit_id == ^unit_id and s.status == :unseen
+    )
+  end
+
   @doc "How many packs are still in stock in a received unit."
   def in_stock_count(nil), do: 0
 
   def in_stock_count(unit_id) do
-    Repo.aggregate(
-      from(s in StockSerial, where: s.logistic_unit_id == ^unit_id and s.status == :in_stock),
-      :count
-    )
+    {in_stock, unseen} =
+      Repo.one(
+        from s in StockSerial,
+          where: s.logistic_unit_id == ^unit_id and s.status in [:in_stock, :unseen],
+          select: {count(s.id) - unseen_count(s.status), unseen_count(s.status)}
+      )
+
+    short = Repo.one(from u in LogisticUnit, where: u.id == ^unit_id, select: u.short_count) || 0
+    in_stock + max(unseen - short, 0)
   end
 
   @doc "The kind of shipper a received unit becomes when it ships whole."
@@ -540,6 +612,7 @@ defmodule ThamaniDawa.Distributor.Packing do
       |> Enum.uniq()
 
     units = touched ++ load_units(parent_ids -- Enum.map(touched, & &1.id))
+    Enum.each(touched, &settle_unseen!/1)
     {empty_ids, opened_ids} = units |> Enum.map(& &1.id) |> Enum.split_with(&empty_unit?/1)
 
     mark_units!(empty_ids, :decommissioned)
@@ -553,9 +626,21 @@ defmodule ThamaniDawa.Distributor.Packing do
 
     not Repo.exists?(
       from s in StockSerial,
-        where: s.logistic_unit_id in ^ids and s.status in [:in_stock, :reserved]
+        where: s.logistic_unit_id in ^ids and s.status in [:in_stock, :reserved, :unseen]
     )
   end
+
+  defp settle_unseen!(%LogisticUnit{short_count: short} = unit) when short > 0 do
+    unseen = from(s in StockSerial, where: s.logistic_unit_id == ^unit.id and s.status == :unseen)
+
+    if Repo.aggregate(unseen, :count) == short do
+      Repo.update_all(unseen, set: [status: :not_found, updated_at: DateTime.utc_now(:second)])
+    end
+
+    :ok
+  end
+
+  defp settle_unseen!(_unit), do: :ok
 
   defp ship_serials!(shipment, items) do
     now = DateTime.utc_now(:second)
@@ -568,7 +653,7 @@ defmodule ThamaniDawa.Distributor.Packing do
           from(s in StockSerial,
             where: s.organization_id == ^shipment.organization_id,
             where: s.gtin == ^gtin and s.serial in ^serials,
-            where: s.status in [:in_stock, :reserved],
+            where: s.status in [:in_stock, :reserved, :unseen],
             select: %{gtin: s.gtin, serial: s.serial, logistic_unit_id: s.logistic_unit_id}
           ),
           set: [status: :shipped, shipment_id: shipment.id, updated_at: now]

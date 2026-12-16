@@ -189,34 +189,23 @@ defmodule ThamaniDawaWeb.DocsComponents do
 
   attr :search_id, :string, required: true
   attr :search?, :boolean, default: true
-
   attr :docs_prefix, :string, default: ""
 
   defp top_bar(assigns) do
     assigns = assign(assigns, :links, Nav.top_links())
 
     ~H"""
-    <header id="docs-site-header" class="tb">
+    <header class="tb">
       <div class="tb-l">
-        <a href={Nav.app_url("/")} class="wm">
-          <img src="/images/logo-transparent.png" alt="Thamani Dawa" width="205" height="32" />
-        </a>
-        <nav class="hn" aria-label="Primary">
+        <.link navigate={Nav.path("/", @docs_prefix)} class="wm">Thamani Dawa</.link>
+        <nav class="hn" aria-label="Site">
           <a
             :for={link <- @links}
             href={Nav.path(link.href, @docs_prefix)}
             class={link[:current?] && "on"}
-            aria-current={link[:current?] && "page"}
           >
-            <ThamaniDawaWeb.CoreComponents.icon
-              :if={link[:current?]}
-              name="hero-code-bracket"
-              class="site-code-icon"
-            />
             {link.label}
-            <span :if={link[:current?]} class="site-new">New</span>
           </a>
-          <a href={Nav.app_url("/login")}>{Strings.t("top_log_in")}</a>
         </nav>
       </div>
       <div class="tb-r">
@@ -238,11 +227,8 @@ defmodule ThamaniDawaWeb.DocsComponents do
             {Strings.t("search_open_hint_mac")}
           </span>
         </button>
-        <a id="docs-signup" class="site-signup" href={Nav.app_url("/signup")}>
-          Get compliant
-          <ThamaniDawaWeb.CoreComponents.icon name="hero-arrow-right" class="site-arrow" />
-        </a>
         <.theme_control variant={:bar} />
+        <a class="btn sec tb-login" href={Nav.app_url("/login")}>{Strings.t("top_log_in")}</a>
         <button
           :if={@search?}
           type="button"
@@ -272,19 +258,11 @@ defmodule ThamaniDawaWeb.DocsComponents do
     assigns = assign(assigns, :columns, Nav.footer_columns())
 
     ~H"""
-    <footer id="docs-site-footer" class="ft">
+    <footer class="ft">
       <div class="ft-cols">
         <div>
-          <a href={Nav.app_url("/")} class="wm">
-            <img
-              src="/images/logo-transparent.png"
-              alt="Thamani Dawa"
-              width="205"
-              height="32"
-              loading="lazy"
-            />
-          </a>
-          <p>GS1-based traceability for the medicine supply chain.</p>
+          <.link navigate={Nav.path("/", @docs_prefix)} class="wm">Thamani Dawa</.link>
+          <p>{Strings.t("footer_tagline")}</p>
         </div>
         <div :for={{heading, links} <- @columns}>
           <div class="h">{heading}</div>
@@ -304,7 +282,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
     assigns =
       assigns
       |> assign(:sections, Nav.sections())
-      |> assign(:pages, Nav.visible_pages())
+      |> assign(:pages, Nav.pages())
 
     ~H"""
     <div
@@ -373,13 +351,11 @@ defmodule ThamaniDawaWeb.DocsComponents do
   `{:operation, id}`.
   """
   attr :current, :any, required: true
+  attr :docs_prefix, :string, default: ""
   slot :inner_block, required: true
 
-  attr :docs_prefix, :string, default: ""
-
   def docs_layout(assigns) do
-    pages =
-      Nav.visible_pages() |> Enum.filter(&(&1.built? and &1.id not in [:openapi, :llms_txt]))
+    pages = Nav.pages() |> Enum.filter(&(&1.built? and &1.id not in [:openapi, :llms_txt]))
 
     next =
       if assigns.current in [:manufacturer_quickstart, :distributor_quickstart] do
@@ -395,7 +371,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
 
     ~H"""
     <div class="dbody">
-      <.sidebar docs_prefix={@docs_prefix} current={@current} />
+      <.sidebar current={@current} docs_prefix={@docs_prefix} />
       <div class="art">
         {render_slot(@inner_block)}
         <nav :if={@next_page} class="docs-next" aria-label="Next page">
@@ -409,7 +385,6 @@ defmodule ThamaniDawaWeb.DocsComponents do
   end
 
   attr :current, :any, required: true
-
   attr :docs_prefix, :string, default: ""
 
   defp sidebar(assigns) do
@@ -430,7 +405,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
     assigns =
       assigns
       |> assign(:sections, Nav.sections())
-      |> assign(:pages, Nav.visible_pages())
+      |> assign(:pages, Nav.pages())
       |> assign(:current_group, current_group)
 
     ~H"""

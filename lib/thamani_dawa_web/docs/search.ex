@@ -88,7 +88,6 @@ defmodule ThamaniDawaWeb.Docs.Search do
             do: {group, Enum.take(results, @per_group)}
       end)
       |> add_search_docs(query, filter)
-      |> Enum.reject(fn {group, _results} -> group == :mcp and not Nav.ai_mcp_visible?() end)
     end
   end
 
@@ -145,7 +144,7 @@ defmodule ThamaniDawaWeb.Docs.Search do
   end
 
   defp page_entries do
-    for page <- Nav.visible_pages() do
+    for page <- Nav.pages() do
       %{
         id: "page:#{page.id}",
         group: :pages,

@@ -67,6 +67,30 @@ defmodule ThamaniDawaWeb.MCP.PlugTest do
   defp request(method, params \\ %{}),
     do: %{"jsonrpc" => "2.0", "id" => 1, "method" => method, "params" => params}
 
+  describe "main-domain alias" do
+    test "main host initializes the public docs server without credentials" do
+      body =
+        request("initialize", %{"protocolVersion" => "2025-03-26"})
+        |> rpc(host: "localhost")
+        |> json_response(200)
+
+      assert body["result"]["serverInfo"]["name"] == "thamani-dawa-docs"
+
+      tools = request("tools/list") |> rpc(host: "localhost") |> json_response(200)
+      assert tools["result"]["tools"] |> Enum.map(& &1["name"]) |> Enum.sort() == @tools
+    end
+
+    test "main host retains protocol method and request validation" do
+      assert rpc("", host: "localhost", method: :get).status == 405
+      assert rpc("{bad json", host: "localhost").status == 400
+
+      assert rpc(request("ping"),
+               host: "localhost",
+               headers: [{"origin", "https://evil.example"}]
+             ).status == 403
+    end
+  end
+
   describe "protocol" do
     test "initialize negotiates the protocol version and advertises only tools" do
       for version <- ["2025-11-25", "2025-06-18", "2025-03-26"] do

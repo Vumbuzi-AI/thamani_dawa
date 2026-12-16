@@ -21,12 +21,11 @@ defmodule ThamaniDawaWeb.Docs.SearchTest do
     assert Search.search("zzqxjw") == []
   end
 
-  test "search returns REST documentation without AI or MCP discovery" do
+  test "All groups pages, operations, webhooks and MCP, ending with search_docs" do
     groups = Search.search("shipment")
 
-    assert group_ids(groups) == [:pages, :operations, :webhooks]
-    refute ~s|search_docs("shipment")| in titles(groups)
-    assert Search.search("MCP") == []
+    assert group_ids(groups) == [:pages, :operations, :webhooks, :mcp]
+    assert ~s|search_docs("shipment")| in titles(groups)
     assert "shipment.dispatched" in titles(groups)
     assert "POST /shipments/{id}/dispatch" in titles(Search.search("dispatch shipment"))
   end

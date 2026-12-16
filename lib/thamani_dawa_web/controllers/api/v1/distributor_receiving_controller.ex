@@ -13,6 +13,10 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
   plug RequirePackerCapability,
        %{
          incoming: :dist_receive,
+         resolve_unit: :dist_receive,
+         receive_units: :dist_receive,
+         receipts: :dist_receive,
+         receipt: :dist_receive,
          resolve_sscc: :dist_receive,
          receive_consignment: :dist_receive,
          receive_sealed: :dist_receive
@@ -22,6 +26,30 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
     case MobileApi.incoming_consignments(mobile_user(conn)) do
       {:ok, rows} -> Response.data(conn, rows)
       {:error, reason} -> {:error, reason}
+    end
+  end
+
+  def resolve_unit(conn, params) do
+    with {:ok, unit} <- MobileApi.resolve_loose_unit(mobile_user(conn), params) do
+      Response.data(conn, unit)
+    end
+  end
+
+  def receive_units(conn, params) do
+    with {:ok, receipt} <- MobileApi.receive_loose_units(mobile_user(conn), params) do
+      Response.data(conn, receipt, 201)
+    end
+  end
+
+  def receipts(conn, _params) do
+    with {:ok, rows} <- ThamaniDawa.Distributor.MobileReceipts.list(mobile_user(conn)) do
+      Response.data(conn, rows)
+    end
+  end
+
+  def receipt(conn, %{"id" => id}) do
+    with {:ok, row} <- ThamaniDawa.Distributor.MobileReceipts.detail(mobile_user(conn), id) do
+      Response.data(conn, row)
     end
   end
 

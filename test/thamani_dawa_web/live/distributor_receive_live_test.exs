@@ -53,7 +53,7 @@ defmodule ThamaniDawaWeb.DistributorReceiveLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/receiving/new")
 
     scan(view, "#scan-form", ctx.first.code)
-    assert has_element?(view, "#delivery-#{ctx.first.code}")
+    assert has_element?(view, "#receive-counts")
 
     view |> element("#scan-another") |> render_click()
     scan(view, "#add-scan-form", ctx.second.code)

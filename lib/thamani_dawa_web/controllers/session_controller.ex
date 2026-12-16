@@ -127,13 +127,10 @@ defmodule ThamaniDawaWeb.SessionController do
   # admin in org context (no current site) lands on the org dashboard.
   defp redirect_path_for(%User{} = user), do: Portals.default_path(Scope.for_user(user))
 
-  # A fresh self-signup starts the full-screen checklist and then the product
-  # tour. Returning admins also resume the checklist while database-backed
-  # setup tasks remain; invited staff continue to their own portal tour.
-  # Demo logins skip that screen and land on their portal.
   # Set by the OAuth consent page before sending a signed-out user here. Only
   # the consent path is honoured, so this is never an open redirect.
-  defp take_oauth_return(conn) do
+  @doc false
+  def take_oauth_return(conn) do
     cookie = ThamaniDawaWeb.OAuthController.return_cookie()
     conn = fetch_cookies(conn, signed: [cookie])
 
@@ -143,6 +140,10 @@ defmodule ThamaniDawaWeb.SessionController do
     end
   end
 
+  # A fresh self-signup starts the full-screen checklist and then the product
+  # tour. Returning admins also resume the checklist while database-backed
+  # setup tasks remain; invited staff continue to their own portal tour.
+  # Demo logins skip that screen and land on their portal.
   @doc false
   def login_redirect_path(user, start_tour?, first_staff_login?) do
     if Accounts.demo_login_account?(user) do

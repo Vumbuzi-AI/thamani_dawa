@@ -178,3 +178,7 @@ config :thamani_dawa, ThamaniDawa.Partners.Webhooks, allow_insecure_urls: true
 
 # CIMD client_id URLs may be http on a loopback host in dev, for local clients.
 config :thamani_dawa, ThamaniDawa.OAuth.MetadataDocument, allow_loopback: true
+
+# Windows browsers may abort an idle HTTP keep-alive connection during navigation.
+# Filter only the matching OTP connection report; retain all other failures.
+config :thamani_dawa, :filter_expected_http_aborts, true

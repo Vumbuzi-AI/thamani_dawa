@@ -1,0 +1,34 @@
+[
+  {
+    "template": "web-user-invite",
+    "subject": "You've been invited to {{organization_name}} on Thamani Dawa"
+  },
+  {
+    "template": "confirm-email",
+    "subject": "Confirm your Thamani Dawa account"
+  },
+  {
+    "template": "reset-password",
+    "subject": "Reset your Thamani Dawa password"
+  },
+  {
+    "template": "mobile-pin",
+    "subject": "Your Thamani Dawa mobile app PIN"
+  },
+  {
+    "template": "mobile-pin-manufacturer",
+    "subject": "Your Thamani Dawa mobile app PIN"
+  },
+  {
+    "template": "mobile-pin-distributor",
+    "subject": "Your Thamani Dawa mobile app PIN"
+  },
+  {
+    "template": "recall-notice",
+    "subject": "Recall notice: batch {{batch_number}}"
+  },
+  {
+    "template": "proposed-password-changed",
+    "subject": "Your Thamani Dawa password was changed"
+  }
+]

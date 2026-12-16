@@ -15,6 +15,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   alias ThamaniDawa.Distributor.{
     Inbound,
     MobileInboundResolve,
+    MobileReturns,
+    MobileUnits,
     MobileUser,
     Shipment,
     ShipmentJson,
@@ -210,11 +212,13 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   lists both, matching the returns page.
   """
   def list_returns(%MobileUser{} = mobile_user, params) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_returns) do
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_returns),
+         %Site{} <- site!(mobile_user) do
       organization_id = mobile_user.organization_id
 
       rows =
-        (customer_return_rows(organization_id) ++ supplier_return_rows(organization_id))
+        (customer_return_rows(organization_id, mobile_user.site_id) ++
+           supplier_return_rows(organization_id, mobile_user.site_id))
         |> Enum.sort_by(& &1.created_at, {:desc, DateTime})
         |> filter_return_direction(params["direction"])
         |> Enum.map(&return_row_json/1)
@@ -222,6 +226,24 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       {:ok, rows}
     end
   end
+
+  def resolve_loose_unit(user, attrs), do: MobileUnits.resolve(user, attrs)
+  def receive_loose_units(user, attrs), do: MobileUnits.post(user, attrs)
+  def list_customer_returns(user), do: MobileReturns.list(user)
+  def customer_return(user, id), do: MobileReturns.detail(user, id)
+  def create_customer_return(user, attrs), do: MobileReturns.create(user, attrs)
+  def add_customer_return_item(user, id, attrs), do: MobileReturns.add_item(user, id, attrs)
+
+  def remove_customer_return_item(user, id, item_id),
+    do: MobileReturns.remove_item(user, id, item_id)
+
+  def receive_customer_return(user, id), do: MobileReturns.receive(user, id)
+
+  def condition_customer_return_item(user, id, item_id, condition),
+    do: MobileReturns.condition(user, id, item_id, condition)
+
+  def inspect_customer_return(user, id), do: MobileReturns.inspect_return(user, id)
+  def complete_customer_return(user, id), do: MobileReturns.complete(user, id)
 
   @doc """
   Creates the draft supplier return the portal form creates. `attrs` are
@@ -571,10 +593,12 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp receipt_actor_id(organization_id), do: Inbound.receipt_actor_id(organization_id)
 
-  defp site!(%MobileUser{site: %Site{} = site, site_id: id}) when not is_nil(id), do: site
+  defp site!(%MobileUser{site: %Site{} = site, site_id: id, organization_id: org})
+       when not is_nil(id) and site.id == id and site.organization_id == org and site.is_active,
+       do: site
 
-  defp site!(%MobileUser{site_id: id}) when is_integer(id) do
-    case Repo.get(Site, id) do
+  defp site!(%MobileUser{site_id: id, organization_id: org}) when is_integer(id) do
+    case Repo.get_by(Site, id: id, organization_id: org, is_active: true) do
       %Site{} = site -> site
       nil -> {:error, :site_required}
     end
@@ -951,38 +975,47 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     |> GS1Encoder.human_readable()
   end
 
-  defp customer_return_rows(organization_id) do
-    Enum.map(CustomerReturns.list_returns(organization_id), fn customer_return ->
-      %{
-        id: customer_return.id,
-        direction: "customer",
-        reference: "CR-#{customer_return.id}",
-        party: customer_name(customer_return),
-        reason: reason_text(customer_return.reason),
-        status: to_string(customer_return.status),
-        created_at: customer_return.inserted_at,
-        units: customer_units(customer_return),
-        shipment_id: customer_return.shipment_id,
-        customer_return_id: customer_return.id
-      }
-    end)
+  defp customer_return_rows(organization_id, site_id) do
+    Enum.map(
+      Enum.filter(CustomerReturns.list_returns(organization_id), &(&1.site_id == site_id)),
+      fn customer_return ->
+        %{
+          id: customer_return.id,
+          direction: "customer",
+          reference: "CR-#{customer_return.id}",
+          party: customer_name(customer_return),
+          reason: reason_text(customer_return.reason),
+          status: to_string(customer_return.status),
+          created_at: customer_return.inserted_at,
+          units: customer_units(customer_return),
+          shipment_id: customer_return.shipment_id,
+          customer_return_id: customer_return.id
+        }
+      end
+    )
   end
 
-  defp supplier_return_rows(organization_id) do
-    Enum.map(Distributor.list_supplier_returns(organization_id), fn shipment ->
-      %{
-        id: shipment.id,
-        direction: "supplier",
-        reference: shipment.order_number || shipment.reference,
-        party: shipment.destination_company || shipment.destination_gln,
-        reason: reason_text(shipment.return_reason),
-        status: to_string(shipment.status),
-        created_at: shipment.inserted_at,
-        units: supplier_units(shipment),
-        shipment_id: shipment.id,
-        customer_return_id: nil
-      }
-    end)
+  defp supplier_return_rows(organization_id, site_id) do
+    Enum.map(
+      Enum.filter(
+        Distributor.list_supplier_returns(organization_id),
+        &(&1.origin_site_id == site_id)
+      ),
+      fn shipment ->
+        %{
+          id: shipment.id,
+          direction: "supplier",
+          reference: shipment.order_number || shipment.reference,
+          party: shipment.destination_company || shipment.destination_gln,
+          reason: reason_text(shipment.return_reason),
+          status: to_string(shipment.status),
+          created_at: shipment.inserted_at,
+          units: supplier_units(shipment),
+          shipment_id: shipment.id,
+          customer_return_id: nil
+        }
+      end
+    )
   end
 
   defp customer_name(%{customer: %{name: name}}), do: name

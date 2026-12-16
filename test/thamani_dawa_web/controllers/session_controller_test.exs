@@ -91,7 +91,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
       assert get_session(conn, :user_token) == nil
 
       conn = conn |> recycle() |> get(~p"/")
-      assert html_response(conn, 200) =~ "Get compliant"
+      assert redirected_to(conn, 302) == ~p"/login"
     end
   end
 

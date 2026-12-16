@@ -319,6 +319,70 @@ defmodule ThamaniDawa.Distributor.PackingTest do
     assert {:error, :whole_unit} = Distributor.delete_item(mobile_user, item.id)
   end
 
+  test "a shipper received short ships pack by pack and settles what never turned up", ctx do
+    case_sscc = sscc()
+
+    contents = %{
+      sscc: sscc(),
+      kind: :pallet,
+      source: :platform,
+      origin: nil,
+      lines: [],
+      cases: [%{sscc: case_sscc, lines: [line(ctx, ["S1", "S2", "S3", "S4", "S5"])]}]
+    }
+
+    scope = Authorization.scope_for_user(ctx.user)
+
+    {:ok, _receipt} =
+      GoodsReceipts.receive_counted(
+        scope,
+        ctx.warehouse,
+        [contents],
+        %{gln: Gln.generate!(), company: "Factory"},
+        %{GoodsReceipts.line_key(case_sscc, 0) => %{received: 3, damaged: 0}}
+      )
+
+    {shipment, mobile_user} = claimed_draft(ctx)
+    shipment = Repo.get!(ThamaniDawa.Distributor.Shipment, shipment.id)
+
+    assert [%{packs: 3}] = Distributor.Packing.search_products(shipment, "")
+    assert {:error, :unit_short} = Distributor.add_unit(mobile_user, shipment.id, case_sscc)
+
+    shipment =
+      shipment_fixture(ctx.organization.id, ctx.user, %{
+        warehouse: ctx.warehouse,
+        destination: ctx.destination
+      })
+
+    unit = Repo.get_by!(LogisticUnit, organization_id: ctx.organization.id, sscc: case_sscc)
+    [%{batch_id: batch_id}] = Distributor.Packing.product_stock(shipment, ctx.product.id)
+
+    assert [%{packs: 3, opened?: true}] = Distributor.Packing.received_units(shipment)
+    assert Distributor.Packing.in_stock_count(unit.id) == 3
+
+    assert {:error, :unit_short} =
+             Distributor.add_packs(
+               ctx.organization.id,
+               shipment.id,
+               %{batch_id: batch_id, logistic_unit_id: unit.id},
+               1
+             )
+
+    packs = Enum.map(["S1", "S2", "S3"], &%{gtin: ctx.product.gtin, serial: &1})
+
+    assert {:ok, _} =
+             Distributor.create_break_bulk_shipper(ctx.organization.id, shipment.id, packs)
+
+    assert {:ok, _} =
+             Distributor.submit_packed_shipment(ctx.organization.id, ctx.user, shipment.id)
+
+    assert {:ok, _} = approve(ctx, shipment)
+
+    assert Enum.map(["S1", "S2", "S3"], &serial_status(ctx, &1)) == [:shipped, :shipped, :shipped]
+    assert Enum.map(["S4", "S5"], &serial_status(ctx, &1)) == [:not_found, :not_found]
+    assert unit_status(ctx, case_sscc) == :decommissioned
+  end
+
   test "portal break bulk mixes packs from several shippers and keeps what is left", ctx do
     pallet = receive_pallet(ctx, [["M1", "M2"], ["M3"]])
     [first, second] = pallet.cases

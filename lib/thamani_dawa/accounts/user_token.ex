@@ -99,6 +99,9 @@ defmodule ThamaniDawa.Accounts.UserToken do
   def invite_validity_in_days, do: config(:invite_validity_in_days)
   def confirm_validity_in_days, do: config(:confirm_validity_in_days)
 
+  @doc "Password-reset link validity shared by verification and email copy."
+  def reset_password_validity_in_days, do: config(:reset_password_validity_in_days)
+
   @doc "Returns the query for a given token and context, e.g. for deletion."
   def by_token_and_context_query(token, context) do
     from __MODULE__, where: [token: ^token, context: ^context]

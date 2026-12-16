@@ -347,10 +347,10 @@ defmodule ThamaniDawa.Epcis.Event do
   @doc """
   Batch status-transition events (docs/PPB_TNT_INTEGRATION.md §4.3/§4.4):
   damaged, expired, stolen, lost, exported, recalled, destroyed. Always
-  lot-level (`quantityList`) — this platform does not track per-unit
-  serials at the distributor tier. `reference`/`reference_type` are
-  optional (omitted for expiry, which needs no incident/recall reference)
-  and become a `bizTransactionList` entry when present.
+  lot-level (`quantityList`); the PPB sandbox accepts lot-level status
+  events. `reference`/`reference_type` are optional (omitted for expiry and
+  lost goods) and become a `bizTransactionList` entry when present, with the
+  reference reduced to URN-safe characters.
   """
   def status_change(args) do
     with {:ok, biz_location} <- sgln(args, :biz_location_gln),
@@ -380,12 +380,28 @@ defmodule ThamaniDawa.Epcis.Event do
          %{reference: reference, reference_type: reference_type} = args
        )
        when is_binary(reference) and reference != "" and is_binary(reference_type) do
-    Map.put(event, "bizTransactionList", [
-      biz_transaction(reference_type, args.org_prefix, reference)
-    ])
+    case urn_safe(reference) do
+      "" ->
+        event
+
+      safe ->
+        Map.put(event, "bizTransactionList", [
+          biz_transaction(reference_type, args.org_prefix, safe)
+        ])
+    end
   end
 
   defp maybe_put_biz_transaction(event, _args), do: event
+
+  @doc false
+  def urn_safe(reference) do
+    reference
+    |> String.normalize(:nfd)
+    |> String.replace(~r/[^A-Za-z0-9._-]+/u, "-")
+    |> String.replace(~r/-{2,}/, "-")
+    |> String.trim("-")
+    |> String.slice(0, 120)
+  end
 
   defp event_id(%{event_id: uuid}), do: "urn:uuid:" <> uuid
 

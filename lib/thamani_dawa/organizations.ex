@@ -24,6 +24,13 @@ defmodule ThamaniDawa.Organizations do
   @doc "Gets a single organization. Raises if not found."
   def get_organization!(id), do: Repo.get!(Organization, id)
 
+  @doc "Gets only the organization display name, without loading integration credentials."
+  def get_organization_name!(id) do
+    Repo.one!(
+      from organization in Organization, where: organization.id == ^id, select: organization.name
+    )
+  end
+
   @doc "Whether this organization may generate serials without a customer order."
   def stock_serialization_enabled?(%Organization{} = organization),
     do: organization.stock_serialization_enabled == true
