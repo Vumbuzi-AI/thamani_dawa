@@ -4,11 +4,15 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Billing.TokenPricing
+  alias ThamaniDawa.ContractManufacturers
   alias ThamaniDawa.Grp
-  alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.GS1.MemberApi
+  alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.Organizations
-  alias ThamaniDawa.Organizations.{Organization, OrganizationGs1Prefix}
+  alias ThamaniDawa.Organizations.ContractManufacturer
+  alias ThamaniDawa.Organizations.Organization
+  alias ThamaniDawa.Organizations.OrganizationGs1Prefix
+  alias ThamaniDawa.Repo
   alias ThamaniDawaWeb.IntegrationKeys
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.Portals
@@ -45,7 +49,22 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
        :form,
        to_form(Organizations.change_organization_settings(organization), as: :organization)
      )
-     |> assign_gs1_prefixes()}
+     |> assign_gs1_prefixes()
+     |> assign(:contract_saving?, false)
+     |> assign(:contract_error, nil)
+     |> assign(:contract_directory, nil)
+     |> assign(:contract_directory_loading?, false)
+     |> assign(:contract_gln_count, 0)
+     |> assign(:contract_rename_form, nil)
+     |> assign(:contract_confirm_remove, nil)
+     |> assign(
+       :contract_form,
+       to_form(ContractManufacturer.changeset(%ContractManufacturer{}, %{}))
+     )
+     |> stream_configure(:contract_glns, dom_id: &("contract-gln-" <> &1["gln"]))
+     |> stream(:contract_glns, [])
+     |> stream_configure(:contract_manufacturers, dom_id: &"contract-manufacturer-#{&1.id}")
+     |> stream(:contract_manufacturers, ContractManufacturers.list(org_id))}
   end
 
   def handle_params(params, url, socket) do
@@ -529,6 +548,146 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   def handle_event("refresh_balance", _params, socket),
     do: {:noreply, SerialisationBalance.refresh_async(socket)}
 
+  def handle_event(
+        "add_contract_manufacturer",
+        _params,
+        %{assigns: %{contract_saving?: true}} = socket
+      ),
+      do: {:noreply, socket}
+
+  def handle_event("add_contract_manufacturer", %{"contract_manufacturer" => attrs}, socket) do
+    with_contract_access(socket, fn ->
+      organization_id = socket.assigns.organization.id
+      actor = Repo.get_audit_actor()
+
+      {:noreply,
+       socket
+       |> assign(contract_saving?: true, contract_error: nil)
+       |> assign(
+         :contract_form,
+         to_form(ContractManufacturer.changeset(%ContractManufacturer{}, attrs))
+       )
+       |> start_async(:register_contract_manufacturer, fn ->
+         Repo.with_audit_actor(actor, fn ->
+           ContractManufacturers.register(organization_id, attrs)
+         end)
+       end)}
+    end)
+  end
+
+  def handle_event("reverify_contract_manufacturer", %{"id" => id}, socket) do
+    with_contract_manufacturer(socket, id, fn manufacturer ->
+      actor = Repo.get_audit_actor()
+
+      {:noreply,
+       start_async(socket, :reverify_contract_manufacturer, fn ->
+         Repo.with_audit_actor(actor, fn -> ContractManufacturers.reverify(manufacturer) end)
+       end)}
+    end)
+  end
+
+  def handle_event("edit_contract_manufacturer", %{"id" => id}, socket) do
+    with_contract_manufacturer(socket, id, fn manufacturer ->
+      {:noreply,
+       assign(
+         socket,
+         :contract_rename_form,
+         to_form(ContractManufacturer.rename_changeset(manufacturer, %{}),
+           as: :contract_manufacturer,
+           id: "contract-rename"
+         )
+       )}
+    end)
+  end
+
+  def handle_event("cancel_contract_rename", _params, socket),
+    do: {:noreply, assign(socket, :contract_rename_form, nil)}
+
+  def handle_event("rename_contract_manufacturer", %{"contract_manufacturer" => attrs}, socket) do
+    id = socket.assigns.contract_rename_form && socket.assigns.contract_rename_form.data.id
+
+    with_contract_manufacturer(socket, id, fn manufacturer ->
+      case ContractManufacturers.rename(manufacturer, attrs) do
+        {:ok, manufacturer} ->
+          {:noreply,
+           socket
+           |> assign(:contract_rename_form, nil)
+           |> stream_insert(:contract_manufacturers, manufacturer)
+           |> put_flash(:info, "Contract manufacturer renamed.")}
+
+        {:error, changeset} ->
+          {:noreply,
+           assign(
+             socket,
+             :contract_rename_form,
+             to_form(changeset, as: :contract_manufacturer, id: "contract-rename")
+           )}
+      end
+    end)
+  end
+
+  def handle_event("confirm_remove_contract_manufacturer", %{"id" => id}, socket) do
+    with_contract_manufacturer(socket, id, fn manufacturer ->
+      {:noreply, assign(socket, :contract_confirm_remove, manufacturer)}
+    end)
+  end
+
+  def handle_event("cancel_remove_contract_manufacturer", _params, socket),
+    do: {:noreply, assign(socket, :contract_confirm_remove, nil)}
+
+  def handle_event("remove_contract_manufacturer", %{"id" => id}, socket) do
+    with_contract_manufacturer(socket, id, fn manufacturer ->
+      socket = assign(socket, :contract_confirm_remove, nil)
+
+      case ContractManufacturers.delete(manufacturer) do
+        {:ok, _} ->
+          {:noreply,
+           socket
+           |> stream_delete(:contract_manufacturers, manufacturer)
+           |> assign(
+             :contract_directory,
+             if(
+               socket.assigns.contract_directory &&
+                 socket.assigns.contract_directory.id == manufacturer.id,
+               do: nil,
+               else: socket.assigns.contract_directory
+             )
+           )
+           |> put_flash(:info, "Contract manufacturer removed.")}
+
+        {:error, :has_sites} ->
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "#{manufacturer.name} still has sites. Remove or reassign those sites first."
+           )}
+
+        {:error, _} ->
+          {:noreply, put_flash(socket, :error, "Couldn't remove the contract manufacturer.")}
+      end
+    end)
+  end
+
+  def handle_event("lookup_contract_glns", %{"id" => id}, socket) do
+    with_contract_manufacturer(socket, id, fn manufacturer ->
+      organization_id = socket.assigns.organization.id
+
+      {:noreply,
+       socket
+       |> assign(
+         contract_directory: manufacturer,
+         contract_directory_loading?: true,
+         contract_error: nil,
+         contract_gln_count: 0
+       )
+       |> stream(:contract_glns, [], reset: true)
+       |> start_async(:contract_glns, fn ->
+         ContractManufacturers.fetch_glns(organization_id, manufacturer.id)
+       end)}
+    end)
+  end
+
   def handle_event("validate", %{"organization" => params} = raw_params, socket) do
     changeset =
       socket.assigns.organization
@@ -664,6 +823,76 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   def handle_async(name, result, socket) when name in [:gs1_key_check, :tnt_key_check],
     do: IntegrationKeys.handle_async(name, result, socket)
 
+  def handle_async(:register_contract_manufacturer, {:ok, {:ok, manufacturer}}, socket) do
+    {:noreply,
+     socket
+     |> assign(
+       contract_saving?: false,
+       contract_error: nil,
+       contract_form: to_form(ContractManufacturer.changeset(%ContractManufacturer{}, %{}))
+     )
+     |> stream_insert(:contract_manufacturers, manufacturer)
+     |> put_flash(
+       :info,
+       "Contract manufacturer added. You can now add their manufacturing sites."
+     )}
+  end
+
+  def handle_async(
+        :register_contract_manufacturer,
+        {:ok, {:error, %Ecto.Changeset{} = changeset}},
+        socket
+      ),
+      do: {:noreply, assign(socket, contract_saving?: false, contract_form: to_form(changeset))}
+
+  def handle_async(:register_contract_manufacturer, {:ok, {:error, reason}}, socket),
+    do:
+      {:noreply,
+       assign(socket, contract_saving?: false, contract_error: contract_register_message(reason))}
+
+  def handle_async(:register_contract_manufacturer, _result, socket),
+    do:
+      {:noreply,
+       assign(socket,
+         contract_saving?: false,
+         contract_error: contract_register_message(:provider_error)
+       )}
+
+  def handle_async(:reverify_contract_manufacturer, {:ok, {:ok, manufacturer}}, socket) do
+    message =
+      case manufacturer.verification_status do
+        :verified -> {:info, "#{manufacturer.name} is still active with GS1."}
+        :inactive -> {:error, "#{manufacturer.name}'s GCP is no longer active with GS1."}
+        :not_found -> {:error, "#{manufacturer.name}'s GCP was not found in the GS1 registry."}
+      end
+
+    {:noreply,
+     socket
+     |> stream_insert(:contract_manufacturers, manufacturer)
+     |> put_flash(elem(message, 0), elem(message, 1))}
+  end
+
+  def handle_async(:reverify_contract_manufacturer, _result, socket),
+    do:
+      {:noreply,
+       put_flash(socket, :error, "GS1 could not be reached. The status was not changed.")}
+
+  def handle_async(:contract_glns, {:ok, {:ok, rows}}, socket),
+    do:
+      {:noreply,
+       socket
+       |> assign(contract_directory_loading?: false, contract_gln_count: length(rows))
+       |> stream(:contract_glns, rows, reset: true)}
+
+  def handle_async(:contract_glns, _result, socket),
+    do:
+      {:noreply,
+       assign(socket,
+         contract_directory_loading?: false,
+         contract_error:
+           "GLNs could not be loaded. Check your GS1 connection and directory access, or enter a known GLN when creating the site."
+       )}
+
   def handle_async(:sync_prefixes, {:ok, {:ok, count}}, socket) do
     {:noreply,
      socket
@@ -777,6 +1006,41 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     |> assign(:syncing_prefixes?, false)
     |> assign(:prefix_sync_error, prefix_sync_message(reason))
   end
+
+  defp with_contract_access(socket, fun) do
+    if contract_manufacturers_enabled?(socket) and
+         LiveAuthorization.can?(socket, :integrations_manage),
+       do: fun.(),
+       else: LiveAuthorization.deny(socket)
+  end
+
+  defp with_contract_manufacturer(socket, id, fun) do
+    with_contract_access(socket, fn ->
+      case ContractManufacturers.get(socket.assigns.organization.id, id) do
+        nil -> {:noreply, put_flash(socket, :error, "Contract manufacturer not found.")}
+        manufacturer -> fun.(manufacturer)
+      end
+    end)
+  end
+
+  # Distributors only receive stock; contract manufacturing is a brand-owner concern.
+  defp contract_manufacturers_enabled?(socket), do: socket.assigns.portal != :distributor
+
+  defp contract_register_message(:inactive),
+    do: "That GCP is registered with GS1 but is not active. Ask the manufacturer to renew it."
+
+  defp contract_register_message(:not_found),
+    do: "That GCP was not found in the GS1 registry. Check the number and try again."
+
+  defp contract_register_message(:unauthorized),
+    do: "GS1 refused the check. Check your GS1 connection in Integrations."
+
+  defp contract_register_message(_reason),
+    do: "GS1 could not be reached to check the GCP. Try again in a moment."
+
+  defp contract_status_badge(:verified), do: {"success", "Active with GS1"}
+  defp contract_status_badge(:inactive), do: {"danger", "Inactive with GS1"}
+  defp contract_status_badge(:not_found), do: {"danger", "Not in GS1 registry"}
 
   defp prefix_sync_message(:unconfigured),
     do: "Add your GS1 member API key above, then sync again."
@@ -1061,6 +1325,176 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 </div>
               </div>
             </.form>
+
+            <section
+              :if={
+                @tab == :general and @portal != :distributor and
+                  Authorization.can?(@current_scope, :integrations_manage)
+              }
+              id="contract-manufacturers-settings"
+              class="td-card"
+            >
+              <.td_card_header
+                title="Contract manufacturers"
+                subtitle="Add the GCP of a company that manufactures your products."
+              />
+              <div class="td-card-body">
+                <p class="td-note">
+                  Your products and GS1 connection stay with this account. Invite the manufacturer's staff through Web team and assign them to their manufacturing site.
+                </p>
+                <p class="td-note">
+                  Adding a manufacturing site registers its exact verified GLN with GS1 as a ship-from location for your account. Your GS1 connection needs Create GLN API access.
+                </p>
+                <.form
+                  for={@contract_form}
+                  id="contract-manufacturer-form"
+                  phx-submit="add_contract_manufacturer"
+                >
+                  <.input field={@contract_form[:name]} label="Manufacturer name" required />
+                  <.input
+                    field={@contract_form[:gcp]}
+                    label="Manufacturer GCP"
+                    inputmode="numeric"
+                    maxlength="12"
+                    required
+                  />
+                  <.td_button
+                    id="add-contract-manufacturer"
+                    type="submit"
+                    variant="primary"
+                    disabled={@contract_saving?}
+                  >
+                    {if @contract_saving?, do: "Checking with GS1…", else: "Add manufacturer"}
+                  </.td_button>
+                </.form>
+                <p :if={@contract_error} id="contract-manufacturer-error" class="td-note" role="alert">
+                  {@contract_error}
+                </p>
+              </div>
+              <div class="td-list-table">
+                <table class="td-rows">
+                  <thead>
+                    <tr>
+                      <th>Manufacturer</th><th>GCP</th><th>Status</th><th>Last checked</th><th>
+                        <span class="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody id="contract-manufacturers" phx-update="stream">
+                    <tr id="contract-manufacturers-empty" class="hidden only:table-row">
+                      <td colspan="5">No contract manufacturers added.</td>
+                    </tr>
+                    <tr :for={{id, manufacturer} <- @streams.contract_manufacturers} id={id}>
+                      <td>{manufacturer.name}</td>
+                      <td class="td-mono">{manufacturer.gcp}</td>
+                      <td>
+                        <.td_badge
+                          tone={elem(contract_status_badge(manufacturer.verification_status), 0)}
+                          label={elem(contract_status_badge(manufacturer.verification_status), 1)}
+                        />
+                      </td>
+                      <td class="td-sub">
+                        {ThamaniDawaWeb.TimeFormat.date(manufacturer.verified_at)}
+                      </td>
+                      <td class="td-row-actions">
+                        <.td_button
+                          id={"contract-reverify-#{manufacturer.id}"}
+                          variant="secondary"
+                          phx-click="reverify_contract_manufacturer"
+                          phx-value-id={manufacturer.id}
+                        >Re-check</.td_button>
+                        <.td_button
+                          id={"contract-rename-#{manufacturer.id}"}
+                          variant="secondary"
+                          phx-click="edit_contract_manufacturer"
+                          phx-value-id={manufacturer.id}
+                        >Rename</.td_button>
+                        <.td_button
+                          id={"contract-remove-#{manufacturer.id}"}
+                          variant="danger"
+                          phx-click="confirm_remove_contract_manufacturer"
+                          phx-value-id={manufacturer.id}
+                        >Remove</.td_button>
+                        <.td_button
+                          id={"contract-glns-#{manufacturer.id}"}
+                          variant="secondary"
+                          phx-click="lookup_contract_glns"
+                          phx-value-id={manufacturer.id}
+                        >View GLNs</.td_button>
+                        <.td_button
+                          :if={manufacturer.verification_status == :verified}
+                          variant="secondary"
+                          navigate={~p"/org/sites/new?contract_manufacturer_id=#{manufacturer.id}"}
+                        >Add site</.td_button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div :if={@contract_directory} id="contract-manufacturer-directory" class="td-card-body">
+                <.td_card_header title={"GLNs for #{@contract_directory.name}"} />
+                <p class="td-note">
+                  GS1 Kenya directory results may not include every overseas location and are limited to 100 matches. If a location is missing, add its known GLN when creating the site; it will be checked against GS1.
+                </p>
+                <p :if={@contract_directory_loading?} role="status" class="td-note">Loading GLNs…</p>
+                <p :if={!@contract_directory_loading? and @contract_gln_count == 0} class="td-note">
+                  No matching GLNs were returned.
+                </p>
+                <div class="td-list-table">
+                  <table class="td-rows">
+                    <thead>
+                      <tr>
+                        <th>Location</th><th>GLN</th><th>Address</th><th>
+                          <span class="sr-only">Actions</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody id="contract-manufacturer-glns" phx-update="stream">
+                      <tr :for={{id, row} <- @streams.contract_glns} id={id}>
+                        <td>{row["description"] || row["company_name"] || row["company"]}</td>
+                        <td class="td-mono">{row["gln"]}</td>
+                        <td class="is-wrap">{ThamaniDawa.GS1.GlnLocation.address(row)}</td>
+                        <td class="td-row-actions">
+                          <.td_button
+                            variant="secondary"
+                            navigate={
+                              ~p"/org/sites/new?contract_manufacturer_id=#{@contract_directory.id}&gln=#{row["gln"]}"
+                            }
+                          >Add site</.td_button>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <.td_overlay_form
+                :if={@contract_rename_form}
+                id="contract-rename"
+                title="Rename contract manufacturer"
+                on_cancel={JS.push("cancel_contract_rename")}
+              >
+                <.form
+                  for={@contract_rename_form}
+                  id="contract-rename-form"
+                  phx-submit="rename_contract_manufacturer"
+                >
+                  <.input field={@contract_rename_form[:name]} label="Manufacturer name" required />
+                </.form>
+              </.td_overlay_form>
+
+              <.td_confirm
+                :if={@contract_confirm_remove}
+                id="contract-remove-confirm"
+                title={"Remove #{@contract_confirm_remove.name}?"}
+                body="Their sites must be removed or reassigned first. Batches and shipments already recorded are not affected."
+                confirm="Remove"
+                confirm_id="contract-remove-confirmed"
+                confirm_value_id={@contract_confirm_remove.id}
+                confirm_click="remove_contract_manufacturer"
+                on_cancel={JS.push("cancel_remove_contract_manufacturer")}
+              />
+            </section>
 
             <nav
               :if={@tab == :integrations}

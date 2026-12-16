@@ -1,6 +1,7 @@
 defmodule ThamaniDawaWeb.SiteLive.Index do
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.ContractManufacturers
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Grp.Licence
   alias ThamaniDawa.GS1.GlnLocation
@@ -19,6 +20,9 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
      |> assign(:page, 1)
      |> assign(:page_info, %{page_number: 1, total_pages: 1, total_entries: 0})
      |> assign(:show_onboarding_site_form?, false)
+     |> assign(:contract_manufacturer, nil)
+     |> assign(:contract_manufacturer_options, [])
+     |> assign(:requested_contract_gln, nil)
      |> assign_sites()}
   end
 
@@ -39,12 +43,17 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     organization_id = socket.assigns.current_scope.organization_id
     organization = Organizations.get_organization!(organization_id)
 
+    manufacturer = ContractManufacturers.get(organization_id, params["contract_manufacturer_id"])
+
     socket
-    |> assign(form: to_form(Site.changeset(%Site{}, %{}), as: :site), site: nil)
+    |> assign(form: to_form(contract_site_changeset(manufacturer), as: :site), site: nil)
+    |> assign(:contract_manufacturer, manufacturer)
+    |> assign(:requested_contract_gln, params["gln"])
+    |> assign(:contract_manufacturer_options, contract_manufacturer_options(organization_id))
     |> assign(:back_path, back_path(params, ~p"/org/sites"))
     |> assign(:gln_check, :idle)
     |> assign(:operating_models, organization.operating_models)
-    |> assign(:gs1_company_prefixes, org_prefixes(organization.id))
+    |> assign(:gs1_company_prefixes, site_prefixes(organization.id, manufacturer))
     |> assign_member_glns(organization)
     |> assign(:canonical_location, nil)
     |> assign(:gln_directory, :not_found)
@@ -59,6 +68,10 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     socket =
       socket
       |> assign(form: to_form(Site.changeset(site, %{}), as: :site), site: site)
+      |> assign(
+        :contract_manufacturer,
+        ContractManufacturers.get(organization_id, site.contract_manufacturer_id)
+      )
       |> assign(:back_path, back_path(params, ~p"/org/sites"))
       |> assign(:gln_check, nil)
       |> assign(:operating_models, organization.operating_models)
@@ -95,9 +108,28 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     {:noreply, assign(socket, :gln_query, query)}
   end
 
+  def handle_event(
+        "validate",
+        %{"_target" => ["site", "contract_manufacturer_id"], "site" => attrs},
+        %{assigns: %{live_action: :new}} = socket
+      ) do
+    organization = Organizations.get_organization!(socket.assigns.current_scope.organization_id)
+    manufacturer = ContractManufacturers.get(organization.id, attrs["contract_manufacturer_id"])
+
+    {:noreply,
+     socket
+     |> assign(:contract_manufacturer, manufacturer)
+     |> assign(:requested_contract_gln, nil)
+     |> assign(:form, to_form(contract_site_changeset(manufacturer), as: :site))
+     |> assign(:gs1_company_prefixes, site_prefixes(organization.id, manufacturer))
+     |> assign(:canonical_location, nil)
+     |> assign(:gln_check, :idle)
+     |> assign_member_glns(organization)}
+  end
+
   def handle_event("validate", %{"site" => attrs} = params, socket) do
     attrs = apply_activity_choice(attrs)
-    changeset = Site.changeset(socket.assigns.site || %Site{}, attrs)
+    changeset = Site.changeset(socket.assigns.site || socket.assigns.form.source.data, attrs)
 
     socket =
       socket
@@ -182,7 +214,10 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
       {:noreply,
        socket
-       |> assign(:form, to_form(location_changeset(%Site{}, attrs, location), as: :site))
+       |> assign(
+         :form,
+         to_form(location_changeset(socket.assigns.form.source, attrs, location), as: :site)
+       )
        |> assign(:canonical_location, location)
        |> check_gln(attrs)}
     else
@@ -190,12 +225,27 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     end
   end
 
+  def handle_event("enter_contract_gln", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:gs1_glns, [])
+     |> assign(:canonical_location, nil)
+     |> assign(:gln_check, :idle)
+     |> assign(
+       :form,
+       to_form(contract_site_changeset(socket.assigns.contract_manufacturer), as: :site)
+     )}
+  end
+
   def handle_event("clear_gln", _params, socket) do
     {:noreply,
      socket
      |> assign(:gln_check, :idle)
      |> assign(:canonical_location, nil)
-     |> assign(:form, to_form(Site.changeset(%Site{}, %{}), as: :site))}
+     |> assign(
+       :form,
+       to_form(contract_site_changeset(socket.assigns.contract_manufacturer), as: :site)
+     )}
   end
 
   def handle_event("search", %{"search" => search}, socket) do
@@ -244,8 +294,31 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     {:noreply, push_navigate(socket, to: ~p"/onboarding?complete=1")}
   end
 
-  def handle_async(:member_glns, {:ok, {:ok, rows}}, socket),
-    do: {:noreply, put_member_glns(socket, rows)}
+  def handle_async(:member_glns, {:ok, {:ok, rows}}, socket) do
+    socket = put_member_glns(socket, rows)
+
+    requested = socket.assigns.contract_manufacturer && socket.assigns.requested_contract_gln
+
+    cond do
+      not is_binary(requested) ->
+        {:noreply, socket}
+
+      Enum.any?(socket.assigns.gs1_glns, &(&1["gln"] == requested)) ->
+        handle_event("pick_gln", %{"gln" => requested}, socket)
+
+      true ->
+        attrs = %{"gln" => requested}
+
+        {:noreply,
+         socket
+         |> assign(:gs1_glns, [])
+         |> assign(
+           :form,
+           to_form(Site.changeset(socket.assigns.form.source.data, attrs), as: :site)
+         )
+         |> check_gln(attrs)}
+    end
+  end
 
   def handle_async(:member_glns, _result, socket) do
     {:noreply,
@@ -260,7 +333,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     address = Licence.address(licence)
     gln = Map.get(licence, "gln")
 
-    if is_binary(gln) and gln != "" and Sites.gln_taken?(gln) do
+    if site_gln_taken?(socket, gln) do
       {:noreply, assign(socket, :gln_check, {:taken, name, address})}
     else
       {:noreply,
@@ -329,6 +402,13 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
   defp save_site(socket, :new, attrs) do
     organization_id = socket.assigns.current_scope.organization_id
+
+    attrs =
+      Map.put(
+        attrs,
+        "contract_manufacturer_id",
+        socket.assigns.contract_manufacturer && socket.assigns.contract_manufacturer.id
+      )
 
     case Sites.create_site(organization_id, attrs) do
       {:ok, _site} ->
@@ -433,31 +513,34 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
   defp assign_member_glns(socket, organization) do
     load_async? = connected?(socket) and is_binary(Organizations.gs1_api_key(organization))
+    manufacturer = socket.assigns.contract_manufacturer
 
-    socket
-    |> assign(
-      gs1_glns: [],
-      taken_glns: MapSet.new(),
-      gln_query: "",
-      gs1_glns_loading?: load_async?,
-      gs1_glns_error: nil
-    )
-    |> then(fn socket ->
-      if load_async? do
-        start_async(socket, :member_glns, fn ->
-          Organizations.fetch_member_gln_rows(organization)
-        end)
-      else
-        socket
-      end
-    end)
+    socket =
+      assign(socket,
+        gs1_glns: [],
+        taken_glns: MapSet.new(),
+        gln_query: "",
+        gs1_glns_loading?: load_async?,
+        gs1_glns_error: nil
+      )
+
+    if load_async? do
+      start_async(socket, :member_glns, fn -> fetch_site_glns(organization, manufacturer) end)
+    else
+      socket
+    end
   end
+
+  defp fetch_site_glns(organization, nil), do: Organizations.fetch_member_gln_rows(organization)
+
+  defp fetch_site_glns(organization, manufacturer),
+    do: ContractManufacturers.fetch_glns(organization.id, manufacturer.id)
 
   defp put_member_glns(socket, rows) do
     taken =
       rows
       |> Enum.map(& &1["gln"])
-      |> Enum.filter(&Sites.gln_taken?/1)
+      |> Enum.filter(&site_gln_taken?(socket, &1))
       |> MapSet.new()
 
     assign(socket,
@@ -604,7 +687,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
       not gln_check_digit_valid?(gln) ->
         assign(socket, :gln_check, :invalid_check_digit)
 
-      Sites.gln_taken?(gln) ->
+      site_gln_taken?(socket, gln) ->
         assign(socket, :gln_check, {:taken, nil, nil})
 
       not gln_matches_verified_prefix?(gln, socket.assigns[:gs1_company_prefixes] || []) ->
@@ -619,6 +702,35 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
   defp org_prefixes(organization_id) do
     organization_id |> Organizations.list_gs1_prefixes() |> Enum.map(& &1.prefix)
+  end
+
+  defp site_gln_taken?(socket, gln) do
+    Sites.gln_taken?(
+      gln,
+      socket.assigns.current_scope.organization_id,
+      not is_nil(socket.assigns[:contract_manufacturer])
+    )
+  end
+
+  defp site_prefixes(organization_id, nil), do: org_prefixes(organization_id)
+  defp site_prefixes(_organization_id, manufacturer), do: [manufacturer.gcp]
+
+  defp contract_manufacturer_options(organization_id) do
+    [
+      {"Our own location", ""}
+      | Enum.map(
+          ContractManufacturers.list(organization_id),
+          &{"#{&1.name} — GCP #{&1.gcp}", &1.id}
+        )
+    ]
+  end
+
+  defp contract_site_changeset(nil), do: Site.changeset(%Site{}, %{})
+
+  defp contract_site_changeset(manufacturer) do
+    Site.changeset(%Site{contract_manufacturer_id: manufacturer.id}, %{
+      activities: [:manufacturing]
+    })
   end
 
   # An organization with no GS1 company prefix yet (none added, or none
@@ -876,6 +988,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   attr :site, :any, default: nil
   attr :gs1_glns_loading?, :boolean, default: false
   attr :gs1_glns_error, :string, default: nil
+  attr :contract_manufacturer, :any, default: nil
+  attr :contract_manufacturer_options, :list, default: []
 
   defp site_form(assigns) do
     gln_verified =
@@ -886,8 +1000,33 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
     assigns = assign(assigns, :gln_verified, gln_verified)
 
+    assigns =
+      if assigns.contract_manufacturer,
+        do: assign(assigns, :operating_models, [:manufacturer]),
+        else: assigns
+
     ~H"""
-    <form id="site-form" phx-submit="save" phx-change="validate" class="td-modal-form">
+    <.form for={@form} id="site-form" phx-submit="save" phx-change="validate" class="td-modal-form">
+      <.input
+        :if={is_nil(@site) and length(@contract_manufacturer_options) > 1}
+        id="site-contract-manufacturer"
+        field={@form[:contract_manufacturer_id]}
+        type="select"
+        label="Location belongs to"
+        options={@contract_manufacturer_options}
+      />
+      <p :if={@contract_manufacturer} id="contract-site-note" class="td-note">
+        Manufacturing for your account: {@contract_manufacturer.name}. Staff assigned to this site use your account's product catalogue. A known overseas GLN can also be entered manually and verified with GS1.
+      </p>
+      <.td_button
+        :if={@contract_manufacturer && @gs1_glns != []}
+        id="enter-contract-gln"
+        variant="secondary"
+        type="button"
+        phx-click="enter_contract_gln"
+      >
+        Enter another GLN
+      </.td_button>
       <%= if @gln_check do %>
         <%= cond do %>
           <% @gs1_glns_loading? -> %>
@@ -1146,7 +1285,7 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           required
         />
       <% end %>
-    </form>
+    </.form>
     """
   end
 
@@ -1343,6 +1482,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
           site={@site}
           gs1_glns_loading?={@gs1_glns_loading?}
           gs1_glns_error={@gs1_glns_error}
+          contract_manufacturer={@contract_manufacturer}
+          contract_manufacturer_options={@contract_manufacturer_options}
         />
       </:body>
       <:footer>
@@ -1423,6 +1564,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
               site={@site}
               gs1_glns_loading?={@gs1_glns_loading?}
               gs1_glns_error={@gs1_glns_error}
+              contract_manufacturer={@contract_manufacturer}
+              contract_manufacturer_options={@contract_manufacturer_options}
             />
           </:body>
           <:footer>
@@ -1460,6 +1603,11 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
                   <p class="mt-0.5 text-sm text-thamani-pewter">
                     {activity_labels(site)}
                   </p>
+                  <.td_badge
+                    :if={site.contract_manufacturer}
+                    tone="info"
+                    label={"Contract: #{site.contract_manufacturer.name}"}
+                  />
                 </div>
                 <.status_badge
                   status={if site.is_active, do: :active, else: :inactive}

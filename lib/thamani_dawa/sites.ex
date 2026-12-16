@@ -12,7 +12,11 @@ defmodule ThamaniDawa.Sites do
 
   @doc "Lists an organization's sites."
   def list_sites(organization_id) do
-    Repo.all(from s in Site, where: s.organization_id == ^organization_id)
+    Repo.all(
+      from s in Site,
+        where: s.organization_id == ^organization_id,
+        preload: :contract_manufacturer
+    )
   end
 
   @doc "Lists an organization's sites with pagination."
@@ -34,10 +38,30 @@ defmodule ThamaniDawa.Sites do
   """
   @spec gln_taken?(String.t()) :: boolean()
   def gln_taken?(gln) when is_binary(gln) and gln != "" do
-    Repo.exists?(from(s in Site, where: s.gln == ^gln))
+    Repo.exists?(from(s in Site, where: s.gln == ^gln and is_nil(s.contract_manufacturer_id)))
   end
 
   def gln_taken?(_gln), do: false
+
+  @doc """
+  Whether `gln` is unavailable for a new site in `organization_id`.
+
+  An own site needs a GLN no other organization owns. A contract
+  manufacturer's plant may serve several brand owners, so it is only
+  taken when this organization already has a site with that GLN.
+  """
+  def gln_taken?(gln, organization_id, contract?)
+
+  def gln_taken?(gln, organization_id, contract?) when is_binary(gln) and gln != "" do
+    in_org? =
+      Repo.exists?(
+        from(s in Site, where: s.gln == ^gln and s.organization_id == ^organization_id)
+      )
+
+    in_org? or (not contract? and gln_taken?(gln))
+  end
+
+  def gln_taken?(_gln, _organization_id, _contract?), do: false
 
   @doc """
   Resolves a scanned GLN (GS1 AI `414`) to a site under the given
@@ -99,6 +123,8 @@ defmodule ThamaniDawa.Sites do
     %Site{}
     |> Site.changeset(attrs)
     |> Ecto.Changeset.put_change(:organization_id, organization_id)
+    |> ThamaniDawa.ContractManufacturers.link_site(organization_id, attrs)
+    |> ThamaniDawa.ContractManufacturers.verify_site()
     |> Repo.audited_insert()
     |> tap(fn
       {:ok, %Site{activities: activities}} ->
@@ -114,6 +140,8 @@ defmodule ThamaniDawa.Sites do
   def update_site(%Site{} = site, attrs) do
     site
     |> Site.changeset(attrs)
+    |> ThamaniDawa.ContractManufacturers.link_site(site.organization_id, attrs)
+    |> ThamaniDawa.ContractManufacturers.verify_site()
     |> Repo.audited_update()
   end
 end

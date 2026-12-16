@@ -18,6 +18,22 @@ defmodule ThamaniDawa.Repo do
   @doc "Returns the audit actor attached to the current process, if any."
   def get_audit_actor, do: Process.get(@audit_actor_key)
 
+  @doc """
+  Runs `fun` with `actor` (as returned by `get_audit_actor/0`) attached, so
+  audited writes inside a `start_async`/`Task` keep the caller's actor.
+  """
+  def with_audit_actor(nil, fun), do: fun.()
+
+  def with_audit_actor(actor, fun) do
+    previous = Process.put(@audit_actor_key, actor)
+
+    try do
+      fun.()
+    after
+      if previous, do: Process.put(@audit_actor_key, previous), else: clear_audit_actor()
+    end
+  end
+
   @doc "Clears the current process's audit actor. Useful for background/system work."
   def clear_audit_actor, do: Process.delete(@audit_actor_key)
 

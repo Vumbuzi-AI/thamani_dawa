@@ -1,0 +1,256 @@
+defmodule ThamaniDawa.ContractManufacturers do
+  @moduledoc "Contract manufacturing partners belong to the product owner's organization."
+
+  import Ecto.Query
+  alias Ecto.Changeset
+  alias ThamaniDawa.Grp
+  alias ThamaniDawa.GS1.MemberApi
+  alias ThamaniDawa.Organizations
+  alias ThamaniDawa.Organizations.ContractManufacturer
+  alias ThamaniDawa.Repo
+  alias ThamaniDawa.Sites.Site
+
+  def list(organization_id) do
+    Repo.all(
+      from m in ContractManufacturer,
+        where: m.organization_id == ^organization_id,
+        order_by: [asc: m.name, asc: m.id]
+    )
+  end
+
+  def get(organization_id, id) when is_integer(id) do
+    Repo.get_by(ContractManufacturer, organization_id: organization_id, id: id)
+  end
+
+  def get(organization_id, id) when is_binary(id) do
+    case Integer.parse(id) do
+      {id, ""} -> get(organization_id, id)
+      _ -> nil
+    end
+  end
+
+  def get(_organization_id, _id), do: nil
+
+  @doc """
+  Registers a contract manufacturer after GS1 confirms its GCP is active.
+  Duplicate and own-prefix checks run before the registry call.
+  """
+  def register(organization_id, attrs) do
+    changeset =
+      ContractManufacturer.changeset(
+        %ContractManufacturer{organization_id: organization_id},
+        attrs
+      )
+
+    with {:ok, manufacturer} <- Changeset.apply_action(changeset, :insert),
+         :ok <- check_gcp_available(changeset, organization_id, manufacturer.gcp),
+         {:ok, :verified, _licence} <- Grp.verify_prefix(manufacturer.gcp) do
+      changeset
+      |> Changeset.put_change(:verified_at, DateTime.utc_now(:second))
+      |> Changeset.put_change(:verification_status, :verified)
+      |> Repo.audited_insert()
+    else
+      {:ok, :inactive, _licence} -> {:error, :inactive}
+      {:ok, :not_verified} -> {:error, :not_found}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp check_gcp_available(changeset, organization_id, gcp) do
+    cond do
+      Repo.exists?(
+        from m in ContractManufacturer,
+          where: m.organization_id == ^organization_id and m.gcp == ^gcp
+      ) ->
+        error(changeset, :gcp, "is already a contract manufacturer")
+
+      Enum.any?(Organizations.list_gs1_prefixes(organization_id), &(&1.prefix == gcp)) ->
+        error(changeset, :gcp, "is your own GS1 prefix. Add your own sites from Sites instead")
+
+      true ->
+        :ok
+    end
+  end
+
+  defp error(changeset, field, message),
+    do: Changeset.apply_action(Changeset.add_error(changeset, field, message), :insert)
+
+  @doc "Renames a contract manufacturer."
+  def rename(%ContractManufacturer{} = manufacturer, attrs) do
+    manufacturer
+    |> ContractManufacturer.rename_changeset(attrs)
+    |> Repo.audited_update()
+  end
+
+  @doc "Number of sites (active or not) linked to a contract manufacturer."
+  def site_count(%ContractManufacturer{id: id}) do
+    Repo.aggregate(from(s in Site, where: s.contract_manufacturer_id == ^id), :count)
+  end
+
+  @doc """
+  Removes a contract manufacturer. Refused while any site still points at
+  it: deactivate or reassign those sites first, so batch and shipment
+  history never loses its manufacturing premises.
+  """
+  def delete(%ContractManufacturer{} = manufacturer) do
+    if site_count(manufacturer) > 0,
+      do: {:error, :has_sites},
+      else: Repo.audited_delete(manufacturer)
+  end
+
+  @doc """
+  Re-checks the GCP with GS1 and records the outcome. A registry outage
+  leaves the stored status untouched.
+  """
+  def reverify(%ContractManufacturer{} = manufacturer) do
+    status =
+      case Grp.verify_prefix(manufacturer.gcp) do
+        {:ok, :verified, _licence} -> :verified
+        {:ok, :inactive, _licence} -> :inactive
+        {:ok, :not_verified} -> :not_found
+        {:error, reason} -> {:error, reason}
+      end
+
+    case status do
+      {:error, reason} ->
+        {:error, reason}
+
+      status ->
+        manufacturer
+        |> Changeset.change(verification_status: status, verified_at: DateTime.utc_now(:second))
+        |> Repo.audited_update()
+    end
+  end
+
+  @doc "Searches GS1 Kenya's directory for GLNs starting with the partner's GCP."
+  def fetch_glns(organization_id, manufacturer_id) do
+    with %ContractManufacturer{} = manufacturer <- get(organization_id, manufacturer_id),
+         token when is_binary(token) <- Organizations.gs1_api_key(organization_id),
+         {:ok, rows} <- MemberApi.glns_for_prefix(manufacturer.gcp, api_token: token) do
+      {:ok, rows}
+    else
+      nil -> {:error, :unconfigured}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  @doc "Links only this organization's partners; contract sites must be manufacturing premises."
+  def link_site(changeset, organization_id, attrs) do
+    id =
+      Map.get(
+        attrs,
+        "contract_manufacturer_id",
+        Map.get(
+          attrs,
+          :contract_manufacturer_id,
+          Changeset.get_field(changeset, :contract_manufacturer_id)
+        )
+      )
+
+    if id in [nil, ""] do
+      Changeset.put_change(changeset, :contract_manufacturer_id, nil)
+    else
+      case get(organization_id, id) do
+        nil ->
+          Changeset.add_error(
+            changeset,
+            :contract_manufacturer_id,
+            "is not available to this organization"
+          )
+
+        %ContractManufacturer{verification_status: status} = manufacturer
+        when status != :verified and is_nil(changeset.data.id) ->
+          changeset
+          |> link_manufacturer(manufacturer)
+          |> Changeset.add_error(
+            :contract_manufacturer_id,
+            "is no longer active with GS1. Re-check it in Settings first"
+          )
+
+        manufacturer ->
+          link_manufacturer(changeset, manufacturer)
+      end
+    end
+  end
+
+  defp link_manufacturer(changeset, manufacturer) do
+    gln = Changeset.get_field(changeset, :gln) || ""
+    activities = Changeset.get_field(changeset, :activities) || []
+
+    changeset = Changeset.put_change(changeset, :contract_manufacturer_id, manufacturer.id)
+
+    changeset =
+      if String.starts_with?(gln, manufacturer.gcp),
+        do: changeset,
+        else:
+          Changeset.add_error(changeset, :gln, "must start with the contract manufacturer's GCP")
+
+    if activities == [:manufacturing],
+      do: changeset,
+      else:
+        Changeset.add_error(
+          changeset,
+          :activities,
+          "must be manufacturing for a contract manufacturer"
+        )
+  end
+
+  @doc "Checks a contract site's GLN on save, including submissions outside LiveView."
+  def verify_site(%Changeset{valid?: true} = changeset) do
+    if Changeset.get_field(changeset, :contract_manufacturer_id) &&
+         (is_nil(changeset.data.id) or
+            not is_nil(Changeset.get_change(changeset, :gln)) or
+            not is_nil(Changeset.get_change(changeset, :contract_manufacturer_id)) or
+            is_nil(Changeset.get_field(changeset, :gln_verified_at))) do
+      case Grp.verify_gln(Changeset.get_field(changeset, :gln)) do
+        {:ok, :verified, _licence} ->
+          changeset
+          |> Changeset.change(
+            gln_verified_at: DateTime.utc_now(:second),
+            gln_verification_source: "gs1_grp"
+          )
+          |> register_gs1_origin()
+
+        _ ->
+          Changeset.add_error(changeset, :gln, "must be verified as active with GS1")
+      end
+    else
+      changeset
+    end
+  end
+
+  def verify_site(changeset), do: changeset
+
+  defp register_gs1_origin(changeset) do
+    organization_id = Changeset.get_field(changeset, :organization_id)
+    manufacturer = get(organization_id, Changeset.get_field(changeset, :contract_manufacturer_id))
+
+    params = %{
+      "gcp" => manufacturer.gcp,
+      "gln" => Changeset.get_field(changeset, :gln),
+      "description" => Changeset.get_field(changeset, :name),
+      "address" => Changeset.get_field(changeset, :address)
+    }
+
+    with token when is_binary(token) <- Organizations.gs1_api_key(organization_id),
+         {:ok, %{"gln" => gln, "active" => true}} <-
+           MemberApi.register_contract_location(params, api_token: token),
+         true <- gln == params["gln"] do
+      changeset
+    else
+      nil ->
+        Changeset.add_error(
+          changeset,
+          :gln,
+          "Connect your GS1 account before adding a contract manufacturing site"
+        )
+
+      _ ->
+        Changeset.add_error(
+          changeset,
+          :gln,
+          "GS1 could not register this contract ship-from GLN. Check the factory details and Create GLN API access, then try again"
+        )
+    end
+  end
+end

@@ -6687,7 +6687,19 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   defp resolve_destination_party(organization_id, gln) do
-    case Repo.get_by(Site, gln: gln, is_active: true) do
+    # Own premises are unique platform-wide; a contract site is only
+    # unique within its brand owner, so resolve it within this org.
+    site =
+      Repo.one(
+        from s in Site,
+          where:
+            s.gln == ^gln and s.is_active and
+              (is_nil(s.contract_manufacturer_id) or s.organization_id == ^organization_id),
+          order_by: [asc_nulls_first: s.contract_manufacturer_id],
+          limit: 1
+      )
+
+    case site do
       %Site{} = site ->
         {:ok,
          %{gln: gln, company: site.name, address: site.address, po_box: nil, site_id: site.id}}

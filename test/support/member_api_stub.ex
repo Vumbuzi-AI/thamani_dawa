@@ -614,6 +614,22 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   end
 
   @impl true
+  def post_register_contract_location(params) do
+    ensure_started()
+
+    case consume_fail() do
+      nil ->
+        owned_update(:contract_locations, %{}, &Map.put(&1, params["gln"], params))
+        {:ok, Map.put(params, "active", true)}
+
+      reason ->
+        {:error, reason}
+    end
+  end
+
+  def registered_contract_locations, do: owned_get(:contract_locations, %{})
+
+  @impl true
   def post_list_glns(_params) do
     ensure_started()
 

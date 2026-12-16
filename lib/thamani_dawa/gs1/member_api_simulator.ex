@@ -379,6 +379,9 @@ defmodule ThamaniDawa.GS1.MemberApiSimulator do
   def post_get_company_prefixes(_params), do: {:ok, [@prefix]}
 
   @impl true
+  def post_register_contract_location(params), do: {:ok, Map.put(params, "active", true)}
+
+  @impl true
   def post_list_glns(_params), do: {:ok, @glns}
 
   @impl true

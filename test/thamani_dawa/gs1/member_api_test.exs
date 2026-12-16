@@ -70,6 +70,40 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
   end
 
   describe "serialisation_balance/1" do
+    test "registers an exact contract origin using the organization's bearer token" do
+      params = %{
+        "gcp" => "8901234",
+        "gln" => "8901234000007",
+        "description" => "Mumbai",
+        "address" => "India"
+      }
+
+      stub_post("/activate/register_contract_location", params, 200, %{
+        "result" => "success",
+        "contract_location" => Map.put(params, "active", true)
+      })
+
+      assert {:ok, %{"gln" => "8901234000007", "active" => true}} =
+               MemberApi.register_contract_location(params, api_token: @token)
+    end
+
+    test "contract manufacturer discovery requests the maximum directory limit and filters exact prefixes" do
+      stub_post(
+        "/activate/search_glns",
+        %{"query" => "8901234", "limit" => 100, "per_page" => 100, "page" => 1},
+        200,
+        %{
+          "data" => [
+            %{"gln" => "8901234000007", "description" => "Mumbai"},
+            %{"gln" => "0614141000784", "address" => "8901234 road"}
+          ]
+        }
+      )
+
+      assert {:ok, [%{"gln" => "8901234000007"}]} =
+               MemberApi.glns_for_prefix("8901234", api_token: @token)
+    end
+
     test "reads the balance" do
       stub_post("/activate/get_serialisation_balance", %{}, 200, %{
         "result" => "success",

@@ -41,6 +41,7 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @callback post_get_company_prefixes(map()) :: {:ok, [String.t()]} | {:error, term()}
   @callback post_list_glns(map()) :: {:ok, [map()]} | {:error, term()}
   @callback post_search_glns(map()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_register_contract_location(map()) :: {:ok, map()} | {:error, term()}
   @callback post_barcode_batches(String.t()) :: {:ok, [map()]} | {:error, term()}
   @callback post_batch_serials(String.t(), String.t()) :: {:ok, [map()]} | {:error, term()}
   @callback post_batch_serial_page(String.t(), String.t(), map()) ::
@@ -228,6 +229,30 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @doc "Searches the GS1 directory for GLNs available to the supplied API token."
   def search_glns(query, opts \\ []) when is_binary(query) and is_list(opts) do
     dispatch(:post_search_glns, [%{"query" => query, "per_page" => 25, "page" => 1}], opts)
+  end
+
+  @doc "Registers an exact verified contract-manufacturing ship-from GLN under this API token's member."
+  def register_contract_location(params, opts \\ []) when is_map(params),
+    do: dispatch(:post_register_contract_location, [params], opts)
+
+  @doc "Searches the registered directory for a GCP (up to the API's 100-result limit)."
+  def glns_for_prefix(prefix, opts \\ []) when is_binary(prefix) do
+    with {:ok, rows} <-
+           dispatch(
+             :post_search_glns,
+             [%{"query" => prefix, "limit" => 100, "per_page" => 100, "page" => 1}],
+             opts
+           ) do
+      {:ok,
+       rows
+       |> Enum.filter(fn row ->
+         gln = Map.get(row, "gln")
+
+         is_binary(gln) and Regex.match?(~r/\A[0-9]{13}\z/, gln) and
+           String.starts_with?(gln, prefix)
+       end)
+       |> Enum.uniq_by(& &1["gln"])}
+    end
   end
 
   @doc """
@@ -491,6 +516,21 @@ defmodule ThamaniDawa.GS1.MemberApi do
     params
     |> post("/search_glns", opts)
     |> decode_glns_response()
+  end
+
+  def post_register_contract_location(params, opts \\ []) do
+    case post(params, "/register_contract_location", opts) do
+      {:ok, status,
+       %{"result" => "success", "contract_location" => %{"active" => true} = location}}
+      when status in 200..299 ->
+        {:ok, location}
+
+      response ->
+        case decode_data_upload_response(response) do
+          {:ok, _body} -> {:error, :unavailable}
+          error -> error
+        end
+    end
   end
 
   # The test stub implements the callbacks at arity 1. The live client
