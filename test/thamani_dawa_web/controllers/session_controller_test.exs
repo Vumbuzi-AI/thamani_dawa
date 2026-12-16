@@ -100,14 +100,14 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
       if context[:without_gs1_sso], do: without_gs1_sso(context), else: :ok
     end
 
-    test "refuses an administrator's password and points them to GS1 Kenya", %{conn: conn} do
+    test "signs an administrator in with email and password", %{conn: conn} do
       admin = user_fixture(%{roles: [:admin]})
 
       conn =
         post(conn, ~p"/login", %{"email" => admin.email, "password" => valid_user_password()})
 
-      assert html_response(conn, 200) =~ "Administrators sign in with GS1 Kenya"
-      refute get_session(conn, :user_token)
+      assert get_session(conn, :user_token)
+      assert redirected_to(conn)
     end
 
     test "redirects a platform superadmin to the platform console", %{conn: conn} do

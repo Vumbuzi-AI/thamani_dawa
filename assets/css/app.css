@@ -2790,7 +2790,7 @@ html.is-td-tip-js .td-tip::before {
 .td-rows td {
   height: 48px;
   padding: 0 16px;
-  border-bottom: 1px solid var(--color-td-hairline);
+  border-bottom: 1px solid var(--color-td-table-rule);
   font-size: 14px;
   text-align: left;
   white-space: nowrap;
@@ -2811,7 +2811,7 @@ html.is-td-tip-js .td-tip::before {
   height: 40px;
   font-weight: 500;
   color: var(--color-td-ink-2);
-  background: var(--color-td-wash);
+  background: var(--color-td-table-head);
 }
 
 .td-rows tr:last-child td {
@@ -3977,7 +3977,7 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-list-table { flex: 1; min-height: 0; }
 .td-list-table table { line-height: 1; }
 .td-list-table td { white-space: nowrap; }
-.td-list-table tbody tr:last-child td { border-bottom: 1px solid var(--color-td-hairline); }
+.td-list-table tbody tr:last-child td { border-bottom: 1px solid var(--color-td-table-rule); }
 .td-person { display: inline-flex; align-items: center; gap: 8px; }
 .td-muted { color: var(--color-td-ink-2); }
 .td-tfoot { flex: none; margin-top: auto; gap: 24px; border-top: 1px solid var(--color-td-hairline); line-height: 1; }
@@ -4605,6 +4605,23 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-recipe > .td-filter-row:has(.td-filter-menu) { position: relative; z-index: 4; }
 #distributor-return-new { overflow: visible; }
 .td-recipe + .td-recipe { margin-top: var(--spacing-td-1); }
+/* A card directly inside a recipe section is a band of that section, not a
+   box in a box: no own frame or corners, just a hairline above it. Dark mode
+   already read this way (its card border is transparent); light drew double
+   edges around every section. */
+.td-recipe > .td-card {
+  border: 0;
+  border-top: 1px solid var(--color-td-hairline);
+  border-radius: 0;
+}
+/* Same idea for every table in the app: a card or framed table nested
+   anywhere inside a page panel draws no outline of its own, as in dark mode.
+   The header band and row rules carry the structure. */
+.td-recipe .td-card:has(table),
+.td-recipe .td-report-table,
+.td-modal .td-card:has(table) {
+  border-color: transparent;
+}
 .td-recipe > .td-page-header { height: auto; min-height: 80px; padding: var(--spacing-td-5) var(--spacing-td-6); gap: var(--spacing-td-5); flex-wrap: wrap; }
 .td-recipe > .td-page-header > div:first-child { gap: var(--spacing-td-2); }
 .td-recipe > .td-filter-row {
