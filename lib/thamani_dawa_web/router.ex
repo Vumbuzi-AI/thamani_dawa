@@ -485,7 +485,6 @@ defmodule ThamaniDawaWeb.Router do
 
     get "/privacy", PageController, :privacy
     get "/terms", PageController, :terms
-    get "/pricing", PageController, :pricing
     get "/contact", PageController, :contact
     post "/contact", PageController, :send_contact
     get "/developers", PageController, :partner_api_docs
@@ -789,6 +788,14 @@ defmodule ThamaniDawaWeb.Router do
 
     live_session :confirm_email, on_mount: [{ThamaniDawaWeb.UserAuth, :require_admin}] do
       live "/confirm-email", ConfirmEmailLive, :index
+    end
+
+    live_session :account_pricing,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email}
+      ] do
+      live "/account/pricing", PricingLive, :index
     end
 
     live_session :organization_integrations,

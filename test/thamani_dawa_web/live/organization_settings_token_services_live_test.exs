@@ -20,13 +20,23 @@ defmodule ThamaniDawaWeb.OrganizationSettingsTokenServicesLiveTest do
     %{conn: conn, org: org}
   end
 
+  test "pricing is available in the authenticated app", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/account/pricing")
+
+    assert has_element?(view, "#pricing")
+    assert has_element?(view, "#pricing-calculator")
+    assert has_element?(view, "#pricing-manufacturer")
+    assert has_element?(view, "#pricing-distributor")
+    assert has_element?(view, "a[href='/account/pricing']")
+    refute has_element?(view, "header.td-public-nav")
+  end
+
   test "organizations start on Serialisation + Track & Trace", %{conn: conn} do
     {:ok, view, _html} = live(conn, @billing)
 
     assert has_element?(view, "#token-services-serialisation[checked]")
     assert has_element?(view, "#token-services-track-and-trace[checked]")
-    assert has_element?(view, "#token-services", "Serialisation + Track & Trace")
-    assert has_element?(view, "#token-services", "minimum Prepay top-up is KES 5,000")
+    refute has_element?(view, "#token-services-rates")
   end
 
   test "unticking Serialisation leaves Track & Trace only", %{conn: conn, org: org} do
@@ -37,7 +47,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsTokenServicesLiveTest do
     |> render_change(%{token_services: %{serialisation: "false", track_and_trace: "true"}})
 
     assert Organizations.get_organization!(org.id).token_services == [:track_and_trace]
-    assert has_element?(view, "#token-services", "Track & Trace only")
+    refute has_element?(view, "#token-services-serialisation[checked]")
+    assert has_element?(view, "#token-services-track-and-trace[checked]")
     refute has_element?(view, "#token-services-tnt-off")
   end
 

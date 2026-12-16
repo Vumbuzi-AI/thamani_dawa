@@ -75,7 +75,6 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   attr :cycle_issued, :integer, default: nil
   attr :usage, :list, default: []
   attr :organization, :map, required: true
-  attr :price_type, :atom, default: :manufacturer
 
   defp billing_tab(assigns) do
     assigns =
@@ -312,13 +311,12 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
         </div>
       </section>
 
-      <.token_services_card organization={@organization} price_type={@price_type} />
+      <.token_services_card organization={@organization} />
     </div>
     """
   end
 
   attr :organization, :map, required: true
-  attr :price_type, :atom, required: true
 
   defp token_services_card(assigns) do
     service = TokenPricing.service(assigns.organization)
@@ -335,8 +333,6 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
           as: :token_services
         )
       )
-      |> assign(:flex, TokenPricing.rates(assigns.price_type, service, :flex))
-      |> assign(:prepay, TokenPricing.rates(assigns.price_type, service, :prepay))
 
     ~H"""
     <section class="td-card" id="token-services">
@@ -364,52 +360,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
           </p>
         </.form>
       </div>
-      <div class="td-list-table">
-        <table class="td-rows" id="token-services-rates">
-          <thead>
-            <tr>
-              <th>Units in the year</th>
-              <th>Prepay, KES per unit</th>
-              <th>Flex, KES per unit</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr :for={{{upper, flex}, {_upper, prepay}} <- Enum.zip(@flex, @prepay)}>
-              <td>{band_label(@flex, upper)}</td>
-              <td class="is-num">{rate(prepay)}</td>
-              <td class="is-num">{rate(flex)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="td-note">
-        {service_label(@service)}. Rates are graduated by units in the year and exclude 16% VAT.
-        The minimum Prepay top-up is KES {number(TokenPricing.prepay_minimum())}.
-      </p>
     </section>
     """
-  end
-
-  defp service_label(:both), do: "Serialisation + Track & Trace"
-  defp service_label(:serialisation), do: "Serialisation only"
-  defp service_label(:track_and_trace), do: "Track & Trace only"
-
-  defp band_label(rates, upper) do
-    index = Enum.find_index(rates, &(elem(&1, 0) == upper))
-    from = if index == 0, do: 0, else: rates |> Enum.at(index - 1) |> elem(0)
-
-    cond do
-      from == 0 -> "First #{div(upper, 1_000_000)}M"
-      is_nil(upper) -> "Above #{div(from, 1_000_000)}M"
-      true -> "#{div(from, 1_000_000)}M to #{div(upper, 1_000_000)}M"
-    end
-  end
-
-  defp rate(kes) do
-    kes
-    |> :erlang.float_to_binary(decimals: 5)
-    |> String.trim_trailing("0")
-    |> String.trim_trailing(".")
   end
 
   defp billing_plan_short("prepay"), do: "Prepay"
@@ -951,7 +903,6 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
             cycle_issued={@cycle_issued}
             usage={@usage}
             organization={@organization}
-            price_type={if @portal == :distributor, do: :distributor, else: :manufacturer}
           />
           <div class="td-pad is-account">
             <.form

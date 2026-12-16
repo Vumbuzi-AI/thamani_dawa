@@ -6248,12 +6248,12 @@ tr.is-selected > td { background: var(--color-td-accent-tint); }
   .td-public-nav-logout { display: none; }
 }
 
-/* Public pricing uses the product recipes. The bar stays pinned above the page. */
+/* In-app pricing uses the product recipes. */
 body:has(#pricing) {
   background: var(--color-td-canvas);
   color: var(--color-td-ink);
 }
-#pricing.td-page {
+#pricing {
   display: flex;
   flex-direction: column;
 }
