@@ -55,7 +55,21 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
   end
 
   defp linked_shipper(organization, batch) do
-    shipper = pallet_ready_shipper_fixture(organization.id, batch: batch.batch_no)
+    sites = ThamaniDawa.Sites.list_sites(organization.id)
+    origin = Enum.find(sites, &(:manufacturing in &1.activities))
+    destination = Enum.find(sites, &(:distribution in &1.activities))
+
+    shipper =
+      pallet_ready_shipper_fixture(organization.id,
+        batch: batch.batch_no,
+        from_gln: origin.gln,
+        to_gln: if(destination, do: destination.gln, else: "6164003000024")
+      )
+
+    Repo.delete_all(
+      from b in ThamaniDawa.Manufacturing.SsccBatch,
+        where: b.manufacturer_shipper_sscc_id == ^shipper.id
+    )
 
     {:ok, _batch} = Manufacturing.add_batch_to_sscc(organization.id, shipper.id, batch.id)
 
@@ -68,44 +82,30 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
   end
 
   defp select_destination(view, gln) do
-    view
-    |> element("#destination-gln-search-input")
-    |> render_keyup(%{"value" => gln})
-
-    render_async(view)
-
-    view
-    |> element("#destination-gln-search-option-#{gln}")
-    |> render_click()
+    if has_element?(view, "#summary-choose-destination") do
+      view |> element("#summary-choose-destination") |> render_click()
+      view |> element("#destination-gln-search-input") |> render_keyup(%{"value" => gln})
+      render_async(view)
+      view |> element("#destination-gln-search-option-#{gln}") |> render_click()
+    else
+      assert has_element?(view, "#summary-destination", gln)
+    end
   end
 
-  defp dispatch_from_builder(view, gln) do
+  defp dispatch_from_builder(view, _gln) do
+    view |> form("#shipment-summary-form") |> render_submit()
     view |> element("#confirm-dispatch") |> render_click()
-
-    view
-    |> form("#consignment-dispatch-form", %{"shipment" => %{"destination_gln" => gln}})
-    |> render_submit()
   end
 
-  test "the shipments list filters by the shared status and date chips", %{conn: conn} do
+  test "the shipments list filters by date and tab", %{conn: conn} do
     organization = portal_organization_fixture([:manufacturer])
     origin = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
-
-    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments")
-
-    refute has_element?(view, "#create-manufacturer-shipment-from-ssccs")
-    refute has_element?(view, "#empty-create-manufacturer-shipment-from-ssccs")
-    assert has_element?(view, "#manufacturer-shipments-chip-status")
-    assert has_element?(view, "#manufacturer-shipments-date-chip")
-    refute has_element?(view, "#filter-dates")
-    assert has_element?(view, "#manufacturer-shipments-date-chip .td-chip-value", "Any time")
-    refute has_element?(view, ".td-data thead th", "Packed by")
-    refute has_element?(view, ".td-data thead th", "EPCIS")
-    assert has_element?(view, ".td-data thead th", "Last updated")
-
+    {:ok, view, _} = live(log_in_user(conn, user), ~p"/manufacturer/shipments")
+    assert has_element?(view, "#shipments-awaiting-tab")
+    assert has_element?(view, "#shipments-dispatched-tab")
     view |> element("#manufacturer-shipments-date-preset-7d") |> render_click()
-    assert_patch(view, ~p"/manufacturer/shipments?date=7d")
+    assert_patch(view, ~p"/manufacturer/shipments?date=7d&tab=awaiting")
     assert has_element?(view, "#manufacturer-shipments-date-chip .td-chip-value", "Last 7 days")
 
     view
@@ -117,14 +117,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     assert_patch(
       view,
-      ~p"/manufacturer/shipments?date=custom&date_from=2026-11-01&date_to=2026-11-20"
-    )
-
-    view |> element("#manufacturer-shipments-status-draft") |> render_click()
-
-    assert_patch(
-      view,
-      ~p"/manufacturer/shipments?date=custom&date_from=2026-11-01&date_to=2026-11-20&status=draft"
+      ~p"/manufacturer/shipments?date=custom&date_from=2026-11-01&date_to=2026-11-20&tab=awaiting"
     )
   end
 
@@ -138,7 +131,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     shipper = pallet_ready_shipper_fixture(organization.id)
     order_number = "PO-REFRESH-#{System.unique_integer([:positive])}"
 
-    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments")
+    {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments?tab=pending")
 
     shipment =
       create_draft(
@@ -150,11 +143,11 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
         order_number
       )
 
-    refute has_element?(view, "#shipment-m-#{shipment.id}-order")
+    refute has_element?(view, "#pending-shipment-m-#{shipment.id}-link")
 
     html = view |> element("#refresh-manufacturer-shipments") |> render_click()
 
-    assert has_element?(view, "#shipment-m-#{shipment.id}-order", order_number)
+    assert has_element?(view, "#pending-shipment-m-#{shipment.id}-link", order_number)
     assert html =~ "Shipments refreshed."
   end
 
@@ -223,20 +216,18 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
         ~p"/manufacturer/shipments/new?#{[pallet_id: pallet.id]}"
       )
 
-    assert has_element?(view, "#manufacturer-consignment-form")
-    refute has_element?(view, "#save-draft")
-    assert has_element?(view, "#consignment-stock")
-    assert has_element?(view, "#stock-tab-pallets")
-    assert has_element?(view, "#stock-tab-shippers")
-    assert has_element?(view, "#consignment-batch-form")
-    assert has_element?(view, "#consignment-summary")
+    assert has_element?(view, "#shipment-summary-form")
+    assert has_element?(view, "#shipment-units")
+    assert has_element?(view, "#shipment-view-pallets")
+    assert has_element?(view, "#shipment-view-shippers")
+    assert has_element?(view, "#shipment-summary")
     refute has_element?(view, "#consignment-submit")
 
-    assert has_element?(view, "#consignment-selected", pallet.code)
+    assert has_element?(view, "#unit-pallet-#{pallet.id}-check[checked]")
 
     select_destination(view, destination.gln)
-    assert has_element?(view, "#destination-resolution", "Own site")
-    refute has_element?(view, "#confirm-dispatch[disabled]")
+    assert has_element?(view, "#summary-destination", destination.name)
+    assert has_element?(view, "#open-dispatch:not([disabled])")
 
     dispatch_from_builder(view, destination.gln)
 
@@ -273,7 +264,7 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     refute has_element?(show, "#shipment-status", "EPCIS")
     assert has_element?(show, "#packed-shipment-epcis", "EPCIS shipping event")
-    assert has_element?(show, "#packed-shipment-epcis", "Pending")
+    assert has_element?(show, "#packed-shipment-epcis", "Sending")
   end
 
   test "scanning a pallet SSCC adds the whole pallet", %{conn: conn} do
@@ -288,37 +279,40 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
 
     view
-    |> form("#manufacturer-consignment-scan-form", %{"scan" => %{"code" => pallet.code}})
+    |> form("#shipment-scan-form", %{"search" => pallet.code})
     |> render_submit()
 
-    assert has_element?(view, "#consignment-scan-notice", pallet.code)
-    assert has_element?(view, "#consignment-selected", pallet.code)
-    assert has_element?(view, "#consignment-summary", "LOTA")
-    assert has_element?(view, "#consignment-selection", "1 pallets · 0 shippers")
+    assert has_element?(view, "#shipment-scan-notice", pallet.code)
+    assert has_element?(view, "#unit-pallet-#{pallet.id}-check[checked]")
+    assert has_element?(view, "#shipment-summary", "LOTA")
+    assert has_element?(view, "#summary-counts", "1 pallet")
   end
 
   test "scanning a palletised shipper offers the whole pallet instead", %{conn: conn} do
     organization = portal_organization_fixture([:manufacturer])
     origin = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
-    shipper = pallet_ready_shipper_fixture(organization.id)
+
+    shipper =
+      pallet_ready_shipper_fixture(organization.id, from_gln: origin.gln, to_gln: "6164003000024")
+
     pallet = pallet_from_shippers_fixture(organization.id, user, [shipper], "PO-NESTED")
 
     {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
 
     view
-    |> form("#manufacturer-consignment-scan-form", %{"scan" => %{"code" => shipper.code}})
+    |> form("#shipment-scan-form", %{"search" => shipper.code})
     |> render_submit()
 
-    assert has_element?(view, "#consignment-add-pallet-#{pallet.id}")
-    refute has_element?(view, "#consignment-selected", shipper.code)
+    assert has_element?(view, "#shipment-scan-notice", pallet.code)
+    refute has_element?(view, "#shipment-summary", shipper.code)
 
-    view |> element("#consignment-add-pallet-#{pallet.id}") |> render_click()
+    view |> element("#unit-pallet-#{pallet.id}-check") |> render_click()
 
-    assert has_element?(view, "#consignment-selected", pallet.code)
+    assert has_element?(view, "#unit-pallet-#{pallet.id}-check[checked]")
   end
 
-  test "adding a batch lists mixed pallets as conflicts without adding them", %{conn: conn} do
+  test "selecting a batch group leaves mixed pallets unselected", %{conn: conn} do
     organization = portal_organization_fixture([:manufacturer])
     origin = manufacturing_site_fixture(organization.id)
     destination = warehouse_fixture(organization.id)
@@ -339,15 +333,13 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
 
-    view
-    |> form("#consignment-batch-form", %{"shipment" => %{"batch_id" => batch_a.id}})
-    |> render_submit()
-
-    assert has_element?(view, "#consignment-batch-feedback")
-    assert has_element?(view, "#consignment-selected", free.code)
-    assert has_element?(view, "#consignment-selected", same_batch_pallet.code)
-    assert has_element?(view, "#batch-conflict-#{mixed_pallet.id}")
-    refute has_element?(view, "#consignment-selected", mixed_pallet.code)
+    view |> element("#shipment-view-batches") |> render_click()
+    view |> element("#group-#{batch_a.id}-#{destination.gln}-check") |> render_click()
+    assert has_element?(view, "#shipment-summary", "LOTA")
+    assert has_element?(view, "#group-#{batch_a.id}-#{destination.gln}-check[checked]")
+    refute has_element?(view, "#unit-pallet-#{mixed_pallet.id}-check[checked]")
+    assert has_element?(view, "#shipment-batch-groups", same_batch_pallet.to_company_name)
+    refute has_element?(view, "#open-dispatch[disabled]")
 
     select_destination(view, destination.gln)
     dispatch_from_builder(view, destination.gln)
@@ -362,15 +354,14 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     organization = portal_organization_fixture([:manufacturer])
     origin = manufacturing_site_fixture(organization.id)
     user = manufacturer_user_fixture(%{organization_id: organization.id, site_id: origin.id})
-    shipper = pallet_ready_shipper_fixture(organization.id)
+    shipper = pallet_ready_shipper_fixture(organization.id, from_gln: origin.gln, to_gln: nil)
 
     {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
 
-    view |> element("#stock-tab-shippers") |> render_click()
-    view |> element("#add-stock-shipper-#{shipper.id}") |> render_click()
+    view |> element("#shipment-view-shippers") |> render_click()
+    view |> element("#unit-shipper-#{shipper.id}-check") |> render_click()
 
-    assert has_element?(view, "#destination-resolution", "Destination not resolved")
-    assert has_element?(view, "#confirm-dispatch[disabled]")
+    assert has_element?(view, "#open-dispatch[disabled]")
     assert Manufacturing.list_shipments(organization.id) == []
   end
 
@@ -386,15 +377,15 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
       |> then(&manufacturer_user_fixture(%{organization_id: &1, site_id: origin.id}))
       |> assign_preset(:production_supervisor)
 
-    shipper = pallet_ready_shipper_fixture(organization.id)
+    shipper = pallet_ready_shipper_fixture(organization.id, from_gln: origin.gln, to_gln: nil)
 
     {:ok, view, _html} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/new")
 
-    view |> element("#stock-tab-shippers") |> render_click()
-    view |> element("#add-stock-shipper-#{shipper.id}") |> render_click()
+    view |> element("#shipment-view-shippers") |> render_click()
+    view |> element("#unit-shipper-#{shipper.id}-check") |> render_click()
     select_destination(view, destination.gln)
 
-    html = view |> element("#confirm-dispatch") |> render_click()
+    html = render_click(view, "confirm_dispatch", %{})
 
     assert html =~ "You do not have permission for that action."
     assert Manufacturing.list_shipments(organization.id) == []
@@ -423,7 +414,8 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
 
     assert has_element?(view, "#shipment-status", "Draft")
     refute has_element?(view, "#packed-shipment-epcis")
-    view |> element("#cancel-shipment") |> render_click()
+    assert {:ok, _} = Manufacturing.cancel_shipment(organization.id, user, shipment.id)
+    {:ok, view, _} = live(log_in_user(conn, user), ~p"/manufacturer/shipments/#{shipment.id}")
     assert has_element?(view, "#shipment-status", "Cancelled")
     refute has_element?(view, "#dispatch-shipment")
 
@@ -632,7 +624,9 @@ defmodule ThamaniDawaWeb.ManufacturerShipmentLiveTest do
     receiver =
       distributor_user_fixture(%{organization_id: organization.id, site_id: destination.id})
 
-    shipper = pallet_ready_shipper_fixture(organization.id)
+    shipper =
+      pallet_ready_shipper_fixture(organization.id, from_gln: origin.gln, to_gln: destination.gln)
+
     pallet = pallet_from_shippers_fixture(organization.id, manufacturer, [shipper], "PO-SCANNED")
 
     shipment =

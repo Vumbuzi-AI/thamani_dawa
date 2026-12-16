@@ -85,20 +85,40 @@ defmodule ThamaniDawaWeb.ManufacturerScanShipperTest do
     assert has_element?(view, "#scan-label-sent")
     refute has_element?(view, "#scan-label-printed")
     assert has_element?(view, "#scan-label-confirm")
+    assert has_element?(view, "#scan-label-continue")
+    refute has_element?(view, "#scan-label-skip")
+
+    serial = Repo.get_by!(Serial, serial: "SCAN1")
+
+    shipper =
+      Repo.get!(ThamaniDawa.Manufacturing.ShipperSscc, serial.manufacturer_shipper_sscc_id)
+
+    assert shipper.label_print_requested_at
+
+    view |> element("#scan-label-continue") |> render_click()
+
+    refute has_element?(view, "#scan-label-modal")
+    assert Repo.reload!(shipper).label_confirmed_at
+
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
+    assert has_element?(view, "#scan-row-SCAN3")
+  end
+
+  test "scanning the next pack after the label prints continues without a label scan", ctx do
+    {:ok, view, _html} = live(ctx.conn, ctx.path)
+
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN1"))
+    scan(view, pack_code(ctx.product, ctx.batch, "SCAN2"))
+    render_async(view)
 
     scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
     assert has_element?(view, "#scan-label-wrong")
     refute has_element?(view, "#scan-row-SCAN3")
 
-    serial = Repo.get_by!(Serial, serial: "SCAN1")
-    shipper = Repo.get!(ThamaniDawa.Manufacturing.ShipperSscc, serial.manufacturer_shipper_sscc_id)
-    assert shipper.label_print_requested_at
-
-    scan(view, "]d200" <> shipper.code <> "01" <> String.pad_leading(ctx.product.gtin, 14, "0") <> "10" <> ctx.batch.batch_no <> "~17271230")
-    refute has_element?(view, "#scan-label-modal")
-    assert Repo.reload!(shipper).label_confirmed_at
-
+    render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
     scan(view, pack_code(ctx.product, ctx.batch, "SCAN3"))
+
+    refute has_element?(view, "#scan-label-modal")
     assert has_element?(view, "#scan-row-SCAN3")
   end
 
@@ -117,14 +137,26 @@ defmodule ThamaniDawaWeb.ManufacturerScanShipperTest do
     assert has_element?(view, "#scan-label-printing")
 
     render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
-    [shipper_id] = Regex.run(~r/scan-modal-label-content-(\d+)/, render(view), capture: :all_but_first)
 
-    render_hook(view, "scan_label_job_status", %{"shipper_id" => shipper_id, "state" => "unconfirmed"})
+    [shipper_id] =
+      Regex.run(~r/scan-modal-label-content-(\d+)/, render(view), capture: :all_but_first)
+
+    render_hook(view, "scan_label_job_status", %{
+      "shipper_id" => shipper_id,
+      "state" => "unconfirmed"
+    })
+
     assert has_element?(view, "#scan-label-unconfirmed")
 
     view |> element("#scan-label-retry") |> render_click()
     render_hook(view, "scan_label_print_result", %{"ok" => true, "printer" => "ZD421"})
-    render_hook(view, "scan_label_job_status", %{"shipper_id" => shipper_id, "state" => "stuck", "status" => "OFFLINE"})
+
+    render_hook(view, "scan_label_job_status", %{
+      "shipper_id" => shipper_id,
+      "state" => "stuck",
+      "status" => "OFFLINE"
+    })
+
     assert has_element?(view, "#scan-label-failed")
 
     view |> element("#scan-label-skip") |> render_click()

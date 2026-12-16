@@ -200,9 +200,16 @@ defmodule ThamaniDawaWeb.Portals do
 
   defp required_guards(path) do
     case Phoenix.Router.route_info(ThamaniDawaWeb.Router, "GET", path, "") do
-      %{phoenix_live_view: {view, _action, _opts, %{extra: %{on_mount: hooks}}}} ->
-        for %{id: {ThamaniDawaWeb.UserAuth, guard}} <- hooks,
-            do: resolve_page_guard(guard, view)
+      %{phoenix_live_view: {view, action, _opts, %{extra: %{on_mount: hooks}}}} ->
+        Enum.flat_map(hooks, fn
+          %{id: {ThamaniDawaWeb.Router, :operations_access}} ->
+            Enum.map(ThamaniDawaWeb.Router.operations_hooks(view, action), fn {_module, guard} ->
+              resolve_page_guard(guard, view)
+            end)
+
+          %{id: {_module, guard}} ->
+            [resolve_page_guard(guard, view)]
+        end)
 
       _other ->
         []
@@ -221,6 +228,10 @@ defmodule ThamaniDawaWeb.Portals do
               :require_manufacturer_admin_access
             ],
        do: Scope.admin?(scope)
+
+  defp guard_allows?(scope, {:require_admin_or_capability, capability}) do
+    Scope.admin?(scope) or ThamaniDawa.Authorization.can?(scope, capability)
+  end
 
   defp guard_allows?(scope, {:require_cap, capability}) do
     ThamaniDawa.Authorization.can?(scope, capability)

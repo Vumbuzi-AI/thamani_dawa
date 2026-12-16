@@ -1,0 +1,26 @@
+{
+	"name": "Thamani Dawa",
+	"short_name": "Thamani Dawa",
+	"description": "GS1 traceability for Kenyan medicine supply.",
+	"start_url": "/",
+	"display": "browser",
+	"background_color": "#ffffff",
+	"theme_color": "#08090A",
+	"icons": [
+		{
+			"src": "/landing/canonical/favicon-32x32.png",
+			"sizes": "32x32",
+			"type": "image/png"
+		},
+		{
+			"src": "/landing/canonical/apple-touch-icon.png",
+			"sizes": "180x180",
+			"type": "image/png"
+		},
+		{
+			"src": "/landing/canonical/favicon-192.png",
+			"sizes": "192x192",
+			"type": "image/png"
+		}
+	]
+}

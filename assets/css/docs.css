@@ -22,6 +22,7 @@
   --font-display:"Rethink Sans",Inter,ui-sans-serif,system-ui,sans-serif;
   color-scheme:light;
   /* surfaces */
+  --color-td-art-paper:#FFFFFF;
   --color-td-canvas:#F9F9FA;--color-td-surface:#FFFFFF;--color-td-wash:#F2F2F3;--color-td-raised:#F9F9FA;
   --color-td-control:#ECECEE;--color-td-selected:#FFFFFF;--color-td-hairline:#E3E3E6;
   --color-td-card-hover:#FBFBFB;--color-td-cell-hover:#F7F8F6;--color-td-scrim:rgba(23,25,23,.28);--color-td-focus-ring:#1C3A13;
@@ -563,7 +564,7 @@ body.d-lock{overflow:hidden}
 .docs-agent-callout .p{margin-top:8px}
 .docs-agent-callout .btn{margin-top:16px}
 .flow-cell{padding:0}
-.flow-art{display:block;width:100%;height:auto;background:#fff}
+.flow-art{display:block;width:100%;height:auto;background:var(--color-td-art-paper)}
 .flow-copy{display:flex;flex-direction:column;flex:1;min-width:0;padding:20px 22px 22px}
 .mcp-connects{margin-top:12px}
 .mcp-connects .btn.pri{height:36px}

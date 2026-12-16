@@ -5,6 +5,7 @@ defmodule ThamaniDawa.GoodsReceipts.GoodsReceipt do
   schema "goods_receipts" do
     field :number, :string
     field :posting_key, Ecto.UUID
+    field :posting_fingerprint, :string
     field :received_at, :utc_datetime
 
     # Set only for distributor-portal receipts, where the sender's GLN is
@@ -23,6 +24,7 @@ defmodule ThamaniDawa.GoodsReceipts.GoodsReceipt do
     belongs_to :organization, ThamaniDawa.Organizations.Organization
     belongs_to :manufacturer_shipment, ThamaniDawa.Manufacturing.Shipment
     belongs_to :received_by, ThamaniDawa.Accounts.User
+    belongs_to :received_by_mobile_user, ThamaniDawa.Distributor.MobileUser
     belongs_to :origin_site, ThamaniDawa.Sites.Site
     belongs_to :reference_receipt, __MODULE__
     belongs_to :reviewed_by, ThamaniDawa.Accounts.User
@@ -40,15 +42,27 @@ defmodule ThamaniDawa.GoodsReceipts.GoodsReceipt do
       :posting_key,
       :received_at,
       :received_by_id,
+      :received_by_mobile_user_id,
+      :posting_fingerprint,
       :is_return,
       :reference_receipt_id
     ])
-    |> validate_required([:number, :posting_key, :received_at, :received_by_id])
+    |> validate_required([:number, :posting_key, :received_at])
+    |> validate_receiver()
     |> unique_constraint(:number, name: :goods_receipts_organization_id_number_index)
     |> unique_constraint(:posting_key, name: :goods_receipts_organization_id_posting_key_index)
     |> foreign_key_constraint(:received_by_id)
+    |> foreign_key_constraint(:received_by_mobile_user_id)
     |> unique_constraint(:manufacturer_shipment_id,
       name: :goods_receipts_manufacturer_shipment_id_index
     )
+  end
+
+  defp validate_receiver(changeset) do
+    if get_field(changeset, :received_by_id) || get_field(changeset, :received_by_mobile_user_id) do
+      changeset
+    else
+      add_error(changeset, :received_by_id, "a receiver is required")
+    end
   end
 end

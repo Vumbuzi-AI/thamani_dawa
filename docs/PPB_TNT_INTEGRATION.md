@@ -258,7 +258,9 @@ config :thamani_dawa, ThamaniDawa.Epcis.Client,
   distributor_capture_path:
     System.get_env("PPB_TNT_DISTRIBUTOR_CAPTURE_PATH", "/api/integration/supplier/events"),
   distributor_api_key: System.get_env("PPB_TNT_DISTRIBUTOR_API_KEY"),
-  enabled: System.get_env("PPB_TNT_ENABLED", "false") == "true"
+  # No env switch: sending is on when PPB_TNT_BASE_URL is set (never under
+  # `mix test`); each organization turns Track & Trace on or off in Settings → Billing.
+  enabled: config_env() != :test
 ```
 
 **Paths confirmed 2026-11-18** from PPB's own published Bruno/Postman collection
@@ -509,8 +511,8 @@ without it, immutability makes it the *only* undo.
 Prerequisites: onboarding complete via the Partner Portal (register → credentials →
 test-execution stage); `PPB_TNT_BASE_URL` + distributor `X-API-Key` for the **test**
 environment; at least our org GLN, one warehouse site GLN, one customer facility GLN
-registered with PPB; `gs1_company_prefix` set on the org; `PPB_TNT_ENABLED=true` in the
-dev/staging env only.
+registered with PPB; `gs1_company_prefix` set on the org; Track & Trace ticked in the org's
+Settings → Billing.
 
 **T0 — connectivity & auth.** `curl` the capture endpoint with an intentionally empty
 JSON body and the API key: expect a 400 (`MISSING_EPCIS_BODY`), **not** 401. With a

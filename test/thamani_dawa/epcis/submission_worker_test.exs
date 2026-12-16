@@ -424,6 +424,36 @@ defmodule ThamaniDawa.Epcis.SubmissionWorkerTest do
     assert EpcisClientStub.submitted_documents() == []
   end
 
+  test "with Track & Trace off nothing is sent, even when forced", %{organization: organization} do
+    {:ok, organization} = Organizations.update_token_services(organization, [:serialisation])
+    event = enqueue(organization)
+
+    assert :ok = perform(organization)
+
+    assert :ok =
+             SubmissionWorker.perform(%Oban.Job{
+               args: %{"organization_id" => organization.id, "forced" => true}
+             })
+
+    assert {:paused, "Track & Trace is turned off" <> _, _event} =
+             SubmissionWorker.submit_now(event)
+
+    assert Repo.reload!(event).status == "pending"
+    assert EpcisClientStub.submitted_documents() == []
+  end
+
+  test "turning Track & Trace back on sends the held events", %{organization: organization} do
+    {:ok, organization} = Organizations.update_token_services(organization, [:serialisation])
+    event = enqueue(organization)
+    EpcisClientStub.expect([{:ok, 202, %{"status" => "ACCEPTED"}}])
+
+    {:ok, organization} =
+      Organizations.update_token_services(organization, [:serialisation, :track_and_trace])
+
+    assert :ok = perform(organization)
+    assert Repo.reload!(event).status == "accepted"
+  end
+
   test "enqueue_now drains a manual-mode org's pending events regardless of mode", %{
     organization: organization
   } do

@@ -1,5 +1,17 @@
 import Config
 
+# Phoenix compiles its debugger into the endpoint, so read this before compilation.
+debug_errors =
+  System.get_env("PHX_DEBUG_ERRORS") ||
+    if File.exists?(".env") do
+      Enum.find_value(File.stream!(".env"), fn line ->
+        case String.split(String.trim(line), "=", parts: 2) do
+          ["PHX_DEBUG_ERRORS", value] -> String.trim(value)
+          _ -> nil
+        end
+      end)
+    end
+
 # Configure your database
 # Credentials come from the environment so the local password is not committed.
 config :thamani_dawa, ThamaniDawa.Repo,
@@ -23,7 +35,7 @@ config :thamani_dawa, ThamaniDawaWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT") || "5780")],
   check_origin: false,
   code_reloader: true,
-  debug_errors: true,
+  debug_errors: debug_errors == "true",
   secret_key_base: "6MqmogtkdLlJ0VVbfQeACGCAXwHO1+QvcjAhGszI/SS8lpWOGv7ZpeTMuvYwc5e0",
   watchers: [
     esbuild: {Esbuild, :install_and_run, [:thamani_dawa, ~w(--sourcemap=inline --watch)]},
@@ -166,3 +178,7 @@ config :thamani_dawa, ThamaniDawa.Partners.Webhooks, allow_insecure_urls: true
 
 # CIMD client_id URLs may be http on a loopback host in dev, for local clients.
 config :thamani_dawa, ThamaniDawa.OAuth.MetadataDocument, allow_loopback: true
+
+# Windows browsers may abort an idle HTTP keep-alive connection during navigation.
+# Filter only the matching OTP connection report; retain all other failures.
+config :thamani_dawa, :filter_expected_http_aborts, true

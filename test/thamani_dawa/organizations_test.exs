@@ -199,6 +199,19 @@ defmodule ThamaniDawa.OrganizationsTest do
       assert user.name == "Jane Admin"
     end
 
+    test "legacy signup defaults a manufacturer and distributor's main site to manufacturing" do
+      org_attrs = %{
+        name: "Acme Manufacturing",
+        operating_models: [:manufacturer, :distributor]
+      }
+
+      assert {:ok, %{organization: organization, site: site}} =
+               Organizations.signup(org_attrs, valid_user_attributes())
+
+      assert organization.operating_models == [:manufacturer, :distributor]
+      assert site.activities == [:manufacturing]
+    end
+
     test "derives a combined site for pharmacy and laboratory legacy signup" do
       org_attrs = %{
         name: "Acme Health",
@@ -284,8 +297,8 @@ defmodule ThamaniDawa.OrganizationsTest do
                Organizations.signup(org_attrs, site_attrs, valid_user_attributes(),
                  gs1: %{
                    api_key: "member-api-key",
-                   prefixes: ["6160001", "6160002"],
-                   primary_prefix: "6160002"
+                   prefixes: ["6160001", " 6160001 ", " ", "61600020001"],
+                   primary_prefix: "61600020001"
                  }
                )
 
@@ -293,7 +306,7 @@ defmodule ThamaniDawa.OrganizationsTest do
       assert site.gln == "0614141000784"
 
       assert [
-               %{prefix: "6160002", is_primary: true},
+               %{prefix: "61600020001", is_primary: true},
                %{prefix: "6160001", is_primary: false}
              ] = Organizations.list_gs1_prefixes(organization.id)
     end
@@ -446,6 +459,7 @@ defmodule ThamaniDawa.OrganizationsTest do
                Organizations.signup(org_attrs, site_attrs, valid_user_attributes())
 
       args = Enum.map(Repo.all(Oban.Job), & &1.args)
+
       refute Enum.any?(args, &match?(%{"record" => _}, &1))
     end
   end
@@ -501,7 +515,15 @@ defmodule ThamaniDawa.OrganizationsTest do
       assert prefix.verification_status == :pending
 
       assert [%{"organization_gs1_prefix_id" => id}] =
-               Enum.map(Repo.all(Oban.Job), & &1.args)
+               Enum.map(
+                 Repo.all(
+                   from j in Oban.Job,
+                     where:
+                       fragment("?->>'organization_gs1_prefix_id'", j.args) ==
+                         ^to_string(prefix.id)
+                 ),
+                 & &1.args
+               )
 
       assert id == prefix.id
     end
@@ -518,7 +540,26 @@ defmodule ThamaniDawa.OrganizationsTest do
       organization = organization_fixture()
 
       assert {:error, changeset} = Organizations.add_gs1_prefix(organization, %{prefix: "abc"})
-      assert %{prefix: ["must be 6 to 10 digits"]} = errors_on(changeset)
+      assert %{prefix: ["must be 4 to 12 digits"]} = errors_on(changeset)
+    end
+
+    test "accepts GS1 company prefixes from 4 through 12 digits" do
+      organization = organization_fixture()
+
+      for length <- 4..12 do
+        prefix = String.pad_trailing("0616", length, "0")
+        assert {:ok, record} = Organizations.add_gs1_prefix(organization, %{prefix: prefix})
+        assert record.prefix == prefix
+      end
+    end
+
+    test "rejects prefixes outside GS1 lengths and non-digit values" do
+      organization = organization_fixture()
+
+      for prefix <- ["616", "6160000000000", "6160a", "6160\n1234"] do
+        assert {:error, changeset} = Organizations.add_gs1_prefix(organization, %{prefix: prefix})
+        assert %{prefix: ["must be 4 to 12 digits"]} = errors_on(changeset)
+      end
     end
 
     test "rejects adding the same prefix twice to the same organization" do

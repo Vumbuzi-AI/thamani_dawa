@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.SignupLive do
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
+  alias ThamaniDawa.Organizations.OrganizationGs1Prefix
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
 
@@ -18,7 +19,7 @@ defmodule ThamaniDawaWeb.SignupLive do
   @step_labels %{
     operating_model: "Organization",
     gs1_key: "GS1 account",
-    main_location: "Main location",
+    main_location: "Main site",
     administrator: "Administrator"
   }
 
@@ -243,7 +244,7 @@ defmodule ThamaniDawaWeb.SignupLive do
          put_flash(
            socket,
            :error,
-           "A GLN is required for your main location. Enter one above, or get one from GS1 Kenya first."
+           "A GLN is required for your main site. Enter one above, or get one from GS1 Kenya first."
          )}
 
       socket.assigns.gln_check == :checking ->
@@ -444,6 +445,10 @@ defmodule ThamaniDawaWeb.SignupLive do
       {:error, %Ecto.Changeset{data: %User{}} = changeset} ->
         {:noreply, assign(socket, :admin_form, to_form(changeset, as: :user))}
 
+      {:error, %Ecto.Changeset{data: %OrganizationGs1Prefix{}} = changeset} ->
+        {:noreply,
+         put_flash(socket, :error, changeset_error_flash(changeset, "GS1 company prefix"))}
+
       {:error, _changeset} ->
         {:noreply,
          put_flash(
@@ -593,7 +598,7 @@ defmodule ThamaniDawaWeb.SignupLive do
 
   defp restore_organization_params(_params), do: restore_organization_params(%{})
 
-  @site_activity_choices ~w(pharmacy laboratory pharmacy_laboratory distribution manufacturing manufacturing_distribution)
+  @site_activity_choices ~w(pharmacy laboratory pharmacy_laboratory distribution manufacturing)
 
   defp restore_site_params(params) when is_map(params) do
     %{
@@ -630,7 +635,7 @@ defmodule ThamaniDawaWeb.SignupLive do
     Map.put(admin_params, "name", name)
   end
 
-  # The site-activity picker offers exactly four real-world premises types
+  # The site-activity picker offers the supported premises types
   # (see `site_activity_choices/1`) instead of free-form checkboxes, so a
   # single radio value unambiguously determines the underlying `:activities`
   # list — no client-side conflict resolution needed. When only one choice
@@ -652,9 +657,6 @@ defmodule ThamaniDawaWeb.SignupLive do
   defp activities_for_choice("pharmacy_laboratory"), do: ["pharmacy", "laboratory"]
   defp activities_for_choice("distribution"), do: ["distribution"]
   defp activities_for_choice("manufacturing"), do: ["manufacturing"]
-
-  defp activities_for_choice("manufacturing_distribution"),
-    do: ["manufacturing", "distribution"]
 
   defp activities_for_choice(_choice), do: []
 
@@ -819,7 +821,7 @@ defmodule ThamaniDawaWeb.SignupLive do
   # silently discard whatever the user explicitly picked on the site-setup
   # step's activity-choice radio (e.g. "Retail pharmacy + diagnostic lab"
   # when the plain default would only suggest the first one). Only fall
-  # back to the suggestion when there's nothing already selected, or what's
+  # back to a single forced choice when nothing is selected, or what's
   # selected is no longer one of the valid choices for the current
   # operating models (e.g. the user went back and removed a model).
   defp preserved_or_suggested_site_activities(socket, org_params) do
@@ -835,7 +837,10 @@ defmodule ThamaniDawaWeb.SignupLive do
     if current != [] and MapSet.new(current) in valid_choices do
       current
     else
-      suggested_site_activities(org_params)
+      case site_activity_choices(org_params) do
+        [only] -> only.activities
+        _choices -> []
+      end
     end
   end
 
@@ -852,7 +857,7 @@ defmodule ThamaniDawaWeb.SignupLive do
     ]
   end
 
-  # The four real-world premises types a site can actually be licensed as.
+  # The supported premises types a site can be licensed as.
   # Retail and wholesale are deliberately never offered together — PPB
   # licenses them on separate premises (see `Site.validate_activity_exclusivity/1`)
   # — and wholesale + lab is left out for now pending confirmation with
@@ -895,13 +900,6 @@ defmodule ThamaniDawaWeb.SignupLive do
         description: "Produce and serialize medicines for distribution.",
         icon: "hero-cog-8-tooth",
         activities: ["manufacturing"]
-      },
-      %{
-        key: "manufacturing_distribution",
-        label: "Manufacturer + distributor",
-        description: "Produce medicines and also supply them onward from the same organization",
-        icon: "hero-cog-8-tooth",
-        activities: ["manufacturing", "distribution"]
       }
     ]
     |> Enum.filter(fn choice -> Enum.all?(choice.activities, &(&1 in allowed)) end)
@@ -947,17 +945,19 @@ defmodule ThamaniDawaWeb.SignupLive do
 
   defp signup_title(:operating_model), do: "Tell us about your organization"
   defp signup_title(:gs1_key), do: "Connect your GS1 account"
-  defp signup_title(:main_location), do: "Set up your main location"
+  defp signup_title(:main_location), do: "Set up your main site"
   defp signup_title(:administrator), do: "Create your administrator"
 
   defp signup_subtitle(:operating_model),
-    do: "Select all the services you operate. You can choose more than one."
+    do:
+      "Select all the services your organization operates. You can select both manufacturer and distributor."
 
   defp signup_subtitle(:gs1_key),
     do: "We use your GS1 member account to set up your organization and locations."
 
   defp signup_subtitle(:main_location),
-    do: "Choose this location from your GS1 account, then say what happens here."
+    do:
+      "Choose your main site from your GS1 account and select its activity. You can add other sites after signup."
 
   defp signup_subtitle(:administrator),
     do: "Add the administrator who will manage your sites, team, and organization settings."
@@ -1407,7 +1407,7 @@ defmodule ThamaniDawaWeb.SignupLive do
                           {member_gln_option_label(row), Map.get(row, "gln")}
                         end)
                       }
-                      label="Location GLN"
+                      label="Main site GLN"
                       required
                     />
                     <%= case @gln_check do %>
@@ -1436,7 +1436,7 @@ defmodule ThamaniDawaWeb.SignupLive do
                         </div>
                         <.td_input
                           field={@site_form[:name]}
-                          label="Site name"
+                          label="Main site name"
                           placeholder="e.g. Afya CBD"
                           phx-debounce="blur"
                           required
@@ -1490,12 +1490,11 @@ defmodule ThamaniDawaWeb.SignupLive do
                       <% choices -> %>
                         <fieldset class="mb-7">
                           <legend class="text-sm font-medium text-[var(--thamani-forest)]">
-                            What happens at this location?<span class="text-td-danger">&nbsp;*</span>
+                            What happens at your main site?<span class="text-td-danger">&nbsp;*</span>
                           </legend>
                           <p class="mb-3 mt-1 max-w-2xl text-xs leading-5 text-[var(--thamani-pewter)]">
-                            Choose the option that matches how this premises is actually
-                            licensed. A retail branch and a wholesale warehouse are always
-                            separate locations, so pick whichever this one is.
+                            Choose the activity for this main site. Manufacturing and distribution
+                            need separate sites. You can create your other sites after signup.
                           </p>
                           <div class="grid grid-cols-1 gap-2">
                             <%= for choice <- choices do %>

@@ -32,7 +32,7 @@ defmodule ThamaniDawaWeb.MCP.ApiServerTest do
     end)
 
     org = organization_fixture(%{operating_models: [:distributor, :manufacturer]})
-    site = site_fixture(%{organization_id: org.id, activities: [:distribution, :manufacturing]})
+    site = site_fixture(%{organization_id: org.id, activities: [:distribution]})
 
     {:ok, integration} =
       Partners.create_integration(org.id, %{

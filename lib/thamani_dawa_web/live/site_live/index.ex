@@ -676,9 +676,6 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   defp activities_for_choice("distribution"), do: ["distribution"]
   defp activities_for_choice("manufacturing"), do: ["manufacturing"]
 
-  defp activities_for_choice("manufacturing_distribution"),
-    do: ["manufacturing", "distribution"]
-
   defp activities_for_choice(_choice), do: []
 
   # The four real-world premises types a site can actually be licensed as,
@@ -731,13 +728,6 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         description: "Produce and serialize medicines for distribution",
         icon: "hero-cog-8-tooth",
         activities: ["manufacturing"]
-      },
-      %{
-        key: "manufacturing_distribution",
-        label: "Manufacturer + distributor",
-        description: "Produce medicines and also supply them onward from this location",
-        icon: "hero-cog-8-tooth",
-        activities: ["manufacturing", "distribution"]
       }
     ]
     |> Enum.filter(fn choice -> Enum.all?(choice.activities, &(&1 in allowed)) end)

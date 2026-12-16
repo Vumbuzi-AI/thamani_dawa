@@ -12,13 +12,19 @@ defmodule ThamaniDawaWeb.SiteSwitchController do
     if scope && scope.user do
       site_id = to_site_id(params["site_id"])
 
-      case Accounts.switch_current_site(scope, site_id) do
+      case Accounts.select_current_site(scope, site_id) do
         {:ok, user} ->
           # The portal is inherited from the site just picked: a distributor
           # site lands in distribution operations, a pharmacy site in the
           # pharmacy, a lab-only site in the lab, an org-wide admin in the
           # organization dashboard — never the page they happened to be on.
-          redirect(conn, to: Portals.default_path(Scope.for_user(user)))
+          conn
+          |> put_session("active_site_id", site_id)
+          |> redirect(
+            to:
+              Portals.default_path(Scope.for_user(user)) <>
+                "?" <> URI.encode_query(%{"site_id" => site_id || ""})
+          )
 
         {:error, :not_assigned} ->
           conn
@@ -32,7 +38,15 @@ defmodule ThamaniDawaWeb.SiteSwitchController do
 
   defp to_site_id(nil), do: nil
   defp to_site_id(""), do: nil
-  defp to_site_id(id) when is_binary(id), do: String.to_integer(id)
+
+  defp to_site_id(id) when is_binary(id) do
+    case Integer.parse(id) do
+      {id, ""} -> id
+      _ -> :invalid
+    end
+  end
+
+  defp to_site_id(_), do: :invalid
 
   defp safe_return_to("/" <> _ = path), do: path
   defp safe_return_to(_), do: ~p"/"

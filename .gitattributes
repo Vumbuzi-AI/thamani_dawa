@@ -1,0 +1,2 @@
+# Production bundles can contain meaningful whitespace inside template literals.
+priv/static/landing/canonical/** whitespace=-trailing-space,-blank-at-eof linguist-generated=true

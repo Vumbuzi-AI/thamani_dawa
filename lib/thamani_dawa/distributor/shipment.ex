@@ -48,6 +48,9 @@ defmodule ThamaniDawa.Distributor.Shipment do
     field :destination_contact_phone, :string
 
     field :is_return, :boolean, default: false
+    field :mobile_return_request_key, Ecto.UUID
+    field :mobile_return_fingerprint, :string
+    belongs_to :created_by_mobile_user, ThamaniDawa.Distributor.MobileUser
 
     field :submitted_at, :utc_datetime
     field :approved_at, :utc_datetime

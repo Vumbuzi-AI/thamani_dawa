@@ -4,12 +4,14 @@ defmodule ThamaniDawa.GoodsReceipts do
   import Ecto.Query, warn: false
 
   alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Batches.Batch
   alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Batches.StockSerial
   alias ThamaniDawa.BusinessDate
+  alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.GoodsReceipts.Attachment
   alias ThamaniDawa.GoodsReceipts.Consignment
   alias ThamaniDawa.GoodsReceipts.GoodsReceipt
@@ -444,7 +446,12 @@ defmodule ThamaniDawa.GoodsReceipts do
     }
 
     with {:ok, batch} <- Batches.create_batch(scope.organization_id, attrs),
-         {:ok, received} <- Batches.receive_batch(batch, scope.user.id) do
+         {:ok, received} <-
+           Batches.receive_batch(
+             batch,
+             portal_receiver_id(scope.user),
+             mobile_receiver_attrs(scope.user)
+           ) do
       received
     else
       {:error, changeset} -> Repo.rollback(changeset)
@@ -460,10 +467,15 @@ defmodule ThamaniDawa.GoodsReceipts do
       quantity: batch.quantity + line.quantity,
       remaining_quantity: batch.remaining_quantity + line.quantity,
       serials: Enum.uniq(batch.serials ++ line.serials),
-      approver_id: batch.approver_id || scope.user.id
+      approver_id: batch.approver_id || portal_receiver_id(scope.user)
     )
     |> Repo.audited_update!()
   end
+
+  defp portal_receiver_id(%MobileUser{}), do: nil
+  defp portal_receiver_id(%User{id: id}), do: id
+  defp mobile_receiver_attrs(%MobileUser{id: id}), do: %{"received_by_mobile_user_id" => id}
+  defp mobile_receiver_attrs(_), do: %{}
 
   defp consignment_product!(organization_id, gtin) do
     forms = gtin_forms(gtin)
@@ -680,6 +692,155 @@ defmodule ThamaniDawa.GoodsReceipts do
       |> Repo.transaction()
       |> notify(scope.organization_id)
     end
+  end
+
+  @doc """
+  Posts already verified, loose, serialised units as one site receipt. No
+  synthetic SSCC or EPCIS SSCC receiving event is generated. The receipt is
+  flagged for review until class-level reporting has an approved contract.
+  """
+  def receive_mobile_units(%MobileUser{} = operator, %Site{} = site, lines, origin, posting_key)
+      when is_list(lines) and is_binary(posting_key) do
+    with :ok <- Authorization.authorize_packer(operator, :dist_receive),
+         true <- operator.organization_id == site.organization_id and operator.site_id == site.id,
+         true <- lines != [] do
+      identity =
+        lines
+        |> Enum.map(&{&1.gtin, &1.serial})
+        |> Enum.sort()
+
+      if Enum.uniq(identity) != identity do
+        {:error, :duplicate_scan}
+      else
+        fingerprint =
+          :crypto.hash(
+            :sha256,
+            :erlang.term_to_binary(
+              {site.id, origin.gln,
+               lines
+               |> Enum.map(
+                 &Map.take(&1, [:gtin, :serial, :batch_no, :expiry_date, :production_date])
+               )
+               |> Enum.sort_by(&{&1.gtin, &1.serial})}
+            )
+          )
+          |> Base.encode16(case: :lower)
+
+        Repo.with_audit_actor(operator, fn ->
+          Repo.transaction(fn ->
+            keys =
+              [
+                "mobile-receipt:#{operator.organization_id}:#{posting_key}"
+                | Enum.map(identity, fn {gtin, serial} ->
+                    "mobile-serial:#{operator.organization_id}:#{gtin}:#{serial}"
+                  end)
+              ]
+
+            keys
+            |> Enum.uniq()
+            |> Enum.sort()
+            |> Enum.each(fn key ->
+              Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key])
+            end)
+
+            case Repo.get_by(GoodsReceipt,
+                   organization_id: operator.organization_id,
+                   posting_key: posting_key
+                 ) do
+              %GoodsReceipt{} = prior ->
+                if prior.posting_fingerprint == fingerprint and
+                     prior.received_by_mobile_user_id == operator.id,
+                   do: preload_receipt(prior),
+                   else: Repo.rollback(:idempotency_conflict)
+
+              nil ->
+                post_mobile_units!(operator, site, lines, origin, posting_key, fingerprint)
+            end
+          end)
+        end)
+        |> notify(operator.organization_id)
+      end
+    else
+      false -> {:error, :not_assigned}
+      error -> error
+    end
+  end
+
+  defp post_mobile_units!(operator, site, lines, origin, posting_key, fingerprint) do
+    if Enum.any?(lines, fn line ->
+         Repo.exists?(
+           from s in StockSerial,
+             where:
+               s.organization_id == ^operator.organization_id and
+                 s.gtin == ^line.gtin and s.serial == ^line.serial
+         )
+       end),
+       do: Repo.rollback(:already_received)
+
+    ensure_not_expired!(lines)
+
+    receipt =
+      %GoodsReceipt{}
+      |> GoodsReceipt.changeset(%{
+        number: next_number!(operator.organization_id),
+        posting_key: posting_key,
+        posting_fingerprint: fingerprint,
+        received_at: DateTime.utc_now(:second),
+        received_by_mobile_user_id: operator.id
+      })
+      |> Ecto.Changeset.change(%{
+        organization_id: operator.organization_id,
+        needs_review: true,
+        origin_gln: origin.gln,
+        origin_company: Map.get(origin, :company),
+        origin_address: Map.get(origin, :address)
+      })
+      |> Repo.audited_insert!()
+
+    scope = %Scope{
+      user: operator,
+      organization_id: operator.organization_id,
+      current_site_id: site.id
+    }
+
+    Enum.each(lines, fn line ->
+      batch =
+        post_consignment_line!(scope, site, receipt, %{
+          gtin: line.gtin,
+          batch_no: line.batch_no,
+          production_date: line.production_date,
+          expiry_date: line.expiry_date,
+          quantity: 1,
+          serials: [line.serial],
+          sscc: nil
+        })
+
+      now = DateTime.utc_now(:second)
+
+      {inserted, _} =
+        Repo.insert_all(
+          StockSerial,
+          [
+            %{
+              organization_id: operator.organization_id,
+              site_id: site.id,
+              batch_id: batch.id,
+              goods_receipt_id: receipt.id,
+              gtin: line.gtin,
+              serial: line.serial,
+              status: :in_stock,
+              inserted_at: now,
+              updated_at: now
+            }
+          ],
+          on_conflict: :nothing,
+          conflict_target: [:organization_id, :gtin, :serial]
+        )
+
+      if inserted != 1, do: Repo.rollback(:already_received)
+    end)
+
+    preload_receipt(receipt)
   end
 
   @doc "Marks a receipt flagged for review as reviewed."

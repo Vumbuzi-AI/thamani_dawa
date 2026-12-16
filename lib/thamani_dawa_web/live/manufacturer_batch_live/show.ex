@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   alias ThamaniDawaWeb.EpcisReporting
 
   import ThamaniDawaWeb.SerialLabelComponents, only: [serial_label: 1]
+  alias ThamaniDawaWeb.SerialLabelComponents
 
   @tabs ~w(overview serials shippers pallets reporting)
   @serial_filters ~w(all not_packed packed damaged unused)
@@ -1205,6 +1206,18 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
   defp pallet_tone("draft"), do: "neutral"
   defp pallet_tone(_status), do: "info"
 
+  defp serial_export_path(product, batch, format),
+    do:
+      ~p"/manufacturer/products/#{product.gtin}/batches/#{batch.batch_no}/serials/export?format=#{format}"
+
+  defp serial_hri_json(product, batch, serial) do
+    product
+    |> SerialLabelComponents.gs1_text(batch, serial)
+    |> ThamaniDawaWeb.Gs1Hri.elements()
+    |> Enum.map(fn {_ai, label, value} -> [label, value] end)
+    |> Jason.encode!()
+  end
+
   defp serial_state_label("packed"), do: "Packed"
   defp serial_state_label("not_packed"), do: "Not packed"
   defp serial_state_label("damaged"), do: "Damaged"
@@ -1507,6 +1520,22 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             product={@product}
             batch={@batch}
             serial={@preview_serial}
+          />
+        </div>
+        <div id="serial-preview-downloads" class="flex flex-wrap gap-td-2">
+          <.td_button
+            :for={format <- ~w(svg png pdf)}
+            id={"serial-preview-download-#{format}"}
+            type="button"
+            glyph="download-simple"
+            label={String.upcase(format)}
+            tip={"Save this label as #{String.upcase(format)}"}
+            phx-hook="SerialLabelExport"
+            data-format={format}
+            data-serial={@preview_serial.serial}
+            data-name={@product.name}
+            data-gs1-text={SerialLabelComponents.gs1_text(@product, @batch, @preview_serial)}
+            data-hri={serial_hri_json(@product, @batch, @preview_serial)}
           />
         </div>
         <div class="td-kv-list">
@@ -2178,6 +2207,22 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             autocomplete="off"
           />
         </form>
+        <.td_button
+          id="batch-serials-download-csv"
+          glyph="download-simple"
+          label="CSV"
+          tip="Download every serial in this batch as CSV"
+          href={serial_export_path(@product, @batch, "csv")}
+          download
+        />
+        <.td_button
+          id="batch-serials-download-xlsx"
+          glyph="download-simple"
+          label="Excel"
+          tip="Download every serial in this batch as Excel"
+          href={serial_export_path(@product, @batch, "xlsx")}
+          download
+        />
       </div>
 
       <div class="td-card">

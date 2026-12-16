@@ -4,7 +4,6 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
   import Phoenix.LiveViewTest
 
   alias ThamaniDawa.PartnerDocs.Groups
-  alias ThamaniDawaWeb.Docs.Strings
   alias ThamaniDawaWeb.Hosts
 
   setup do
@@ -31,7 +30,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     assert html =~ bare(:api, "/partner/v1")
     assert html =~ bare(:sandbox_api, "/partner/v1")
     assert html =~ bare(:docs, "/mcp")
-    assert html =~ ~s(property="og:image" content="#{Hosts.url(:docs, "/images/og/og-docs.png")}")
+    assert html =~ ~s(property="og:image" content="#{Hosts.url(:docs, "/images/og/og-docs-a1t4wHoCRW.png")}")
     assert html =~ ~s(name="twitter:card" content="summary_large_image")
     assert html =~ "Connect your ERP to Thamani Dawa"
   end
@@ -189,41 +188,11 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     refute html =~ ~s(name="user[password]")
   end
 
-  test "hero renders the copy wrapper and both artwork images once each, with the alt text", %{
-    conn: conn
-  } do
-    {:ok, _view, html} = live(conn, "/")
-    doc = LazyHTML.from_document(html)
-    alt = Strings.t("hero_image_alt")
-
-    assert doc |> LazyHTML.query(".hero > .hero-copy") |> Enum.count() == 1
-
-    for part <- ~w(h1.hero-t p.hero-l .hero-cta .hero-chips) do
-      assert doc |> LazyHTML.query(".hero-copy " <> part) |> Enum.count() == 1
-    end
-
-    for variant <- ~w(light dark) do
-      [img] =
-        doc |> LazyHTML.query(~s(.hero > img.hero-art.hero-art-#{variant})) |> Enum.to_list()
-
-      assert LazyHTML.attribute(img, "src") == ["/images/docs/hero-pallet-#{variant}.png"]
-      assert LazyHTML.attribute(img, "alt") == [alt]
-      assert LazyHTML.attribute(img, "width") == ["1421"]
-      assert LazyHTML.attribute(img, "height") == ["1456"]
-      assert LazyHTML.attribute(img, "aria-hidden") == []
-    end
-  end
-
-  test "the hero artwork files exist and are served on the docs host", %{conn: conn} do
-    for variant <- ~w(light dark) do
-      path = "priv/static/images/docs/hero-pallet-#{variant}.png"
-      assert File.exists?(path)
-      <<137, "PNG", 13, 10, 26, 10, _::32, "IHDR", w::32, h::32, _::binary>> = File.read!(path)
-      assert {w, h} == {1421, 1456}
-
-      conn = get(%{conn | host: "docs.localhost"}, "/images/docs/hero-pallet-#{variant}.png")
-      assert conn.status == 200
-      assert Plug.Conn.get_resp_header(conn, "content-type") |> hd() =~ "image/png"
-    end
+  test "landing keeps the animated hero without card illustrations", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/")
+    assert has_element?(view, ".hero-art-light[src='/images/docs/hero-pallet-light.webp']")
+    assert has_element?(view, ".hero-art-dark[src='/images/docs/hero-pallet-dark.webp']")
+    refute has_element?(view, ".flow-art")
+    refute has_element?(view, ~s(img[src*="/images/docs/flows/"]))
   end
 end

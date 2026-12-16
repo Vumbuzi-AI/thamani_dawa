@@ -24,7 +24,26 @@ defmodule ThamaniDawaWeb.PortalNavigationTest do
 
   test "portal pages can navigate without crossing a LiveView session boundary" do
     for {portal, path, _capability} <- @pages do
-      assert %{phoenix_live_view: {_, _, _, %{name: ^portal}}} = route(path)
+      expected =
+        if path in ["/manufacturer/settings", "/distributor/settings", "/distributor/epcis"],
+          do: portal,
+          else: :operations
+
+      assert %{phoenix_live_view: {_, _, _, %{name: ^expected}}} = route(path)
+    end
+  end
+
+  test "team and organization navigation share the operations session" do
+    for path <- [
+          "/org/team",
+          "/org/team/new",
+          "/org/team/1/edit",
+          "/org/sites",
+          "/org/products",
+          "/manufacturer",
+          "/distributor"
+        ] do
+      assert %{phoenix_live_view: {_, _, _, %{name: :operations}}} = route(path)
     end
   end
 
@@ -64,6 +83,18 @@ defmodule ThamaniDawaWeb.PortalNavigationTest do
     end
   end
 
+  test "shared-session team guard allows viewing but denies editing without management access" do
+    scope = scope([:org_team_view])
+    scope = %{scope | user: %{scope.user | confirmed_at: DateTime.utc_now(), roles: []}}
+    view = ThamaniDawaWeb.TeamLive.Index
+    assert {:cont, _} = Router.on_mount(:operations_access, %{}, %{}, socket(view, :index, scope))
+
+    assert {:halt, denied} =
+             Router.on_mount(:operations_access, %{}, %{}, socket(view, :new, scope))
+
+    assert denied.redirected
+  end
+
   defp route(path), do: Phoenix.Router.route_info(Router, "GET", path, "localhost")
 
   defp scope(capabilities) do
@@ -75,6 +106,8 @@ defmodule ThamaniDawaWeb.PortalNavigationTest do
 
   defp socket(view, action, scope) do
     %Phoenix.LiveView.Socket{
+      router: Router,
+      private: %{live_temp: %{}, lifecycle: %Phoenix.LiveView.Lifecycle{}},
       view: view,
       assigns: %{__changed__: %{}, flash: %{}, current_scope: scope, live_action: action}
     }

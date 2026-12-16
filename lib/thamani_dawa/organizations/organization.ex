@@ -27,6 +27,11 @@ defmodule ThamaniDawa.Organizations.Organization do
     field :next_sscc_serial, :integer, default: 0
     field :next_goods_receipt_number, :integer, default: 0
     field :serialisation_type, :string
+
+    field :token_services, {:array, Ecto.Enum},
+      values: [:serialisation, :track_and_trace],
+      default: [:serialisation, :track_and_trace]
+
     field :vat_registered, :boolean, default: true
     field :stock_serialization_enabled, :boolean, default: false
     field :auto_approve_distributor_shipments, :boolean, default: false
@@ -121,6 +126,15 @@ defmodule ThamaniDawa.Organizations.Organization do
 
   def distributor?(_organization), do: false
 
+  @doc """
+  Whether the organization pays for Track & Trace with its tokens. When it
+  does not, nothing is sent to TNT.
+  """
+  def track_and_trace?(%__MODULE__{token_services: services}) when is_list(services),
+    do: :track_and_trace in services
+
+  def track_and_trace?(_organization), do: true
+
   @doc "Whether the organization operates as a manufacturer."
   def manufacturer?(%__MODULE__{operating_models: models}) when is_list(models),
     do: :manufacturer in models
@@ -149,6 +163,18 @@ defmodule ThamaniDawa.Organizations.Organization do
     |> trim_change(:gln)
     |> validate_format(:gln, ~r/^\d{13}$/, message: "must be a 13-digit GLN")
     |> validate_gln_check_digit()
+  end
+
+  @doc """
+  Changeset for which services the organization pays for with Thamani Dawa
+  tokens. Both are on by default; an organization that serialises with GS1 Kenya
+  unticks Serialisation. At least one must stay selected.
+  """
+  def token_services_changeset(organization, attrs) do
+    organization
+    |> cast(attrs, [:token_services])
+    |> validate_required([:token_services], message: "Select at least one service")
+    |> validate_length(:token_services, min: 1, message: "Select at least one service")
   end
 
   @doc "Changeset for whether this org's EPCIS events send automatically or wait for a manual trigger."

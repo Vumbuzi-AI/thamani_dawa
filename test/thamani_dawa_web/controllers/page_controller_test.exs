@@ -8,9 +8,12 @@ defmodule ThamaniDawaWeb.PageControllerTest do
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Accounts.Scope
 
-  test "GET / unauthenticated hard-redirects to log in", %{conn: conn} do
+  test "GET / shows the canonical landing with local docs navigation", %{conn: conn} do
     conn = get(conn, ~p"/")
-    assert redirected_to(conn, 302) == ~p"/login"
+    html = html_response(conn, 200)
+    assert html =~ "data-hx"
+    assert html =~ ~s(href="/docs")
+    refute html =~ "http://localhost:4322"
   end
 
   test "GET / authenticated as pharmacist redirects to /pharmacy", %{conn: conn} do
@@ -138,20 +141,64 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     conn = get(conn, ~p"/contact")
     html = html_response(conn, 200)
     assert html =~ "Contact"
-    assert html =~ "<form"
+    assert html =~ ~s(id="contact-form")
   end
 
-  test "GET /developers is public and documents real partner workflows", %{conn: conn} do
-    html = conn |> get(~p"/developers") |> html_response(200)
+  describe "POST /contact" do
+    import Swoosh.TestAssertions
 
-    assert html =~ "Partner API v1"
-    assert html =~ "Common production use cases"
-    assert html =~ "Serialize a production lot"
-    assert html =~ "Receive, allocate and dispatch"
-    assert html =~ "/serial-batches"
-    assert html =~ "/receipts"
-    assert html =~ "/developers/openapi.yaml"
-    assert html =~ ThamaniDawaWeb.Endpoint.url() <> "/partner/v1"
+    @valid %{
+      "name" => "Jane Wanjiru",
+      "email" => "jane@example.co.ke",
+      "organization" => "Acme Pharma",
+      "message" => "We would like a walkthrough for our plant."
+    }
+
+    test "emails the team with the agreed recipients", %{conn: conn} do
+      html = conn |> post(~p"/contact", %{"contact" => @valid}) |> html_response(200)
+      assert html =~ ~s(id="contact-sent")
+
+      assert_email_sent(fn email ->
+        assert email.to == [{"", "munavu@vumbuzi-ai.com"}]
+
+        assert email.cc |> Enum.map(&elem(&1, 1)) |> Enum.sort() ==
+                 Enum.sort([
+                   "lucy@vumbuzi-ai.com",
+                   "sean@vumbuzi-ai.com",
+                   "jackline.wavinya@gs1kenya.org",
+                   "joss@gs1kenya.org",
+                   "nelson@gs1kenya.org"
+                 ])
+
+        assert email.reply_to == {"Jane Wanjiru", "jane@example.co.ke"}
+        assert email.subject =~ "Jane Wanjiru (Acme Pharma)"
+        assert email.text_body =~ "walkthrough for our plant"
+      end)
+    end
+
+    test "re-renders with errors and sends nothing when invalid", %{conn: conn} do
+      html =
+        conn
+        |> post(~p"/contact", %{"contact" => %{@valid | "email" => "nope"}})
+        |> html_response(422)
+
+      assert html =~ "must be a valid email"
+      assert_no_email_sent()
+    end
+
+    test "silently drops honeypot submissions", %{conn: conn} do
+      html =
+        conn
+        |> post(~p"/contact", %{"contact" => Map.put(@valid, "website", "spam.example")})
+        |> html_response(200)
+
+      assert html =~ ~s(id="contact-sent")
+      assert_no_email_sent()
+    end
+  end
+
+  test "GET /developers redirects to local docs", %{conn: conn} do
+    assert conn |> get(~p"/developers") |> redirected_to(302) == "/docs"
   end
 
   test "GET /developers/openapi.yaml is public", %{conn: conn} do
@@ -215,7 +262,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "header.td-public-nav",
           "#navbar-logo[href='/']",
           "nav.td-public-nav-links a[href='/#features']",
-          "nav.td-public-nav-links a[href='#{ThamaniDawaWeb.Hosts.url(:docs)}'][target='_blank']",
+          "nav.td-public-nav-links a[href='/docs']",
           "nav.td-public-nav-links a[href='/contact']",
           "header.td-public-nav a[href='/login']",
           "header.td-public-nav a[href='/signup']",

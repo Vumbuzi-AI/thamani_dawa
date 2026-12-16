@@ -70,7 +70,7 @@ defmodule ThamaniDawaWeb.Endpoint do
          %{path_info: ["mcp" | _], private: %{td_surface: surface}} = conn,
          _opts
        )
-       when surface in [:docs, :api, :sandbox_api],
+       when surface in [:app, :docs, :api, :sandbox_api],
        do: conn
 
   defp parse_non_partner_body(conn, _opts), do: Plug.Parsers.call(conn, @parser_opts)

@@ -1,0 +1,1 @@
+import{n as e}from"./demo.DKqLL7Ol.js";e();

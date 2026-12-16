@@ -79,18 +79,18 @@ defmodule ThamaniDawaWeb.ManufacturerSsccSerialsLiveTest do
 
     assert has_element?(lv, "#sscc-serials")
     assert has_element?(lv, "#sscc-serials-back[href$='/ssccs']")
-    assert has_element?(lv, "#sscc-primary-06141411234567-GS1-LOT-SN-1")
-    assert has_element?(lv, "#sscc-primary-06141411234567-GS1-LOT-SN-2")
-    assert has_element?(lv, "#sscc-primary-06141411234567-GS1-LOT-SN-1 td:nth-child(3)", "SN-1")
+    assert has_element?(lv, "#sscc-primary-06141411234567-GS1LOT-SN-1")
+    assert has_element?(lv, "#sscc-primary-06141411234567-GS1LOT-SN-2")
+    assert has_element?(lv, "#sscc-primary-06141411234567-GS1LOT-SN-1 td:nth-child(3)", "SN-1")
 
     refute has_element?(
              lv,
-             "#sscc-primary-06141411234567-GS1-LOT-SN-1 td:nth-child(3)",
+             "#sscc-primary-06141411234567-GS1LOT-SN-1 td:nth-child(3)",
              "(01)06141411234567(21)SN-1"
            )
 
-    assert has_element?(lv, "#sscc-dm-06141411234567-GS1-LOT-SN-1")
-    assert has_element?(lv, "#sscc-dm-06141411234567-GS1-LOT-SN-1[data-gs1-text*='(11)260115']")
+    assert has_element?(lv, "#sscc-dm-06141411234567-GS1LOT-SN-1")
+    assert has_element?(lv, "#sscc-dm-06141411234567-GS1LOT-SN-1[data-gs1-text*='(11)260115']")
     refute has_element?(lv, "#pack-another-shipper")
   end
 

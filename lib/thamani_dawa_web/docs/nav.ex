@@ -68,6 +68,34 @@ defmodule ThamaniDawaWeb.Docs.Nav do
     tools: "nav_tools"
   ]
 
+  @doc false
+  def on_mount(:default, _params, session, socket) do
+    socket =
+      socket
+      |> Phoenix.Component.assign(:docs_prefix, session["docs_prefix"] || "")
+      |> Phoenix.LiveView.attach_hook(:docs_canonical_url, :handle_params, fn _params,
+                                                                              uri,
+                                                                              socket ->
+        socket =
+          if socket.assigns.docs_prefix == "" do
+            socket
+          else
+            Phoenix.Component.assign(socket, :canonical_url, Hosts.url(:app, URI.parse(uri).path))
+          end
+
+        {:cont, socket}
+      end)
+
+    {:cont, socket}
+  end
+
+  @doc "Resolves a docs link under its current mount point."
+  def path("/" <> _ = path, prefix) when prefix != "" do
+    if String.starts_with?(path, "//"), do: path, else: prefix <> path
+  end
+
+  def path(path, _prefix), do: path
+
   @doc "Every docs page in sidebar order."
   @spec pages() :: [page()]
   def pages do

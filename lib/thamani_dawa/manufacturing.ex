@@ -3253,6 +3253,7 @@ defmodule ThamaniDawa.Manufacturing do
         offset: ^offset,
         select: %{
           serial: s.serial,
+          status: s.status,
           sscc: sscc.code,
           shipper_index: sscc.shipper_index
         }
@@ -7187,6 +7188,81 @@ defmodule ThamaniDawa.Manufacturing do
       shipped_last_7_days: shipped,
       dispatch_total: shipped + awaiting_dispatch
     }
+  end
+
+  @doc """
+  Chart data for the manufacturer dashboard: serials, SSCCs and shipments
+  dispatched per day over the last `days` days (oldest first, every day
+  present), shipments by status, and the products with the most serials.
+  """
+  def dashboard_trends(organization_id, days \\ 30, today \\ Date.utc_today()) do
+    first = Date.add(today, -(days - 1))
+    since = DateTime.new!(first, ~T[00:00:00], "Etc/UTC")
+
+    serials =
+      daily_counts(
+        from(s in Serial, where: s.organization_id == ^organization_id),
+        :inserted_at,
+        since
+      )
+
+    ssccs =
+      daily_counts(
+        from(s in ShipperSscc, where: s.organization_id == ^organization_id),
+        :inserted_at,
+        since
+      )
+
+    shipped =
+      daily_counts(
+        from(s in Shipment, where: s.organization_id == ^organization_id),
+        :shipped_at,
+        since
+      )
+
+    daily =
+      Enum.map(Date.range(first, today), fn date ->
+        %{
+          date: date,
+          serials: Map.get(serials, date, 0),
+          ssccs: Map.get(ssccs, date, 0),
+          shipped: Map.get(shipped, date, 0)
+        }
+      end)
+
+    status_rows =
+      Repo.all(
+        from s in Shipment,
+          where: s.organization_id == ^organization_id,
+          group_by: s.status,
+          select: {s.status, count(s.id)}
+      )
+
+    shipment_statuses = Map.new(status_rows)
+
+    top_products =
+      Repo.all(
+        from s in Serial,
+          join: b in Batch,
+          on: b.id == s.manufacturer_batch_id,
+          join: p in assoc(b, :product),
+          where: s.organization_id == ^organization_id,
+          group_by: [p.id, p.name, p.gtin],
+          order_by: [desc: count(s.id)],
+          limit: 6,
+          select: %{name: p.name, gtin: p.gtin, serials: count(s.id)}
+      )
+
+    %{daily: daily, shipment_statuses: shipment_statuses, top_products: top_products}
+  end
+
+  defp daily_counts(query, field, since) do
+    query
+    |> where([r], field(r, ^field) >= ^since)
+    |> group_by([r], fragment("(?)::date", field(r, ^field)))
+    |> select([r], {fragment("(?)::date", field(r, ^field)), count(r.id)})
+    |> Repo.all()
+    |> Map.new()
   end
 
   @doc "The earliest dispatch time counted as being in the last 7 days."

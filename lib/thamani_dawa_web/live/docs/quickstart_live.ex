@@ -109,8 +109,8 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.docs_shell>
-      <.docs_layout current={@page.id}>
+    <.docs_shell docs_prefix={@docs_prefix}>
+      <.docs_layout docs_prefix={@docs_prefix} current={@page.id}>
         <div class="ah">
           <.crumbs section={Strings.t("crumb_get_started")} current={@page_title} />
           <h1 class="h1 page-t">{@page_title}</h1>
@@ -132,7 +132,7 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
           <p class="p">
             Connect your agent to the docs and Partner API, then use this quickstart to guide your integration.
           </p>
-          <.link navigate="/mcp-server" class="btn pri">
+          <.link navigate={Nav.path("/mcp-server", @docs_prefix)} class="btn pri">
             Connect your agent <.d_icon name="arrow-right" size={14} />
           </.link>
         </aside>
@@ -148,7 +148,10 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
             <h3 class="h3 qs-h">
               <span class="qs-call">
                 <.method_tag method={step.op.method} />
-                <.link navigate={Nav.operation_path(step.op.id)} class="mono qs-path">
+                <.link
+                  navigate={Nav.path(Nav.operation_path(step.op.id), @docs_prefix)}
+                  class="mono qs-path"
+                >
                   {step.op.path}
                 </.link>
               </span>

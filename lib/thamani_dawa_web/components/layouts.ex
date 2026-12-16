@@ -42,7 +42,7 @@ defmodule ThamaniDawaWeb.Layouts do
       title: title,
       description: assigns[:meta_description] || @docs_og_description,
       og_description: assigns[:meta_description] || @docs_og_description,
-      image: ThamaniDawaWeb.Hosts.url(:docs, "/images/og/og-docs.png"),
+      image: ThamaniDawaWeb.Hosts.url(:docs, "/images/og/og-docs-a1t4wHoCRW.png"),
       image_alt: "#{@docs_og_title}. #{@docs_og_description}"
     }
   end
@@ -72,37 +72,42 @@ defmodule ThamaniDawaWeb.Layouts do
           <a href={~p"/"} class="font-semibold">Thamani Dawa</a>
           <span class="text-sm text-base-content/70">{current_site_name(@current_scope)}</span>
         </div>
+        
         <nav class="flex-none">
           <ul class="flex items-center gap-2">
             <li :if={Scope.admin?(@current_scope)}>
               <.link navigate={~p"/org/team"} class="btn btn-ghost btn-sm">Team</.link>
             </li>
+            
             <li :if={Scope.admin?(@current_scope)}>
               <.link navigate={~p"/org/sites"} class="btn btn-ghost btn-sm">Sites</.link>
             </li>
+            
             <li :if={Scope.admin?(@current_scope)}>
               <.link navigate={~p"/org/products"} class="btn btn-ghost btn-sm">Products</.link>
             </li>
+            
             <li :if={Scope.pharmacy_access?(@current_scope)}>
               <.link navigate={~p"/pharmacy"} class="btn btn-ghost btn-sm">Pharmacy</.link>
             </li>
+            
             <li :if={Scope.lab_access?(@current_scope)}>
               <.link navigate={~p"/lab"} class="btn btn-ghost btn-sm">Lab</.link>
             </li>
+            
             <li>
               <.link href={~p"/logout"} method="delete" class="btn btn-ghost btn-sm">Log out</.link>
             </li>
           </ul>
         </nav>
       </header>
-
+      
       <main class="px-4 py-8 sm:px-6 lg:px-8">
         <div class="mx-auto max-w-5xl space-y-4">
           {render_slot(@inner_block)}
         </div>
       </main>
-
-      <.flash_group flash={@flash} />
+       <.flash_group flash={@flash} />
     </div>
     """
   end
@@ -154,8 +159,9 @@ defmodule ThamaniDawaWeb.Layouts do
       base_path={@base_path}
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
+      
       <:tools>{render_slot(@tools)}</:tools>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </.sidebar_shell>
     """
   end
@@ -189,8 +195,9 @@ defmodule ThamaniDawaWeb.Layouts do
       base_path="/lab"
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
+      
       <:tools>{render_slot(@tools)}</:tools>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </.sidebar_shell>
     """
   end
@@ -227,8 +234,9 @@ defmodule ThamaniDawaWeb.Layouts do
       base_path="/pharmacy"
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
+      
       <:tools>{render_slot(@tools)}</:tools>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </.sidebar_shell>
     """
   end
@@ -310,8 +318,9 @@ defmodule ThamaniDawaWeb.Layouts do
       nav_groups={@org_nav_groups}
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
+      
       <:tools>{render_slot(@tools)}</:tools>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </.sidebar_shell>
     """
   end
@@ -353,8 +362,9 @@ defmodule ThamaniDawaWeb.Layouts do
       ]}
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
+      
       <:tools>{render_slot(@tools)}</:tools>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </.sidebar_shell>
     """
   end
@@ -395,6 +405,36 @@ defmodule ThamaniDawaWeb.Layouts do
   end
 
   @doc """
+  Renders the operator's own portal sidebar around platform-operator pages
+  such as All users (`/admin/users`).
+  """
+  attr :flash, :map, required: true
+  attr :current_scope, :map, required: true
+  attr :current_path, :string, default: ""
+  attr :crumb, :string, default: nil
+
+  attr :table_search, :boolean, default: false
+  slot :inner_block, required: true
+
+  def operator_shell(assigns) do
+    ~H"""
+    <.sidebar_shell
+      table_search={@table_search}
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={@current_path}
+      crumb={@crumb}
+      title="Thamani Dawa"
+      section_label="Admin"
+      base_path="/admin"
+      show_product_tour={false}
+    >
+      {render_slot(@inner_block)}
+    </.sidebar_shell>
+    """
+  end
+
+  @doc """
   Renders the authenticated distributor shell: the shared sidebar with links to
   the shipment workflow, mobile app users, serialisation billing, and the
   distributor's inventory and trading-partner records.
@@ -428,8 +468,9 @@ defmodule ThamaniDawaWeb.Layouts do
       base_path="/distributor"
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
+      
       <:tools>{render_slot(@tools)}</:tools>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </.sidebar_shell>
     """
   end
@@ -468,8 +509,9 @@ defmodule ThamaniDawaWeb.Layouts do
       base_path="/manufacturer"
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
+      
       <:tools>{render_slot(@tools)}</:tools>
-      {render_slot(@inner_block)}
+       {render_slot(@inner_block)}
     </.sidebar_shell>
     """
   end
@@ -506,8 +548,9 @@ defmodule ThamaniDawaWeb.Layouts do
     multi_site? = multi_site?(scope)
 
     nav_groups =
-      scope
-      |> accessible_nav_groups(assigns.nav_groups || unified_nav_groups(scope, multi_site?))
+      (assigns.nav_groups || unified_nav_groups(scope, multi_site?))
+      |> with_platform_users_link(scope)
+      |> then(&accessible_nav_groups(scope, &1))
 
     site_picker_options = site_picker_options(scope)
 
@@ -537,9 +580,11 @@ defmodule ThamaniDawaWeb.Layouts do
       current_scope={@current_scope}
     >
       <:search :if={@search != []}>{render_slot(@search)}</:search>
+      
       <:tools :if={@tools != []}>
         {render_slot(@tools)}
       </:tools>
+      
       <:side>
         <%!-- Site switcher (Doop TD SiteSwitcher, brief 4.4): 44px row, 28px
              tile with the context glyph, caret-up-down. Picking a site lands
@@ -563,7 +608,6 @@ defmodule ThamaniDawaWeb.Layouts do
             name="site_id"
             value={@current_scope.current_site_id || ""}
           />
-
           <div class="relative">
             <button
               type="button"
@@ -578,7 +622,7 @@ defmodule ThamaniDawaWeb.Layouts do
             >
               <.site_switch_face option={@current_picker_option} />
             </button>
-
+            
             <div id="site-switch-dropdown" class="td-popover td-switch-menu hidden">
               <p
                 :if={@organization_picker_option}
@@ -587,6 +631,7 @@ defmodule ThamaniDawaWeb.Layouts do
               >
                 Organization
               </p>
+              
               <.site_picker_option
                 :if={@organization_picker_option}
                 option={@organization_picker_option}
@@ -598,6 +643,7 @@ defmodule ThamaniDawaWeb.Layouts do
             </div>
           </div>
         </form>
+        
         <div
           :if={
             @current_picker_option &&
@@ -613,7 +659,7 @@ defmodule ThamaniDawaWeb.Layouts do
             <.site_switch_face option={@current_picker_option} static />
           </div>
         </div>
-
+        
         <%!-- Nav list lives in its own scroll region so a short viewport
              scrolls the links instead of pushing the footer (account card,
              log out) off screen. --%>
@@ -640,6 +686,7 @@ defmodule ThamaniDawaWeb.Layouts do
                     <span class="td-nav-group-name">{group_label}</span>
                     <.td_icon name="caret-down" class="td-nav-group-caret" />
                   </button>
+                  
                   <div id={nav_group_items_id(group_label)} class="td-nav">
                     <.nav_group_links
                       items={items}
@@ -649,6 +696,7 @@ defmodule ThamaniDawaWeb.Layouts do
                     />
                   </div>
                 </div>
+                
                 <div :if={is_nil(group_label)} class="td-nav">
                   <.nav_group_links
                     items={items}
@@ -661,7 +709,7 @@ defmodule ThamaniDawaWeb.Layouts do
             </nav>
           </div>
         </div>
-
+        
         <%!-- Sidebar bottom: the app promo stays above the account chip.
              The chip menu holds settings, the product tour and log out. --%>
         <div id="sidebar-footer" class="td-sd-foot">
@@ -674,15 +722,19 @@ defmodule ThamaniDawaWeb.Layouts do
             >
               <.td_icon name="x" class="size-3.5" />
             </button>
+            
             <div class="td-app-promo-copy">
               <h2>Get the new Thamani Dawa app</h2>
+              
               <p>{@app_promo.description}</p>
             </div>
+            
             <div class="td-app-promo-spread" aria-hidden="true">
               <.app_promo_phone class="is-left" src={@app_promo.left} />
               <.app_promo_phone class="is-right" src={@app_promo.right} />
               <.app_promo_phone class="is-center" src={@app_promo.center} />
             </div>
+            
             <div id="sidebar-app-offer" class="td-app-promo-offer">
               <.td_button
                 id="sidebar-get-app"
@@ -693,6 +745,7 @@ defmodule ThamaniDawaWeb.Layouts do
               />
             </div>
           </section>
+          
           <.td_account_chip
             name={@current_scope.user.name}
             role={account_role_label(@current_scope, @section_label)}
@@ -707,6 +760,7 @@ defmodule ThamaniDawaWeb.Layouts do
                   <span :if={@account_context} class="td-am-ctx">{@account_context}</span>
                 </div>
               </div>
+              
               <.td_menu_item
                 id="account-settings"
                 role="menuitem"
@@ -726,6 +780,7 @@ defmodule ThamaniDawaWeb.Layouts do
                 navigate={@org_settings_path}
               />
               <div class="td-am-div" role="separator"></div>
+              
               <.td_menu_item
                 :if={@show_product_tour}
                 id="account-help-docs"
@@ -750,9 +805,9 @@ defmodule ThamaniDawaWeb.Layouts do
                 role="menuitem"
                 phx-click={JS.hide(to: "#sidebar-account-dropdown")}
               >
-                <.td_icon name="device-mobile-camera" />
-                <span>Get the mobile app</span>
+                <.td_icon name="device-mobile-camera" /> <span>Get the mobile app</span>
               </button>
+              
               <button
                 type="button"
                 id="account-shortcuts"
@@ -764,12 +819,12 @@ defmodule ThamaniDawaWeb.Layouts do
                   |> JS.focus(to: "#td-command-search")
                 }
               >
-                <.td_icon name="keyboard" />
-                <span>Keyboard shortcuts</span>
+                <.td_icon name="keyboard" /> <span>Keyboard shortcuts</span>
                 <kbd class="td-am-kbd">⌘K</kbd>
               </button>
+              
               <div class="td-am-div" role="separator"></div>
-              <span class="td-am-label" role="presentation">Appearance</span>
+               <span class="td-am-label" role="presentation">Appearance</span>
               <div id="account-theme" phx-update="ignore" role="group" aria-label="Appearance">
                 <button
                   :for={
@@ -787,12 +842,13 @@ defmodule ThamaniDawaWeb.Layouts do
                   data-phx-theme={pref}
                   phx-click={JS.dispatch("phx:set-theme")}
                 >
-                  <.td_icon name={icon} />
-                  <span>{label}</span>
+                  <.td_icon name={icon} /> <span>{label}</span>
                   <span class="td-am-check"><.td_icon name="check" /></span>
                 </button>
               </div>
+              
               <div class="td-am-div" role="separator"></div>
+              
               <.td_menu_item
                 id="sidebar-logout"
                 role="menuitem"
@@ -808,6 +864,7 @@ defmodule ThamaniDawaWeb.Layouts do
           </.td_account_chip>
         </div>
       </:side>
+      
       <:content>
         <%!-- Page-level back. Pass `back` on the shell and do not also render
                td_back_link / .td-back in the page — that stacks two identical
@@ -822,13 +879,12 @@ defmodule ThamaniDawaWeb.Layouts do
           <.icon
             name="hero-arrow-left"
             class="size-3.5 shrink-0 transition-transform duration-150 group-hover:-translate-x-0.5"
-          />
-          {@back_label}
+          /> {@back_label}
         </.link>
-        {render_slot(@inner_block)}
-        <.flash_group flash={@flash} />
+         {render_slot(@inner_block)} <.flash_group flash={@flash} />
       </:content>
     </.td_app_shell>
+
     <div id="sidebar-modals">
       <.live_component
         module={ThamaniDawaWeb.AccountSettingsComponent}
@@ -846,6 +902,7 @@ defmodule ThamaniDawaWeb.Layouts do
         <:body>
           <p class="td-note">You will need to sign in again to continue.</p>
         </:body>
+        
         <:footer>
           <.td_button
             type="button"
@@ -862,6 +919,7 @@ defmodule ThamaniDawaWeb.Layouts do
           />
         </:footer>
       </.td_modal>
+      
       <.td_modal
         id="get-app-qr"
         title="Get the app"
@@ -891,7 +949,7 @@ defmodule ThamaniDawaWeb.Layouts do
       <div class="td-app-phone-glass">
         <img alt="" src={@src} />
       </div>
-      <img class="td-app-phone-chassis" alt="" src={~p"/images/app-promo/iphone-chassis.png"} />
+       <img class="td-app-phone-chassis" alt="" src={~p"/images/app-promo/iphone-chassis.png"} />
     </div>
     """
   end
@@ -904,8 +962,8 @@ defmodule ThamaniDawaWeb.Layouts do
   defp nav_group_links(assigns) do
     ~H"""
     <%= for {label, icon, path} <- @items do %>
-      <% active = nav_active?(path, @current_path, @base_path) %>
-      <% external? = String.starts_with?(path, ["http://", "https://"]) %>
+      <% active = nav_active?(path, @current_path, @base_path) %> <% external? =
+        String.starts_with?(path, ["http://", "https://"]) %>
       <.td_nav_item
         label={label}
         icon={icon}
@@ -979,6 +1037,12 @@ defmodule ThamaniDawaWeb.Layouts do
     |> Enum.reject(fn {_label, items} -> items == [] end)
   end
 
+  defp nav_path_accessible?(%Scope{} = scope, "/admin/users"),
+    do: Scope.platform_operator?(scope)
+
+  defp nav_path_accessible?(%Scope{} = scope, "/admin/crm" <> _),
+    do: Scope.crm_access?(scope)
+
   defp nav_path_accessible?(scope, path) do
     Portals.path_accessible?(scope, path) or role_based_nav_access?(scope, path)
   end
@@ -1033,6 +1097,22 @@ defmodule ThamaniDawaWeb.Layouts do
       end
 
     labeled_ops ++ visible_account_groups(scope, ops_groups, site)
+  end
+
+  # Platform operators (gs1@gs1kenya.org) get "All users" in their Account group.
+  defp with_platform_users_link(groups, scope) do
+    links =
+      [
+        Scope.platform_operator?(scope) && {"All users", "hero-user-group", ~p"/admin/users"},
+        Scope.crm_access?(scope) && {"CRM", "hero-briefcase", ~p"/admin/crm"},
+        Scope.crm_access?(scope) && {"CRM tasks", "hero-check-circle", ~p"/admin/crm/tasks"}
+      ]
+      |> Enum.filter(& &1)
+
+    Enum.map(groups, fn
+      {"Account", items} -> {"Account", links ++ items}
+      group -> group
+    end)
   end
 
   defp visible_account_groups(%Scope{} = scope, ops_groups, site) do
@@ -1180,7 +1260,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
-         {"Developer docs", "hero-code-bracket", ThamaniDawaWeb.Hosts.url(:docs)},
+         {"Developer docs", "hero-code-bracket", "/docs"},
          {"Org settings", "gear", ~p"/distributor/settings"}
        ]}
     ]
@@ -1212,7 +1292,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Account",
        [
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
-         {"Developer docs", "hero-code-bracket", ThamaniDawaWeb.Hosts.url(:docs)},
+         {"Developer docs", "hero-code-bracket", "/docs"},
          {"Org settings", "gear", ~p"/manufacturer/settings"}
        ]}
     ]
@@ -1299,7 +1379,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Developers",
        [
          {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
-         {"Public documentation", "hero-book-open", ThamaniDawaWeb.Hosts.url(:docs)}
+         {"Public documentation", "hero-book-open", "/docs"}
        ]}
     ]
   end
@@ -1320,7 +1400,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"TNT reporting", "broadcast", ~p"/org/epcis"},
          {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
-         {"Developer docs", "hero-book-open", ThamaniDawaWeb.Hosts.url(:docs)},
+         {"Developer docs", "hero-book-open", "/docs"},
          {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
        ]}
     ]
@@ -1475,13 +1555,13 @@ defmodule ThamaniDawaWeb.Layouts do
           >
             {first.group}
           </p>
-          <.site_picker_option :for={option <- group} option={option} />
+           <.site_picker_option :for={option <- group} option={option} />
         <% end %>
       <% true -> %>
         <p id="site-switch-sites-heading" class="td-popover-label">
           {if(@has_organization?, do: "Sites", else: "Your sites")}
         </p>
-        <.site_picker_option :for={option <- @options} option={option} />
+         <.site_picker_option :for={option <- @options} option={option} />
     <% end %>
     """
   end
@@ -1504,10 +1584,9 @@ defmodule ThamaniDawaWeb.Layouts do
     ~H"""
     <span class="td-ss-tile"><.td_icon name={CoreComponents.phosphor_name(@option.icon)} /></span>
     <span class="td-ss-tx nav-label">
-      <span class="td-ss-n">{@option.name}</span>
-      <span class="td-ss-s">{@option.subtitle}</span>
+      <span class="td-ss-n">{@option.name}</span> <span class="td-ss-s">{@option.subtitle}</span>
     </span>
-    <span :if={!@static} class="td-ss-cv nav-label"><.td_icon name="caret-up-down" /></span>
+     <span :if={!@static} class="td-ss-cv nav-label"><.td_icon name="caret-up-down" /></span>
     """
   end
 
@@ -1540,7 +1619,7 @@ defmodule ThamaniDawaWeb.Layouts do
   defp account_context(%Scope{organization_id: nil}), do: nil
 
   defp account_context(%Scope{} = scope) do
-    org = Organizations.get_organization!(scope.organization_id).name
+    org = Organizations.get_organization_name!(scope.organization_id)
 
     case scope.current_site_id do
       nil -> org
@@ -1592,10 +1671,9 @@ defmodule ThamaniDawaWeb.Layouts do
     >
       <span class="td-ss-tile"><.td_icon name={CoreComponents.phosphor_name(@option.icon)} /></span>
       <span class="td-ss-tx">
-        <span class="td-ss-n">{@option.name}</span>
-        <span class="td-ss-s">{@option.subtitle}</span>
+        <span class="td-ss-n">{@option.name}</span> <span class="td-ss-s">{@option.subtitle}</span>
       </span>
-      <.td_icon :if={@option.active?} name="check" class="size-4 td-ss-check" />
+       <.td_icon :if={@option.active?} name="check" class="size-4 td-ss-check" />
     </button>
     """
   end
@@ -1662,7 +1740,7 @@ defmodule ThamaniDawaWeb.Layouts do
         </div>
       </div>
     </div>
-    <.flash_group flash={@flash} />
+     <.flash_group flash={@flash} />
     """
   end
 
@@ -1690,18 +1768,18 @@ defmodule ThamaniDawaWeb.Layouts do
     default: true,
     doc: "whether to render the standard application navigation"
 
+  attr :show_flash, :boolean, default: true
+
   attr :inner_content, :any, default: nil
   slot :inner_block, required: false
 
   def app(assigns) do
     ~H"""
     <.page_navbar :if={@navigation} current_scope={@current_scope} />
-
     <main class="w-full">
       {@inner_content || render_slot(@inner_block)}
     </main>
-
-    <.flash_group flash={@flash} />
+     <.flash_group :if={@show_flash} flash={@flash} />
     """
   end
 
@@ -1711,8 +1789,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
   def landing(assigns) do
     ~H"""
-    {@inner_content || render_slot(@inner_block)}
-    <.site_footer />
+    {@inner_content || render_slot(@inner_block)} <.site_footer />
     """
   end
 
@@ -1729,8 +1806,7 @@ defmodule ThamaniDawaWeb.Layouts do
       <main class="w-full">
         {@inner_content || render_slot(@inner_block)}
       </main>
-      <.site_footer />
-      <.flash_group flash={@flash} />
+       <.site_footer /> <.flash_group flash={@flash} />
     </div>
     """
   end
@@ -1742,15 +1818,17 @@ defmodule ThamaniDawaWeb.Layouts do
         <a class="brand" href="/" aria-label="Thamani Dawa home">
           <img src="/images/logo-transparent.png" alt="" width="56" height="56" />
         </a>
+        
         <nav class="desktop-nav" aria-label="Primary navigation">
-          <a href="/#features">Features</a>
-          <a href="/#results">Why Thamani</a>
+          <a href="/#features">Features</a> <a href="/#results">Why Thamani</a>
           <a href="/contact" aria-current="page">Contact</a>
         </nav>
+        
         <div class="desktop-actions">
           <a class="button button-small button-light login-cta" href="/login">Log in</a>
           <a class="button button-small button-dark" href="/signup">Get started</a>
         </div>
+        
         <button
           class="menu-button"
           type="button"
@@ -1762,24 +1840,25 @@ defmodule ThamaniDawaWeb.Layouts do
         </button>
       </div>
     </header>
+
     <dialog class="mobile-menu" id="mobile-menu" aria-label="Site menu">
       <div class="menu-top">
         <a class="brand" href="/" aria-label="Thamani Dawa home">
           <img src="/images/logo-transparent.png" alt="" width="56" height="56" />
         </a>
+        
         <button class="menu-close" type="button" aria-label="Close menu"><span></span><span></span></button>
       </div>
+      
       <div class="menu-groups">
         <div>
           <p>Product</p><a href="/#features">Features</a><a href="/login">Log in</a><a href="/signup">Create account</a>
         </div>
+        
         <div>
-          <p>Company</p><a href="/#results">Why Thamani</a><a
-            href={ThamaniDawaWeb.Hosts.url(:docs)}
-            target="_blank"
-            rel="noopener noreferrer"
-          >Developers</a><a href="/contact">Contact</a>
+          <p>Company</p><a href="/#results">Why Thamani</a><a href="/docs">Developers</a><a href="/contact">Contact</a>
         </div>
+        
         <div>
           <p>Legal</p><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a>
         </div>
@@ -1801,10 +1880,8 @@ defmodule ThamaniDawaWeb.Layouts do
   def flash_group(assigns) do
     ~H"""
     <div id={@id} class="td-toast-region" aria-live="polite">
-      <.flash kind={:info} flash={@flash} />
-      <.flash kind={:warning} flash={@flash} />
+      <.flash kind={:info} flash={@flash} /> <.flash kind={:warning} flash={@flash} />
       <.flash kind={:error} flash={@flash} />
-
       <.flash
         id="client-error"
         kind={:error}
@@ -1817,7 +1894,7 @@ defmodule ThamaniDawaWeb.Layouts do
       >
         {gettext("We can't find the internet. Attempting to reconnect.")}
       </.flash>
-
+      
       <.flash
         id="server-error"
         kind={:error}
@@ -1875,8 +1952,10 @@ defmodule ThamaniDawaWeb.Layouts do
               class="text-xs font-semibold uppercase tracking-[0.16em] text-td-on-accent"
             >
             </p>
+            
             <h2 id={"#{@id}-title"} data-tour-title class="mt-2 text-xl font-semibold"></h2>
           </div>
+          
           <button
             type="button"
             data-tour-dismiss
@@ -1886,7 +1965,9 @@ defmodule ThamaniDawaWeb.Layouts do
             <.icon name="hero-x-mark" class="size-5" />
           </button>
         </div>
+        
         <p data-tour-description class="mt-3 text-[15px] leading-6 text-td-on-accent/85"></p>
+        
         <div class="mt-5 flex items-center justify-between gap-3">
           <button
             type="button"
@@ -1953,6 +2034,7 @@ defmodule ThamaniDawaWeb.Layouts do
       >
         <.icon name="desktop" class="size-4" />
       </button>
+      
       <button
         type="button"
         class="td-icon-btn"
@@ -1962,6 +2044,7 @@ defmodule ThamaniDawaWeb.Layouts do
       >
         <.icon name="sun" class="size-4" />
       </button>
+      
       <button
         type="button"
         class="td-icon-btn"

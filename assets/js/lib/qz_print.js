@@ -1,6 +1,8 @@
 import qz from "../../vendor/qz-tray"
+import {imageToZpl} from "./zebra_print"
 
 const PRINTER_KEY = "td.qzPrinter"
+const RAW_KEY = "td.qzRaw"
 let configuredFor = null
 let connecting = null
 
@@ -37,6 +39,50 @@ function savedPrinter() {
   } catch (_error) {
     return null
   }
+}
+
+function rawZpl(printer) {
+  let setting = null
+  try {
+    setting = window.localStorage.getItem(RAW_KEY)
+  } catch (_error) {
+    setting = null
+  }
+  if (setting === "1") return true
+  if (setting === "0") return false
+  return /zebra|zdesigner|\bz[tdq]\d{3}/i.test(printer || "")
+}
+
+async function printData(printer, images, {widthMm, heightMm, jobName}) {
+  if (rawZpl(printer)) {
+    const config = qz.configs.create(printer, {jobName})
+    const data = await Promise.all(
+      images.map(async (image) => ({
+        type: "raw",
+        format: "command",
+        flavor: "plain",
+        data: await imageToZpl(image, {widthMm, heightMm}),
+      })),
+    )
+    return {config, data}
+  }
+
+  const config = qz.configs.create(printer, {
+    units: "mm",
+    size: heightMm ? {width: widthMm, height: heightMm} : {width: widthMm},
+    orientation: "portrait",
+    scaleContent: true,
+    margins: 0,
+    jobName,
+  })
+  const data = images.map((image) => ({
+    type: "pixel",
+    format: "image",
+    flavor: "base64",
+    data: image.replace(/^data:image\/png;base64,/, ""),
+  }))
+
+  return {config, data}
 }
 
 function failure(reason, cause, printer = null) {
@@ -127,19 +173,14 @@ export async function qzPrintImages(hook, images, {widthMm, heightMm, jobName = 
     throw error
   }
 
-  const config = qz.configs.create(printer, {
-    units: "mm",
-    size: heightMm ? {width: widthMm, height: heightMm} : {width: widthMm},
-    scaleContent: true,
-    margins: 0,
-    jobName,
-  })
-  const data = images.map((image) => ({
-    type: "pixel",
-    format: "image",
-    flavor: "base64",
-    data: image.replace(/^data:image\/png;base64,/, ""),
-  }))
+  let config
+  let data
+  try {
+    ;({config, data} = await printData(printer, images, {widthMm, heightMm, jobName}))
+  } catch (cause) {
+    watch.stop()
+    throw failure("print_failed", cause, printer)
+  }
 
   try {
     await qz.print(config, data)

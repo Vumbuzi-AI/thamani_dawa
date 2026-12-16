@@ -733,9 +733,92 @@ defmodule ThamaniDawa.Distributor do
   `dist_returns`.
   """
   def create_supplier_return(%MobileUser{} = mobile_user, attrs) do
-    with :ok <- Authorization.authorize_packer(mobile_user, :dist_returns) do
-      start_supplier_return(mobile_user.organization_id, mobile_user, attrs)
+    with :ok <- Authorization.authorize_packer(mobile_user, :dist_returns),
+         true <-
+           is_integer(mobile_user.site_id) and
+             to_id(attrs["site_id"]) == mobile_user.site_id,
+         :ok <- mobile_return_receipt_site(mobile_user, attrs["goods_receipt_id"]),
+         {:ok, key} <- mobile_return_key(attrs) do
+      fingerprint =
+        :crypto.hash(
+          :sha256,
+          :erlang.term_to_binary({
+            mobile_user.site_id,
+            to_id(attrs["goods_receipt_id"]),
+            attrs["destination_gln"],
+            attrs["reason"],
+            attrs["order_number"]
+          })
+        )
+        |> Base.encode16(case: :lower)
+
+      Repo.with_audit_actor(mobile_user, fn ->
+        Repo.transaction(fn ->
+          lock = "supplier-return-create:#{mobile_user.organization_id}:#{key}"
+          Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [lock])
+
+          case Repo.get_by(Shipment,
+                 organization_id: mobile_user.organization_id,
+                 mobile_return_request_key: key
+               ) do
+            %Shipment{} = prior ->
+              if prior.mobile_return_fingerprint == fingerprint and
+                   prior.created_by_mobile_user_id == mobile_user.id,
+                 do: prior,
+                 else: Repo.rollback(:idempotency_conflict)
+
+            nil ->
+              attrs =
+                attrs
+                |> Map.put("_mobile_request_key", key)
+                |> Map.put("_mobile_return_fingerprint", fingerprint)
+
+              case start_supplier_return(mobile_user.organization_id, mobile_user, attrs) do
+                {:ok, shipment} -> shipment
+                {:error, reason} -> Repo.rollback(reason)
+              end
+          end
+        end)
+      end)
+    else
+      false -> {:error, :not_assigned}
+      error -> error
     end
+  end
+
+  defp mobile_return_key(%{"request_key" => key}) when is_binary(key) do
+    case Ecto.UUID.cast(key) do
+      {:ok, uuid} -> {:ok, uuid}
+      _ -> {:error, :bad_request}
+    end
+  end
+
+  defp mobile_return_key(_), do: {:error, :bad_request}
+
+  defp mobile_return_receipt_site(_mobile_user, id) when id in [nil, ""], do: :ok
+
+  defp mobile_return_receipt_site(mobile_user, id) do
+    batch_receipt? =
+      Repo.exists?(
+        from b in ThamaniDawa.Batches.Batch,
+          join: r in ThamaniDawa.GoodsReceipts.GoodsReceipt,
+          on: b.goods_receipt_id == r.id,
+          where:
+            r.id == ^to_id(id) and r.organization_id == ^mobile_user.organization_id and
+              b.organization_id == ^mobile_user.organization_id and
+              b.site_id == ^mobile_user.site_id
+      )
+
+    serial_receipt? =
+      Repo.exists?(
+        from s in ThamaniDawa.Batches.StockSerial,
+          where:
+            s.goods_receipt_id == ^to_id(id) and
+              s.organization_id == ^mobile_user.organization_id and
+              s.site_id == ^mobile_user.site_id
+      )
+
+    if batch_receipt? or serial_receipt?, do: :ok, else: {:error, :receipt_not_found}
   end
 
   defp start_supplier_return(organization_id, actor, attrs) do
@@ -755,6 +838,9 @@ defmodule ThamaniDawa.Distributor do
           status: "draft",
           participant_tier: "distributor",
           created_by_id: portal_user_id(actor),
+          created_by_mobile_user_id: mobile_creator_id(actor),
+          mobile_return_request_key: attrs["_mobile_request_key"],
+          mobile_return_fingerprint: attrs["_mobile_return_fingerprint"],
           goods_receipt_id: receipt && receipt.id,
           return_reason: reason
         }
@@ -770,6 +856,8 @@ defmodule ThamaniDawa.Distributor do
 
   defp portal_user_id(%MobileUser{}), do: nil
   defp portal_user_id(%{id: id}), do: id
+  defp mobile_creator_id(%MobileUser{id: id}), do: id
+  defp mobile_creator_id(_), do: nil
 
   defp insert_return!(changeset, actor, reason) do
     case Repo.audited_insert(changeset) do

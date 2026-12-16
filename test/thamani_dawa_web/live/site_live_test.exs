@@ -474,9 +474,15 @@ defmodule ThamaniDawaWeb.SiteLiveTest do
       render_async(lv, 5_000)
 
       assert has_element?(lv, "#gln-picker-selected")
-      html = render(lv)
-      assert html =~ "Pharmaceutical manufacturer"
-      assert html =~ "Manufacturer + distributor"
+
+      for choice <- ~w(manufacturing distribution) do
+        assert has_element?(lv, "input[name='site[activity_choice]'][value='#{choice}']")
+      end
+
+      refute has_element?(
+               lv,
+               "input[name='site[activity_choice]'][value='manufacturing_distribution']"
+             )
     end
 
     defp same_company_glns do

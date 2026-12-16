@@ -583,6 +583,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    render_async(lv)
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     refute has_element?(lv, "#serial-generation-order-only-note")
     assert has_element?(lv, ~s(input[name="serial_generation[order_intent]"][value="order"]))
@@ -643,6 +644,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    render_async(lv)
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     assert has_element?(lv, "#serial-wizard-step-order.is-current")
     assert has_element?(lv, "#serial-wizard-step-labels")
@@ -808,11 +810,11 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     assert has_element?(
              view,
-             "#serial-batch-created-at-NEWEST-BATCH",
+             "#serial-batch-created-at-NEWESTBATCH",
              ThamaniDawaWeb.TimeFormat.datetime(newest.created_at)
            )
 
-    view |> element("#serial-batch-OLDER-BATCH") |> render_click()
+    view |> element("#serial-batch-OLDERBATCH") |> render_click()
     assert has_element?(view, "#selected-serial-batch", "OLDERBATCH")
     assert has_element?(view, "#manufacturer-serials")
   end
@@ -878,7 +880,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_submit()
 
     render_async(lv)
-
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     refute has_element?(lv, "#serial-generation-summary")
     refute has_element?(lv, ~s(input[name="serial_generation[from_gln]"]))
@@ -1032,7 +1033,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_submit()
 
     render_async(lv)
-
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     refute has_element?(lv, "#serial-generation-shipper-later")
     refute has_element?(lv, "#serial-generation-shipper-now")
@@ -1160,7 +1160,6 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     |> render_submit()
 
     render_async(lv)
-
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
 
     lv
@@ -1509,7 +1508,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
       )
       |> response(200)
 
-    assert csv =~ "gtin,batch,production_date,expiry_date,serial,sscc,shipper_index"
+    assert csv =~ "gtin,batch,production_date,expiry_date,serial,status,sscc,shipper_index"
     assert csv =~ "#{product.gtin},#{batch.batch_no},"
     assert csv =~ ",0003,"
 
@@ -1767,6 +1766,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     })
     |> render_submit()
 
+    render_async(lv)
     assert has_element?(lv, "#serial-wizard-subtitle", "Order details")
     assert has_element?(lv, ~s(input[name="serial_generation[order_intent]"][value="order"]))
 

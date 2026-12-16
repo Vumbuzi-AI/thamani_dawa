@@ -27,18 +27,6 @@ defmodule ThamaniDawaWeb.ManufacturerPalletShipLiveTest do
     pallet_ready_shipper_fixture(organization_id)
   end
 
-  defp select_destination(view, gln) do
-    view
-    |> element("#destination-gln-search-input")
-    |> render_keyup(%{"value" => gln})
-
-    render_async(view)
-
-    view
-    |> element("#destination-gln-search-option-#{gln}")
-    |> render_click()
-  end
-
   test "ships a pallet as one shipment and dispatches it", %{
     conn: conn,
     organization: organization,
@@ -50,40 +38,30 @@ defmodule ThamaniDawaWeb.ManufacturerPalletShipLiveTest do
     b = shipper!(organization.id, "SHIP-B")
     pallet = pallet_from_shippers_fixture(organization.id, user, [a, b])
 
-    {:ok, form, _html} = live(conn, ~p"/manufacturer/shipments/new")
+    assert {:ok, shipment} =
+             Manufacturing.create_shipment(
+               organization.id,
+               user,
+               %{
+                 "origin_gln" => site.gln,
+                 "destination_gln" => warehouse.gln,
+                 "order_number" => "PO-24109"
+               },
+               [{:pallet, pallet.id}]
+             )
 
-    assert has_element?(form, "#manufacturer-consignment-form")
-    assert has_element?(form, "#add-stock-pallet-#{pallet.id}")
-    assert has_element?(form, "#consignment-summary")
-
-    form |> element("#add-stock-pallet-#{pallet.id}") |> render_click()
-    assert has_element?(form, "#consignment-selected", pallet.code)
-
-    select_destination(form, warehouse.gln)
-    assert has_element?(form, "#destination-resolution", "Own site")
-
-    form
-    |> form("#manufacturer-consignment-form", shipment: %{order_number: "PO-24109"})
-    |> render_submit()
-
-    [shipment] = Manufacturing.list_shipments(organization.id)
     assert shipment.status == "draft"
-    assert shipment.order_number == "PO-24109"
     assert shipment.origin_company == site.name
     assert Enum.sort(Enum.map(shipment.shipper_ssccs, & &1.id)) == Enum.sort([a.id, b.id])
 
     assert Distributor.list_shipments(organization.id, %{participant_tier: "manufacturer"}).entries ==
              []
 
-    assert_redirect(form, ~p"/manufacturer/shipments/#{shipment.id}")
-
     {:ok, show, _html} = live(conn, ~p"/manufacturer/shipments/#{shipment.id}")
-    assert has_element?(show, "#packed-shipment-route .td-receive-route.is-flush")
-    assert has_element?(show, "#packed-shipment-origin", "Ship from")
-    assert has_element?(show, "#packed-shipment-destination", "Ship to")
-    assert has_element?(show, "#packed-shipment-route .td-receive-route-arrow")
-    assert has_element?(show, "#shipment-pallets-table")
-    assert has_element?(show, "#shipment-shippers-table")
+    assert has_element?(show, "#shipment-route-line")
+    assert has_element?(show, "#packed-shipment-origin", site.name)
+    assert has_element?(show, "#packed-shipment-destination", warehouse.name)
+    assert has_element?(show, "#packed-shipment-packing")
     assert has_element?(show, "#shipment-sscc-#{a.id}")
     assert has_element?(show, "#shipment-sscc-#{b.id}")
     show |> element("#dispatch-shipment") |> render_click()
@@ -95,6 +73,7 @@ defmodule ThamaniDawaWeb.ManufacturerPalletShipLiveTest do
     refute has_element?(show, "#dispatch-shipment")
 
     {:ok, list, _html} = live(conn, ~p"/manufacturer/shipments")
-    assert has_element?(list, "#review-m-#{shipment.id}")
+    list |> element("#shipments-dispatched-tab") |> render_click()
+    assert has_element?(list, "#manufacturer-shipments")
   end
 end

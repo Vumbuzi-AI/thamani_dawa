@@ -22,6 +22,7 @@ defmodule ThamaniDawaWeb.UserAuth do
   Code.ensure_compiled!(Portals)
 
   @user_token_key "user_token"
+  @impersonator_token_key "impersonator_token"
   @remember_cookie "_thamani_dawa_remember"
   @remember_max_age 60 * 60 * 24 * 60
 
@@ -50,8 +51,16 @@ defmodule ThamaniDawaWeb.UserAuth do
   @doc "Deletes the session token and ends the session."
   def log_out_user(conn) do
     user_token = get_session(conn, @user_token_key)
+    impersonator_token = get_session(conn, @impersonator_token_key)
 
-    if user_token do
+    if impersonator_token do
+      # Ending a "log in as" visit: drop both sessions, but don't record a
+      # logout against the user who was being viewed.
+      if user_token, do: Accounts.delete_user_session_token(user_token)
+      Accounts.delete_user_session_token(impersonator_token)
+    end
+
+    if user_token && is_nil(impersonator_token) do
       if user = Accounts.get_user_by_session_token(user_token) do
         Accounts.update_user_last_logged_out(user)
         Accounts.record_logout_session(user.id)
@@ -64,6 +73,54 @@ defmodule ThamaniDawaWeb.UserAuth do
     |> renew_session()
     |> delete_resp_cookie(@remember_cookie)
   end
+
+  @doc """
+  Starts a "log in as" visit: the operator's own session token is kept aside
+  and a fresh session for `target` takes its place. Does not stamp the
+  target's login history, so usage figures stay theirs.
+  """
+  def impersonate_user(conn, target) do
+    operator_token = get_session(conn, @user_token_key)
+    token = Accounts.generate_user_session_token(target)
+
+    conn
+    |> renew_session()
+    |> put_session(@user_token_key, token)
+    |> put_session(@impersonator_token_key, operator_token)
+    |> put_session(:live_socket_id, Accounts.user_disconnect_topic(target.id))
+    |> configure_session(renew: true)
+  end
+
+  @doc """
+  Ends a "log in as" visit and restores the operator's own session.
+  Returns `{:ok, conn}`, or `{:error, conn}` when the operator's session has
+  expired meanwhile (the conn is then signed out).
+  """
+  def stop_impersonating(conn) do
+    impersonated_token = get_session(conn, @user_token_key)
+    operator_token = get_session(conn, @impersonator_token_key)
+
+    if impersonated_token, do: Accounts.delete_user_session_token(impersonated_token)
+
+    operator = operator_token && Accounts.get_user_by_session_token(operator_token)
+
+    conn = renew_session(conn)
+
+    case operator do
+      %{} = operator ->
+        {:ok,
+         conn
+         |> put_session(@user_token_key, operator_token)
+         |> put_session(:live_socket_id, Accounts.user_disconnect_topic(operator.id))
+         |> configure_session(renew: true)}
+
+      nil ->
+        {:error, conn}
+    end
+  end
+
+  @doc "Whether this browser session is a \"log in as\" visit."
+  def impersonating?(conn), do: not is_nil(get_session(conn, @impersonator_token_key))
 
   defp write_remember_cookie(conn, token, true) do
     put_resp_cookie(
@@ -126,7 +183,44 @@ defmodule ThamaniDawaWeb.UserAuth do
       ThamaniDawa.Repo.clear_audit_actor()
     end
 
-    assign(conn, :current_scope, Authorization.scope_for_user(user))
+    conn = fetch_query_params(conn)
+
+    selection =
+      Map.get(conn.query_params, "site_id", get_session(conn, "active_site_id", :default))
+
+    scope = browser_scope(user, selection)
+
+    conn
+    |> put_session("active_site_id", if(scope, do: scope.current_site_id))
+    |> assign(:current_scope, scope)
+    |> assign(:impersonating_user, if(user && impersonating?(conn), do: user))
+  end
+
+  @doc "Plug for controller routes only platform operators may use."
+  def require_platform_operator(conn, _opts) do
+    if Scope.platform_operator?(conn.assigns[:current_scope]) and not impersonating?(conn) do
+      conn
+    else
+      conn
+      |> Phoenix.Controller.put_flash(:error, "You don't have access to that page.")
+      |> Phoenix.Controller.redirect(to: ~p"/")
+      |> halt()
+    end
+  end
+
+  @doc """
+  Plug for controller routes only signed-in users may see (e.g. ending a
+  "log in as" visit). Visitors without a session go to the login page.
+  """
+  def require_signed_in_user(conn, _opts) do
+    if match?(%Scope{user: %{}}, conn.assigns[:current_scope]) do
+      conn
+    else
+      conn
+      |> Phoenix.Controller.put_flash(:error, "Log in to see that page.")
+      |> Phoenix.Controller.redirect(to: ~p"/login")
+      |> halt()
+    end
   end
 
   @doc """
@@ -186,18 +280,22 @@ defmodule ThamaniDawaWeb.UserAuth do
   of a combined site when the role+site combination supports it, and `/`
   otherwise (e.g. a warehouse-only site, or no accessible portal at all).
   """
-  def on_mount(:mount_current_scope, _params, session, socket) do
+  def on_mount(:mount_current_scope, params, session, socket) do
     socket =
-      Phoenix.Component.assign_new(socket, :current_scope, fn -> scope_for_session(session) end)
+      Phoenix.Component.assign_new(socket, :current_scope, fn ->
+        scope_for_session(session, params)
+      end)
 
     set_audit_actor(socket)
 
     {:cont, socket}
   end
 
-  def on_mount(:redirect_if_authenticated, _params, session, socket) do
+  def on_mount(:redirect_if_authenticated, params, session, socket) do
     socket =
-      Phoenix.Component.assign_new(socket, :current_scope, fn -> scope_for_session(session) end)
+      Phoenix.Component.assign_new(socket, :current_scope, fn ->
+        scope_for_session(session, params)
+      end)
 
     if socket.assigns.current_scope && socket.assigns.current_scope.user do
       {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/login")}
@@ -206,9 +304,11 @@ defmodule ThamaniDawaWeb.UserAuth do
     end
   end
 
-  def on_mount(:require_authenticated, _params, session, socket) do
+  def on_mount(:require_authenticated, params, session, socket) do
     socket =
-      Phoenix.Component.assign_new(socket, :current_scope, fn -> scope_for_session(session) end)
+      Phoenix.Component.assign_new(socket, :current_scope, fn ->
+        scope_for_session(session, params)
+      end)
 
     if socket.assigns.current_scope && socket.assigns.current_scope.user do
       socket = socket |> set_audit_actor() |> attach_session_guard(session)
@@ -255,6 +355,41 @@ defmodule ThamaniDawaWeb.UserAuth do
       {:cont, socket}
     else
       {:halt, Phoenix.LiveView.redirect(socket, to: ~p"/confirm-email")}
+    end
+  end
+
+  def on_mount(:require_platform_operator, params, session, socket) do
+    case on_mount(:require_authenticated, params, session, socket) do
+      {:cont, socket} ->
+        if Scope.platform_operator?(socket.assigns.current_scope) and
+             is_nil(session[@impersonator_token_key]) do
+          {:cont, socket}
+        else
+          {:halt,
+           socket
+           |> Phoenix.LiveView.put_flash(:error, "You don't have access to that page.")
+           |> Phoenix.LiveView.redirect(to: ~p"/")}
+        end
+
+      {:halt, socket} ->
+        {:halt, socket}
+    end
+  end
+
+  def on_mount(:require_crm_access, params, session, socket) do
+    case on_mount(:require_authenticated, params, session, socket) do
+      {:cont, socket} ->
+        if Scope.crm_access?(socket.assigns.current_scope) do
+          {:cont, socket}
+        else
+          {:halt,
+           socket
+           |> Phoenix.LiveView.put_flash(:error, "You don't have access to that page.")
+           |> Phoenix.LiveView.redirect(to: ~p"/")}
+        end
+
+      {:halt, socket} ->
+        {:halt, socket}
     end
   end
 
@@ -456,7 +591,7 @@ defmodule ThamaniDawaWeb.UserAuth do
     |> Phoenix.LiveView.redirect(to: to)
   end
 
-  defp scope_for_session(session) do
+  defp scope_for_session(session, params) do
     token = session[@user_token_key]
 
     user =
@@ -467,7 +602,48 @@ defmodule ThamaniDawaWeb.UserAuth do
 
     if user, do: Accounts.touch_user_session(token)
 
-    Authorization.scope_for_user(user)
+    browser_scope(user, Map.get(params, "site_id", Map.get(session, "active_site_id", :default)))
+  end
+
+  defp browser_scope(nil, _selection), do: nil
+
+  defp browser_scope(user, selection) do
+    user
+    |> site_scope(selection)
+    |> with_crm_flag()
+  end
+
+  defp with_crm_flag(%Scope{user: user} = scope),
+    do: %{scope | crm_team?: ThamaniDawa.Crm.team_member?(user)}
+
+  defp site_scope(user, :default), do: Authorization.scope_for_user(user)
+
+  defp site_scope(user, selection) do
+    site_id =
+      case selection do
+        nil ->
+          nil
+
+        "" ->
+          nil
+
+        id when is_integer(id) ->
+          id
+
+        id when is_binary(id) ->
+          case Integer.parse(id) do
+            {id, ""} -> id
+            _ -> :invalid
+          end
+
+        _ ->
+          :invalid
+      end
+
+    case Accounts.select_current_site(Scope.for_user(user), site_id) do
+      {:ok, selected} -> Authorization.scope_for_user(selected)
+      {:error, :not_assigned} -> Authorization.scope_for_user(user)
+    end
   end
 
   defp set_audit_actor(%{assigns: %{current_scope: %{user: user}}} = socket)
@@ -514,7 +690,7 @@ defmodule ThamaniDawaWeb.UserAuth do
     Accounts.touch_user_session(token)
     ThamaniDawa.Repo.put_audit_actor(user)
 
-    scope = Authorization.scope_for_user(user)
+    scope = browser_scope(user, socket.assigns.current_scope.current_site_id)
     socket = Phoenix.Component.assign(socket, :current_scope, scope)
 
     case socket.assigns[:required_cap] do

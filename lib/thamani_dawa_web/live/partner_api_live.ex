@@ -307,13 +307,14 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               field={@form[:role]}
               label="Acts as"
               options={Enum.map(@roles, &{role_label(&1), &1})}
-            />
-            <input type="hidden" name="integration[site_ids][]" value="" />
+            /> <input type="hidden" name="integration[site_ids][]" value="" />
             <fieldset class="td-fieldset">
               <legend class="td-field-label">Sites it may act from</legend>
+
               <p :if={@form_sites == []} class="td-note">
                 No active site with a GLN supports this role yet. Add one under Sites first.
               </p>
+
               <div class="td-check-list sm:grid! sm:grid-cols-2">
                 <label :for={site <- @form_sites} class="td-check">
                   <input
@@ -321,15 +322,16 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     name="integration[site_ids][]"
                     value={site.id}
                     checked={checked?(@form, :site_ids, site.id)}
-                  />
-                  <span>{site.name} <span class="td-note font-mono">{site.gln}</span></span>
+                  /> <span>{site.name} <span class="td-note font-mono">{site.gln}</span></span>
                 </label>
               </div>
+
               <p :for={{msg, _} <- @form[:site_ids].errors} class="td-field-error">{msg}</p>
             </fieldset>
             <input type="hidden" name="integration[grants][]" value="" />
             <fieldset class="td-fieldset">
               <legend class="td-field-label">Permissions</legend>
+
               <div class="td-check-list sm:grid! sm:grid-cols-2">
                 <label :for={grant <- @form_grants} class="td-check">
                   <input
@@ -337,14 +339,15 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     name="integration[grants][]"
                     value={grant}
                     checked={checked?(@form, :grants, grant)}
-                  />
-                  <span class="font-mono text-[13px]">{grant}</span>
+                  /> <span class="font-mono text-[13px]">{grant}</span>
                 </label>
               </div>
+
               <p :for={{msg, _} <- @form[:grants].errors} class="td-field-error">{msg}</p>
             </fieldset>
           </.form>
         </:body>
+
         <:footer>
           <.td_button
             type="button"
@@ -375,6 +378,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             <p class="rounded-lg bg-td-warning-tint px-4 py-3 text-sm text-td-ink ring-1 ring-td-warning-line">
               Copy this key now. It is shown only once and cannot be recovered; if lost, generate a new one and revoke this one.
             </p>
+
             <div class="flex items-stretch gap-2">
               <code
                 id="issued-token"
@@ -382,6 +386,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               >
                 {@issued.token}
               </code>
+
               <button
                 id="copy-issued-token"
                 type="button"
@@ -392,11 +397,13 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 Copy
               </button>
             </div>
+
             <p class="td-note">
               Send it as <code class="font-mono">Authorization: Bearer &lt;key&gt;</code> over HTTPS.
             </p>
           </div>
         </:body>
+
         <:footer>
           <.td_button
             id="done-issued"
@@ -429,6 +436,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 <code class="font-mono">Thamani-Signature</code>
                 header with it.
               </p>
+
               <div class="flex items-stretch gap-2">
                 <code
                   id="webhook-secret"
@@ -436,6 +444,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 >
                   {@webhook_secret}
                 </code>
+
                 <button
                   id="copy-webhook-secret"
                   type="button"
@@ -445,6 +454,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 >
                   Copy
                 </button>
+
                 <button
                   id="dismiss-webhook-secret"
                   type="button"
@@ -458,7 +468,9 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
             <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">Endpoints</h3>
+
               <p :if={@webhook_endpoints == []} class="td-note">No endpoints yet.</p>
+
               <div
                 :for={endpoint <- @webhook_endpoints}
                 id={"endpoint-#{endpoint.id}"}
@@ -466,10 +478,12 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               >
                 <div class="min-w-0">
                   <p class="truncate font-mono text-[13px]">{endpoint.url}</p>
+
                   <p class="td-note mt-1 font-mono text-[11px]">
                     {Enum.join(endpoint.event_types, " · ")}
                   </p>
                 </div>
+
                 <button
                   id={"delete-endpoint-#{endpoint.id}"}
                   type="button"
@@ -493,20 +507,22 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 field={@webhook_form[:url]}
                 label="URL"
                 placeholder="https://erp.example.com/hooks/thamani"
-              />
-              <input type="hidden" name="webhook[event_types][]" value="" />
+              /> <input type="hidden" name="webhook[event_types][]" value="" />
               <fieldset class="td-fieldset">
                 <legend class="td-field-label">Events</legend>
+
                 <div class="td-check-list sm:grid! sm:grid-cols-2">
                   <label :for={type <- Webhooks.event_types()} class="td-check">
                     <input type="checkbox" name="webhook[event_types][]" value={type} checked />
                     <span class="font-mono text-[12px]">{type}</span>
                   </label>
                 </div>
+
                 <p :for={{msg, _} <- @webhook_form[:event_types].errors} class="td-field-error">
                   {msg}
                 </p>
               </fieldset>
+
               <div>
                 <.td_button id="add-webhook" type="submit" variant="primary" label="Add endpoint" />
               </div>
@@ -514,7 +530,9 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
             <section class="flex flex-col gap-2">
               <h3 class="text-sm font-semibold">Recent deliveries</h3>
+
               <p :if={@webhook_deliveries == []} class="td-note">Nothing sent yet.</p>
+
               <div :if={@webhook_deliveries != []} class="td-table">
                 <table class="td-rows" id="webhook-deliveries">
                   <thead>
@@ -522,19 +540,23 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                       <th>Event</th><th>Status</th><th>Attempts</th><th></th>
                     </tr>
                   </thead>
+
                   <tbody>
                     <tr :for={delivery <- @webhook_deliveries} id={"delivery-#{delivery["id"]}"}>
                       <td>
                         <span class="font-mono text-[12px]">{delivery["event_type"]}</span>
                         <p class="td-note text-[11px]">{delivery["created_at"]}</p>
                       </td>
+
                       <td class="is-wrap">
                         <.td_badge tone={delivery_tone(delivery["state"])} label={delivery["state"]} />
                         <p :if={delivery["last_error"]} class="td-note text-[11px]">
                           {delivery["last_error"]}
                         </p>
                       </td>
+
                       <td>{delivery["attempts"]}</td>
+
                       <td class="td-row-actions">
                         <button
                           :if={delivery["state"] != "pending"}
@@ -567,7 +589,6 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         confirm_value_id={@revoking}
         on_cancel={JS.push("cancel_revoke")}
       />
-
       <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyText">
         export default {
           mounted() {
@@ -611,6 +632,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-td-accent-tint text-td-accent ring-1 ring-inset ring-td-hairline">
                   <.icon name="hero-command-line" class="size-5" />
                 </span>
+
                 <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
                     <h2 class="truncate font-mono text-base font-semibold text-td-ink">
@@ -622,6 +644,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                       label={if integration.active, do: "Active", else: "Disabled"}
                     />
                   </div>
+
                   <p class="mt-1 text-sm text-td-ink-2">
                     {number(length(integration.grants))} permissions · {number(
                       length(integration.site_ids)
@@ -645,6 +668,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     Authorized sites
                   </h3>
                 </div>
+
                 <p class="text-sm leading-6 text-td-ink">
                   {integration.site_ids
                   |> Enum.map(&Map.get(@site_names, &1, "Site #{&1}"))
@@ -662,6 +686,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     API keys
                   </h3>
                 </div>
+
                 <div class="flex flex-col gap-2">
                   <p
                     :if={integration.credentials == []}
@@ -669,6 +694,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                   >
                     No active keys. Generate one to connect this integration.
                   </p>
+
                   <div
                     :for={credential <- integration.credentials}
                     id={"credential-#{credential.id}"}
@@ -678,10 +704,12 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                       <code class="block truncate font-mono text-[13px] font-medium text-td-ink">
                         {String.slice(Admin.key_prefix(credential), 0, 16)}…
                       </code>
+
                       <p class="mt-1 text-xs text-td-ink-2">
                         Created {Calendar.strftime(credential.inserted_at, "%d %b %Y")}
                       </p>
                     </div>
+
                     <button
                       id={"revoke-#{credential.id}"}
                       type="button"
@@ -735,12 +763,14 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             <p class="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-td-ink-3">
               On this page
             </p>
+
             <a
               href="#quickstart"
               class="flex items-center gap-2 rounded-lg bg-td-accent-tint px-3 py-2 font-medium text-td-accent transition hover:bg-td-hover"
             >
               <.icon name="hero-rocket-launch" class="size-4" /> Quickstart
             </a>
+
             <a
               :for={section <- @sections}
               href={"#" <> section.id}
@@ -748,6 +778,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             >
               {section.title}
             </a>
+
             <a
               href="#errors"
               class="mt-0.5 block rounded-lg px-3 py-2 text-td-ink-2 transition hover:bg-td-hover hover:text-td-ink"
@@ -767,24 +798,26 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 <span class="flex size-10 items-center justify-center rounded-xl bg-td-accent text-td-on-accent">
                   <.icon name="hero-rocket-launch" class="size-5" />
                 </span>
+
                 <div>
                   <h2 class="text-xl font-semibold tracking-tight text-td-ink">Quickstart</h2>
+
                   <p class="mt-0.5 text-sm text-td-ink-2">
                     Make your first authenticated request in three steps.
                   </p>
                 </div>
               </div>
             </div>
+
             <div class="flex flex-col gap-5 p-5 sm:p-7">
               <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-td-hairline bg-td-wash px-4 py-3 text-sm">
                 <span class="text-td-ink-2">Shareable documentation for developers who do not have portal access.</span>
                 <a
-                  href={ThamaniDawaWeb.Hosts.url(:docs)}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href="/docs"
                   class="font-semibold text-td-accent underline"
                 >Open public documentation</a>
               </div>
+
               <ol class="grid gap-3 text-sm text-td-ink md:grid-cols-3">
                 <li>
                   <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">1</span>
@@ -792,16 +825,19 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                   <.link patch={~p"/org/partner-api"} class="font-medium underline">Integrations and keys</.link>
                   and copy its key.
                 </li>
+
                 <li>
                   <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">2</span>
                   Send every request over HTTPS with the key as a bearer token.
                 </li>
+
                 <li>
                   <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">3</span>
                   Send an <code class="font-mono">Idempotency-Key</code>
                   header on every POST, and reuse it when retrying the same request.
                 </li>
               </ol>
+
               <div class="flex flex-wrap items-center gap-2 rounded-xl border border-td-hairline bg-td-wash px-3 py-2.5">
                 <span class="text-xs font-semibold uppercase tracking-wide text-td-ink-2">Base URL</span>
                 <code
@@ -833,6 +869,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
           <section :for={section <- @sections} id={section.id} class="flex scroll-mt-6 flex-col gap-4">
             <div class="border-b border-td-hairline pb-4">
               <h2 class="text-xl font-semibold tracking-tight text-td-ink">{section.title}</h2>
+
               <p class="mt-1 max-w-3xl text-sm leading-6 text-td-ink-2">{section.intro}</p>
             </div>
 
@@ -848,6 +885,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 ]}>
                   {endpoint.method}
                 </span>
+
                 <code class="break-all font-mono text-[14px] font-semibold text-td-ink">{endpoint.path}</code>
                 <span class="ml-auto flex flex-wrap justify-end gap-1.5">
                   <span
@@ -856,6 +894,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                   >
                     {endpoint.grant}
                   </span>
+
                   <span
                     :if={endpoint.roles == [:manufacturer] or endpoint.roles == [:distributor]}
                     class="rounded-full bg-td-info-tint px-2.5 py-1 text-[10px] font-medium text-td-info ring-1 ring-inset ring-td-info-line"
@@ -864,8 +903,10 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                   </span>
                 </span>
               </div>
+
               <div class="flex flex-col gap-4 p-4 sm:p-5">
                 <p class="max-w-4xl text-sm leading-6 text-td-ink">{endpoint.summary}</p>
+
                 <div
                   :if={endpoint.request || endpoint.response}
                   class={["grid gap-3", endpoint.request && endpoint.response && "xl:grid-cols-2"]}
@@ -876,6 +917,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     </p>
                     <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100 shadow-inner">{endpoint.request}</pre>
                   </div>
+
                   <div :if={endpoint.response} class="min-w-0">
                     <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-td-ink-2">
                       Response
@@ -889,28 +931,33 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
           <section id="webhook-guide" class="td-card flex flex-col gap-4 p-6">
             <h2 class="text-lg font-semibold">Receiving webhooks</h2>
+
             <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-td-ink">
               <li>Reply with any 2xx within 10 seconds; do slow work after replying.</li>
+
               <li>
                 Anything else is retried with backoff for about 16 hours, then marked failed. You can redeliver it.
               </li>
+
               <li>
                 Delivery is at least once: deduplicate on the envelope <code class="font-mono">id</code>.
               </li>
+
               <li>
                 Order is not guaranteed: use <code class="font-mono">created_at</code>
                 and re-read the resource when it matters.
               </li>
             </ul>
+
             <div class="grid gap-3 xl:grid-cols-2">
-              <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100">{PartnerApiDocs.webhook_example()}</pre>
-              <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100">{PartnerApiDocs.verify_example()}</pre>
+              <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100">{PartnerApiDocs.webhook_example()}</pre> <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100">{PartnerApiDocs.verify_example()}</pre>
             </div>
           </section>
 
           <section id="errors" class="flex flex-col gap-4">
             <div>
               <h2 class="text-lg font-semibold">Errors</h2>
+
               <p class="td-note">
                 Every error has the same shape; quote request_id when contacting support.
               </p>
@@ -924,10 +971,13 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                       <th>HTTP</th><th>Code</th><th>Meaning</th>
                     </tr>
                   </thead>
+
                   <tbody>
                     <tr :for={{status, code, meaning} <- PartnerApiDocs.errors()}>
                       <td class="font-mono">{status}</td>
+
                       <td class="font-mono text-[12px]">{code}</td>
+
                       <td class="td-note">{meaning}</td>
                     </tr>
                   </tbody>

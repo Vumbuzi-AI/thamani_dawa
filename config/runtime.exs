@@ -24,6 +24,14 @@ config :thamani_dawa, ThamaniDawa.QzSigning,
 
 # Load local secrets from a .env file (dev/test only — never committed).
 # Production should set real environment variables on the host/platform.
+# Drops one pair of surrounding quotes, so PORT="4000" reads as 4000.
+unquote_env = fn value ->
+  case Regex.run(~r/\A(["'])(.*)\1\z/s, value) do
+    [_, _quote, inner] -> inner
+    nil -> value
+  end
+end
+
 if config_env() in [:dev, :test] do
   env_path = Path.join(File.cwd!(), ".env")
 
@@ -34,7 +42,7 @@ if config_env() in [:dev, :test] do
     |> Enum.reject(&String.starts_with?(&1, "#"))
     |> Enum.each(fn line ->
       case String.split(line, "=", parts: 2) do
-        [key, value] -> System.put_env(String.trim(key), String.trim(value))
+        [key, value] -> System.put_env(String.trim(key), unquote_env.(String.trim(value)))
         _ -> :ok
       end
     end)
@@ -123,6 +131,73 @@ if config_env() != :test do
     client_secret: System.get_env("GS1_OIDC_CLIENT_SECRET"),
     redirect_uri: System.get_env("GS1_OIDC_REDIRECT_URI")
 end
+
+# Hostnames for the surfaces this one app serves (see ThamaniDawaWeb.Hosts).
+# Production defaults to thamanidawa.com; dev and test use *.localhost, which
+# browsers resolve to the loopback address (try http://docs.localhost:5780).
+# Every host can be overridden with its environment variable.
+host_env = fn name, prod_default, dev_default ->
+  case System.get_env(name) do
+    value when value not in [nil, ""] -> String.downcase(String.trim(value))
+    _ -> if config_env() == :prod, do: prod_default, else: dev_default
+  end
+end
+
+td_hosts = [
+  app: host_env.("TD_APP_HOST", "thamanidawa.com", "localhost"),
+  docs: host_env.("TD_DOCS_HOST", "docs.thamanidawa.com", "docs.localhost"),
+  api: host_env.("TD_API_HOST", "api.thamanidawa.com", "api.localhost"),
+  sandbox_api:
+    host_env.("TD_SANDBOX_API_HOST", "sandbox-api.thamanidawa.com", "sandbox-api.localhost")
+]
+
+# Docs routes are scoped with `host: "docs."` in the router.
+unless String.starts_with?(td_hosts[:docs], "docs.") do
+  raise "TD_DOCS_HOST must start with \"docs.\" (got #{inspect(td_hosts[:docs])})"
+end
+
+if td_hosts |> Keyword.values() |> Enum.uniq() |> length() != length(td_hosts) do
+  raise "TD_APP_HOST, TD_DOCS_HOST, TD_API_HOST and TD_SANDBOX_API_HOST must all differ"
+end
+
+# When true, /developers and /developers/openapi.yaml on the app host redirect
+# to the docs host. Off by default so the existing page keeps working until the
+# docs host is live.
+config :thamani_dawa, ThamaniDawaWeb.Hosts,
+  app: td_hosts[:app],
+  docs: td_hosts[:docs],
+  api: td_hosts[:api],
+  sandbox_api: td_hosts[:sandbox_api],
+  redirect_developers: System.get_env("TD_DOCS_REDIRECT_DEVELOPERS") in ["1", "true"]
+
+# The public docs MCP endpoint (POST /mcp on the docs host). All optional.
+#   TD_MCP_RATE_LIMIT        requests per client IP per minute (default 60)
+#   TD_MCP_ALLOWED_ORIGINS   comma-separated browser origins allowed besides the
+#                            app's own hosts, e.g. https://claude.ai
+#   TD_TRUSTED_PROXY_HOPS    reverse proxies that append to x-forwarded-for
+#                            (default 0, which uses the socket address)
+mcp_integer = fn name, default, min, max ->
+  case System.get_env(name) do
+    value when value in [nil, ""] ->
+      default
+
+    value ->
+      case Integer.parse(value) do
+        {number, ""} when number >= min and number <= max -> number
+        _ -> raise "#{name} must be an integer from #{min} to #{max} (got #{inspect(value)})"
+      end
+  end
+end
+
+config :thamani_dawa, ThamaniDawaWeb.MCP,
+  rate_limit: mcp_integer.("TD_MCP_RATE_LIMIT", 60, 1, 100_000),
+  trusted_proxy_hops: mcp_integer.("TD_TRUSTED_PROXY_HOPS", 0, 0, 10),
+  allowed_origins:
+    "TD_MCP_ALLOWED_ORIGINS"
+    |> System.get_env("")
+    |> String.split(",", trim: true)
+    |> Enum.map(&(&1 |> String.trim() |> String.trim_trailing("/")))
+    |> Enum.reject(&(&1 == ""))
 
 email_asset_base_url =
   case System.get_env("EMAIL_ASSET_BASE_URL") do
@@ -227,20 +302,13 @@ if daraja_enabled do
     retry: false
 end
 
+# Encrypts stored secrets (GS1 and TNT API keys, webhook secrets, mobile PINs).
+# Same in every environment, as with `mix phx.server`: EPCIS_CRED_ENCRYPTION_KEY
+# if set, otherwise this built-in key. The built-in key is in the repository,
+# so it hides secrets from a database dump but not from anyone with the code.
+# Changing the key later makes data already encrypted under the old one unreadable.
 epcis_cred_key =
-  if config_env() == :prod do
-    System.get_env("EPCIS_CRED_ENCRYPTION_KEY") ||
-      raise """
-      environment variable EPCIS_CRED_ENCRYPTION_KEY is missing.
-      You can generate one by calling: 32 |> :crypto.strong_rand_bytes() |> Base.encode64()
-      """
-  else
-    # Fixed, non-secret key for dev/test only — every developer's local org-level
-    # EPCIS credentials are encrypted with the same key, which is fine since none
-    # of this data is real outside of a deployed environment.
-    System.get_env("EPCIS_CRED_ENCRYPTION_KEY") ||
-      "9ibsDRVZhhbMjD1hJ47dCv+tZZm+171DJvIW2hdz/wg="
-  end
+  System.get_env("EPCIS_CRED_ENCRYPTION_KEY") || "9ibsDRVZhhbMjD1hJ47dCv+tZZm+171DJvIW2hdz/wg="
 
 config :thamani_dawa, ThamaniDawa.Vault,
   json_library: Jason,
@@ -258,10 +326,33 @@ config :thamani_dawa, ThamaniDawa.Epcis.Client,
   manufacturer_capture_path:
     System.get_env("PPB_TNT_MANUFACTURER_CAPTURE_PATH", "/api/integration/manufacturer/events"),
   manufacturer_api_key: System.get_env("PPB_TNT_MANUFACTURER_API_KEY"),
-  # Always disabled under `mix test`, regardless of a developer's local
-  # `.env` — the test suite must stay deterministic and never depend on
-  # live credentials meant for manual `mix run` verification.
-  enabled: config_env() != :test and System.get_env("PPB_TNT_ENABLED", "false") == "true"
+  # No global on/off switch: whether an organization sends is its own
+  # setting (Track & Trace in Settings → Billing, plus its API keys). Sending
+  # needs PPB_TNT_BASE_URL, and is always off under `mix test` so the suite
+  # never depends on live credentials.
+  enabled: config_env() != :test
+
+# TD_ENVIRONMENT: "production" (default) or "sandbox". A sandbox is a separate
+# deployment with its own database and keys; its GS1 member API calls go to the
+# in-memory simulator instead of GS1 Kenya. See docs/ENVIRONMENT.md.
+td_environment =
+  case ThamaniDawa.Environment.parse(System.get_env("TD_ENVIRONMENT")) do
+    {:ok, environment} ->
+      environment
+
+    :error ->
+      raise "TD_ENVIRONMENT must be production or sandbox (got #{inspect(System.get_env("TD_ENVIRONMENT"))})"
+  end
+
+config :thamani_dawa, :environment, td_environment
+
+# TD_UPLOADS_DIR: where uploaded documents are written. Unset keeps the default,
+# priv/static/uploads under the working directory (dev and test). The release
+# image sets it to a persistent volume; see ThamaniDawa.Uploads.
+case System.get_env("TD_UPLOADS_DIR") do
+  dir when dir not in [nil, ""] -> config :thamani_dawa, :uploads_dir, String.trim(dir)
+  _ -> :ok
+end
 
 # TD_ENVIRONMENT: "production" (default) or "sandbox". A sandbox is a separate
 # deployment with its own database and keys; its GS1 member API calls go to the

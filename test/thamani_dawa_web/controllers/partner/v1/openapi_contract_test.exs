@@ -20,8 +20,9 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
 
   setup do
     org = organization_fixture(%{operating_models: [:distributor, :manufacturer]})
-    site = site_fixture(%{organization_id: org.id, activities: [:distribution, :manufacturing]})
-    {:ok, org: org, site: site}
+    distributor_site = site_fixture(%{organization_id: org.id, activities: [:distribution]})
+    manufacturer_site = site_fixture(%{organization_id: org.id, activities: [:manufacturing]})
+    {:ok, org: org, sites: %{distributor: distributor_site, manufacturer: manufacturer_site}}
   end
 
   test "every live operation has a router route under /partner/v1" do
@@ -170,7 +171,7 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
       Partners.create_integration(ctx.org.id, %{
         role: role,
         namespace: String.slice(String.downcase(namespace), 0, 60),
-        site_ids: [ctx.site.id],
+        site_ids: [Map.fetch!(ctx.sites, role).id],
         grants: grants
       })
 

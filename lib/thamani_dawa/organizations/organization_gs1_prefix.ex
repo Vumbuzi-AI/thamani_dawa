@@ -23,7 +23,7 @@ defmodule ThamaniDawa.Organizations.OrganizationGs1Prefix do
     |> cast(attrs, [:organization_id, :prefix, :is_primary])
     |> update_change(:prefix, &trim/1)
     |> validate_required([:organization_id, :prefix])
-    |> validate_format(:prefix, ~r/^\d{6,10}$/, message: "must be 6 to 10 digits")
+    |> validate_format(:prefix, ~r/\A[0-9]{4,12}\z/, message: "must be 4 to 12 digits")
     |> unique_constraint(:prefix,
       name: :organization_gs1_prefixes_organization_id_prefix_index,
       message: "already added to this organization"

@@ -15,7 +15,8 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
      |> assign(:cycle_issued, nil)
      |> SerialisationBalance.load_async()
      |> assign(:counts, Manufacturing.dashboard_counts(organization_id))
-     |> assign(:summary, Manufacturing.dashboard_summary(organization_id))}
+     |> assign(:summary, Manufacturing.dashboard_summary(organization_id))
+     |> assign(:trends, Manufacturing.dashboard_trends(organization_id))}
   end
 
   def handle_async(:serialisation_balance, result, socket) do
@@ -107,6 +108,66 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
             <:icon><.td_icon name="barcode" class="size-[18px]" /></:icon>
           </.td_glance_cell>
         </:strip>
+
+        <.td_dash_row>
+          <.td_dash_card
+            id="manufacturer-activity"
+            title="Activity, last 30 days"
+            subtitle="Serials issued per day, with SSCCs created and shipments dispatched"
+          >
+            <div class="dashboard-chart-canvas-wrap">
+              <canvas
+                id="manufacturer-activity-chart"
+                phx-hook="Chart"
+                data-chart-type="bar"
+                data-chart-data={Jason.encode!(activity_chart(@trends.daily))}
+                data-chart-options={Jason.encode!(activity_options())}
+              />
+            </div>
+          </.td_dash_card>
+        </.td_dash_row>
+
+        <.td_dash_row>
+          <.td_dash_card
+            id="manufacturer-serials-by-product"
+            title="Serials by product"
+            subtitle="Products with the most serials issued, all time"
+          >
+            <div :if={@trends.top_products != []} class="dashboard-chart-canvas-wrap">
+              <canvas
+                id="manufacturer-products-chart"
+                phx-hook="Chart"
+                data-chart-type="bar"
+                data-chart-data={Jason.encode!(products_chart(@trends.top_products))}
+                data-chart-options={Jason.encode!(products_options())}
+              />
+            </div>
+            <p :if={@trends.top_products == []} class="td-dash-empty">No serials issued yet.</p>
+          </.td_dash_card>
+
+          <.td_dash_card
+            id="manufacturer-shipment-status"
+            title="Shipments by status"
+            subtitle="Every shipment by its current stage"
+            width={340}
+          >
+            <div
+              :if={map_size(@trends.shipment_statuses) > 0}
+              class="dashboard-chart-canvas-wrap is-short"
+            >
+              <canvas
+                id="manufacturer-status-chart"
+                phx-hook="Chart"
+                data-chart-type="doughnut"
+                data-chart-data={Jason.encode!(status_chart(@trends.shipment_statuses))}
+                data-chart-options={Jason.encode!(status_options())}
+              />
+            </div>
+            <p :if={map_size(@trends.shipment_statuses) == 0} class="td-dash-empty">
+              No shipments yet.
+            </p>
+          </.td_dash_card>
+        </.td_dash_row>
 
         <.td_dash_row>
           <.td_dash_card
@@ -206,6 +267,124 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
       </.td_dashboard>
     </Layouts.manufacturer_shell>
     """
+  end
+
+  @chart_green "#698E79"
+  @chart_green_muted "#C9D8CF"
+  @chart_amber "#C8963E"
+  @chart_red "#B5523B"
+  @chart_grey "#A3A3A3"
+
+  defp activity_chart(daily) do
+    %{
+      labels: Enum.map(daily, &Calendar.strftime(&1.date, "%-d %b")),
+      datasets: [
+        %{
+          type: "bar",
+          label: "Serials issued",
+          data: Enum.map(daily, & &1.serials),
+          backgroundColor: @chart_green_muted,
+          borderRadius: 4,
+          yAxisID: "y"
+        },
+        %{
+          type: "line",
+          label: "SSCCs created",
+          data: Enum.map(daily, & &1.ssccs),
+          borderColor: @chart_amber,
+          backgroundColor: @chart_amber,
+          tension: 0.35,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          yAxisID: "y1"
+        },
+        %{
+          type: "line",
+          label: "Shipments dispatched",
+          data: Enum.map(daily, & &1.shipped),
+          borderColor: @chart_green,
+          backgroundColor: @chart_green,
+          tension: 0.35,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          yAxisID: "y1"
+        }
+      ]
+    }
+  end
+
+  defp activity_options do
+    %{
+      maintainAspectRatio: false,
+      interaction: %{mode: "index", intersect: false},
+      plugins: %{legend: %{position: "bottom", labels: %{boxWidth: 10, usePointStyle: true}}},
+      scales: %{
+        x: %{grid: %{display: false}, ticks: %{maxTicksLimit: 8}},
+        y: %{beginAtZero: true, title: %{display: true, text: "Serials"}, ticks: %{precision: 0}},
+        y1: %{
+          beginAtZero: true,
+          position: "right",
+          grid: %{drawOnChartArea: false},
+          title: %{display: true, text: "SSCCs / shipments"},
+          ticks: %{precision: 0}
+        }
+      }
+    }
+  end
+
+  defp products_chart(products) do
+    %{
+      labels: Enum.map(products, &(&1.name || &1.gtin)),
+      datasets: [
+        %{
+          label: "Serials issued",
+          data: Enum.map(products, & &1.serials),
+          backgroundColor: @chart_green,
+          borderRadius: 4,
+          maxBarThickness: 22
+        }
+      ]
+    }
+  end
+
+  defp products_options do
+    %{
+      indexAxis: "y",
+      maintainAspectRatio: false,
+      plugins: %{legend: %{display: false}},
+      scales: %{x: %{beginAtZero: true, ticks: %{precision: 0}}, y: %{grid: %{display: false}}}
+    }
+  end
+
+  @statuses [
+    {"draft", "Draft", @chart_grey},
+    {"submitted", "Submitted", @chart_amber},
+    {"approved", "Approved", @chart_green},
+    {"rejected", "Rejected", @chart_red},
+    {"cancelled", "Cancelled", @chart_green_muted}
+  ]
+
+  defp status_chart(counts) do
+    present = Enum.filter(@statuses, fn {key, _, _} -> Map.get(counts, key, 0) > 0 end)
+
+    %{
+      labels: Enum.map(present, &elem(&1, 1)),
+      datasets: [
+        %{
+          data: Enum.map(present, fn {key, _, _} -> Map.fetch!(counts, key) end),
+          backgroundColor: Enum.map(present, &elem(&1, 2)),
+          borderWidth: 0
+        }
+      ]
+    }
+  end
+
+  defp status_options do
+    %{
+      maintainAspectRatio: false,
+      cutout: "68%",
+      plugins: %{legend: %{position: "bottom", labels: %{boxWidth: 10, usePointStyle: true}}}
+    }
   end
 
   defp phrase(count, singular, plural),

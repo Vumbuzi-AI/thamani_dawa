@@ -23,6 +23,8 @@ defmodule ThamaniDawaWeb.LayoutsTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/sites")
 
+      refute has_element?(lv, "a[href='/pricing']")
+
       refute has_element?(lv, "span[id='nav-label-/org/requisitions']")
     end
 
@@ -241,6 +243,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
       # Pages the router lets any manufacturer open stay in the nav.
       assert has_element?(lv, "a.td-nav-item[href='/manufacturer/products']")
       assert has_element?(lv, "a.td-nav-item[href='/manufacturer/epcis']")
+      refute has_element?(lv, "a[href='/pricing']")
       assert has_element?(lv, ".td-nav-group-label", "Account")
     end
 

@@ -162,7 +162,8 @@ defmodule ThamaniDawa.Epcis do
         prefix,
         site,
         Enum.map(ssccs, &%{sscc: &1}),
-        receipt.origin_gln
+        receipt.origin_gln,
+        false
       )
     end
   end
@@ -1140,7 +1141,14 @@ defmodule ThamaniDawa.Epcis do
     )
   end
 
-  defp build_and_enqueue_receiving(receipt, prefix, site, items, source_party_gln) do
+  defp build_and_enqueue_receiving(
+         receipt,
+         prefix,
+         site,
+         items,
+         source_party_gln,
+         include_units? \\ true
+       ) do
     gln = location_gln(site, receipt.organization_id)
 
     args = %{
@@ -1153,7 +1161,8 @@ defmodule ThamaniDawa.Epcis do
       disposition: if(receipt.is_return, do: "returned", else: "active"),
       grn_number: receipt.number,
       ssccs:
-        (Enum.map(items, & &1.sscc) ++ receipt_unit_ssccs(receipt))
+        (Enum.map(items, & &1.sscc) ++
+           if(include_units?, do: receipt_unit_ssccs(receipt), else: []))
         |> Enum.reject(&is_nil/1)
         |> Enum.uniq()
     }

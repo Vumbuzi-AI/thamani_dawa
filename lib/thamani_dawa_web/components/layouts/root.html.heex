@@ -172,6 +172,24 @@
     </script>
   </head>
   <body>
+    <div
+      :if={assigns[:impersonating_user]}
+      id="impersonation-banner"
+      class="td-impersonation-banner"
+      role="status"
+    >
+      <span>
+        Viewing as <b>{@impersonating_user.name || @impersonating_user.email}</b>
+        <span class="td-sub">{@impersonating_user.email}</span>
+      </span>
+      <.td_button
+        id="stop-impersonating"
+        href={~p"/admin/impersonation"}
+        method="delete"
+        variant="primary"
+        label="Return to my account"
+      />
+    </div>
     {@inner_content}
   </body>
 </html>

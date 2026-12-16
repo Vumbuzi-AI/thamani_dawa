@@ -3230,30 +3230,77 @@ html.is-td-tip-js .td-tip::before {
   .td-onb-hero.is-welcome { margin-top: 24px; }
 }
 
-.td-auth-demo {
+.td-auth-head { display: flex; flex-direction: column; gap: 8px; }
+.td-auth-head .td-auth-lead { margin: 0; }
+.td-auth .td-auth-head h1 { font-size: 32px; line-height: 36px; }
+
+.td-auth-card.is-login {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 14px;
+  flex-direction: column;
+  gap: 20px;
+  padding: 28px;
+  background: var(--color-td-raised);
+  border: 1px solid var(--color-td-hairline);
+  border-radius: var(--radius-td-card);
+}
+.td-auth-card.is-login .td-auth-gs1 { margin: 0; }
+.td-auth-card.is-login .td-btn.is-lg { width: 100%; justify-content: center; }
+
+.td-auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--color-td-ink-3);
+}
+.td-auth-divider::before,
+.td-auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-td-hairline);
+}
+
+.td-auth-demo {
   margin: 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--color-td-hairline);
   font-size: 13px;
   line-height: 18px;
   color: var(--color-td-ink-2);
 }
+.td-auth-demo > summary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.td-auth-demo > summary::-webkit-details-marker { display: none; }
+.td-auth-demo-chev { width: 14px; height: 14px; transition: transform 150ms; }
+.td-auth-demo[open] .td-auth-demo-chev { transform: rotate(180deg); }
 
-.td-auth-demo form { display: inline; margin: 0; }
+.td-auth-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.td-auth-demo form { display: block; margin: 0; }
 
 .td-auth-demo-link {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--color-td-accent);
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-td-border);
+  border-radius: var(--radius-td-tile);
+  background: var(--color-td-raised);
+  color: var(--color-td-ink);
   font: inherit;
   font-weight: 500;
+  text-align: center;
   cursor: pointer;
 }
+.td-auth-demo-link:hover { background: var(--color-td-hover); }
+.td-auth-demo-link:focus-visible { outline: 2px solid var(--color-td-focus); outline-offset: 1px; }
 
 .auth-shell {
   display: block;
@@ -4644,6 +4691,21 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 }
 .td-role-card b { display: block; font-size: 14px; font-weight: 500; }
 .td-role-card span { display: block; font-size: 12px; color: var(--color-td-ink-2); margin-top: 2px; }
+/* Compact role pickers in the team invite/edit modal: grids, not a long stack. */
+.td-role-grid { display: grid; gap: 6px; grid-template-columns: 1fr; }
+@media (min-width: 640px) {
+  .td-role-grid.is-roles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .td-role-grid.is-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.td-role-grid.is-compact { max-height: 15rem; overflow-y: auto; padding-right: 2px; }
+.td-role-grid .td-role-card { padding: 8px 10px; gap: 8px; min-width: 0; }
+.td-role-grid .td-role-card > span { min-width: 0; }
+.td-role-grid .td-role-card b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.td-role-grid.is-roles .td-role-card span span {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.td-role-grid.is-compact .td-role-card span span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-role-count { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--color-td-ink-2); }
 .td-access-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-td-hairline);
@@ -6238,3 +6300,90 @@ body:has(#pricing) {
   #pricing .td-fgrid.is-2,
   #pricing .td-fgrid.is-3 { grid-template-columns: 1fr; }
 }
+
+/* "Log in as" banner: a platform operator viewing the app as another user. */
+.td-impersonation-banner {
+  position: fixed;
+  left: 50%;
+  bottom: var(--spacing-td-4);
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-td-3);
+  padding: var(--spacing-td-2) var(--spacing-td-2) var(--spacing-td-2) var(--spacing-td-4);
+  background: var(--color-td-raised);
+  color: var(--color-td-ink);
+  border: 1px solid var(--color-td-border);
+  border-radius: var(--radius-td-card);
+  font-size: var(--text-td-14);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+}
+
+.td-impersonation-banner b {
+  font-weight: var(--font-weight-td-medium);
+}
+
+.td-impersonation-banner .td-sub {
+  margin-left: var(--spacing-td-2);
+  color: var(--color-td-ink-3);
+}
+
+/* CRM (/admin/crm): inline add forms, the meeting log, and free-text notes. */
+.td-crm-inline-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--spacing-td-3);
+  align-items: end;
+  padding: var(--spacing-td-4);
+  border-top: 1px solid var(--color-td-hairline);
+}
+
+.td-crm-inline-form textarea {
+  grid-column: 1 / -1;
+}
+
+.td-crm-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--spacing-td-4) var(--spacing-td-4);
+}
+
+.td-crm-timeline > li {
+  padding: var(--spacing-td-3) 0;
+  border-top: 1px solid var(--color-td-hairline);
+}
+
+.td-crm-timeline-hd {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-td-2);
+}
+
+.td-crm-timeline-hd .td-btn {
+  margin-left: auto;
+}
+
+.td-crm-notes,
+.td-crm-summary {
+  white-space: pre-line;
+  color: var(--color-td-ink-2);
+  font-size: var(--text-td-14);
+}
+
+.td-crm-notes {
+  padding: 0 var(--spacing-td-4) var(--spacing-td-4);
+}
+
+.td-crm-summary {
+  margin-top: var(--spacing-td-2);
+}
+
+/* Stat strip inside a list page, between the toolbar and the table (CRM). */
+.td-stats.is-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.td-list-stats { padding: var(--spacing-td-4); border-top: 1px solid var(--color-td-hairline); }
+.td-list-stats .td-stat { min-height: 0; gap: var(--spacing-td-2); }
+.td-stat.is-danger .td-stat-value { color: var(--color-td-danger); }
+.td-filter-row { align-items: center; }
+@media (max-width: 1024px) { .td-stats.is-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .td-stats.is-5 { grid-template-columns: 1fr 1fr; } }
