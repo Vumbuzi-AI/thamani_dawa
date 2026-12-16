@@ -1,0 +1,11 @@
+Batch recalled
+
+Hi {{recipient_name}},
+
+Batch {{batch_number}} (GTIN {{gtin}}) held by your organization has been recalled.
+
+Incident reference: {{incident_reference}}
+
+Quarantine any remaining stock from this batch immediately and do not dispense or ship it onward.
+
+The Thamani Dawa Team

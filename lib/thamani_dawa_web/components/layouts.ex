@@ -905,13 +905,17 @@ defmodule ThamaniDawaWeb.Layouts do
     ~H"""
     <%= for {label, icon, path} <- @items do %>
       <% active = nav_active?(path, @current_path, @base_path) %>
+      <% external? = String.starts_with?(path, ["http://", "https://"]) %>
       <.td_nav_item
         label={label}
         icon={icon}
         active={active}
         count={Map.get(@nav_badges, path, 0)}
         label_id={"nav-label-#{path}"}
-        navigate={nav_target(path, @nav_badges)}
+        navigate={if(!external?, do: nav_target(path, @nav_badges))}
+        href={if(external?, do: path)}
+        target={if(external?, do: "_blank")}
+        rel={if(external?, do: "noopener noreferrer")}
         data-tour-target={path}
         data-tooltip={label}
       />
@@ -1176,7 +1180,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
-         {"Developer docs", "hero-code-bracket", ~p"/developers"},
+         {"Developer docs", "hero-code-bracket", ThamaniDawaWeb.Hosts.url(:docs)},
          {"Org settings", "gear", ~p"/distributor/settings"}
        ]}
     ]
@@ -1208,7 +1212,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Account",
        [
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
-         {"Developer docs", "hero-code-bracket", ~p"/developers"},
+         {"Developer docs", "hero-code-bracket", ThamaniDawaWeb.Hosts.url(:docs)},
          {"Org settings", "gear", ~p"/manufacturer/settings"}
        ]}
     ]
@@ -1295,7 +1299,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Developers",
        [
          {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
-         {"Public documentation", "hero-book-open", ~p"/developers"}
+         {"Public documentation", "hero-book-open", ThamaniDawaWeb.Hosts.url(:docs)}
        ]}
     ]
   end
@@ -1316,7 +1320,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"TNT reporting", "broadcast", ~p"/org/epcis"},
          {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
-         {"Developer docs", "hero-book-open", ~p"/developers"},
+         {"Developer docs", "hero-book-open", ThamaniDawaWeb.Hosts.url(:docs)},
          {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
        ]}
     ]
@@ -1770,7 +1774,11 @@ defmodule ThamaniDawaWeb.Layouts do
           <p>Product</p><a href="/#features">Features</a><a href="/login">Log in</a><a href="/signup">Create account</a>
         </div>
         <div>
-          <p>Company</p><a href="/#results">Why Thamani</a><a href="/developers">Developers</a><a href="/contact">Contact</a>
+          <p>Company</p><a href="/#results">Why Thamani</a><a
+            href={ThamaniDawaWeb.Hosts.url(:docs)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >Developers</a><a href="/contact">Contact</a>
         </div>
         <div>
           <p>Legal</p><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a>

@@ -711,7 +711,9 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :count, :integer, default: 0
   attr :label_id, :string, default: nil
   attr :icon, :string, required: true
-  attr :rest, :global, include: ~w(href navigate patch id data-tour-target data-tooltip)
+
+  attr :rest, :global,
+    include: ~w(href navigate patch target rel id data-tour-target data-tooltip)
 
   def td_nav_item(assigns) do
     ~H"""

@@ -33,6 +33,22 @@ defmodule ThamaniDawaWeb.Portals do
   @platform_root "/platform"
   @app_root "/"
 
+  # Page permissions stay separate from live_session boundaries so navigation
+  # within a portal can reuse the connection. Both mount guards and navigation
+  # visibility resolve permissions through this policy.
+  @page_capabilities %{
+    ThamaniDawaWeb.OrganizationSettingsLive => :integrations_manage,
+    ThamaniDawaWeb.DistributorPartnerImportLive => :dist_shipment_prepare,
+    ThamaniDawaWeb.DistributorMobileUserLive.Index => :org_team_manage,
+    ThamaniDawaWeb.ManufacturerMobileUserLive.Index => :org_team_manage,
+    ThamaniDawaWeb.DistributorDataUploadLive => :integrations_manage,
+    ThamaniDawaWeb.DistributorUploadSsccLive.Form => :integrations_manage,
+    ThamaniDawaWeb.DistributorUploadSsccLive.Pallet => :integrations_manage,
+    ThamaniDawaWeb.DistributorUploadSsccLive.Shipper => :integrations_manage,
+    ThamaniDawaWeb.DistributorEpcisLive => :integrations_view,
+    ThamaniDawaWeb.ManufacturerEpcisLive => :integrations_view
+  }
+
   @portals [:org, :pharmacy, :lab, :distributor, :manufacturer]
 
   @doc "Every portal a scope can be granted or denied access to."
@@ -159,6 +175,13 @@ defmodule ThamaniDawaWeb.Portals do
   def portal_role?(scope, :distributor), do: Scope.distributor_access?(scope)
   def portal_role?(scope, :manufacturer), do: Scope.manufacturer_access?(scope)
 
+  @doc "The capability checked before a portal page mounts and loads its data."
+  def page_capability(:distributor, view),
+    do: Map.get(@page_capabilities, view, :dist_view)
+
+  def page_capability(:manufacturer, view),
+    do: Map.get(@page_capabilities, view, :mfg_view)
+
   @doc """
   Whether the scope's *roles* may open the page at `path` (no site or
   organization-model checks), judged by the very `on_mount` guards the router
@@ -177,13 +200,19 @@ defmodule ThamaniDawaWeb.Portals do
 
   defp required_guards(path) do
     case Phoenix.Router.route_info(ThamaniDawaWeb.Router, "GET", path, "") do
-      %{phoenix_live_view: {_view, _action, _opts, %{extra: %{on_mount: hooks}}}} ->
-        for %{id: {ThamaniDawaWeb.UserAuth, guard}} <- hooks, do: guard
+      %{phoenix_live_view: {view, _action, _opts, %{extra: %{on_mount: hooks}}}} ->
+        for %{id: {ThamaniDawaWeb.UserAuth, guard}} <- hooks,
+            do: resolve_page_guard(guard, view)
 
       _other ->
         []
     end
   end
+
+  defp resolve_page_guard({:require_portal_page, portal}, view),
+    do: {:require_cap, page_capability(portal, view)}
+
+  defp resolve_page_guard(guard, _view), do: guard
 
   defp guard_allows?(scope, guard)
        when guard in [

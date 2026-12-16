@@ -754,7 +754,8 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
       unpacked_count: unpacked,
       packed_count: packed,
       packs_per_shipper: batch.packs_per_shipper,
-      open_box_id: open_box_id && to_string(open_box_id)
+      open_box_id: open_box_id && to_string(open_box_id),
+      minted_at: minted_at(batch.inserted_at)
     }
 
     if detail == :full do
@@ -1245,6 +1246,9 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
 
   defp expiry(%Date{} = date), do: Date.to_iso8601(date)
   defp expiry(_), do: nil
+
+  defp minted_at(%DateTime{} = timestamp), do: DateTime.to_iso8601(timestamp)
+  defp minted_at(_), do: nil
 
   defp label_text(value) when is_binary(value) do
     case String.trim(value) do

@@ -724,7 +724,7 @@ defmodule ThamaniDawaWeb.Router do
     live_session :distributor,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_view}}
+        {ThamaniDawaWeb.UserAuth, {:require_portal_page, :distributor}}
       ] do
       live "/distributor", DistributorDashboardLive, :index
 
@@ -763,31 +763,13 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/returns/new", DistributorReturnsLive.New, :new
       live "/distributor/returns/customer/new", DistributorCustomerReturnLive.Index, :new
       live "/distributor/returns/customer/:id", DistributorCustomerReturnLive.Index, :show
-    end
 
-    live_session :distributor_partner_import,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :dist_shipment_prepare}}
-      ] do
       live "/distributor/orders/import", DistributorPartnerImportLive, :index
-    end
 
-    live_session :distributor_team,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_team_manage}}
-      ] do
       live "/distributor/mobile-users", DistributorMobileUserLive.Index, :index
       live "/distributor/mobile-users/new", DistributorMobileUserLive.Index, :new
       live "/distributor/mobile-users/:id/edit", DistributorMobileUserLive.Index, :edit
-    end
 
-    live_session :distributor_integrations,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
-      ] do
       live "/distributor/settings", OrganizationSettingsLive, :index
       live "/distributor/data-upload", DistributorDataUploadLive, :index
       live "/distributor/data-upload/ssccs/new", DistributorUploadSsccLive.Form, :new
@@ -798,20 +780,14 @@ defmodule ThamaniDawaWeb.Router do
            :new_on_pallet
 
       live "/distributor/data-upload/shippers/:id", DistributorUploadSsccLive.Shipper, :show
-    end
 
-    live_session :distributor_epcis,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_view}}
-      ] do
       live "/distributor/epcis", DistributorEpcisLive, :index
     end
 
     live_session :manufacturer,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :mfg_view}}
+        {ThamaniDawaWeb.UserAuth, {:require_portal_page, :manufacturer}}
       ] do
       live "/manufacturer", ManufacturerDashboardLive, :index
 
@@ -878,31 +854,13 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/manufacturer/sscc/:id/serials", ManufacturerSsccLive.Serials, :show
       live "/manufacturer/sscc/:id/label", ManufacturerSsccLive.Serials, :label
-    end
 
-    live_session :manufacturer_epcis,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_view}}
-      ] do
       live "/manufacturer/epcis", ManufacturerEpcisLive, :index
-    end
 
-    live_session :manufacturer_team,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_team_manage}}
-      ] do
       live "/manufacturer/mobile-users", ManufacturerMobileUserLive.Index, :index
       live "/manufacturer/mobile-users/new", ManufacturerMobileUserLive.Index, :new
       live "/manufacturer/mobile-users/:id/edit", ManufacturerMobileUserLive.Index, :edit
-    end
 
-    live_session :manufacturer_integrations,
-      on_mount: [
-        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
-        {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
-      ] do
       live "/manufacturer/settings", OrganizationSettingsLive, :index
     end
   end

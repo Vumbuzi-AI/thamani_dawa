@@ -194,6 +194,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     assert row["packed_count"] == 0
     assert row["packs_per_shipper"] == nil
     assert row["open_box_id"] == nil
+    assert row["minted_at"] == DateTime.to_iso8601(batch.inserted_at)
   end
 
   test "serials saved without a count still list as loose", %{

@@ -151,8 +151,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ "/serial-batches"
     assert html =~ "/receipts"
     assert html =~ "/developers/openapi.yaml"
-    assert html =~ "https://thamanidawa.com/partner/v1"
-    refute html =~ "localhost"
+    assert html =~ ThamaniDawaWeb.Endpoint.url() <> "/partner/v1"
   end
 
   test "GET /developers/openapi.yaml is public", %{conn: conn} do
@@ -164,8 +163,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert body =~ "/serial-batches:"
     assert body =~ "securitySchemes"
     assert body =~ "scheme: bearer"
-    assert body =~ "https://thamanidawa.com/partner/v1"
-    refute body =~ "localhost"
+    assert body =~ ThamaniDawaWeb.Endpoint.url() <> "/partner/v1"
   end
 
   test "GET /pricing shows prepaid tiers and the public nav", %{conn: conn} do
@@ -217,7 +215,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
           "header.td-public-nav",
           "#navbar-logo[href='/']",
           "nav.td-public-nav-links a[href='/#features']",
-          "nav.td-public-nav-links a[href='/developers']",
+          "nav.td-public-nav-links a[href='#{ThamaniDawaWeb.Hosts.url(:docs)}'][target='_blank']",
           "nav.td-public-nav-links a[href='/contact']",
           "header.td-public-nav a[href='/login']",
           "header.td-public-nav a[href='/signup']",
