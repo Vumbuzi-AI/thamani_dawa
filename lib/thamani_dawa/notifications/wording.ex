@@ -17,7 +17,8 @@ defmodule ThamaniDawa.Notifications.Wording do
   def heading("damaged", _), do: "Damaged packs removed"
 
   def subject("serials_created", _, ctx),
-    do: "Serials created for #{ctx[:batch]}: #{ctx[:quantity]} × #{ctx[:product]}"
+    do:
+      "#{ctx[:quantity]} serial numbers created for #{ctx[:product]}#{batch_suffix(ctx[:batch])}"
 
   def subject("shipper_packed", "together", ctx),
     do: "Shipment #{ctx[:shipment]} has left: shipper list"
@@ -33,6 +34,9 @@ defmodule ThamaniDawa.Notifications.Wording do
 
   def subject("dispatched", _, ctx), do: "Shipment #{ctx[:shipment]} has left"
   def subject("damaged", _, ctx), do: "Damaged packs removed from #{ctx[:batch]}"
+
+  defp batch_suffix(batch) when batch in [nil, ""], do: ""
+  defp batch_suffix(batch), do: " (batch #{batch})"
 
   defp body("serials_created", _),
     do: "Serial numbers have been created for the batch below."

@@ -8,7 +8,7 @@ defmodule ThamaniDawaWeb.Api.V1.TeamController do
   alias ThamaniDawaWeb.Api.Response
   alias ThamaniDawaWeb.Api.Serializer
   alias ThamaniDawaWeb.Api.V1.Helpers
-  alias ThamaniDawaWeb.Endpoint
+  alias ThamaniDawaWeb.Hosts
   alias ThamaniDawaWeb.Plugs.RequireIdempotency
   alias ThamaniDawaWeb.Plugs.RequirePortal
 
@@ -88,5 +88,5 @@ defmodule ThamaniDawaWeb.Api.V1.TeamController do
     end
   end
 
-  defp invite_url(token), do: Endpoint.url() <> "/invites/" <> token
+  defp invite_url(token), do: Hosts.url(:app, "/invites/" <> token)
 end

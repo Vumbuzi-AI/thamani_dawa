@@ -33,6 +33,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
      |> assign(:email_suggestion, nil)
      |> assign(:modal, nil)
      |> assign(:modal_snapshot, nil)
+     |> assign(:confirming_delete, false)
      |> assign(:done, false)
      |> assign(:journey, @journey)
      |> assign_preview()}
@@ -191,13 +192,21 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
     end
   end
 
+  def handle_event("confirm_delete", _, socket) do
+    {:noreply, assign(socket, :confirming_delete, true)}
+  end
+
+  def handle_event("cancel_delete", _, socket) do
+    {:noreply, assign(socket, :confirming_delete, false)}
+  end
+
   def handle_event("delete", _, socket) do
     {:ok, _} = Notifications.delete_rule(socket.assigns.current_scope, socket.assigns.rule)
 
     {:noreply,
      socket
      |> put_flash(:info, "Rule deleted.")
-     |> push_navigate(to: ~p"/manufacturer/notifications")}
+     |> push_navigate(to: ~p"/manufacturer/email-rules")}
   end
 
   defp add_recipients(socket, emails) do
@@ -232,7 +241,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
 
   defp patch_step(socket, step) do
     params = if socket.assigns.quick?, do: [step: step, flow: "quick"], else: [step: step]
-    push_patch(socket, to: ~p"/manufacturer/notifications/#{socket.assigns.rule.id}?#{params}")
+    push_patch(socket, to: ~p"/manufacturer/email-rules/#{socket.assigns.rule.id}?#{params}")
   end
 
   defp next_step(flow, step) do
@@ -267,12 +276,12 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
     <Layouts.manufacturer_shell
       flash={@flash}
       current_scope={@current_scope}
-      current_path={~p"/manufacturer/notifications"}
+      current_path={~p"/manufacturer/email-rules"}
     >
       <section class="td-recipe">
         <.td_page_header
           title={if @rule.status == "draft", do: "New email rule", else: "Email rule"}
-          back={~p"/manufacturer/notifications"}
+          back={~p"/manufacturer/email-rules"}
         >
           <:status>
             <.td_badge
@@ -282,12 +291,10 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
           </:status>
           <:actions>
             <.td_button
-              :if={@rule.status != "draft"}
               id="delete-rule"
               variant="danger"
               label="Delete"
-              phx-click="delete"
-              data-confirm="Delete this rule? No more emails will be sent."
+              phx-click="confirm_delete"
             />
           </:actions>
         </.td_page_header>
@@ -414,6 +421,22 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
         </:footer>
       </.td_modal>
 
+      <.td_confirm
+        :if={@confirming_delete}
+        id="delete-rule-confirm"
+        title={if @rule.status == "draft", do: "Delete this draft rule?", else: "Delete this rule?"}
+        subtitle={Notifications.when_text(@rule)}
+        body={
+          if @rule.status == "draft",
+            do: "This draft will be removed. Nothing was ever sent.",
+            else: "No more emails will be sent."
+        }
+        confirm="Delete"
+        confirm_click="delete"
+        confirm_id="confirm-delete-rule"
+        on_cancel={JS.push("cancel_delete")}
+      />
+
       <.td_modal
         :if={@done}
         id="done-modal"
@@ -421,18 +444,18 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
         title="Rule turned on"
         subtitle={"The next email goes to #{length(@rule.recipients)} #{if length(@rule.recipients) == 1, do: "person", else: "people"} when #{String.downcase(Notifications.when_text(@rule))}."}
         width={460}
-        on_cancel={JS.navigate(~p"/manufacturer/notifications")}
+        on_cancel={JS.navigate(~p"/manufacturer/email-rules")}
       >
         <:body>
           <p class="td-note">You can pause or change it at any time from Email rules.</p>
         </:body>
         <:footer>
-          <.td_button id="done-back" label="Back to rules" navigate={~p"/manufacturer/notifications"} />
+          <.td_button id="done-back" label="Back to rules" navigate={~p"/manufacturer/email-rules"} />
           <.td_button
             id="done-another"
             variant="primary"
             label="Set up another rule"
-            navigate={~p"/manufacturer/notifications/new"}
+            navigate={~p"/manufacturer/email-rules/new"}
           />
         </:footer>
       </.td_modal>

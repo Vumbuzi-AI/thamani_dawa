@@ -43,7 +43,7 @@ defmodule ThamaniDawa.Notifications.Email do
 
     files =
       if rule.attach_csv,
-        do: [%{name: sample_file(rule), url: ThamaniDawaWeb.Endpoint.url() <> "/n/sample"}],
+        do: [%{name: sample_file(rule), url: ThamaniDawaWeb.Hosts.url(:app, "/n/sample")}],
         else: []
 
     %{

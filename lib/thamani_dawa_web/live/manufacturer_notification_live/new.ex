@@ -25,7 +25,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.New do
         step = if id == "blank", do: "when", else: "who"
 
         {:noreply,
-         push_navigate(socket, to: ~p"/manufacturer/notifications/#{rule.id}?#{params(id, step)}")}
+         push_navigate(socket, to: ~p"/manufacturer/email-rules/#{rule.id}?#{params(id, step)}")}
 
       _ ->
         {:noreply, put_flash(socket, :error, "Couldn't start the rule. Try again.")}
@@ -40,12 +40,12 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.New do
     <Layouts.manufacturer_shell
       flash={@flash}
       current_scope={@current_scope}
-      current_path={~p"/manufacturer/notifications"}
+      current_path={~p"/manufacturer/email-rules"}
     >
       <.td_detail_page
         title="New email rule"
         subtitle="Start from a common rule below, or build your own from scratch."
-        back={~p"/manufacturer/notifications"}
+        back={~p"/manufacturer/email-rules"}
       >
         <:actions>
           <.td_button

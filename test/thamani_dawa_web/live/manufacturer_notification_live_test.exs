@@ -36,7 +36,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
 
   test "lists rules and pauses one with its switch", %{conn: conn, scope: scope} do
     rule = active_rule!(scope)
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules")
 
     assert has_element?(view, "#rule-#{rule.id}", "A shipment is dispatched")
     view |> element("#toggle-rule-#{rule.id}") |> render_click()
@@ -45,12 +45,12 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
   end
 
   test "shows the empty state with no rules", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules")
     assert has_element?(view, "#notification-rules-empty")
   end
 
   test "a ready-made rule goes straight to who gets it", %{conn: conn} do
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications/new")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules/new")
 
     {:error, {:live_redirect, %{to: to}}} =
       view |> element("#template-partner_dispatch") |> render_click()
@@ -63,7 +63,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
 
   test "setting up and turning on a rule", %{conn: conn, scope: scope} do
     {:ok, rule} = Notifications.create_draft(scope, %{trigger: "serials_created"})
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications/#{rule.id}?step=who")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules/#{rule.id}?step=who")
 
     view |> element("#step-next") |> render_click()
     assert render(view) =~ "Add at least one email address."
@@ -77,7 +77,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
     view |> form("#email-form", %{email: "not-an-email"}) |> render_submit()
     assert render(view) =~ "doesn&#39;t look like an email address"
 
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications/#{rule.id}?step=review")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules/#{rule.id}?step=review")
     assert has_element?(view, "#email-preview")
 
     view |> element("#activate-rule") |> render_click()
@@ -87,7 +87,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
 
   test "starting from scratch can pick any step", %{conn: conn, scope: scope} do
     {:ok, rule} = Notifications.create_draft(scope, %{trigger: "serials_created"})
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications/#{rule.id}?step=when")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules/#{rule.id}?step=when")
 
     for trigger <- ~w(dispatched shipper_packed damaged pallet_built) do
       view |> element("#trigger-#{trigger}") |> render_click()
@@ -101,7 +101,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
   test "picking only some products searches the catalogue", %{conn: conn, scope: scope, org: org} do
     product = manufacturer_product_fixture(org.id, %{name: "Amoxicillin 250mg"})
     {:ok, rule} = Notifications.create_draft(scope, %{trigger: "dispatched"})
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications/#{rule.id}?step=products")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules/#{rule.id}?step=products")
 
     view |> element("#products-some") |> render_click()
     view |> form("#product-search-form", %{q: "amox"}) |> render_change()
@@ -110,9 +110,24 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
     assert Repo.get!(Rule, rule.id).product_ids == [product.id]
   end
 
+  test "a draft rule can be deleted", %{conn: conn, scope: scope} do
+    {:ok, rule} = Notifications.create_draft(scope, %{trigger: "serials_created"})
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules/#{rule.id}?step=when")
+
+    assert has_element?(view, "#delete-rule")
+
+    view |> element("#delete-rule") |> render_click()
+    assert has_element?(view, "#delete-rule-confirm")
+    assert Repo.get(Rule, rule.id)
+
+    view |> element("#confirm-delete-rule") |> render_click()
+
+    assert Repo.get(Rule, rule.id) == nil
+  end
+
   test "the change modal reverts on cancel", %{conn: conn, scope: scope} do
     rule = active_rule!(scope)
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications/#{rule.id}")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules/#{rule.id}")
 
     view |> element("#change-when") |> render_click()
     view |> element("#change-modal #trigger-damaged") |> render_click()
@@ -120,6 +135,38 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
 
     view |> element("#modal-cancel") |> render_click()
     assert Repo.get!(Rule, rule.id).trigger == "dispatched"
+  end
+
+  test "a rule can be deleted from the table", %{conn: conn, scope: scope} do
+    {:ok, draft} = Notifications.create_draft(scope, %{trigger: "serials_created"})
+    active = active_rule!(scope)
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules")
+
+    view |> element("#btn-row-menu-#{draft.id}") |> render_click()
+    assert has_element?(view, "#rule-row-menu-#{draft.id}", "Continue")
+    refute has_element?(view, "#edit-rule-#{draft.id}")
+
+    view |> element("#btn-row-menu-#{active.id}") |> render_click()
+    assert has_element?(view, "#rule-row-menu-#{active.id}", "Edit")
+    refute has_element?(view, "#rule-row-menu-#{draft.id}")
+
+    view |> element("#btn-row-menu-#{draft.id}") |> render_click()
+    view |> element("#btn-row-menu-#{draft.id}") |> render_click()
+    refute has_element?(view, "#rule-row-menu-#{draft.id}")
+
+    view |> element("#btn-row-menu-#{draft.id}") |> render_click()
+    view |> element("#delete-rule-#{draft.id}") |> render_click()
+    assert has_element?(view, "#delete-rule-confirm", "Delete this draft rule?")
+
+    view |> element("#confirm-delete-rule") |> render_click()
+    assert Repo.get(Rule, draft.id) == nil
+    assert Repo.get(Rule, active.id)
+
+    view |> element("#btn-row-menu-#{active.id}") |> render_click()
+    view |> element("#delete-rule-#{active.id}") |> render_click()
+    view |> element("#confirm-delete-rule") |> render_click()
+    assert Repo.get(Rule, active.id) == nil
   end
 
   test "a failed email can be sent again", %{conn: conn, scope: scope, org: org} do
@@ -138,39 +185,17 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLiveTest do
         link_expires_at: DateTime.utc_now(:second)
       })
 
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications/sent")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/email-rules/sent")
     assert has_element?(view, "#delivery-#{delivery.id}", "Failed")
 
     view |> element("#resend-#{delivery.id}") |> render_click()
     assert Repo.get!(Delivery, delivery.id).status == "queued"
   end
 
-  test "download links of a sent email can be turned off", %{conn: conn, scope: scope, org: org} do
-    rule = active_rule!(scope)
-
-    delivery =
-      Repo.insert!(%Delivery{
-        organization_id: org.id,
-        rule_id: rule.id,
-        trigger: "dispatched",
-        event_key: "dispatched:shipment_id=2",
-        recipients: ["qa@acmepharma.com"],
-        subject: "Shipment SHP-2 has left",
-        status: "sent",
-        token_hash: :crypto.hash(:sha256, "t"),
-        link_expires_at: DateTime.add(DateTime.utc_now(:second), 1, :day)
-      })
-
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/notifications/sent")
-    view |> element("#revoke-#{delivery.id}") |> render_click()
-
-    assert %DateTime{} = Repo.get!(Delivery, delivery.id).link_revoked_at
-  end
-
   test "people without settings permission can't open it", %{org: org} do
     operator = manufacturer_user_fixture(%{organization_id: org.id})
     conn = log_in_user(build_conn(), operator)
 
-    assert {:error, {_kind, _}} = live(conn, ~p"/manufacturer/notifications")
+    assert {:error, {_kind, _}} = live(conn, ~p"/manufacturer/email-rules")
   end
 end

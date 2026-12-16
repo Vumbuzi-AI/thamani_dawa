@@ -1294,7 +1294,7 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"Pricing", "currency-circle-dollar", ~p"/account/pricing"},
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
-         {"Email rules", "envelope-simple", ~p"/manufacturer/notifications"},
+         {"Email rules", "envelope-simple", ~p"/manufacturer/email-rules"},
          {"Developer docs", "hero-code-bracket", "/docs"},
          {"Org settings", "gear", ~p"/manufacturer/settings"}
        ]}
@@ -1366,7 +1366,7 @@ defmodule ThamaniDawaWeb.Layouts do
   defp nav_capability("/distributor/settings"), do: :integrations_manage
   defp nav_capability("/manufacturer/mobile-users"), do: :org_team_manage
   defp nav_capability("/manufacturer/settings"), do: :integrations_manage
-  defp nav_capability("/manufacturer/notifications"), do: :org_settings
+  defp nav_capability("/manufacturer/email-rules"), do: :org_settings
   defp nav_capability(_path), do: nil
 
   defp manufacturer_admin_groups do

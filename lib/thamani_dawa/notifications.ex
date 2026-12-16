@@ -179,30 +179,6 @@ defmodule ThamaniDawa.Notifications do
     end
   end
 
-  @doc "Stops a sent email's download links from working."
-  def revoke_link(%Scope{} = scope, %Delivery{} = delivery) do
-    with :ok <- authorize_delivery(scope, delivery) do
-      now = DateTime.utc_now(:second)
-
-      Repo.transaction(fn ->
-        Repo.update_all(from(d in Delivery, where: d.id == ^delivery.id),
-          set: [link_revoked_at: now, updated_at: now]
-        )
-
-        Authorization.audit_action(
-          scope,
-          "revoke_notification_links",
-          "notification_deliveries",
-          delivery.id,
-          %{},
-          %{"link_revoked_at" => DateTime.to_iso8601(now)}
-        )
-
-        delivery.id
-      end)
-    end
-  end
-
   defp authorize_delivery(%Scope{organization_id: org_id} = scope, %Delivery{
          organization_id: org_id
        }),
@@ -469,7 +445,7 @@ defmodule ThamaniDawa.Notifications do
   end
 
   defp file_url(token, file_id) do
-    ThamaniDawaWeb.Endpoint.url() <> "/n/#{token}/#{file_id}"
+    ThamaniDawaWeb.Hosts.url(:app, "/n/#{token}/#{file_id}")
   end
 
   @doc "Finds a file behind a download link that is still valid."

@@ -111,7 +111,8 @@ defmodule ThamaniDawaWeb.TDComponents do
   attr :label, :string, required: true
 
   attr :rest, :global,
-    include: ~w(id type disabled phx-click phx-value-product_id phx-value-to navigate patch href)
+    include:
+      ~w(id type disabled phx-click phx-value-id phx-value-product_id phx-value-to navigate patch href)
 
   slot :icon, required: true
 

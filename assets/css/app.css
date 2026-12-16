@@ -4590,17 +4590,24 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 }
 /* Filter menus open downward over the table footer. overflow:hidden on the
    card clips them, and a later footer paints on top unless the toolbar is
-   the higher stacking context. Corners stay on the header and last child. */
+   the higher stacking context. Corners stay on the header and last child.
+   Row menus (.td-row-menu) need the same escape from recipe/card/list-table
+   clipping. */
 .td-recipe:has(> .td-toolbar .td-filter-menu),
-.td-recipe:has(> .td-filter-row .td-filter-menu) { overflow: visible; }
+.td-recipe:has(> .td-filter-row .td-filter-menu),
+.td-recipe:has(.td-row-menu),
+.td-card:has(.td-row-menu) { overflow: visible; }
 .td-recipe:has(> .td-toolbar .td-filter-menu) > .td-page-header,
-.td-recipe:has(> .td-filter-row .td-filter-menu) > .td-page-header {
+.td-recipe:has(> .td-filter-row .td-filter-menu) > .td-page-header,
+.td-recipe:has(.td-row-menu) > .td-page-header {
   border-top-left-radius: 11px; border-top-right-radius: 11px;
 }
 .td-recipe:has(> .td-toolbar .td-filter-menu) > :last-child,
-.td-recipe:has(> .td-filter-row .td-filter-menu) > :last-child {
+.td-recipe:has(> .td-filter-row .td-filter-menu) > :last-child,
+.td-recipe:has(.td-row-menu) > :last-child {
   border-bottom-left-radius: 11px; border-bottom-right-radius: 11px;
 }
+.td-list-table:has(.td-row-menu) { overflow: visible; }
 .td-toolbar:has(.td-filter-menu),
 .td-recipe > .td-filter-row:has(.td-filter-menu) { position: relative; z-index: 4; }
 #distributor-return-new { overflow: visible; }
@@ -4691,7 +4698,6 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-remaining { display: inline-flex; align-items: center; justify-content: flex-end; font-variant-numeric: tabular-nums; }
 .td-data th.td-act, .td-data td.td-act { width: 44px; padding-left: 0; text-align: right; }
 .td-row-menu { display: inline-flex; }
-.td-row-menu > .td-icon-btn { color: var(--color-td-ink-3); }
 .td-row-popover { left: auto; right: 0; width: 240px; text-align: left; }
 .td-data tbody tr.is-link { cursor: pointer; }
 .td-modal-slot.td-export-modal { width: min(520px, 100%); }

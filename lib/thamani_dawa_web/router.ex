@@ -1210,10 +1210,10 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
         {ThamaniDawaWeb.UserAuth, {:require_cap, :org_settings}}
       ] do
-      live "/manufacturer/notifications", ManufacturerNotificationLive.Index, :index
-      live "/manufacturer/notifications/sent", ManufacturerNotificationLive.Index, :sent
-      live "/manufacturer/notifications/new", ManufacturerNotificationLive.New, :new
-      live "/manufacturer/notifications/:id", ManufacturerNotificationLive.Setup, :edit
+      live "/manufacturer/email-rules", ManufacturerNotificationLive.Index, :index
+      live "/manufacturer/email-rules/sent", ManufacturerNotificationLive.Index, :sent
+      live "/manufacturer/email-rules/new", ManufacturerNotificationLive.New, :new
+      live "/manufacturer/email-rules/:id", ManufacturerNotificationLive.Setup, :edit
     end
   end
 

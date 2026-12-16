@@ -7,7 +7,11 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
   alias ThamaniDawaWeb.TimeFormat
 
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, :page_title, "Email rules")}
+    {:ok,
+     socket
+     |> assign(:page_title, "Email rules")
+     |> assign(:confirming_delete, nil)
+     |> assign(:open_menu_id, nil)}
   end
 
   def handle_params(_params, _url, socket) do
@@ -16,6 +20,8 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
 
   defp load(socket) do
     org_id = socket.assigns.current_scope.organization_id
+
+    socket = assign(socket, :open_menu_id, nil)
 
     case socket.assigns.live_action do
       :sent ->
@@ -28,6 +34,28 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
         |> assign(:rules, Notifications.list_rules(org_id))
         |> assign(:deliveries, [])
     end
+  end
+
+  def handle_event("toggle_menu", %{"id" => id}, socket) do
+    id = to_string(id)
+
+    {:noreply,
+     assign(
+       socket,
+       :open_menu_id,
+       if(socket.assigns.open_menu_id == id, do: nil, else: id)
+     )}
+  end
+
+  def handle_event("close_menu", %{"id" => id}, socket) do
+    id = to_string(id)
+
+    {:noreply,
+     assign(
+       socket,
+       :open_menu_id,
+       if(socket.assigns.open_menu_id == id, do: nil, else: socket.assigns.open_menu_id)
+     )}
   end
 
   def handle_event("toggle", %{"id" => id}, socket) do
@@ -51,6 +79,29 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
     {:noreply, load(socket)}
   end
 
+  def handle_event("confirm_delete", %{"id" => id}, socket) do
+    rule = Notifications.get_rule!(socket.assigns.current_scope.organization_id, id)
+
+    {:noreply, assign(socket, confirming_delete: rule, open_menu_id: nil)}
+  end
+
+  def handle_event("cancel_delete", _params, socket) do
+    {:noreply, assign(socket, :confirming_delete, nil)}
+  end
+
+  def handle_event("delete", %{"id" => id}, socket) do
+    scope = socket.assigns.current_scope
+    rule = Notifications.get_rule!(scope.organization_id, id)
+
+    socket =
+      case Notifications.delete_rule(scope, rule) do
+        {:ok, _} -> put_flash(socket, :info, "Rule deleted.")
+        _ -> put_flash(socket, :error, "Couldn't delete the rule.")
+      end
+
+    {:noreply, socket |> assign(:confirming_delete, nil) |> load()}
+  end
+
   def handle_event("resend", %{"id" => id}, socket) do
     scope = socket.assigns.current_scope
     delivery = Notifications.get_delivery!(scope.organization_id, id)
@@ -64,25 +115,12 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
     {:noreply, load(socket)}
   end
 
-  def handle_event("revoke", %{"id" => id}, socket) do
-    scope = socket.assigns.current_scope
-    delivery = Notifications.get_delivery!(scope.organization_id, id)
-
-    socket =
-      case Notifications.revoke_link(scope, delivery) do
-        {:ok, _} -> put_flash(socket, :info, "Download links turned off.")
-        _ -> put_flash(socket, :error, "Couldn't turn off the links.")
-      end
-
-    {:noreply, load(socket)}
-  end
-
   def render(assigns) do
     ~H"""
     <Layouts.manufacturer_shell
       flash={@flash}
       current_scope={@current_scope}
-      current_path={~p"/manufacturer/notifications"}
+      current_path={~p"/manufacturer/email-rules"}
     >
       <.td_list_page
         title="Email rules"
@@ -93,7 +131,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
             id="new-notification-rule"
             variant="primary"
             label="New email rule"
-            navigate={~p"/manufacturer/notifications/new"}
+            navigate={~p"/manufacturer/email-rules/new"}
           />
         </:actions>
 
@@ -102,13 +140,13 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
             id="notifications-tab-rules"
             label="Rules"
             active={@live_action == :index}
-            patch={~p"/manufacturer/notifications"}
+            patch={~p"/manufacturer/email-rules"}
           />
           <.td_tab
             id="notifications-tab-sent"
             label="Sent emails"
             active={@live_action == :sent}
-            patch={~p"/manufacturer/notifications/sent"}
+            patch={~p"/manufacturer/email-rules/sent"}
           />
         </:tabs>
 
@@ -127,11 +165,9 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
               <tr
                 :for={rule <- @rules}
                 id={"rule-#{rule.id}"}
-                class="is-link"
-                phx-click={JS.navigate(~p"/manufacturer/notifications/#{rule.id}")}
               >
                 <td>
-                  <.link class="td-link" navigate={~p"/manufacturer/notifications/#{rule.id}"}>
+                  <.link class="td-link" navigate={~p"/manufacturer/email-rules/#{rule.id}"}>
                     {Notifications.when_text(rule)}
                   </.link>
                 </td>
@@ -141,12 +177,6 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
                   <.td_badge tone={status_tone(rule.status)} label={status_label(rule.status)} />
                 </td>
                 <td class="td-row-actions">
-                  <.td_button
-                    :if={rule.status == "draft"}
-                    id={"continue-rule-#{rule.id}"}
-                    label="Continue"
-                    navigate={~p"/manufacturer/notifications/#{rule.id}"}
-                  />
                   <.td_switch
                     :if={rule.status in ["active", "paused"]}
                     id={"toggle-rule-#{rule.id}"}
@@ -155,6 +185,45 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
                     phx-click="toggle"
                     phx-value-id={rule.id}
                   />
+                  <div
+                    class="td-row-menu"
+                    phx-click-away={JS.push("close_menu", value: %{id: rule.id})}
+                  >
+                    <.td_icon_button
+                      id={"btn-row-menu-#{rule.id}"}
+                      label="Row actions"
+                      phx-click="toggle_menu"
+                      phx-value-id={rule.id}
+                    >
+                      <:icon><.td_icon name="dots-three" /></:icon>
+                    </.td_icon_button>
+
+                    <div
+                      :if={@open_menu_id == to_string(rule.id)}
+                      id={"rule-row-menu-#{rule.id}"}
+                      class="td-row-menu-list"
+                    >
+                      <.td_menu_item
+                        :if={rule.status == "draft"}
+                        id={"continue-rule-#{rule.id}"}
+                        label="Continue"
+                        navigate={~p"/manufacturer/email-rules/#{rule.id}"}
+                      />
+                      <.td_menu_item
+                        :if={rule.status in ["active", "paused"]}
+                        id={"edit-rule-#{rule.id}"}
+                        label="Edit"
+                        navigate={~p"/manufacturer/email-rules/#{rule.id}"}
+                      />
+                      <.td_menu_item
+                        id={"delete-rule-#{rule.id}"}
+                        label="Delete"
+                        tone="danger"
+                        phx-click="confirm_delete"
+                        phx-value-id={rule.id}
+                      />
+                    </div>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -171,7 +240,7 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
               <.td_button
                 id="empty-new-notification-rule"
                 label="New email rule"
-                navigate={~p"/manufacturer/notifications/new"}
+                navigate={~p"/manufacturer/email-rules/new"}
               />
             </:action>
           </.td_empty>
@@ -207,13 +276,6 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
                     phx-click="resend"
                     phx-value-id={d.id}
                   />
-                  <.td_button
-                    :if={d.status == "sent" and is_nil(d.link_revoked_at)}
-                    id={"revoke-#{d.id}"}
-                    label="Turn off links"
-                    phx-click="revoke"
-                    phx-value-id={d.id}
-                  />
                 </td>
               </tr>
             </tbody>
@@ -228,6 +290,27 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Index do
           />
         </div>
       </.td_list_page>
+
+      <.td_confirm
+        :if={@confirming_delete}
+        id="delete-rule-confirm"
+        title={
+          if @confirming_delete.status == "draft",
+            do: "Delete this draft rule?",
+            else: "Delete this rule?"
+        }
+        subtitle={Notifications.when_text(@confirming_delete)}
+        body={
+          if @confirming_delete.status == "draft",
+            do: "This draft will be removed. Nothing was ever sent.",
+            else: "No more emails will be sent."
+        }
+        confirm="Delete"
+        confirm_click="delete"
+        confirm_id="confirm-delete-rule"
+        confirm_value_id={@confirming_delete.id}
+        on_cancel={JS.push("cancel_delete")}
+      />
     </Layouts.manufacturer_shell>
     """
   end
