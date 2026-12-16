@@ -6346,6 +6346,12 @@ body:has(#pricing) {
 .td-crm-inline-form .mb-3 { margin-bottom: 0; }
 .td-crm-inline-form > .td-btn { width: auto; justify-self: start; }
 
+/* Meetings form: Type and When share a row, the summary gets its own
+   full-width row, and the button sits under it on the left. */
+#crm-activity-form { grid-template-columns: minmax(180px, 1fr) minmax(280px, 1.5fr); }
+#crm-activity-form > div:has(textarea) { grid-column: 1 / -1; }
+#crm-activity-form textarea { min-height: 96px; }
+
 #crm-task-form { grid-template-columns: minmax(220px, 2fr) minmax(180px, 1fr) minmax(160px, 1fr) auto; }
 @media (max-width: 900px) {
   #crm-task-form { grid-template-columns: 1fr 1fr; }
