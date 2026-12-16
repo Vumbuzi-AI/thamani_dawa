@@ -36,7 +36,25 @@ Logout deletes the session token and renews/clears the session.
 - **Second person from the same GS1 member:** gets an account in that organization with its operational roles, never admin.
 - **Sessions:** every request sends `prompt=login`, so GS1 always asks for the password, and GS1 keeps no portal session for the sign-in. Logging out of Thamani Dawa therefore needs no GS1 call.
 
-In GS1 Admin, under AI Ops > SSO Websites, tick these services for this app: `get_company_prefixes`, `list_glns`, `search_glns`, `get_serialisation_balance`, `get_barcode_batches`, `get_batch_serials`, `create_serialised_datamatrix`, `create_sscc`, `create_shipper_sscc`, `unpack_shipper_sscc`, `create_pallet_sscc`, `list_pallet_ssccs`, `get_pallet_shippers`, `get_sscc_contents`, `data_upload`, and the five healthcare mobile user services.
+In GS1 Admin, under AI Ops > SSO Websites, tick these services for this app: `get_company_prefixes`, `lookup_gcp`, `list_glns`, `search_glns`, `get_serialisation_balance`, `get_barcode_batches`, `get_batch_serials`, `create_serialised_datamatrix`, `create_sscc`, `create_shipper_sscc`, `unpack_shipper_sscc`, `create_pallet_sscc`, `list_pallet_ssccs`, `get_pallet_shippers`, `get_sscc_contents`, `data_upload`, and the five healthcare mobile user services.
+
+Deploy GS1 Admin's `POST /activate/lookup_gcp` before this client change and approve
+`lookup_gcp` for the calling member as well as the SSO website. Contract manufacturer
+registration, re-checks and GLN discovery use the organization's GS1 API token.
+The endpoint checks GS1 Kenya's local registry first, then Verified by GS1 only
+when no local company owns the prefix. Local GLN results are no longer capped at
+100; overseas fallback results can include only the licensee GLN, so they are
+explicitly marked `glns_complete:false` by the API.
+
+Adding a contract manufacturer requires only the GCP. Its name is saved from
+GS1's `company_name`, and its GLN directory opens automatically after adding it.
+The directory displays its source and whether all local results were returned.
+Manufacturers returned by GS1 can be added whether active or inactive. Their
+reported status is retained internally and is not shown in the contract manufacturer
+list. Contract GLNs returned by the API can be saved without a second GRP check,
+including inactive directory records. Manually entered GLNs absent from that directory
+still require registry verification. Missing prefixes and API failures still prevent
+manufacturer registration.
 
 ## Route Guards
 

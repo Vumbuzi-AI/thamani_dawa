@@ -32,29 +32,43 @@ defmodule ThamaniDawa.ContractManufacturers do
   def get(_organization_id, _id), do: nil
 
   @doc """
-  Registers a contract manufacturer after GS1 confirms its GCP is active.
+  Registers a contract manufacturer found by GS1, preserving its licence status.
   Duplicate and own-prefix checks run before the registry call.
   """
   def register(organization_id, attrs) do
     changeset =
-      ContractManufacturer.changeset(
+      ContractManufacturer.registration_changeset(
         %ContractManufacturer{organization_id: organization_id},
         attrs
       )
 
     with {:ok, manufacturer} <- Changeset.apply_action(changeset, :insert),
          :ok <- check_gcp_available(changeset, organization_id, manufacturer.gcp),
-         {:ok, :verified, _licence} <- Grp.verify_prefix(manufacturer.gcp) do
-      changeset
+         {:ok, status, licence} when status in [:verified, :inactive] <-
+           verify_prefix(organization_id, manufacturer.gcp),
+         {:ok, name} <- registered_name(licence) do
+      %ContractManufacturer{organization_id: organization_id}
+      |> ContractManufacturer.changeset(%{
+        "gcp" => manufacturer.gcp,
+        "name" => name
+      })
       |> Changeset.put_change(:verified_at, DateTime.utc_now(:second))
-      |> Changeset.put_change(:verification_status, :verified)
+      |> Changeset.put_change(:verification_status, status)
       |> Repo.audited_insert()
     else
-      {:ok, :inactive, _licence} -> {:error, :inactive}
       {:ok, :not_verified} -> {:error, :not_found}
       {:error, reason} -> {:error, reason}
     end
   end
+
+  defp registered_name(%{"company_name" => name}) when is_binary(name) do
+    case String.trim(name) do
+      "" -> {:error, :missing_company_name}
+      name -> {:ok, name}
+    end
+  end
+
+  defp registered_name(_), do: {:error, :missing_company_name}
 
   defp check_gcp_available(changeset, organization_id, gcp) do
     cond do
@@ -104,7 +118,7 @@ defmodule ThamaniDawa.ContractManufacturers do
   """
   def reverify(%ContractManufacturer{} = manufacturer) do
     status =
-      case Grp.verify_prefix(manufacturer.gcp) do
+      case verify_prefix(manufacturer.organization_id, manufacturer.gcp) do
         {:ok, :verified, _licence} -> :verified
         {:ok, :inactive, _licence} -> :inactive
         {:ok, :not_verified} -> :not_found
@@ -122,12 +136,54 @@ defmodule ThamaniDawa.ContractManufacturers do
     end
   end
 
+  @doc """
+  Re-checks every contract manufacturer of an organization with GS1 and
+  returns the list as stored afterwards. Lookups that fail keep their row.
+  """
+  def reverify_all(organization_id) do
+    organization_id
+    |> list()
+    |> Task.async_stream(
+      fn manufacturer ->
+        case reverify(manufacturer) do
+          {:ok, updated} -> updated
+          {:error, _reason} -> manufacturer
+        end
+      end,
+      max_concurrency: 4,
+      timeout: :infinity
+    )
+    |> Enum.map(fn {:ok, manufacturer} -> manufacturer end)
+  end
+
+  defp verify_prefix(organization_id, prefix) do
+    with token when is_binary(token) <- Organizations.gs1_api_key(organization_id),
+         {:ok, result} <- MemberApi.lookup_gcp(prefix, api_token: token) do
+      case result["verification_status"] do
+        "verified" -> {:ok, :verified, result}
+        "inactive" -> {:ok, :inactive, result}
+        "not_found" -> {:ok, :not_verified}
+      end
+    else
+      nil -> {:error, :unconfigured}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
   @doc "Searches GS1 Kenya's directory for GLNs starting with the partner's GCP."
   def fetch_glns(organization_id, manufacturer_id) do
+    with {:ok, directory} <- fetch_directory(organization_id, manufacturer_id) do
+      {:ok, directory["glns"]}
+    end
+  end
+
+  @doc "Returns GS1's GLNs and their registry source and coverage."
+  def fetch_directory(organization_id, manufacturer_id) do
     with %ContractManufacturer{} = manufacturer <- get(organization_id, manufacturer_id),
          token when is_binary(token) <- Organizations.gs1_api_key(organization_id),
-         {:ok, rows} <- MemberApi.glns_for_prefix(manufacturer.gcp, api_token: token) do
-      {:ok, rows}
+         {:ok, directory} <- MemberApi.lookup_gcp(manufacturer.gcp, api_token: token) do
+      rows = MemberApi.prefix_glns(directory["glns"], manufacturer.gcp)
+      {:ok, Map.put(directory, "glns", rows)}
     else
       nil -> {:error, :unconfigured}
       {:error, reason} -> {:error, reason}
@@ -156,15 +212,6 @@ defmodule ThamaniDawa.ContractManufacturers do
             changeset,
             :contract_manufacturer_id,
             "is not available to this organization"
-          )
-
-        %ContractManufacturer{verification_status: status} = manufacturer
-        when status != :verified and is_nil(changeset.data.id) ->
-          changeset
-          |> link_manufacturer(manufacturer)
-          |> Changeset.add_error(
-            :contract_manufacturer_id,
-            "is no longer active with GS1. Re-check it in Settings first"
           )
 
         manufacturer ->
@@ -202,12 +249,16 @@ defmodule ThamaniDawa.ContractManufacturers do
             not is_nil(Changeset.get_change(changeset, :gln)) or
             not is_nil(Changeset.get_change(changeset, :contract_manufacturer_id)) or
             is_nil(Changeset.get_field(changeset, :gln_verified_at))) do
-      case Grp.verify_gln(Changeset.get_field(changeset, :gln)) do
-        {:ok, :verified, _licence} ->
+      case lookup_site_gln(
+             Changeset.get_field(changeset, :organization_id),
+             Changeset.get_field(changeset, :contract_manufacturer_id),
+             Changeset.get_field(changeset, :gln)
+           ) do
+        {:ok, :verified, licence} ->
           changeset
           |> Changeset.change(
             gln_verified_at: DateTime.utc_now(:second),
-            gln_verification_source: "gs1_grp"
+            gln_verification_source: Map.get(licence, "verificationSource", "gs1_grp")
           )
           |> register_gs1_origin()
 
@@ -220,6 +271,25 @@ defmodule ThamaniDawa.ContractManufacturers do
   end
 
   def verify_site(changeset), do: changeset
+
+  @doc "Resolves a contract GLN from its company's API directory before checking an unlisted GLN."
+  def lookup_site_gln(organization_id, manufacturer_id, gln) do
+    with {:ok, directory} <- fetch_directory(organization_id, manufacturer_id) do
+      case Enum.find(directory["glns"], &(&1["gln"] == gln)) do
+        nil ->
+          Grp.verify_gln(gln)
+
+        row ->
+          {:ok, :verified,
+           %{
+             "gln" => gln,
+             "verificationSource" => "gs1_api",
+             "licenseeName" => row["description"] || directory["company_name"],
+             "address" => %{"streetAddress" => ThamaniDawa.GS1.GlnLocation.address(row)}
+           }}
+      end
+    end
+  end
 
   defp register_gs1_origin(changeset) do
     organization_id = Changeset.get_field(changeset, :organization_id)

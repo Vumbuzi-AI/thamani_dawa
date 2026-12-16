@@ -1,4 +1,6 @@
 defmodule ThamaniDawa.GS1.MemberApi do
+  require Logger
+
   @moduledoc """
   Client for the GS1 Kenya member API (`/activate`, plus the sibling
   `/HBS/products` endpoint on the same host).
@@ -41,6 +43,7 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @callback post_get_company_prefixes(map()) :: {:ok, [String.t()]} | {:error, term()}
   @callback post_list_glns(map()) :: {:ok, [map()]} | {:error, term()}
   @callback post_search_glns(map()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_lookup_gcp(map()) :: {:ok, map()} | {:error, term()}
   @callback post_register_contract_location(map()) :: {:ok, map()} | {:error, term()}
   @callback post_barcode_batches(String.t()) :: {:ok, [map()]} | {:error, term()}
   @callback post_batch_serials(String.t(), String.t()) :: {:ok, [map()]} | {:error, term()}
@@ -235,24 +238,27 @@ defmodule ThamaniDawa.GS1.MemberApi do
   def register_contract_location(params, opts \\ []) when is_map(params),
     do: dispatch(:post_register_contract_location, [params], opts)
 
-  @doc "Searches the registered directory for a GCP (up to the API's 100-result limit)."
-  def glns_for_prefix(prefix, opts \\ []) when is_binary(prefix) do
-    with {:ok, rows} <-
-           dispatch(
-             :post_search_glns,
-             [%{"query" => prefix, "limit" => 100, "per_page" => 100, "page" => 1}],
-             opts
-           ) do
-      {:ok,
-       rows
-       |> Enum.filter(fn row ->
-         gln = Map.get(row, "gln")
+  @doc "Checks a GCP locally first through GS1 Kenya, with a Verified by GS1 fallback."
+  def lookup_gcp(prefix, opts \\ []) when is_binary(prefix),
+    do: dispatch(:post_lookup_gcp, [%{"gcp" => prefix}], opts)
 
-         is_binary(gln) and Regex.match?(~r/\A[0-9]{13}\z/, gln) and
-           String.starts_with?(gln, prefix)
-       end)
-       |> Enum.uniq_by(& &1["gln"])}
+  @doc "Lists known GLNs for an exact GCP through GS1 Kenya's local-first directory."
+  def glns_for_prefix(prefix, opts \\ []) when is_binary(prefix) do
+    with {:ok, %{"glns" => rows}} <- lookup_gcp(prefix, opts) do
+      {:ok, prefix_glns(rows, prefix)}
     end
+  end
+
+  @doc false
+  def prefix_glns(rows, prefix) do
+    rows
+    |> Enum.filter(fn row ->
+      gln = Map.get(row, "gln")
+
+      is_binary(gln) and Regex.match?(~r/\A[0-9]{13}\z/, gln) and
+        String.starts_with?(gln, prefix)
+    end)
+    |> Enum.uniq_by(& &1["gln"])
   end
 
   @doc """
@@ -516,6 +522,47 @@ defmodule ThamaniDawa.GS1.MemberApi do
     params
     |> post("/search_glns", opts)
     |> decode_glns_response()
+  end
+
+  def post_lookup_gcp(params, opts \\ []) do
+    params |> post("/lookup_gcp", opts) |> decode_gcp_response(params["gcp"])
+  end
+
+  @doc false
+  def decode_gcp_response(
+        {:ok, status,
+         %{
+           "result" => "success",
+           "gcp" => prefix,
+           "verification_status" => state,
+           "valid" => valid,
+           "glns" => glns,
+           "glns_complete" => complete
+         } = body},
+        prefix
+      )
+      when status in 200..299 and state in ["verified", "inactive", "not_found"] and
+             is_list(glns) and is_boolean(complete) and
+             ((state == "verified" and valid == true) or
+                (state in ["inactive", "not_found"] and valid == false)),
+      do: if(Enum.all?(glns, &is_map/1), do: {:ok, body}, else: {:error, :unavailable})
+
+  def decode_gcp_response({:ok, status, body}, _prefix) when status in [401, 403],
+    do: {:error, auth_error(status, body)}
+
+  def decode_gcp_response({:ok, 502, _body}, _prefix),
+    do: {:error, :registry_unauthorized}
+
+  def decode_gcp_response({:ok, 409, _body}, _prefix), do: {:error, :multiple_owners}
+  def decode_gcp_response({:error, :unconfigured}, _prefix), do: {:error, :unconfigured}
+
+  def decode_gcp_response(response, prefix) do
+    Logger.warning("GS1 lookup_gcp gave an unexpected response",
+      gcp: prefix,
+      response: inspect(response, limit: 20, printable_limit: 500)
+    )
+
+    {:error, :unavailable}
   end
 
   def post_register_contract_location(params, opts \\ []) do

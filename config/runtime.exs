@@ -284,6 +284,7 @@ if System.get_env("PHX_SERVER") do
 end
 
 config :thamani_dawa, ThamaniDawa.GtinLookup, api_key: System.get_env("GS1_GRP_API_KEY")
+config :thamani_dawa, ThamaniDawa.Grp, api_key: System.get_env("GS1_GRP_API_KEY")
 
 config :thamani_dawa, :google_maps, api_key: System.get_env("GOOGLE_MAPS_API_KEY")
 

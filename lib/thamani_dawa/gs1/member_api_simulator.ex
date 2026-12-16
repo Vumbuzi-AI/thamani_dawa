@@ -385,6 +385,25 @@ defmodule ThamaniDawa.GS1.MemberApiSimulator do
   def post_list_glns(_params), do: {:ok, @glns}
 
   @impl true
+  def post_lookup_gcp(%{"gcp" => prefix}) do
+    glns = Enum.filter(@glns, &String.starts_with?(&1["gln"], prefix))
+    valid = prefix == @prefix
+
+    {:ok,
+     %{
+       "result" => "success",
+       "gcp" => prefix,
+       "company_name" => if(valid, do: "Sandbox manufacturer", else: nil),
+       "valid" => valid,
+       "verification_status" => if(valid, do: "verified", else: "not_found"),
+       "source" => "local",
+       "glns" => glns,
+       "count" => length(glns),
+       "glns_complete" => true
+     }}
+  end
+
+  @impl true
   def post_search_glns(%{"query" => query}) do
     term = query |> String.trim() |> String.downcase()
 

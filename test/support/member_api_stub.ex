@@ -640,6 +640,45 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   end
 
   @impl true
+  def post_lookup_gcp(%{"gcp" => prefix}) do
+    ensure_started()
+
+    state =
+      cond do
+        String.starts_with?(prefix, "000") or
+            prefix in Application.get_env(:thamani_dawa, :gs1_unknown_identifiers, []) ->
+          "not_found"
+
+        String.starts_with?(prefix, "999") ->
+          "inactive"
+
+        true ->
+          "verified"
+      end
+
+    glns =
+      Enum.filter(owned_get(:glns, @default_glns), &String.starts_with?(&1["gln"] || "", prefix))
+
+    {:ok,
+     %{
+       "result" => "success",
+       "gcp" => prefix,
+       "company_name" =>
+         case prefix do
+           "8901234" -> "India Pharma"
+           "6164005409" -> "UCL BRANDS LIMITED"
+           _ -> "GS1 registered manufacturer"
+         end,
+       "verification_status" => state,
+       "valid" => state == "verified",
+       "source" => "local",
+       "glns" => glns,
+       "count" => length(glns),
+       "glns_complete" => true
+     }}
+  end
+
+  @impl true
   def post_search_glns(%{"query" => query}) do
     ensure_started()
     term = query |> String.trim() |> String.downcase()

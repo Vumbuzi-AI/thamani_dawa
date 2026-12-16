@@ -30,6 +30,15 @@ defmodule ThamaniDawa.Organizations.ContractManufacturer do
     )
   end
 
+  @doc "Validates the prefix before the company name is retrieved from GS1."
+  def registration_changeset(manufacturer, attrs) do
+    manufacturer
+    |> cast(attrs, [:gcp])
+    |> update_change(:gcp, &String.trim/1)
+    |> validate_required([:gcp])
+    |> validate_format(:gcp, ~r/\A[0-9]{4,12}\z/, message: "must be 4 to 12 digits")
+  end
+
   @doc "Renames a partner. The GCP is fixed once sites may hang off it."
   def rename_changeset(manufacturer, attrs) do
     manufacturer

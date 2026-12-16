@@ -37,12 +37,44 @@ defmodule ThamaniDawa.ContractManufacturersTest do
     refute Enum.any?(Organizations.list_gs1_prefixes(organization.id), &(&1.prefix == "8901234"))
   end
 
-  test "rejects unregistered or inactive GCPs", %{organization: organization} do
+  test "rejects unregistered GCPs but adds inactive manufacturers", %{organization: organization} do
     assert {:error, :not_found} =
              ContractManufacturers.register(organization.id, %{name: "Unknown", gcp: "0001234"})
 
-    assert {:error, :inactive} =
+    assert {:ok, manufacturer} =
              ContractManufacturers.register(organization.id, %{name: "Inactive", gcp: "9991234"})
+
+    assert manufacturer.verification_status == :inactive
+    assert manufacturer.name == "GS1 registered manufacturer"
+    assert manufacturer.verified_at
+  end
+
+  test "registers the official GS1 company name from only a GCP", %{organization: organization} do
+    assert {:ok, manufacturer} =
+             ContractManufacturers.register(organization.id, %{
+               gcp: "6164005409",
+               name: "Wrong name"
+             })
+
+    assert manufacturer.name == "UCL BRANDS LIMITED"
+    assert manufacturer.gcp == "6164005409"
+  end
+
+  test "discovers the GLN-only manufacturer's generated location", %{organization: organization} do
+    MemberApiStub.put_glns([
+      %{"gln" => "6164005409009", "description" => "UCL BRANDS LIMITED", "address" => "Club Road"}
+    ])
+
+    assert {:ok, manufacturer} =
+             ContractManufacturers.register(organization.id, %{gcp: "6164005409"})
+
+    assert {:ok,
+            %{
+              "source" => "local",
+              "glns_complete" => true,
+              "glns" => [%{"gln" => "6164005409009"}]
+            }} =
+             ContractManufacturers.fetch_directory(organization.id, manufacturer.id)
   end
 
   test "directory filters out substring matches in addresses or another GLN", %{
@@ -93,9 +125,11 @@ defmodule ThamaniDawa.ContractManufacturersTest do
     assert errors_on(changeset).contract_manufacturer_id
   end
 
-  test "saving a contract site rejects an inactive GLN even with a matching prefix" do
+  test "manually entered GLNs absent from the API still require registry verification" do
+    MemberApiStub.put_glns([])
     # 0614141 is another brand owner's GCP here, so it is a valid contract partner.
     organization = organization_fixture()
+    {:ok, organization} = Organizations.set_gs1_api_key(organization, "owner-token")
 
     {:ok, manufacturer} =
       ContractManufacturers.register(organization.id, %{name: "Inactive location", gcp: "0614141"})
@@ -123,6 +157,13 @@ defmodule ThamaniDawa.ContractManufacturersTest do
              Sites.update_site(existing, %{contract_manufacturer_id: manufacturer.id})
 
     assert "must be verified as active with GS1" in errors_on(relink_changeset).gln
+  end
+
+  test "registering a partner requires the organization's GS1 connection" do
+    organization = organization_fixture()
+
+    assert {:error, :unconfigured} =
+             ContractManufacturers.register(organization.id, %{name: "Partner", gcp: "8901234"})
   end
 
   test "contract sites reject mismatched GLNs and non-manufacturing activities", %{
@@ -223,26 +264,24 @@ defmodule ThamaniDawa.ContractManufacturersTest do
     assert ContractManufacturers.get(organization.id, manufacturer.id) == nil
   end
 
-  test "re-check records a lapsed GCP and blocks new sites for it", %{
+  test "inactive manufacturer and API-listed inactive GLN can be added as a site", %{
     organization: organization
   } do
-    {:ok, manufacturer} =
-      ContractManufacturers.register(organization.id, %{name: "Lapsing", gcp: "8905555"})
+    {:ok, manufacturer} = ContractManufacturers.register(organization.id, %{gcp: "9995555"})
+    attrs = contract_site_attrs(manufacturer)
 
-    lapsed =
-      manufacturer
-      |> Ecto.Changeset.change(gcp: "9995555")
-      |> ThamaniDawa.Repo.update!()
+    MemberApiStub.put_glns([
+      %{
+        "gln" => attrs.gln,
+        "description" => "Factory",
+        "address" => "Factory address",
+        "active" => false
+      }
+    ])
 
-    assert {:ok, %{verification_status: :inactive}} = ContractManufacturers.reverify(lapsed)
-
-    assert {:error, changeset} =
-             Sites.create_site(
-               organization.id,
-               contract_site_attrs(%{lapsed | verification_status: :inactive})
-             )
-
-    assert [message] = errors_on(changeset).contract_manufacturer_id
-    assert message =~ "no longer active"
+    assert {:ok, site} = Sites.create_site(organization.id, attrs)
+    assert site.contract_manufacturer_id == manufacturer.id
+    assert site.gln_verification_source == "gs1_api"
+    assert site.gln_verified_at
   end
 end

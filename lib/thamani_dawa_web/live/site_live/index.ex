@@ -694,11 +694,21 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         assign(socket, :gln_check, :prefix_mismatch)
 
       true ->
+        organization_id = socket.assigns.current_scope.organization_id
+        manufacturer = socket.assigns[:contract_manufacturer]
+
         socket
         |> assign(:gln_check, :checking)
-        |> start_async(:gln_lookup, fn -> Grp.verify_gln(gln) end)
+        |> start_async(:gln_lookup, fn ->
+          fetch_gln_licence(organization_id, manufacturer, gln)
+        end)
     end
   end
+
+  defp fetch_gln_licence(_organization_id, nil, gln), do: Grp.verify_gln(gln)
+
+  defp fetch_gln_licence(organization_id, manufacturer, gln),
+    do: ContractManufacturers.lookup_site_gln(organization_id, manufacturer.id, gln)
 
   defp org_prefixes(organization_id) do
     organization_id |> Organizations.list_gs1_prefixes() |> Enum.map(& &1.prefix)

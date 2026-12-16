@@ -6496,3 +6496,13 @@ body:has(#pricing) {
 .td-filter-row { align-items: center; }
 @media (max-width: 1024px) { .td-stats.is-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .td-stats.is-5 { grid-template-columns: 1fr 1fr; } }
+
+/* Organization settings → Contract manufacturers tab. */
+.td-contract-mfg { display: grid; gap: var(--spacing-td-5); }
+#contract-manufacturers-table th:nth-child(1) { width: 45%; }
+#contract-manufacturers-table th:nth-child(2) { width: 1%; }
+#contract-glns-table th:nth-child(1) { width: 30%; }
+#contract-glns-table th:nth-child(2) { width: 1%; }
+#contract-manufacturers-table td.td-row-actions .td-btn + .td-btn,
+#contract-glns-table td.td-row-actions .td-btn + .td-btn { margin-left: 8px; }
+#contract-manufacturers-table tr.is-selected td { background: var(--color-td-wash); }

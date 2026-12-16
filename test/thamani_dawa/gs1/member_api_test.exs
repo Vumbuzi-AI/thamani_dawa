@@ -45,6 +45,43 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
   end
 
   @stub_name :thamani_dawa_member_api_test
+
+  test "GCP lookup rejects mismatched or contradictory responses and separates provider failures" do
+    body = %{
+      "result" => "success",
+      "gcp" => "6164005409",
+      "verification_status" => "verified",
+      "valid" => true,
+      "glns" => [],
+      "glns_complete" => true
+    }
+
+    assert {:error, :multiple_owners} =
+             MemberApi.decode_gcp_response(
+               {:ok, 409, %{"result" => "This prefix has multiple local owners."}},
+               "61620061"
+             )
+
+    assert {:ok, ^body} = MemberApi.decode_gcp_response({:ok, 200, body}, "6164005409")
+
+    assert {:error, :unavailable} =
+             MemberApi.decode_gcp_response({:ok, 200, body}, "6164005408")
+
+    for malformed <- [Map.put(body, "valid", false), Map.put(body, "glns", ["bad"]), %{}] do
+      assert {:error, :unavailable} =
+               MemberApi.decode_gcp_response({:ok, 200, malformed}, "6164005409")
+    end
+
+    for {status, reason} <- [
+          {401, :unauthorized},
+          {403, :forbidden},
+          {502, :registry_unauthorized},
+          {503, :unavailable}
+        ] do
+      assert {:error, ^reason} = MemberApi.decode_gcp_response({:ok, status, %{}}, "6164005409")
+    end
+  end
+
   @token "test-api-token"
   # Deliberately padded and trailing-slashed: the client must normalize it
   # before building URLs, and drop the path for the /HBS/products sibling.
@@ -87,13 +124,18 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
                MemberApi.register_contract_location(params, api_token: @token)
     end
 
-    test "contract manufacturer discovery requests the maximum directory limit and filters exact prefixes" do
+    test "contract manufacturer discovery uses the GCP directory and filters exact prefixes" do
       stub_post(
-        "/activate/search_glns",
-        %{"query" => "8901234", "limit" => 100, "per_page" => 100, "page" => 1},
+        "/activate/lookup_gcp",
+        %{"gcp" => "8901234"},
         200,
         %{
-          "data" => [
+          "result" => "success",
+          "gcp" => "8901234",
+          "verification_status" => "verified",
+          "valid" => true,
+          "glns_complete" => true,
+          "glns" => [
             %{"gln" => "8901234000007", "description" => "Mumbai"},
             %{"gln" => "0614141000784", "address" => "8901234 road"}
           ]

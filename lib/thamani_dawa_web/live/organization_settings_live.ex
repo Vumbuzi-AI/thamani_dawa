@@ -52,14 +52,18 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign_gs1_prefixes()
      |> assign(:contract_saving?, false)
      |> assign(:contract_error, nil)
+     |> assign(:contract_adding?, false)
+     |> assign(:contract_refreshing?, false)
      |> assign(:contract_directory, nil)
+     |> assign(:contract_directory_source, nil)
+     |> assign(:contract_directory_complete?, false)
      |> assign(:contract_directory_loading?, false)
      |> assign(:contract_gln_count, 0)
      |> assign(:contract_rename_form, nil)
      |> assign(:contract_confirm_remove, nil)
      |> assign(
        :contract_form,
-       to_form(ContractManufacturer.changeset(%ContractManufacturer{}, %{}))
+       to_form(ContractManufacturer.registration_changeset(%ContractManufacturer{}, %{}))
      )
      |> stream_configure(:contract_glns, dom_id: &("contract-gln-" <> &1["gln"]))
      |> stream(:contract_glns, [])
@@ -74,6 +78,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
       case params["tab"] do
         "integrations" -> :integrations
         "billing" -> :billing
+        "contract-manufacturers" -> :contract_manufacturers
         _ -> :general
       end
 
@@ -84,7 +89,36 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
     section = if params["section"] == "tnt", do: :tnt, else: :gs1
 
+    socket =
+      if tab == :contract_manufacturers and socket.assigns[:tab] != :contract_manufacturers,
+        do: refresh_contract_manufacturers(socket),
+        else: socket
+
     {:noreply, socket |> assign(:tab, tab) |> assign(:section, section)}
+  end
+
+  # Entering the tab reloads the list and re-checks every GCP with GS1 in
+  # the background, so names and statuses are current without a page reload.
+  defp refresh_contract_manufacturers(socket) do
+    organization_id = socket.assigns.organization.id
+
+    socket =
+      stream(socket, :contract_manufacturers, ContractManufacturers.list(organization_id),
+        reset: true
+      )
+
+    if connected?(socket) and contract_manufacturers_enabled?(socket) and
+         LiveAuthorization.can?(socket, :integrations_manage) do
+      actor = Repo.get_audit_actor()
+
+      socket
+      |> assign(:contract_refreshing?, true)
+      |> start_async(:refresh_contract_manufacturers, fn ->
+        Repo.with_audit_actor(actor, fn -> ContractManufacturers.reverify_all(organization_id) end)
+      end)
+    else
+      socket
+    end
   end
 
   attr :balance, :any, required: true
@@ -517,7 +551,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
        |> assign(contract_saving?: true, contract_error: nil)
        |> assign(
          :contract_form,
-         to_form(ContractManufacturer.changeset(%ContractManufacturer{}, attrs))
+         to_form(ContractManufacturer.registration_changeset(%ContractManufacturer{}, attrs))
        )
        |> start_async(:register_contract_manufacturer, fn ->
          Repo.with_audit_actor(actor, fn ->
@@ -526,6 +560,21 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
        end)}
     end)
   end
+
+  def handle_event("open_add_contract_manufacturer", _params, socket) do
+    with_contract_access(socket, fn ->
+      {:noreply,
+       assign(socket,
+         contract_adding?: true,
+         contract_error: nil,
+         contract_form:
+           to_form(ContractManufacturer.registration_changeset(%ContractManufacturer{}, %{}))
+       )}
+    end)
+  end
+
+  def handle_event("close_add_contract_manufacturer", _params, socket),
+    do: {:noreply, assign(socket, contract_adding?: false, contract_error: nil)}
 
   def handle_event("reverify_contract_manufacturer", %{"id" => id}, socket) do
     with_contract_manufacturer(socket, id, fn manufacturer ->
@@ -623,20 +672,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
   def handle_event("lookup_contract_glns", %{"id" => id}, socket) do
     with_contract_manufacturer(socket, id, fn manufacturer ->
-      organization_id = socket.assigns.organization.id
-
-      {:noreply,
-       socket
-       |> assign(
-         contract_directory: manufacturer,
-         contract_directory_loading?: true,
-         contract_error: nil,
-         contract_gln_count: 0
-       )
-       |> stream(:contract_glns, [], reset: true)
-       |> start_async(:contract_glns, fn ->
-         ContractManufacturers.fetch_glns(organization_id, manufacturer.id)
-       end)}
+      {:noreply, load_contract_directory(socket, manufacturer)}
     end)
   end
 
@@ -780,13 +816,16 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      socket
      |> assign(
        contract_saving?: false,
+       contract_adding?: false,
        contract_error: nil,
-       contract_form: to_form(ContractManufacturer.changeset(%ContractManufacturer{}, %{}))
+       contract_form:
+         to_form(ContractManufacturer.registration_changeset(%ContractManufacturer{}, %{}))
      )
      |> stream_insert(:contract_manufacturers, manufacturer)
+     |> load_contract_directory(manufacturer)
      |> put_flash(
        :info,
-       "Contract manufacturer added. You can now add their manufacturing sites."
+       "Contract manufacturer added."
      )}
   end
 
@@ -810,6 +849,16 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
          contract_error: contract_register_message(:provider_error)
        )}
 
+  def handle_async(:refresh_contract_manufacturers, {:ok, manufacturers}, socket),
+    do:
+      {:noreply,
+       socket
+       |> assign(:contract_refreshing?, false)
+       |> stream(:contract_manufacturers, manufacturers, reset: true)}
+
+  def handle_async(:refresh_contract_manufacturers, _result, socket),
+    do: {:noreply, assign(socket, :contract_refreshing?, false)}
+
   def handle_async(:reverify_contract_manufacturer, {:ok, {:ok, manufacturer}}, socket) do
     message =
       case manufacturer.verification_status do
@@ -829,11 +878,16 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
       {:noreply,
        put_flash(socket, :error, "GS1 could not be reached. The status was not changed.")}
 
-  def handle_async(:contract_glns, {:ok, {:ok, rows}}, socket),
+  def handle_async(:contract_glns, {:ok, {:ok, %{"glns" => rows} = directory}}, socket),
     do:
       {:noreply,
        socket
-       |> assign(contract_directory_loading?: false, contract_gln_count: length(rows))
+       |> assign(
+         contract_directory_loading?: false,
+         contract_gln_count: length(rows),
+         contract_directory_source: directory["source"],
+         contract_directory_complete?: directory["glns_complete"]
+       )
        |> stream(:contract_glns, rows, reset: true)}
 
   def handle_async(:contract_glns, _result, socket),
@@ -959,6 +1013,24 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     |> assign(:prefix_sync_error, prefix_sync_message(reason))
   end
 
+  defp load_contract_directory(socket, manufacturer) do
+    organization_id = socket.assigns.organization.id
+
+    socket
+    |> assign(
+      contract_directory: manufacturer,
+      contract_directory_loading?: true,
+      contract_directory_source: nil,
+      contract_directory_complete?: false,
+      contract_error: nil,
+      contract_gln_count: 0
+    )
+    |> stream(:contract_glns, [], reset: true)
+    |> start_async(:contract_glns, fn ->
+      ContractManufacturers.fetch_directory(organization_id, manufacturer.id)
+    end)
+  end
+
   defp with_contract_access(socket, fun) do
     if contract_manufacturers_enabled?(socket) and
          LiveAuthorization.can?(socket, :integrations_manage),
@@ -985,14 +1057,27 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     do: "That GCP was not found in the GS1 registry. Check the number and try again."
 
   defp contract_register_message(:unauthorized),
-    do: "GS1 refused the check. Check your GS1 connection in Integrations."
+    do: "GS1 refused the API token. Check your GS1 connection in Integrations."
+
+  defp contract_register_message(:forbidden),
+    do: "Ask GS1 Kenya to approve the company prefix lookup API (lookup_gcp) for your account."
+
+  defp contract_register_message(:registry_unauthorized),
+    do:
+      "GS1 Kenya's registry credentials were refused. Contact GS1 Kenya to restore verification."
+
+  defp contract_register_message(:unconfigured),
+    do: "Connect your GS1 account in Integrations before adding a contract manufacturer."
+
+  defp contract_register_message(:multiple_owners),
+    do:
+      "GS1 Kenya has this prefix registered to more than one company, so it can't be verified. Contact GS1 Kenya to correct the record."
+
+  defp contract_register_message(:missing_company_name),
+    do: "GS1 verified the prefix but returned no company name. Contact GS1 Kenya to update it."
 
   defp contract_register_message(_reason),
     do: "GS1 could not be reached to check the GCP. Try again in a moment."
-
-  defp contract_status_badge(:verified), do: {"success", "Active with GS1"}
-  defp contract_status_badge(:inactive), do: {"danger", "Inactive with GS1"}
-  defp contract_status_badge(:not_found), do: {"danger", "Not in GS1 registry"}
 
   defp prefix_sync_message(:unconfigured),
     do: "Add your GS1 member API key above, then sync again."
@@ -1145,6 +1230,16 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               navigate={~p"/org/roles"}
             />
             <.td_tab
+              :if={
+                @portal != :distributor and
+                  Authorization.can?(@current_scope, :integrations_manage)
+              }
+              id="settings-tab-contract-manufacturers"
+              label="Contract manufacturers"
+              active={@tab == :contract_manufacturers}
+              patch={@current_path <> "?tab=contract-manufacturers"}
+            />
+            <.td_tab
               id="settings-tab-integrations"
               label="Integrations"
               active={@tab == :integrations}
@@ -1277,122 +1372,123 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
               </div>
             </.form>
 
-            <section
+            <div
               :if={
-                @tab == :general and @portal != :distributor and
+                @tab == :contract_manufacturers and @portal != :distributor and
                   Authorization.can?(@current_scope, :integrations_manage)
               }
               id="contract-manufacturers-settings"
-              class="td-card"
+              class="td-contract-mfg"
             >
-              <.td_card_header
-                title="Contract manufacturers"
-                subtitle="Add the GCP of a company that manufactures your products."
-              />
-              <div class="td-card-body">
-                <p class="td-note">
-                  Your products and GS1 connection stay with this account. Invite the manufacturer's staff through Web team and assign them to their manufacturing site.
-                </p>
-                <p class="td-note">
-                  Adding a manufacturing site registers its exact verified GLN with GS1 as a ship-from location for your account. Your GS1 connection needs Create GLN API access.
-                </p>
-                <.form
-                  for={@contract_form}
-                  id="contract-manufacturer-form"
-                  phx-submit="add_contract_manufacturer"
+              <section class="td-card">
+                <.td_card_header
+                  title="Contract manufacturers"
+                  subtitle="Companies that make your products. Your products and GS1 connection stay with this account."
                 >
-                  <.input field={@contract_form[:name]} label="Manufacturer name" required />
-                  <.input
-                    field={@contract_form[:gcp]}
-                    label="Manufacturer GCP"
-                    inputmode="numeric"
-                    maxlength="12"
-                    required
-                  />
-                  <.td_button
-                    id="add-contract-manufacturer"
-                    type="submit"
-                    variant="primary"
-                    disabled={@contract_saving?}
-                  >
-                    {if @contract_saving?, do: "Checking with GS1…", else: "Add manufacturer"}
-                  </.td_button>
-                </.form>
-                <p :if={@contract_error} id="contract-manufacturer-error" class="td-note" role="alert">
-                  {@contract_error}
-                </p>
-              </div>
-              <div class="td-list-table">
-                <table class="td-rows">
-                  <thead>
-                    <tr>
-                      <th>Manufacturer</th><th>GCP</th><th>Status</th><th>Last checked</th><th>
-                        <span class="sr-only">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody id="contract-manufacturers" phx-update="stream">
-                    <tr id="contract-manufacturers-empty" class="hidden only:table-row">
-                      <td colspan="5">No contract manufacturers added.</td>
-                    </tr>
-                    <tr :for={{id, manufacturer} <- @streams.contract_manufacturers} id={id}>
-                      <td>{manufacturer.name}</td>
-                      <td class="td-mono">{manufacturer.gcp}</td>
-                      <td>
-                        <.td_badge
-                          tone={elem(contract_status_badge(manufacturer.verification_status), 0)}
-                          label={elem(contract_status_badge(manufacturer.verification_status), 1)}
-                        />
-                      </td>
-                      <td class="td-sub">
-                        {ThamaniDawaWeb.TimeFormat.date(manufacturer.verified_at)}
-                      </td>
-                      <td class="td-row-actions">
-                        <.td_button
-                          id={"contract-reverify-#{manufacturer.id}"}
-                          variant="secondary"
-                          phx-click="reverify_contract_manufacturer"
-                          phx-value-id={manufacturer.id}
-                        >Re-check</.td_button>
-                        <.td_button
-                          id={"contract-rename-#{manufacturer.id}"}
-                          variant="secondary"
-                          phx-click="edit_contract_manufacturer"
-                          phx-value-id={manufacturer.id}
-                        >Rename</.td_button>
-                        <.td_button
-                          id={"contract-remove-#{manufacturer.id}"}
-                          variant="danger"
-                          phx-click="confirm_remove_contract_manufacturer"
-                          phx-value-id={manufacturer.id}
-                        >Remove</.td_button>
-                        <.td_button
-                          id={"contract-glns-#{manufacturer.id}"}
-                          variant="secondary"
-                          phx-click="lookup_contract_glns"
-                          phx-value-id={manufacturer.id}
-                        >View GLNs</.td_button>
-                        <.td_button
-                          :if={manufacturer.verification_status == :verified}
-                          variant="secondary"
-                          navigate={~p"/org/sites/new?contract_manufacturer_id=#{manufacturer.id}"}
-                        >Add site</.td_button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-              <div :if={@contract_directory} id="contract-manufacturer-directory" class="td-card-body">
-                <.td_card_header title={"GLNs for #{@contract_directory.name}"} />
-                <p class="td-note">
-                  GS1 Kenya directory results may not include every overseas location and are limited to 100 matches. If a location is missing, add its known GLN when creating the site; it will be checked against GS1.
-                </p>
-                <p :if={@contract_directory_loading?} role="status" class="td-note">Loading GLNs…</p>
-                <p :if={!@contract_directory_loading? and @contract_gln_count == 0} class="td-note">
-                  No matching GLNs were returned.
+                  <:actions>
+                    <.td_button
+                      id="open-add-contract-manufacturer"
+                      variant="primary"
+                      glyph="plus"
+                      phx-click="open_add_contract_manufacturer"
+                    >Add manufacturer</.td_button>
+                  </:actions>
+                </.td_card_header>
+                <p
+                  :if={@contract_refreshing?}
+                  id="contract-manufacturers-refreshing"
+                  role="status"
+                  class="td-note td-card-body"
+                >
+                  Checking with GS1…
                 </p>
                 <div class="td-list-table">
-                  <table class="td-rows">
+                  <table class="td-rows" id="contract-manufacturers-table">
+                    <thead>
+                      <tr>
+                        <th>Manufacturer</th>
+                        <th>GCP</th>
+                        <th><span class="sr-only">Actions</span></th>
+                      </tr>
+                    </thead>
+                    <tbody id="contract-manufacturers" phx-update="stream">
+                      <tr id="contract-manufacturers-empty" class="hidden only:table-row">
+                        <td colspan="3" class="td-sub">
+                          No contract manufacturers yet. Use Add manufacturer to register one by its GS1 Company Prefix.
+                        </td>
+                      </tr>
+                      <tr
+                        :for={{id, manufacturer} <- @streams.contract_manufacturers}
+                        id={id}
+                        class={[
+                          @contract_directory && @contract_directory.id == manufacturer.id &&
+                            "is-selected"
+                        ]}
+                      >
+                        <td>{manufacturer.name}</td>
+                        <td class="td-mono">{manufacturer.gcp}</td>
+                        <td class="td-row-actions">
+                          <.td_button
+                            id={"contract-glns-#{manufacturer.id}"}
+                            variant="secondary"
+                            phx-click="lookup_contract_glns"
+                            phx-value-id={manufacturer.id}
+                          >View GLNs</.td_button>
+                          <.td_button
+                            id={"contract-add-site-#{manufacturer.id}"}
+                            variant="secondary"
+                            navigate={~p"/org/sites/new?contract_manufacturer_id=#{manufacturer.id}"}
+                          >Add site</.td_button>
+                          <.td_button
+                            id={"contract-rename-#{manufacturer.id}"}
+                            variant="secondary"
+                            phx-click="edit_contract_manufacturer"
+                            phx-value-id={manufacturer.id}
+                          >Rename</.td_button>
+                          <.td_button
+                            id={"contract-remove-#{manufacturer.id}"}
+                            variant="danger"
+                            phx-click="confirm_remove_contract_manufacturer"
+                            phx-value-id={manufacturer.id}
+                          >Remove</.td_button>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="td-card-body">
+                  <p class="td-note">
+                    Adding a manufacturing site registers its verified GLN with GS1 as a ship-from location for your account (needs Create GLN API access). Invite the manufacturer's staff through Web team and assign them to their site.
+                  </p>
+                </div>
+              </section>
+
+              <section :if={@contract_directory} id="contract-manufacturer-directory" class="td-card">
+                <.td_card_header
+                  title={"GLNs for #{@contract_directory.name}"}
+                  subtitle="Pick a location to create it as a manufacturing site."
+                />
+                <div class="td-card-body">
+                  <p :if={@contract_directory_source} id="contract-gln-source" class="td-note">
+                    Source: {if @contract_directory_source == "local",
+                      do: "GS1 Kenya registry",
+                      else: "Verified by GS1"}.
+                    <span :if={@contract_directory_complete?}>
+                      All locally registered GLNs for this GCP are shown.
+                    </span>
+                    <span :if={!@contract_directory_complete?}>
+                      This may only include the licensee GLN. Add a known missing GLN when creating a site.
+                    </span>
+                  </p>
+                  <p :if={@contract_directory_loading?} role="status" class="td-note">
+                    Loading GLNs…
+                  </p>
+                  <p :if={!@contract_directory_loading? and @contract_gln_count == 0} class="td-note">
+                    No matching GLNs were returned.
+                  </p>
+                </div>
+                <div class="td-list-table">
+                  <table class="td-rows" id="contract-glns-table">
                     <thead>
                       <tr>
                         <th>Location</th><th>GLN</th><th>Address</th><th>
@@ -1417,7 +1513,59 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                     </tbody>
                   </table>
                 </div>
-              </div>
+              </section>
+              <.td_modal
+                :if={@contract_adding?}
+                id="contract-add"
+                show
+                title="Add contract manufacturer"
+                subtitle="Enter their GS1 Company Prefix. We look up the company name and GLNs with GS1."
+                on_cancel={JS.push("close_add_contract_manufacturer")}
+              >
+                <:body>
+                  <.form
+                    for={@contract_form}
+                    id="contract-manufacturer-form"
+                    phx-submit="add_contract_manufacturer"
+                  >
+                    <.input
+                      field={@contract_form[:gcp]}
+                      label="Manufacturer GCP"
+                      placeholder="e.g. 6164005409"
+                      inputmode="numeric"
+                      maxlength="12"
+                      autocomplete="off"
+                      phx-mounted={JS.focus()}
+                      required
+                    />
+                  </.form>
+                  <p
+                    :if={@contract_error}
+                    id="contract-manufacturer-error"
+                    class="td-note"
+                    role="alert"
+                  >
+                    {@contract_error}
+                  </p>
+                </:body>
+                <:footer>
+                  <.td_button
+                    type="button"
+                    variant="secondary"
+                    label="Cancel"
+                    phx-click={JS.exec("data-cancel", to: "#contract-add")}
+                  />
+                  <.td_button
+                    id="add-contract-manufacturer"
+                    type="submit"
+                    form="contract-manufacturer-form"
+                    variant="primary"
+                    disabled={@contract_saving?}
+                  >
+                    {if @contract_saving?, do: "Checking with GS1…", else: "Add manufacturer"}
+                  </.td_button>
+                </:footer>
+              </.td_modal>
 
               <.td_overlay_form
                 :if={@contract_rename_form}
@@ -1445,7 +1593,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 confirm_click="remove_contract_manufacturer"
                 on_cancel={JS.push("cancel_remove_contract_manufacturer")}
               />
-            </section>
+            </div>
 
             <nav
               :if={@tab == :integrations}
