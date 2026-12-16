@@ -42,6 +42,7 @@ defmodule ThamaniDawa.Batches.Batch do
     belongs_to :supplier, ThamaniDawa.Suppliers.Supplier
     belongs_to :goods_receipt, ThamaniDawa.GoodsReceipts.GoodsReceipt
     belongs_to :approver, ThamaniDawa.Accounts.User, foreign_key: :approver_id
+    belongs_to :received_by_mobile_user, ThamaniDawa.Distributor.MobileUser
     belongs_to :source_batch, __MODULE__
     belongs_to :requisition, ThamaniDawa.Requisitions.Requisition
     belongs_to :logistic_unit, ThamaniDawa.Batches.LogisticUnit
@@ -215,12 +216,22 @@ defmodule ThamaniDawa.Batches.Batch do
   """
   def receive_changeset(batch, attrs) do
     batch
-    |> cast(attrs, [:received_at, :approver_id, :quantity])
-    |> validate_required([:received_at, :approver_id])
+    |> cast(attrs, [:received_at, :approver_id, :received_by_mobile_user_id, :quantity])
+    |> validate_required([:received_at])
+    |> validate_receiving_actor()
     |> validate_number(:quantity, greater_than_or_equal_to: 0)
     |> validate_received_quantity_not_greater_than_dispatched()
     |> put_remaining_quantity_from_received_quantity()
     |> foreign_key_constraint(:approver_id)
+    |> foreign_key_constraint(:received_by_mobile_user_id)
+  end
+
+  defp validate_receiving_actor(changeset) do
+    if get_field(changeset, :approver_id) || get_field(changeset, :received_by_mobile_user_id) do
+      changeset
+    else
+      add_error(changeset, :approver_id, "can't be blank")
+    end
   end
 
   defp validate_received_quantity_not_greater_than_dispatched(changeset) do

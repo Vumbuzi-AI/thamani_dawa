@@ -1079,7 +1079,7 @@ defmodule ThamaniDawa.Batches do
     if prior_dispatches == 0 do
       batch.batch_no
     else
-      "#{batch.batch_no}-D#{prior_dispatches + 1}"
+      "#{batch.batch_no}D#{prior_dispatches + 1}"
     end
   end
 

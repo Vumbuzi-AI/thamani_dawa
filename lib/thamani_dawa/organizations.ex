@@ -24,6 +24,13 @@ defmodule ThamaniDawa.Organizations do
   @doc "Gets a single organization. Raises if not found."
   def get_organization!(id), do: Repo.get!(Organization, id)
 
+  @doc "Gets only the organization display name, without loading integration credentials."
+  def get_organization_name!(id) do
+    Repo.one!(
+      from organization in Organization, where: organization.id == ^id, select: organization.name
+    )
+  end
+
   @doc "Whether this organization may generate serials without a customer order."
   def stock_serialization_enabled?(%Organization{} = organization),
     do: organization.stock_serialization_enabled == true
@@ -432,6 +439,22 @@ defmodule ThamaniDawa.Organizations do
     organization
     |> Ecto.Changeset.change(gln_verified_at: now)
     |> Repo.update()
+  end
+
+  @doc "Sets which services the organization pays for with tokens."
+  def update_token_services(%Organization{} = organization, services) when is_list(services) do
+    was_on? = Organization.track_and_trace?(organization)
+
+    with {:ok, updated} <-
+           organization
+           |> Organization.token_services_changeset(%{token_services: services})
+           |> Repo.update() do
+      # Events held while Track & Trace was off go out once it is back on.
+      if not was_on? and Organization.track_and_trace?(updated),
+        do: ThamaniDawa.Epcis.SubmissionWorker.enqueue(updated.id)
+
+      {:ok, updated}
+    end
   end
 
   @doc "Whether this org's EPCIS events send automatically as they're enqueued, or wait for a manual trigger."

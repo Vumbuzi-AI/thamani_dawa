@@ -351,11 +351,17 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
 
     ~H"""
     <div class="mt-5">
-      <label class="block text-sm font-medium mb-2">Access roles</label>
+      <label class="block text-sm font-medium mb-2">
+        Access roles
+        <span :if={@selected_org_role_ids != []} class="td-role-count">
+          {length(@selected_org_role_ids)} selected
+        </span>
+      </label>
       <input type="hidden" name="user[org_role_ids][]" value="" />
-      <div class="grid gap-2">
+      <div id="org-role-grid" class="td-role-grid is-compact">
         <label
           :for={role <- @org_roles}
+          title={role.name}
           class={["td-role-card", to_string(role.id) in @selected_org_role_ids && "is-selected"]}
         >
           <input
@@ -367,12 +373,14 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           />
           <span>
             <b>{role.name}</b>
-            <span>{number(length(role.capabilities || []))} permissions · {number(role.member_count)} {if role.member_count ==
-                                                                                                            1,
-                                                                                                          do:
-                                                                                                            "member",
-                                                                                                          else:
-                                                                                                            "members"}</span>
+            <span>
+              {number(length(role.capabilities || []))} perms · {number(role.member_count)} {if role.member_count ==
+                                                                                                  1,
+                                                                                                do:
+                                                                                                  "member",
+                                                                                                else:
+                                                                                                  "members"}
+            </span>
           </span>
         </label>
       </div>
@@ -413,7 +421,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     <div class="mt-3">
       <label class="block text-sm font-medium mb-2">Roles</label>
       <input type="hidden" name="user[roles][]" value="" />
-      <div class="grid gap-1.5">
+      <div id="role-grid" class="td-role-grid is-roles">
         <label
           :for={role <- User.assignable_roles(@organization.operating_models)}
           class={["td-role-card", to_string(role) in @selected_roles && "is-selected"]}
@@ -506,7 +514,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           />
           <div
             id="site-checkbox-list"
-            class="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto pr-1"
+            class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1"
           >
             <label
               :for={site <- @sites}

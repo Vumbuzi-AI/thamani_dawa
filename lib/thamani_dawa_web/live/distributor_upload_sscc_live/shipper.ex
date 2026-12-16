@@ -281,8 +281,8 @@ defmodule ThamaniDawaWeb.DistributorUploadSsccLive.Shipper do
             >
               <.input field={@line_form[:gtin]} label="GTIN" inputmode="numeric" maxlength="14" />
               <.input field={@line_form[:batch]} label="Batch" />
-              <.input field={@line_form[:production_date]} type="date" label="Production date" />
-              <.input field={@line_form[:expiry_date]} type="date" label="Expiry date" />
+              <.date_picker field={@line_form[:production_date]} label="Production date" />
+              <.date_picker field={@line_form[:expiry_date]} label="Expiry date" />
               <div class="xl:pt-7">
                 <.td_button
                   id="add-upload-line"

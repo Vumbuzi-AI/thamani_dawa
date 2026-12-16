@@ -74,4 +74,3 @@ create mobile navigation until matching mobile endpoints are introduced.
 - Distributor shipper packer: `dist.view`, `dist.pack.shipper`.
 - Distributor pallet operator: `dist.view`, `dist.pack.shipper`, `dist.aggregate.pallet`.
 - Distributor returns operator: `dist.view`, `dist.returns`, plus the packing/dispatch keys required by the return workflow.
-

@@ -1,0 +1,10 @@
+<%= @title %>
+
+<%= Enum.map_join(@body, "\n\n", & &1) %>
+<%= if @details != [], do: "\n" <> Enum.map_join(@details, "\n", fn {label, value} -> "#{label}: #{value}" end), else: "" %>
+<%= if @lines != [], do: "\n" <> Enum.map_join(@lines, "\n", fn line -> "- #{line.product} · #{line.batch} · #{line.quantity}" end), else: "" %>
+<%= if @files != [], do: "\nDownload the full list:\n" <> Enum.map_join(@files, "\n", fn file -> "#{file.name}: #{file.url}" end), else: "" %>
+<%= @note %>
+<%= Enum.join(@signoff, "\n") %>
+
+<%= @footer_note %>

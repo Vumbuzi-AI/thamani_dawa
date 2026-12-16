@@ -23,7 +23,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
 
       {:ok, lv, _html} = live(log_in_user(conn, admin), ~p"/org/sites")
 
-      assert has_element?(lv, "#nav-group-items-account a[href='/pricing']", "Pricing")
+      refute has_element?(lv, "a[href='/pricing']")
 
       refute has_element?(lv, "span[id='nav-label-/org/requisitions']")
     end
@@ -198,18 +198,10 @@ defmodule ThamaniDawaWeb.LayoutsTest do
       assert has_element?(lv, "button#nav-group-toggle-production[aria-expanded='true']")
       assert has_element?(lv, "button#nav-group-toggle-account[aria-expanded='true']")
       assert has_element?(lv, "#sidebar-get-app", "Get the app")
-
-      assert has_element?(
-               lv,
-               "#sidebar-app-store[href='https://apps.apple.com/us/app/thamani-dawa/id6839343279']"
-             )
-
-      assert has_element?(
-               lv,
-               "#sidebar-play-store[href='https://apps.apple.com/us/app/thamani-dawa/id6839343279']"
-             )
-
-      refute has_element?(lv, "#sidebar-app-promo .td-app-promo-stores")
+      assert has_element?(lv, "#get-app-qr")
+      assert has_element?(lv, "#get-app-qr-code svg")
+      refute has_element?(lv, "#sidebar-app-store")
+      refute has_element?(lv, "#sidebar-play-store")
       assert has_element?(lv, "#account-org-settings[href='/manufacturer/settings']")
       refute has_element?(lv, "a.td-nav-item[href='/org/team']")
       refute has_element?(lv, "a.td-nav-item[href='/org/roles']")
@@ -251,7 +243,7 @@ defmodule ThamaniDawaWeb.LayoutsTest do
       # Pages the router lets any manufacturer open stay in the nav.
       assert has_element?(lv, "a.td-nav-item[href='/manufacturer/products']")
       assert has_element?(lv, "a.td-nav-item[href='/manufacturer/epcis']")
-      assert has_element?(lv, "#nav-group-items-account a[href='/pricing']", "Pricing")
+      refute has_element?(lv, "a[href='/pricing']")
       assert has_element?(lv, ".td-nav-group-label", "Account")
     end
 

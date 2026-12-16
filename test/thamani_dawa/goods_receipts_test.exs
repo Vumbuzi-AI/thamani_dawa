@@ -386,7 +386,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
     items = [
       cased_item(ctx, ctx.product, "CASEA", 20, sscc),
       cased_item(ctx, product_b, "CASEB", 15, sscc),
-      loose_item(ctx, "LOOSE-1", 10)
+      loose_item(ctx, "LOOSE1", 10)
     ]
 
     assert {:ok, _receipt} =
@@ -404,7 +404,7 @@ defmodule ThamaniDawa.GoodsReceiptsTest do
 
     # One unit owns both cased lines (a mixed case); loose stock stays unit-less.
     assert unit_a && unit_a == unit_b
-    assert is_nil(by_no["LOOSE-1"].logistic_unit_id)
+    assert is_nil(by_no["LOOSE1"].logistic_unit_id)
 
     unit = ThamaniDawa.Repo.get!(ThamaniDawa.Batches.LogisticUnit, unit_a)
     assert unit.sscc == sscc

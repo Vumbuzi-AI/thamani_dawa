@@ -2790,7 +2790,7 @@ html.is-td-tip-js .td-tip::before {
 .td-rows td {
   height: 48px;
   padding: 0 16px;
-  border-bottom: 1px solid var(--color-td-hairline);
+  border-bottom: 1px solid var(--color-td-table-rule);
   font-size: 14px;
   text-align: left;
   white-space: nowrap;
@@ -2811,7 +2811,7 @@ html.is-td-tip-js .td-tip::before {
   height: 40px;
   font-weight: 500;
   color: var(--color-td-ink-2);
-  background: var(--color-td-wash);
+  background: var(--color-td-table-head);
 }
 
 .td-rows tr:last-child td {
@@ -3935,20 +3935,9 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-app-phone-chassis { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 .td-app-promo-offer { align-self: stretch; width: 100%; }
 .td-app-promo-offer .td-btn { width: 100%; }
-.td-app-promo-pop {
-  position: fixed; z-index: 80; display: flex; flex-direction: column; gap: 4px; min-width: 160px;
-  padding: 8px; border: 1px solid var(--color-td-hairline); border-radius: 10px;
-  background: var(--color-td-raised); color: var(--color-td-ink);
-}
-.td-app-promo-pop[hidden] { display: none; }
-.td-app-promo-store {
-  display: flex; align-items: center; justify-content: center; padding: 8px; border-radius: 8px;
-  line-height: 0; text-decoration: none; cursor: pointer; background: transparent;
-  transition: background-color .2s ease-out;
-}
-.td-app-promo-store:hover, .td-app-promo-store:focus-visible { background: var(--color-td-hover); }
-.td-app-promo-store:focus-visible { outline: 2px solid var(--color-td-accent); outline-offset: 2px; }
-.td-app-promo-store img { display: block; height: 40px; width: auto; }
+.td-app-qr { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.td-app-qr svg { display: block; width: 220px; height: 220px; }
+.td-app-qr .td-note { margin: 0; text-align: center; word-break: break-all; }
 .td-urow { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: 8px; font-size: 14px; font-weight: var(--weight-td-medium); color: var(--color-td-ink-2); text-decoration: none; cursor: pointer; }
 .td-urow svg { width: 16px; height: 16px; flex: none; color: var(--color-td-ink-3); }
 .td-urow .nav-label { flex: 1; }
@@ -3988,7 +3977,7 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-list-table { flex: 1; min-height: 0; }
 .td-list-table table { line-height: 1; }
 .td-list-table td { white-space: nowrap; }
-.td-list-table tbody tr:last-child td { border-bottom: 1px solid var(--color-td-hairline); }
+.td-list-table tbody tr:last-child td { border-bottom: 1px solid var(--color-td-table-rule); }
 .td-person { display: inline-flex; align-items: center; gap: 8px; }
 .td-muted { color: var(--color-td-ink-2); }
 .td-tfoot { flex: none; margin-top: auto; gap: 24px; border-top: 1px solid var(--color-td-hairline); line-height: 1; }
@@ -4521,10 +4510,12 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-dp-text:disabled { color: var(--color-td-ink-3) !important; }
 /* popovers sit above modal content; modal bodies never clip them */
 .td-modal-bd:has(.td-dp.is-open), .td-modal:has(.td-dp.is-open) { overflow: visible; }
-.td-modal-bd:has(.td-select[data-state="focus"]), .td-modal:has(.td-select[data-state="focus"]),
-.td-modal-bd:has(.td-select-pop:not(.hidden)), .td-modal:has(.td-select-pop:not(.hidden)) { overflow: visible; }
+/* An open select in a modal sits in the flow (relative), so the body keeps
+   scrolling. Never switch the body to overflow: visible for a select: the
+   modal has a max height, so the fields below would spill past the panel
+   and under the footer. */
 .td-modal .td-select-pop:not(.hidden) { position: relative; top: auto; bottom: auto; margin-top: 4px; }
-.td-modal .td-select-pop-list { max-height: min(520px, 55dvh); }
+.td-modal .td-select-pop-list { max-height: min(280px, 40dvh); }
 
 /* Search feedback begins with the keystroke, before LiveView's debounce. */
 .td-list-page[data-search-pending="true"] #manufacturer-products-empty,
@@ -4614,6 +4605,23 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-recipe > .td-filter-row:has(.td-filter-menu) { position: relative; z-index: 4; }
 #distributor-return-new { overflow: visible; }
 .td-recipe + .td-recipe { margin-top: var(--spacing-td-1); }
+/* A card directly inside a recipe section is a band of that section, not a
+   box in a box: no own frame or corners, just a hairline above it. Dark mode
+   already read this way (its card border is transparent); light drew double
+   edges around every section. */
+.td-recipe > .td-card {
+  border: 0;
+  border-top: 1px solid var(--color-td-hairline);
+  border-radius: 0;
+}
+/* Same idea for every table in the app: a card or framed table nested
+   anywhere inside a page panel draws no outline of its own, as in dark mode.
+   The header band and row rules carry the structure. */
+.td-recipe .td-card:has(table),
+.td-recipe .td-report-table,
+.td-modal .td-card:has(table) {
+  border-color: transparent;
+}
 .td-recipe > .td-page-header { height: auto; min-height: 80px; padding: var(--spacing-td-5) var(--spacing-td-6); gap: var(--spacing-td-5); flex-wrap: wrap; }
 .td-recipe > .td-page-header > div:first-child { gap: var(--spacing-td-2); }
 .td-recipe > .td-filter-row {
@@ -4702,6 +4710,21 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 }
 .td-role-card b { display: block; font-size: 14px; font-weight: 500; }
 .td-role-card span { display: block; font-size: 12px; color: var(--color-td-ink-2); margin-top: 2px; }
+/* Compact role pickers in the team invite/edit modal: grids, not a long stack. */
+.td-role-grid { display: grid; gap: 6px; grid-template-columns: 1fr; }
+@media (min-width: 640px) {
+  .td-role-grid.is-roles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .td-role-grid.is-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.td-role-grid.is-compact { max-height: 15rem; overflow-y: auto; padding-right: 2px; }
+.td-role-grid .td-role-card { padding: 8px 10px; gap: 8px; min-width: 0; }
+.td-role-grid .td-role-card > span { min-width: 0; }
+.td-role-grid .td-role-card b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.td-role-grid.is-roles .td-role-card span span {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.td-role-grid.is-compact .td-role-card span span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-role-count { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--color-td-ink-2); }
 .td-access-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-td-hairline);
@@ -6226,12 +6249,12 @@ tr.is-selected > td { background: var(--color-td-accent-tint); }
   .td-public-nav-logout { display: none; }
 }
 
-/* Public pricing uses the product recipes. The bar stays pinned above the page. */
+/* In-app pricing uses the product recipes. */
 body:has(#pricing) {
   background: var(--color-td-canvas);
   color: var(--color-td-ink);
 }
-#pricing.td-page {
+#pricing {
   display: flex;
   flex-direction: column;
 }
@@ -6352,3 +6375,118 @@ body:has(#pricing) {
   .td-notif-summary { position: static; }
   .td-notif-options { grid-template-columns: 1fr; }
 }
+
+/* "Log in as" banner: a platform operator viewing the app as another user. */
+.td-impersonation-banner {
+  position: fixed;
+  left: 50%;
+  bottom: var(--spacing-td-4);
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-td-3);
+  padding: var(--spacing-td-2) var(--spacing-td-2) var(--spacing-td-2) var(--spacing-td-4);
+  background: var(--color-td-raised);
+  color: var(--color-td-ink);
+  border: 1px solid var(--color-td-border);
+  border-radius: var(--radius-td-card);
+  font-size: var(--text-td-14);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+}
+
+.td-impersonation-banner b {
+  font-weight: var(--font-weight-td-medium);
+}
+
+.td-impersonation-banner .td-sub {
+  margin-left: var(--spacing-td-2);
+  color: var(--color-td-ink-3);
+}
+
+/* CRM (/admin/crm): inline add forms, the meeting log, and free-text notes. */
+.td-crm-inline-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--spacing-td-4);
+  align-items: end;
+  padding: var(--spacing-td-4) 16px var(--spacing-td-5);
+  border-top: 1px solid var(--color-td-hairline);
+  background: var(--color-td-wash);
+}
+
+/* <.input> wraps each field in .mb-3; inside a grid that pushes the
+   fields up and leaves the submit button hanging below them. */
+.td-crm-inline-form > div,
+.td-crm-inline-form .mb-3 { margin-bottom: 0; }
+.td-crm-inline-form > .td-btn { width: auto; justify-self: start; }
+
+/* Meetings form: Type and When share a row, the summary gets its own
+   full-width row, and the button sits under it on the left. */
+#crm-activity-form { grid-template-columns: minmax(180px, 1fr) minmax(280px, 1.5fr); }
+#crm-activity-form > div:has(textarea) { grid-column: 1 / -1; }
+#crm-activity-form textarea { min-height: 96px; }
+
+#crm-task-form { grid-template-columns: minmax(220px, 2fr) minmax(180px, 1fr) minmax(160px, 1fr) auto; }
+@media (max-width: 900px) {
+  #crm-task-form { grid-template-columns: 1fr 1fr; }
+}
+
+/* Column widths for the CRM tasks table: the task carries the weight,
+   the rest size to their content. */
+#crm-contact-tasks { table-layout: auto; }
+#crm-contact-tasks th:nth-child(1) { width: 40%; }
+#crm-contact-tasks th:nth-child(2) { width: 20%; }
+#crm-contact-tasks th:nth-child(3),
+#crm-contact-tasks th:nth-child(4) { width: 1%; }
+#crm-contact-tasks td.td-row-actions { text-align: right; }
+#crm-contact-tasks td.td-row-actions .td-btn + .td-btn { margin-left: 8px; }
+
+.td-crm-inline-form textarea {
+  grid-column: 1 / -1;
+}
+
+.td-crm-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 var(--spacing-td-4) var(--spacing-td-4);
+}
+
+.td-crm-timeline > li {
+  padding: var(--spacing-td-3) 0;
+  border-top: 1px solid var(--color-td-hairline);
+}
+
+.td-crm-timeline-hd {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-td-2);
+}
+
+.td-crm-timeline-hd .td-btn {
+  margin-left: auto;
+}
+
+.td-crm-notes,
+.td-crm-summary {
+  white-space: pre-line;
+  color: var(--color-td-ink-2);
+  font-size: var(--text-td-14);
+}
+
+.td-crm-notes {
+  padding: 0 var(--spacing-td-4) var(--spacing-td-4);
+}
+
+.td-crm-summary {
+  margin-top: var(--spacing-td-2);
+}
+
+/* Stat strip inside a list page, between the toolbar and the table (CRM). */
+.td-stats.is-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.td-list-stats { padding: var(--spacing-td-4); border-top: 1px solid var(--color-td-hairline); }
+.td-list-stats .td-stat { min-height: 0; gap: var(--spacing-td-2); }
+.td-stat.is-danger .td-stat-value { color: var(--color-td-danger); }
+.td-filter-row { align-items: center; }
+@media (max-width: 1024px) { .td-stats.is-5 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .td-stats.is-5 { grid-template-columns: 1fr 1fr; } }

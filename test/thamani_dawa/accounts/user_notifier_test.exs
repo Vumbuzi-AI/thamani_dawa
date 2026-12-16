@@ -19,6 +19,7 @@ defmodule ThamaniDawa.Accounts.UserNotifierTest do
                )
 
       assert email.subject == "You've been invited to Acme Pharmacy on Thamani Dawa"
+      refute email.text_body =~ "Download the app"
       assert email.text_body =~ "Hi New Hire,"
       assert email.text_body =~ "Jane Admin has invited you to join Acme Pharmacy"
       assert email.text_body =~ "as a Pharmacist"
@@ -75,6 +76,11 @@ defmodule ThamaniDawa.Accounts.UserNotifierTest do
 
       assert email.html_body =~ "contact your organization administrator"
       refute email.html_body =~ "distributor administrator"
+      assert email.html_body =~ "Download on the App Store"
+      assert email.html_body =~ "Get it on Google Play"
+      assert email.html_body =~ "https://thamanidawa.com/download-app"
+      assert email.text_body =~ "If you don't have the app, download it."
+      assert email.text_body =~ "Download the app: https://thamanidawa.com/download-app"
     end
 
     test "uses the public platform domain for the logo image" do
@@ -114,6 +120,10 @@ defmodule ThamaniDawa.Accounts.UserNotifierTest do
         assert email.html_body =~ ~s(alt="Thamani Dawa")
         assert email.html_body =~ ~s(src="https://thamanidawa.com/images/logo.png")
         refute email.html_body =~ "localhost"
+        assert email.html_body =~ "background-color:#EFEFF0"
+        assert email.html_body =~ "font-weight:500"
+        refute email.html_body =~ "doop.design"
+        refute email.html_body =~ "{{"
       end
     end
   end

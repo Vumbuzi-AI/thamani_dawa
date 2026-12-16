@@ -9,7 +9,23 @@ import Config
 
 config :thamani_dawa,
   ecto_repos: [ThamaniDawa.Repo],
-  generators: [timestamp_type: :utc_datetime]
+  generators: [timestamp_type: :utc_datetime],
+  # Accounts allowed to see every registered user, their usage, and to log in
+  # as them (`/admin/users`). Matched case-insensitively on email.
+  platform_operator_emails: ["gs1@gs1kenya.org"],
+  # Demo accounts created by priv/repo/seeds.exs. Hidden from All users so the
+  # list and its usage figures show real people only.
+  seed_account_emails: [
+    "superadmin@gmail.com",
+    "admin@gmail.com",
+    "pharmacist@gmail.com",
+    "lab@gmail.com",
+    "pharmalab@gmail.com",
+    "distributor@gmail.com",
+    "manufacturer@gmail.com",
+    "manufacturer-distributor@gmail.com",
+    "riverside.admin@gmail.com"
+  ]
 
 # Configure the endpoint
 config :thamani_dawa, ThamaniDawaWeb.Endpoint,
@@ -111,6 +127,14 @@ config :esbuild,
       ~w(js/app.js --bundle --target=es2022 --outdir=../priv/static/assets/js --external:/fonts/* --external:/images/* --external:path --alias:@=.),
     cd: Path.expand("../assets", __DIR__),
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
+  ],
+  # The public developer docs: their own script and plain CSS (no Tailwind),
+  # written to priv/static/assets/docs/docs.{js,css}.
+  docs: [
+    args:
+      ~w(js/docs.js css/docs.css --bundle --target=es2022 --outdir=../priv/static/assets/docs --entry-names=[name] --external:/fonts/* --external:/images/*),
+    cd: Path.expand("../assets", __DIR__),
+    env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]
 
 # Configure tailwind (the version is required)
@@ -133,11 +157,7 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
-# Distributor shipment workflow. The mobile scanning app download link is
-# shown on the mobile users page.
-config :thamani_dawa,
-       :distributor_app_download_url,
-       "https://apks.uzskicorp.agency/Thamani-Dawa-App.apk"
+# Distributor shipment workflow. Staff download the mobile app from /download-app.
 
 # Serialisation pricing and invoice issuer details are PLACEHOLDERS pending
 # confirmation — see ThamaniDawa.Distributor.Pricing for every setting.

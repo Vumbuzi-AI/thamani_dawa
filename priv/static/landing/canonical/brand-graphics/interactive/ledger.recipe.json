@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "kind": "procedural-ledger",
+  "settings": {
+    "rows": 4,
+    "columns": 4,
+    "separation": 40,
+    "spacing": 0.35,
+    "height": 70,
+    "highlight": true,
+    "lift": 70,
+    "pallet": true,
+    "guides": true,
+    "detail": true,
+    "theme": "light",
+    "stroke": 1.05,
+    "scale": 99,
+    "seed": 2082,
+    "orientation": {
+      "position": [
+        -7.6247016735946,
+        5.192719822485576,
+        9.391085412978136
+      ],
+      "up": [
+        0.24863531342382958,
+        0.9189125139164346,
+        -0.3062356489476887
+      ]
+    }
+  },
+  "motion": {
+    "overlap": 76,
+    "highlightDelay": 14,
+    "balance": 42,
+    "hold": 20
+  },
+  "duration": 1.2,
+  "frame": {
+    "x": -362.91833776635565,
+    "y": -316.60381432849454,
+    "width": 725.8366755327113,
+    "height": 716.4642311746392
+  }
+}

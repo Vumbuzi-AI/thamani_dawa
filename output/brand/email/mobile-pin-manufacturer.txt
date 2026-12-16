@@ -1,0 +1,19 @@
+Your mobile app sign-in details
+
+Hi {{recipient_name}},
+
+{{organization_name}} has set you up on the Thamani Dawa mobile app for packing and scanning shipments.
+
+Username: {{username}}
+PIN: {{pin}}
+
+Keep this PIN private. Any earlier PIN for this account no longer works.
+
+If you don't have the app, download it.
+Download the app: {{download_url}}
+App Store: https://apps.apple.com/us/app/thamani-dawa/id6839343279
+Google Play: https://play.google.com/store/apps/details?id=com.gs1kenya.thamanimanufacturer
+
+If you weren't expecting this, contact your organization administrator.
+
+The Thamani Dawa Team

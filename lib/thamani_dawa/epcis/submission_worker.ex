@@ -12,6 +12,10 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
   share goods (an EPC), until a human resubmits or discards the failure. A missing or refused API key pauses that tier until a working key
   is saved, without consuming an event retry.
 
+  An org that has turned Track & Trace off in its token services (Settings →
+  Billing) sends nothing, forced or not: its events stay `pending` in the
+  outbox and go out if Track & Trace is turned back on.
+
   An org whose `epcis_submission_mode` is `:manual` skips draining when the
   job was enqueued automatically (i.e. not `forced`) — events still land in
   the outbox as `pending`, they just sit there until an explicit trigger.
@@ -36,6 +40,15 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
   alias ThamaniDawa.Epcis.OutboxEvent
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
+
+  @track_and_trace_off "Track & Trace is turned off in Settings → Billing, so nothing is sent to TNT."
+
+  @doc "Enqueues a normal drain, which respects the organization's submission mode."
+  def enqueue(organization_id) do
+    %{organization_id: organization_id}
+    |> new()
+    |> Oban.insert!()
+  end
 
   @doc "Enqueues a forced drain for an organization — runs regardless of its submission mode."
   def enqueue_now(organization_id) do
@@ -70,6 +83,9 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
     dependencies = Outbox.unsatisfied_dependencies(event)
 
     cond do
+      not Organization.track_and_trace?(organization) ->
+        {:paused, @track_and_trace_off, event}
+
       dependencies != [] ->
         {:blocked, {:dependencies_not_satisfied, dependencies}, event}
 
@@ -106,6 +122,7 @@ defmodule ThamaniDawa.Epcis.SubmissionWorker do
 
     cond do
       not Client.enabled?() -> :ok
+      not Organization.track_and_trace?(organization) -> :ok
       not forced? and organization.epcis_submission_mode == :manual -> :ok
       batch_id -> drain(organization, batch_id)
       true -> drain(organization)

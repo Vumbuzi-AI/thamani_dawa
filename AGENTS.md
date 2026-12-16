@@ -7,6 +7,8 @@ This is a web application written using the Phoenix web framework.
 
 ### Phoenix v1.8 guidelines
 
+Change
+
 - **Always** begin your LiveView templates with `<Layouts.app flash={@flash} ...>` which wraps all inner content
 - The `MyAppWeb.Layouts` module is aliased in the `my_app_web.ex` file, so you can use it without needing to alias it again
 - Anytime you run into errors with no `current_scope` assign:
@@ -48,6 +50,10 @@ Every in-app table looks like Serialised batches (`manufacturer_batch_live/index
 - Status is always `<.td_badge tone={...} label={...} />`. Format dates with `TimeFormat.date/1`
 - Rows that open something use `<tr class="is-link" phx-click={JS.navigate(...)}>` plus a real `<.link class="td-link">` in one cell
 - Printed documents, receipts, lab reports and the public site keep their own table styles
+- Light mode must look like dark mode: a table never sits in a box inside another box. A `.td-card` placed in a `.td-recipe` page panel has no frame of its own (`app.css` flattens it to a hairline band, and drops the outline of any nested card holding a table). Do not add borders, radii or shadows back onto those cards or table wrappers
+- **A table inside a `.td-card`** (detail pages): put it straight after `<.td_card_header>` in a `td-list-table` div, no extra padding wrapper. Its first-column text must line up with the card header text (both 16px). Give the main text column the width (`th:nth-child(1) { width: 40% }`) and size short columns (dates, status) to content (`width: 1%`), so headers never float in a huge empty column
+- **An inline add-row form under a table** (`<.form>` with `<.input>`s and a `<.td_button>`): use a grid with explicit columns (wide text field first, `auto` for the button), `align-items: end`, 16px side padding so fields line up with the table, a hairline top border, and reset the `.mb-3` margin `<.input>` adds so the button sits level with the inputs. The button is `variant="primary"`, sized to its label, never stretched across a column. See `.td-crm-inline-form` and `#crm-task-form`
+- Before finishing any table or card change, check alignment: header, table cells and form fields share one left edge, and buttons share a baseline with the inputs beside them
 
 ### Design system
 
@@ -126,6 +132,8 @@ Product screens compose `ThamaniDawaWeb.TDComponents` (`lib/thamani_dawa_web/com
 <!-- phoenix:elixir-end -->
 
 <!-- phoenix:phoenix-start -->
+
+Do not test the language/framework or the dependencies/tools we use. Only test our project’s specific behaviors and nothing else
 ## Phoenix guidelines
 
 - Remember Phoenix router `scope` blocks include an optional alias which is prefixed for all routes within the scope. **Always** be mindful of this when creating routes within a scope to avoid duplicate module prefixes.

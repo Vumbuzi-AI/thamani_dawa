@@ -314,19 +314,14 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
     assert has_element?(view, "#dispatch-destination-picker")
     assert has_element?(view, "#dispatch-confirm[disabled]")
 
-    view |> element("#dispatch-address-toggle") |> render_click()
-    assert has_element?(view, "#dispatch-address-fields")
-
     view
-    |> form("#dispatch-form",
-      dispatch: %{
-        destination_company: "Nyeri Pharmacy",
-        destination_address: "Kimathi Way",
-        destination_city: "Nyeri",
-        order_number: "PO-NYERI-1"
-      }
-    )
-    |> render_submit()
+    |> element("#dispatch-destination-gln-input")
+    |> render_keyup(%{"value" => ctx.destination.gln})
+
+    render_async(view)
+    view |> element("#dispatch-destination-gln-option-#{ctx.destination.gln}") |> render_click()
+    assert has_element?(view, "#dispatch-confirm:not([disabled])")
+    view |> form("#dispatch-form", dispatch: %{order_number: "PO-NYERI-1"}) |> render_submit()
 
     refute has_element?(view, "#awaiting-shipper-#{shipper.id}")
 
@@ -336,7 +331,7 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
         Repo.get!(ShipperSscc, shipper.id).manufacturer_shipment_id
       )
 
-    assert shipment.destination_city == "Nyeri"
-    assert shipment.destination_company == "Nyeri Pharmacy"
+    assert shipment.destination_gln == ctx.destination.gln
+    assert shipment.destination_company == ctx.destination.name
   end
 end

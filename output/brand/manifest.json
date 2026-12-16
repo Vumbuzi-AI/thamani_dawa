@@ -1,0 +1,116 @@
+{
+  "canvas": "https://doop.design/c/LQFIZlhE35",
+  "mobilePage": "https://doop.design/c/LQFIZlhE35?page=PYTsB_mxN7",
+  "brandPage": "https://doop.design/c/LQFIZlhE35?page=OTgR3XKDpS",
+  "welcomePrototype": "https://doop.design/c/LQFIZlhE35/proto?page=PYTsB_mxN7",
+  "notionProposal": "https://app.notion.com/p/437c34053a1f81e191b1ea4c7471bc55",
+  "welcome": [
+    {
+      "id": "Sqj7-pjaEP",
+      "name": "Welcome · 01 · Know every pack",
+      "step": 1,
+      "accepted": null
+    },
+    {
+      "id": "OwfHoSz0Fk",
+      "name": "Welcome · 02 · Pack with confidence",
+      "step": 2,
+      "accepted": null
+    },
+    {
+      "id": "GtOCV2fRIy",
+      "name": "Welcome · 03 · Keep deliveries moving",
+      "step": 3,
+      "accepted": null
+    },
+    {
+      "id": "spBKaXwEcQ",
+      "name": "Welcome · 04 · Terms · Not accepted",
+      "step": 4,
+      "accepted": false
+    },
+    {
+      "id": "vS8nPwLDq5",
+      "name": "Welcome · 04 · Terms · Accepted",
+      "step": 4,
+      "accepted": true
+    }
+  ],
+  "corporate": [
+    {
+      "id": "QMUvvAVi97",
+      "name": "Corporate · Invoice · A4"
+    },
+    {
+      "id": "7BpiZUmFRb",
+      "name": "Corporate · Quotation · A4"
+    },
+    {
+      "id": "K_DmX0HNdp",
+      "name": "Corporate · Payment receipt · A4"
+    },
+    {
+      "id": "xsLQ6ZXXbP",
+      "name": "Corporate · Official letter · A4"
+    },
+    {
+      "id": "LjG6ZmgLzk",
+      "name": "Corporate · Service and handover report · A4"
+    },
+    {
+      "id": "kedt37e0Ff",
+      "name": "Corporate · Credit note · A4"
+    },
+    {
+      "id": "18rJZjpYcT",
+      "name": "Corporate · Statement of account · A4"
+    }
+  ],
+  "directories": [
+    {
+      "id": "708mlYBONX",
+      "name": "Mobile brand · Library directory"
+    },
+    {
+      "id": "HmlLmhEl3S",
+      "name": "Brand templates · Library directory"
+    },
+    {
+      "id": "CPXH0Vye7x",
+      "name": "Welcome · Flow and acceptance handoff"
+    }
+  ],
+  "emailFrames": [
+    "u2bbRoOj-f",
+    "5BdfRCk5ia",
+    "UHfi30drK6",
+    "u_hL8Ro33m",
+    "CALQ1ZZcxm",
+    "c0Afr6ZcEd",
+    "wRv7sQ1wAK",
+    "_sxIhyHwFT",
+    "975mnoTbBq",
+    "max1WuhB6i"
+  ],
+  "flowExportFrames": [
+    "AmAaCKRYs6",
+    "55UFlWnUpR",
+    "pOVny85wiM",
+    "SluyM5k0gb"
+  ],
+  "artifactDate": "2026-12-15",
+  "status": "Design and source handoff; not production implementation",
+  "corporateRevision": "User-selected original invoice base applied to all seven documents, compact Inter 24/18/12/10px, US Letter, 40px margins; emails unchanged.",
+  "corporateReference": "https://doop.design/c/LQFIZlhE35?frame=KJh-_UQAhd",
+  "corporateTypography": {
+    "family": "Inter (reference PDF uses InvoiceInter Regular, Medium, SemiBold)",
+    "title": 24,
+    "key": 18,
+    "body": 12,
+    "tableFooter": 10,
+    "page": [
+      816,
+      1056
+    ]
+  }
+}

@@ -26,6 +26,7 @@ defmodule ThamaniDawa.CustomerReturns do
   alias ThamaniDawa.Distributor.Shipment
   alias ThamaniDawa.Epcis
   alias ThamaniDawa.Repo
+  alias ThamaniDawa.Uploads
 
   @doc false
   def create_return(%Scope{} = scope, organization_id, attrs)
@@ -161,11 +162,9 @@ defmodule ThamaniDawa.CustomerReturns do
     end
   end
 
-  @uploads_dir "priv/static/uploads/customer_returns"
-
   @doc "Stores one uploaded return document on disk and records it against the return."
   def store_attachment!(%CustomerReturn{} = customer_return, tmp_path, entry, uploaded_by_id) do
-    dir = Path.join(@uploads_dir, to_string(customer_return.id))
+    dir = Path.join(Uploads.dir("customer_returns"), to_string(customer_return.id))
     File.mkdir_p!(dir)
 
     stored_filename = "#{Ecto.UUID.generate()}-#{entry.client_name}"
@@ -189,7 +188,7 @@ defmodule ThamaniDawa.CustomerReturns do
   def create_return(organization_id, attrs) when is_integer(organization_id) do
     %CustomerReturn{}
     |> CustomerReturn.changeset(Map.put(attrs, "organization_id", organization_id))
-    |> Repo.insert()
+    |> Repo.audited_insert()
   end
 
   @doc """
@@ -204,7 +203,7 @@ defmodule ThamaniDawa.CustomerReturns do
         "organization_id" => customer_return.organization_id
       })
     )
-    |> Repo.insert()
+    |> Repo.audited_insert()
   end
 
   def add_item(%CustomerReturn{}, _attrs), do: {:error, :not_draft}
@@ -219,7 +218,7 @@ defmodule ThamaniDawa.CustomerReturns do
     if parent.status != :draft do
       {:error, :not_draft}
     else
-      Repo.delete(item)
+      Repo.audited_delete(item)
     end
   end
 
@@ -233,7 +232,7 @@ defmodule ThamaniDawa.CustomerReturns do
        ) do
       customer_return
       |> CustomerReturn.receive_changeset(%{received_by_id: received_by_id})
-      |> Repo.update()
+      |> Repo.audited_update()
     else
       {:error, :no_items}
     end
@@ -246,7 +245,7 @@ defmodule ThamaniDawa.CustomerReturns do
   def set_item_condition(%CustomerReturnItem{} = item, condition) do
     item
     |> CustomerReturnItem.condition_changeset(%{condition: condition})
-    |> Repo.update()
+    |> Repo.audited_update()
   end
 
   @doc """
@@ -261,7 +260,7 @@ defmodule ThamaniDawa.CustomerReturns do
     if Enum.all?(items, &(&1.condition != nil)) do
       customer_return
       |> CustomerReturn.inspect_changeset()
-      |> Repo.update()
+      |> Repo.audited_update()
     else
       {:error, :items_not_inspected}
     end
@@ -276,15 +275,58 @@ defmodule ThamaniDawa.CustomerReturns do
   EPCIS receiving event.
   """
   def complete_return(organization_id, return_id, _inspector_id) do
-    customer_return = get_return!(organization_id, return_id)
-
     Repo.transaction(fn ->
-      Enum.each(customer_return.items, &create_batch_for_item(&1, customer_return))
+      customer_return =
+        Repo.one(
+          from r in CustomerReturn,
+            where: r.id == ^return_id and r.organization_id == ^organization_id,
+            lock: "FOR UPDATE"
+        ) || Repo.rollback(:not_found)
 
-      case customer_return |> CustomerReturn.complete_changeset() |> Repo.update() do
-        {:ok, completed} -> finish_return_reporting(completed)
-        {:error, reason} -> Repo.rollback(reason)
+      case customer_return.status do
+        :completed ->
+          customer_return
+
+        :inspected ->
+          customer_return = Repo.preload(customer_return, items: :product)
+          if customer_return.items == [], do: Repo.rollback(:no_items)
+          ensure_unique_return_serials!(customer_return)
+          Enum.each(customer_return.items, &create_batch_for_item(&1, customer_return))
+
+          case customer_return |> CustomerReturn.complete_changeset() |> Repo.audited_update() do
+            {:ok, completed} -> finish_return_reporting(completed)
+            {:error, reason} -> Repo.rollback(reason)
+          end
+
+        _ ->
+          Repo.rollback(:not_inspected)
       end
+    end)
+  end
+
+  defp ensure_unique_return_serials!(customer_return) do
+    identities =
+      customer_return.items
+      |> Enum.filter(&(is_binary(&1.serial) and &1.serial != ""))
+      |> Enum.map(&{&1.product_id, &1.serial})
+      |> Enum.sort()
+
+    if Enum.uniq(identities) != identities, do: Repo.rollback(:duplicate_scan)
+
+    Enum.each(identities, fn {product_id, serial} ->
+      key = "customer-return:#{customer_return.organization_id}:#{product_id}:#{serial}"
+      Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [key])
+
+      if Repo.exists?(
+           from i in CustomerReturnItem,
+             join: r in CustomerReturn,
+             on: r.id == i.customer_return_id,
+             where:
+               i.organization_id == ^customer_return.organization_id and
+                 i.product_id == ^product_id and i.serial == ^serial and
+                 r.status == :completed and r.id != ^customer_return.id
+         ),
+         do: Repo.rollback(:already_returned)
     end)
   end
 
@@ -313,8 +355,18 @@ defmodule ThamaniDawa.CustomerReturns do
 
     result =
       case existing_batch(customer_return, item, attrs["batch_no"], status) do
-        nil -> Batches.create_batch(customer_return.organization_id, attrs)
-        batch -> top_up_batch(batch, item)
+        nil ->
+          with {:ok, batch} <-
+                 Batches.create_batch(
+                   customer_return.organization_id,
+                   Map.delete(attrs, "zone")
+                 ),
+               {:ok, placed} <- Batches.putaway(batch, %{"zone" => zone}) do
+            {:ok, placed}
+          end
+
+        batch ->
+          top_up_batch(batch, item)
       end
 
     case result do
@@ -323,7 +375,7 @@ defmodule ThamaniDawa.CustomerReturns do
 
         item
         |> ThamaniDawa.CustomerReturns.CustomerReturnItem.assign_batch_changeset(batch.id)
-        |> Repo.update!()
+        |> Repo.audited_update!()
 
       {:error, changeset} ->
         Repo.rollback(changeset)
@@ -357,25 +409,37 @@ defmodule ThamaniDawa.CustomerReturns do
     |> Repo.audited_update()
   end
 
-  defp restock_serial(customer_return, %{serial: serial} = item, batch, :active)
-       when is_binary(serial) and serial != "" do
+  defp restock_serial(
+         %CustomerReturn{shipment_id: shipment_id} = customer_return,
+         %{serial: serial} = item,
+         batch,
+         status
+       )
+       when is_integer(shipment_id) and is_binary(serial) and serial != "" and
+              status in [:active, :damaged, :quarantined] do
     from(s in StockSerial,
       where:
         s.organization_id == ^customer_return.organization_id and s.serial == ^serial and
-          s.gtin == ^item.product.gtin
+          s.gtin == ^item.product.gtin and s.site_id == ^customer_return.site_id and
+          s.shipment_id == ^customer_return.shipment_id and s.status == :shipped
     )
     |> Repo.update_all(
       set: [
-        status: :in_stock,
+        status: restock_status(status),
         logistic_unit_id: nil,
         shipment_id: nil,
         site_id: customer_return.site_id,
         batch_id: batch.id
       ]
     )
+
+    :ok
   end
 
   defp restock_serial(_customer_return, _item, _batch, _status), do: :ok
+
+  defp restock_status(:active), do: :in_stock
+  defp restock_status(status) when status in [:damaged, :quarantined], do: :returned
 
   defp zone_and_status(:sellable), do: {:storage, :active}
   defp zone_and_status(:damaged), do: {:storage, :damaged}

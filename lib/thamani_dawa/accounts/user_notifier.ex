@@ -1,122 +1,83 @@
 defmodule ThamaniDawa.Accounts.UserNotifier do
-  @moduledoc "Delivers account-related emails (invites, password resets) via Swoosh."
+  @moduledoc "Delivers branded account and operational emails through the configured Swoosh adapter."
 
   import Swoosh.Email
 
   alias ThamaniDawa.Accounts.User
   alias ThamaniDawa.Accounts.UserToken
+  alias ThamaniDawa.AppStores
   alias ThamaniDawa.Emails.Template
   alias ThamaniDawa.Mailer
 
-  defp deliver(recipient, subject, assigns) do
+  defp deliver(recipient, subject, template, assigns) do
     config = Application.get_env(:thamani_dawa, __MODULE__)
 
     email =
       new()
       |> to(recipient)
       |> from({config[:sender_name], config[:sender_email]})
-      |> subject(subject)
-      |> html_body(Template.render(assigns))
-      |> text_body(Template.render_text(assigns))
+      |> subject(sanitize_header_value(subject))
+      |> html_body(Template.render(template, assigns))
+      |> text_body(Template.render_text(template, assigns))
 
-    with {:ok, _metadata} <- Mailer.deliver(email) do
-      {:ok, email}
-    end
+    with {:ok, _metadata} <- Mailer.deliver(email), do: {:ok, email}
   end
 
   @doc "Delivers an invite email carrying the one-time invite link."
   def deliver_invite(%User{} = user, organization_name, invited_by_name, url) do
     organization_name = sanitize_header_value(organization_name)
-    invited_by_name = sanitize_header_value(invited_by_name)
-    role = User.humanize_roles(user)
 
-    deliver(user.email, "You've been invited to #{organization_name} on Thamani Dawa", %{
-      title: "You're invited to #{organization_name}",
-      intro: Template.rich(["Hi ", {:bold, user.name}, ","]),
-      body: [
-        Template.rich([
-          invited_by_name,
-          " has invited you to join ",
-          {:bold, organization_name},
-          " on Thamani Dawa as a ",
-          {:bold, role},
-          "."
-        ]),
-        "This link expires in #{UserToken.invite_validity_in_days()} days. If you didn't expect this invite, you can safely ignore this email."
-      ],
-      cta: %{label: "Set your password", url: url}
-    })
+    deliver(
+      user.email,
+      "You've been invited to #{organization_name} on Thamani Dawa",
+      :web_user_invite,
+      %{
+        recipient_name: user.name || "",
+        organization_name: organization_name,
+        inviter_name: sanitize_header_value(invited_by_name),
+        role_label: User.humanize_roles(user),
+        invite_validity_days: UserToken.invite_validity_in_days(),
+        action_url: url
+      }
+    )
   end
 
   @doc "Delivers a one-time email-confirmation link."
   def deliver_confirmation_instructions(%User{} = user, url) do
-    deliver(user.email, "Confirm your Thamani Dawa account", %{
-      title: "Confirm your email",
-      intro: Template.rich(["Hi ", {:bold, user.name}, ","]),
-      body: [
-        "Confirm your email address to finish setting up your account.",
-        "This link expires in #{UserToken.confirm_validity_in_days()} days. If you didn't create this account, you can safely ignore this email."
-      ],
-      cta: %{label: "Confirm email", url: url}
+    deliver(user.email, "Confirm your Thamani Dawa account", :confirm_email, %{
+      recipient_name: user.name || "",
+      confirm_validity_days: UserToken.confirm_validity_in_days(),
+      action_url: url
     })
   end
 
   @doc "Delivers a one-time password-reset link."
   def deliver_password_reset(%User{} = user, url) do
-    deliver(user.email, "Reset your Thamani Dawa password", %{
-      title: "Reset your password",
-      intro: Template.rich(["Hi ", {:bold, user.name}, ","]),
-      body: [
-        "Use the link below to choose a new password. If you did not request this, you can safely ignore this email.",
-        "This link expires in one day."
-      ],
-      cta: %{label: "Reset password", url: url}
+    deliver(user.email, "Reset your Thamani Dawa password", :reset_password, %{
+      recipient_name: user.name || "",
+      reset_validity_days: UserToken.reset_password_validity_in_days(),
+      action_url: url
     })
   end
 
-  @doc """
-  Emails a distributor mobile app user their sign-in PIN. The PIN is never
-  shown in the portal and only its hash is stored, so this email is the only
-  place it ever appears.
-  """
+  @doc "Emails an issued mobile PIN and official app-store download links."
   def deliver_mobile_pin(mobile_user, organization_name, pin) do
-    organization_name = sanitize_header_value(organization_name)
-
-    deliver(mobile_user.email, "Your Thamani Dawa mobile app PIN", %{
-      title: "Your mobile app sign-in details",
-      intro: Template.rich(["Hi ", {:bold, mobile_user.name}, ","]),
-      body: [
-        Template.rich([
-          {:bold, organization_name},
-          " has set you up on the Thamani Dawa mobile app for packing and scanning shipments."
-        ]),
-        Template.rich(["Username: ", {:bold, mobile_user.username}]),
-        Template.rich(["PIN: ", {:bold, pin}]),
-        "Keep this PIN private. Any earlier PIN for this account no longer works."
-      ],
-      footer_note: "If you weren't expecting this, contact your organization administrator."
+    deliver(mobile_user.email, "Your Thamani Dawa mobile app PIN", :mobile_pin, %{
+      recipient_name: mobile_user.name || "",
+      organization_name: sanitize_header_value(organization_name),
+      username: mobile_user.username,
+      pin: pin,
+      download_url: AppStores.download_url()
     })
   end
 
-  @doc """
-  Emails an org admin that a batch their organization holds has been
-  recalled network-wide, naming the GTIN/batch and the incident reference.
-  """
+  @doc "Notifies an organization admin of a recalled batch and its incident reference."
   def deliver_recall_notice(%User{} = admin, gtin, batch_no, reference) do
-    deliver(admin.email, "Recall notice: batch #{batch_no}", %{
-      title: "Batch recalled",
-      intro: Template.rich(["Hi ", {:bold, admin.name}, ","]),
-      body: [
-        Template.rich([
-          "Batch ",
-          {:bold, batch_no},
-          " (GTIN ",
-          {:bold, gtin},
-          ") held by your organization has been recalled."
-        ]),
-        Template.rich(["Incident reference: ", {:bold, reference}]),
-        "Quarantine any remaining stock from this batch immediately and do not dispense or ship it onward."
-      ]
+    deliver(admin.email, "Recall notice: batch #{batch_no}", :recall_notice, %{
+      recipient_name: admin.name || "",
+      gtin: gtin,
+      batch_number: batch_no,
+      incident_reference: reference
     })
   end
 

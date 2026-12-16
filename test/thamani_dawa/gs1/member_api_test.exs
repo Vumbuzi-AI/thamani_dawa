@@ -393,7 +393,7 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
       assert MemberApi.create_serials(%{}) == {:error, :unconfigured}
     end
 
-    test "sends an Idempotency-Key only when one is given" do
+    test "preserves a supplied Idempotency-Key and derives one otherwise" do
       test_pid = self()
 
       Req.Test.stub(@stub_name, fn conn ->
@@ -405,10 +405,11 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
       assert_received {:idempotency_key, ["run-1"]}
 
       assert {:ok, _} = MemberApi.create_serials(%{}, api_token: @token)
-      assert_received {:idempotency_key, []}
+      assert_received {:idempotency_key, [derived_key]}
+      assert derived_key == MemberApi.idempotency_key("serials", %{})
     end
 
-    test "never retries a create without a key, and retries one with a key" do
+    test "retries creates with derived and supplied idempotency keys" do
       test_pid = self()
 
       Req.Test.stub(@stub_name, fn conn ->
@@ -416,8 +417,10 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
         Req.Test.transport_error(conn, :timeout)
       end)
 
-      assert {:error, :unavailable} = MemberApi.create_serials(%{}, api_token: @token)
-      assert_received :attempt
+      assert {:error, :unavailable} =
+               MemberApi.create_serials(%{}, api_token: @token, retry_delay: 0, max_retries: 2)
+
+      for _ <- 1..3, do: assert_received(:attempt)
       refute_received :attempt
 
       assert {:error, :unavailable} =
@@ -455,6 +458,7 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
                   %{
                     "gtin" => "614141000012",
                     "name" => "Paracetamol",
+                    "brand_owner" => nil,
                     "description" => "500mg",
                     "status" => "active",
                     "serial_count" => 10,
@@ -463,6 +467,7 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
                   %{
                     "gtin" => "614141000013",
                     "name" => "Aspirin",
+                    "brand_owner" => nil,
                     "description" => nil,
                     "status" => "inactive",
                     "serial_count" => nil,

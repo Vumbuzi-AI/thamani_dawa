@@ -1,5 +1,5 @@
 defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
-  use ThamaniDawaWeb.ConnCase, async: true
+  use ThamaniDawaWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
   import ThamaniDawa.BatchesFixtures
@@ -14,6 +14,10 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
 
   test "admin configures a brand-new organization end to end: signup -> combined-capability site -> invite staff -> product -> initial stock",
        %{conn: conn} do
+    config = Application.get_env(:thamani_dawa, ThamaniDawa.Gs1Sso)
+    Application.put_env(:thamani_dawa, ThamaniDawa.Gs1Sso, Keyword.put(config, :enabled, false))
+    on_exit(fn -> Application.put_env(:thamani_dawa, ThamaniDawa.Gs1Sso, config) end)
+
     admin_email = "admin-#{System.unique_integer([:positive])}@example.com"
 
     # Step 1: sign up the organization admin
@@ -54,6 +58,7 @@ defmodule ThamaniDawaWeb.AdminSetupIntegrationTest do
         last_name: "Admin",
         email: admin_email,
         password: "supersecret123",
+        password_confirmation: "supersecret123",
         accepted_legal_terms: "true"
       }
     )

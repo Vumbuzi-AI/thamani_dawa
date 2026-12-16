@@ -1,7 +1,7 @@
 defmodule ThamaniDawa.Partners.Webhooks.Worker do
   @moduledoc """
   Sends one webhook delivery. Non-2xx responses and transport errors are
-  retried with exponential backoff (30 s doubling, capped at 4 h; about 20 h in
+  retried with exponential backoff (30 s doubling, capped at 4 h; 13 attempts, about 16 h in
   total) before the delivery is marked `failed`. It can then be redelivered.
 
   Redirects are not followed and the host is re-checked at send time, so a

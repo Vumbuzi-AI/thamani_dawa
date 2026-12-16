@@ -39,7 +39,6 @@ thamani_dawa-*.tar
 npm-debug.log
 /assets/node_modules/
 
-.tool-versions
 ./claude
 CLAUDE.md
 skills-lock.json
@@ -51,3 +50,10 @@ skills-lock.json
 
 # QZ Tray signing key and certificate
 /.qz/
+
+# Production secrets (never commit this file)
+/.env.prod
+!/.deploy/.env.prod.example
+.DS_Store
+*.bak
+./.deploy/ci.sh

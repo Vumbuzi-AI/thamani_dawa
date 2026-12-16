@@ -322,9 +322,9 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLiveTest do
     event_b = insert_event(organization.id, "accepted", batch_b.id, site_b.gln)
 
     conn = conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
-    {:ok, view, _html} = live(conn, ~p"/manufacturer/epcis")
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/epcis?site_id=")
 
-    assert has_element?(view, "#epcis-site")
+    assert has_element?(view, "#epcis-site-chip-site")
     assert has_element?(view, "#epcis-batch-#{batch_a.id}-event-#{event_a.id}")
     assert has_element?(view, "#epcis-batch-#{batch_b.id}-event-#{event_b.id}")
     assert has_element?(view, "th", "Location")
@@ -349,13 +349,17 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLiveTest do
       event_id: Ecto.UUID.generate(),
       event_type: "packing",
       participant_tier: "manufacturer",
-      payload: event_payload(gln),
+      payload: event_payload(gln || default_site_gln(organization_id)),
       occurred_at: DateTime.utc_now() |> DateTime.truncate(:second),
       status: status,
       source_type: "manufacturer_shipper_sscc",
       source_id: -1
     }
     |> Repo.insert!()
+  end
+
+  defp default_site_gln(organization_id) do
+    organization_id |> ThamaniDawa.Sites.list_sites() |> List.first() |> then(&(&1 && &1.gln))
   end
 
   defp event_payload(nil), do: %{"bizStep" => "packing"}

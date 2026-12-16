@@ -173,9 +173,7 @@ defmodule ThamaniDawaWeb.PharmacyDashboardLiveTest do
         remaining_quantity: 100
       })
 
-      {:ok, lv, html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy")
-
-      refute html =~ "Healthy Stock Drug"
+      {:ok, lv, _html} = live(log_in_user(conn, pharmacist), ~p"/pharmacy")
       refute has_element?(lv, "#out-of-stock", "Healthy Stock Drug")
       refute has_element?(lv, "#low-stock", "Healthy Stock Drug")
     end

@@ -777,7 +777,7 @@ defmodule ThamaniDawa.EpcisTest do
               },
               "LOTPENDING",
               2,
-              sscc: "006141411234567890"
+              sscc: "006141411234567883"
             )
           ],
           Ecto.UUID.generate()

@@ -57,20 +57,20 @@ defmodule ThamaniDawaWeb.SessionController do
       :ok ->
         case Accounts.get_user_by_email_and_password(email, password) do
           %User{} = user ->
-            if gs1_only?(user) do
-              gs1_only_login(conn, email, remember?)
-            else
-              LoginRateLimiter.reset(rate_keys)
+            LoginRateLimiter.reset(rate_keys)
 
-              first_staff_login? =
-                :admin not in user.roles and :superadmin not in user.roles and
-                  is_nil(user.last_logged_in_at)
+            first_staff_login? =
+              :admin not in user.roles and :superadmin not in user.roles and
+                is_nil(user.last_logged_in_at)
 
-              conn
-              |> connect_pending_gs1(user)
-              |> log_in_user(user, remember: remember?)
-              |> redirect(to: login_redirect_path(user, start_tour?, first_staff_login?))
-            end
+            {conn, oauth_return} = take_oauth_return(conn)
+
+            conn
+            |> connect_pending_gs1(user)
+            |> log_in_user(user, remember: remember?)
+            |> redirect(
+              to: oauth_return || login_redirect_path(user, start_tour?, first_staff_login?)
+            )
 
           nil ->
             invalid_login(conn, email, remember?)
@@ -100,25 +100,6 @@ defmodule ThamaniDawaWeb.SessionController do
     end
   end
 
-  # Administrators sign in only with GS1 Kenya, so their access follows their
-  # GS1 membership. Team accounts keep email and password. Superadmins and
-  # demo logins are exempt, and so is every account while GS1 sign-in is off.
-  @doc false
-  def gs1_only?(%User{} = user) do
-    ThamaniDawa.Gs1Sso.enabled?() and :admin in user.roles and
-      :superadmin not in user.roles and not Accounts.demo_login_account?(user)
-  end
-
-  defp gs1_only_login(conn, email, remember?) do
-    conn
-    |> put_flash(:error, "Administrators sign in with GS1 Kenya. Use the button below.")
-    |> render_login(%{
-      "email" => email,
-      "password" => "",
-      "remember_me" => remember_value(remember?)
-    })
-  end
-
   defp invalid_login(conn, email, remember?) do
     conn
     |> put_flash(
@@ -145,6 +126,19 @@ defmodule ThamaniDawaWeb.SessionController do
   # and its roles decide which of the site's panels they can work. An
   # admin in org context (no current site) lands on the org dashboard.
   defp redirect_path_for(%User{} = user), do: Portals.default_path(Scope.for_user(user))
+
+  # Set by the OAuth consent page before sending a signed-out user here. Only
+  # the consent path is honoured, so this is never an open redirect.
+  @doc false
+  def take_oauth_return(conn) do
+    cookie = ThamaniDawaWeb.OAuthController.return_cookie()
+    conn = fetch_cookies(conn, signed: [cookie])
+
+    case conn.cookies[cookie] do
+      "/oauth/authorize?" <> _ = path -> {delete_resp_cookie(conn, cookie), path}
+      _ -> {conn, nil}
+    end
+  end
 
   # A fresh self-signup starts the full-screen checklist and then the product
   # tour. Returning admins also resume the checklist while database-backed
@@ -192,6 +186,10 @@ defmodule ThamaniDawaWeb.SessionController do
   defp render_login(conn, params) do
     render(conn, :new,
       form: to_form(params, as: nil),
+      # The login page is where the app host's base URL lands, so it carries
+      # the app's social card (the landing's og-landing.png).
+      social_image_url: ThamaniDawaWeb.Hosts.url(:app, "/images/og/og-landing.png"),
+      social_image_png?: true,
       remember: remember?(params),
       gs1_sso?: ThamaniDawa.Gs1Sso.enabled?(),
       demo_accounts: demo_accounts()

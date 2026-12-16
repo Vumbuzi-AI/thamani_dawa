@@ -14,8 +14,8 @@ defmodule ThamaniDawa.Notifications.Email do
     |> to(delivery.recipients)
     |> from({"#{org_name} via Thamani Dawa", config[:sender_email]})
     |> subject(delivery.subject)
-    |> html_body(Template.render(assigns))
-    |> text_body(Template.render_text(assigns))
+    |> html_body(Template.render(:notification, assigns))
+    |> text_body(Template.render_text(:notification, assigns))
   end
 
   @doc "Template assigns shared by the sent email and the setup preview."
@@ -24,9 +24,9 @@ defmodule ThamaniDawa.Notifications.Email do
       title: Wording.heading(rule.trigger, rule.grouping),
       body: paragraphs(Wording.message(rule)),
       details: details(summary, shipment),
-      lines: if(length(summary) > 1, do: summary, else: nil),
+      lines: if(length(summary) > 1, do: summary, else: []),
       files: files,
-      note: note(expires_at, org_name, files),
+      note: note(expires_at, org_name, files) || "",
       signoff: ["Thanks,", org_name],
       footer_note: "Sent automatically by Thamani Dawa for #{org_name}."
     }
@@ -51,7 +51,7 @@ defmodule ThamaniDawa.Notifications.Email do
       html:
         rule
         |> assigns(org_name, summary, shipment, files, expires_at)
-        |> ThamaniDawa.Emails.Template.render()
+        |> ThamaniDawa.Emails.Template.render(:notification)
         |> String.replace(
           "</head>",
           "<style>a{pointer-events:none;cursor:default}</style></head>",

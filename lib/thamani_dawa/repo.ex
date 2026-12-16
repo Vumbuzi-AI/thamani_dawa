@@ -12,7 +12,27 @@ defmodule ThamaniDawa.Repo do
 
   @doc "Sets the actor attached to audited writes in the current request/LiveView process."
   def put_audit_actor(user) do
-    Process.put(@audit_actor_key, %{user_id: user.id, organization_id: user.organization_id})
+    actor =
+      case user do
+        %ThamaniDawa.Distributor.MobileUser{} ->
+          %{mobile_user_id: user.id, organization_id: user.organization_id}
+
+        _ ->
+          %{user_id: user.id, organization_id: user.organization_id}
+      end
+
+    Process.put(@audit_actor_key, actor)
+  end
+
+  def with_audit_actor(actor, fun) when is_function(fun, 0) do
+    previous = Process.get(@audit_actor_key)
+    put_audit_actor(actor)
+
+    try do
+      fun.()
+    after
+      if previous, do: Process.put(@audit_actor_key, previous), else: clear_audit_actor()
+    end
   end
 
   @doc "Returns the audit actor attached to the current process, if any."
@@ -86,7 +106,8 @@ defmodule ThamaniDawa.Repo do
         end
 
         attrs = %{
-          user_id: actor.user_id,
+          user_id: Map.get(actor, :user_id),
+          mobile_user_id: Map.get(actor, :mobile_user_id),
           organization_id: record_organization_id || actor.organization_id,
           action: Atom.to_string(action),
           table_name: record.__struct__.__schema__(:source),

@@ -3,6 +3,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
   alias ThamaniDawa.Accounts.Scope
   alias ThamaniDawa.Authorization
+  alias ThamaniDawa.Billing.TokenPricing
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Manufacturing
   alias ThamaniDawa.GS1.MemberApi
@@ -73,6 +74,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   attr :billing_cycle, :any, default: nil
   attr :cycle_issued, :integer, default: nil
   attr :usage, :list, default: []
+  attr :organization, :map, required: true
 
   defp billing_tab(assigns) do
     assigns =
@@ -308,7 +310,57 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
           />
         </div>
       </section>
+
+      <.token_services_card organization={@organization} />
     </div>
+    """
+  end
+
+  attr :organization, :map, required: true
+
+  defp token_services_card(assigns) do
+    service = TokenPricing.service(assigns.organization)
+
+    assigns =
+      assigns
+      |> assign(:service, service)
+      |> assign(
+        :services_form,
+        to_form(
+          Map.new(TokenPricing.services(), fn key ->
+            {Atom.to_string(key), key in assigns.organization.token_services}
+          end),
+          as: :token_services
+        )
+      )
+
+    ~H"""
+    <section class="td-card" id="token-services">
+      <.td_card_header
+        title="Token services"
+        subtitle="Choose what your Thamani Dawa tokens pay for. If GS1 Kenya serialises for you, leave Serialisation off: GS1 bills it from your GS1 balance."
+      />
+      <div class="td-card-body">
+        <.form for={@services_form} id="token-services-form" phx-change="set_token_services">
+          <div class="flex flex-wrap gap-td-6">
+            <.td_checkbox
+              field={@services_form[:serialisation]}
+              id="token-services-serialisation"
+              label="Serialisation"
+            />
+            <.td_checkbox
+              field={@services_form[:track_and_trace]}
+              id="token-services-track-and-trace"
+              label="Track & Trace"
+            />
+          </div>
+          <p :if={@service == :serialisation} id="token-services-tnt-off" class="td-note">
+            Track & Trace is off: nothing is sent to TNT, and events wait here until you turn it
+            back on.
+          </p>
+        </.form>
+      </div>
+    </section>
     """
   end
 
@@ -478,6 +530,25 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
       {:error, _changeset} ->
         {:noreply, put_flash(socket, :error, "Couldn't change how events are reported.")}
+    end
+  end
+
+  def handle_event("set_token_services", %{"token_services" => params}, socket) do
+    services = for key <- TokenPricing.services(), params[Atom.to_string(key)] == "true", do: key
+
+    if services == [] do
+      {:noreply, put_flash(socket, :error, "Keep at least one service selected.")}
+    else
+      case Organizations.update_token_services(socket.assigns.organization, services) do
+        {:ok, organization} ->
+          {:noreply,
+           socket
+           |> assign(:organization, organization)
+           |> put_flash(:info, "Token services updated.")}
+
+        {:error, _changeset} ->
+          {:noreply, put_flash(socket, :error, "Couldn't update token services.")}
+      end
     end
   end
 
@@ -831,6 +902,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
             billing_cycle={@billing_cycle}
             cycle_issued={@cycle_issued}
             usage={@usage}
+            organization={@organization}
           />
           <div class="td-pad is-account">
             <.form
