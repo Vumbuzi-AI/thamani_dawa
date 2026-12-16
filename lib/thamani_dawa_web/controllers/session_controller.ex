@@ -57,24 +57,20 @@ defmodule ThamaniDawaWeb.SessionController do
       :ok ->
         case Accounts.get_user_by_email_and_password(email, password) do
           %User{} = user ->
-            if gs1_only?(user) do
-              gs1_only_login(conn, email, remember?)
-            else
-              LoginRateLimiter.reset(rate_keys)
+            LoginRateLimiter.reset(rate_keys)
 
-              first_staff_login? =
-                :admin not in user.roles and :superadmin not in user.roles and
-                  is_nil(user.last_logged_in_at)
+            first_staff_login? =
+              :admin not in user.roles and :superadmin not in user.roles and
+                is_nil(user.last_logged_in_at)
 
-              {conn, oauth_return} = take_oauth_return(conn)
+            {conn, oauth_return} = take_oauth_return(conn)
 
-              conn
-              |> connect_pending_gs1(user)
-              |> log_in_user(user, remember: remember?)
-              |> redirect(
-                to: oauth_return || login_redirect_path(user, start_tour?, first_staff_login?)
-              )
-            end
+            conn
+            |> connect_pending_gs1(user)
+            |> log_in_user(user, remember: remember?)
+            |> redirect(
+              to: oauth_return || login_redirect_path(user, start_tour?, first_staff_login?)
+            )
 
           nil ->
             invalid_login(conn, email, remember?)
@@ -102,25 +98,6 @@ defmodule ThamaniDawaWeb.SessionController do
     else
       _ -> conn
     end
-  end
-
-  # Administrators sign in only with GS1 Kenya, so their access follows their
-  # GS1 membership. Team accounts keep email and password. Superadmins and
-  # demo logins are exempt, and so is every account while GS1 sign-in is off.
-  @doc false
-  def gs1_only?(%User{} = user) do
-    ThamaniDawa.Gs1Sso.enabled?() and :admin in user.roles and
-      :superadmin not in user.roles and not Accounts.demo_login_account?(user)
-  end
-
-  defp gs1_only_login(conn, email, remember?) do
-    conn
-    |> put_flash(:error, "Administrators sign in with GS1 Kenya. Use the button below.")
-    |> render_login(%{
-      "email" => email,
-      "password" => "",
-      "remember_me" => remember_value(remember?)
-    })
   end
 
   defp invalid_login(conn, email, remember?) do

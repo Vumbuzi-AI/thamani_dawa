@@ -2790,7 +2790,7 @@ html.is-td-tip-js .td-tip::before {
 .td-rows td {
   height: 48px;
   padding: 0 16px;
-  border-bottom: 1px solid var(--color-td-hairline);
+  border-bottom: 1px solid var(--color-td-table-rule);
   font-size: 14px;
   text-align: left;
   white-space: nowrap;
@@ -2811,7 +2811,7 @@ html.is-td-tip-js .td-tip::before {
   height: 40px;
   font-weight: 500;
   color: var(--color-td-ink-2);
-  background: var(--color-td-wash);
+  background: var(--color-td-table-head);
 }
 
 .td-rows tr:last-child td {
@@ -3977,7 +3977,7 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-list-table { flex: 1; min-height: 0; }
 .td-list-table table { line-height: 1; }
 .td-list-table td { white-space: nowrap; }
-.td-list-table tbody tr:last-child td { border-bottom: 1px solid var(--color-td-hairline); }
+.td-list-table tbody tr:last-child td { border-bottom: 1px solid var(--color-td-table-rule); }
 .td-person { display: inline-flex; align-items: center; gap: 8px; }
 .td-muted { color: var(--color-td-ink-2); }
 .td-tfoot { flex: none; margin-top: auto; gap: 24px; border-top: 1px solid var(--color-td-hairline); line-height: 1; }
@@ -4510,10 +4510,12 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-dp-text:disabled { color: var(--color-td-ink-3) !important; }
 /* popovers sit above modal content; modal bodies never clip them */
 .td-modal-bd:has(.td-dp.is-open), .td-modal:has(.td-dp.is-open) { overflow: visible; }
-.td-modal-bd:has(.td-select[data-state="focus"]), .td-modal:has(.td-select[data-state="focus"]),
-.td-modal-bd:has(.td-select-pop:not(.hidden)), .td-modal:has(.td-select-pop:not(.hidden)) { overflow: visible; }
+/* An open select in a modal sits in the flow (relative), so the body keeps
+   scrolling. Never switch the body to overflow: visible for a select: the
+   modal has a max height, so the fields below would spill past the panel
+   and under the footer. */
 .td-modal .td-select-pop:not(.hidden) { position: relative; top: auto; bottom: auto; margin-top: 4px; }
-.td-modal .td-select-pop-list { max-height: min(520px, 55dvh); }
+.td-modal .td-select-pop-list { max-height: min(280px, 40dvh); }
 
 /* Search feedback begins with the keystroke, before LiveView's debounce. */
 .td-list-page[data-search-pending="true"] #manufacturer-products-empty,
@@ -4603,6 +4605,23 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
 .td-recipe > .td-filter-row:has(.td-filter-menu) { position: relative; z-index: 4; }
 #distributor-return-new { overflow: visible; }
 .td-recipe + .td-recipe { margin-top: var(--spacing-td-1); }
+/* A card directly inside a recipe section is a band of that section, not a
+   box in a box: no own frame or corners, just a hairline above it. Dark mode
+   already read this way (its card border is transparent); light drew double
+   edges around every section. */
+.td-recipe > .td-card {
+  border: 0;
+  border-top: 1px solid var(--color-td-hairline);
+  border-radius: 0;
+}
+/* Same idea for every table in the app: a card or framed table nested
+   anywhere inside a page panel draws no outline of its own, as in dark mode.
+   The header band and row rules carry the structure. */
+.td-recipe .td-card:has(table),
+.td-recipe .td-report-table,
+.td-modal .td-card:has(table) {
+  border-color: transparent;
+}
 .td-recipe > .td-page-header { height: auto; min-height: 80px; padding: var(--spacing-td-5) var(--spacing-td-6); gap: var(--spacing-td-5); flex-wrap: wrap; }
 .td-recipe > .td-page-header > div:first-child { gap: var(--spacing-td-2); }
 .td-recipe > .td-filter-row {
@@ -6333,11 +6352,39 @@ body:has(#pricing) {
 .td-crm-inline-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--spacing-td-3);
+  gap: var(--spacing-td-4);
   align-items: end;
-  padding: var(--spacing-td-4);
+  padding: var(--spacing-td-4) 16px var(--spacing-td-5);
   border-top: 1px solid var(--color-td-hairline);
+  background: var(--color-td-wash);
 }
+
+/* <.input> wraps each field in .mb-3; inside a grid that pushes the
+   fields up and leaves the submit button hanging below them. */
+.td-crm-inline-form > div,
+.td-crm-inline-form .mb-3 { margin-bottom: 0; }
+.td-crm-inline-form > .td-btn { width: auto; justify-self: start; }
+
+/* Meetings form: Type and When share a row, the summary gets its own
+   full-width row, and the button sits under it on the left. */
+#crm-activity-form { grid-template-columns: minmax(180px, 1fr) minmax(280px, 1.5fr); }
+#crm-activity-form > div:has(textarea) { grid-column: 1 / -1; }
+#crm-activity-form textarea { min-height: 96px; }
+
+#crm-task-form { grid-template-columns: minmax(220px, 2fr) minmax(180px, 1fr) minmax(160px, 1fr) auto; }
+@media (max-width: 900px) {
+  #crm-task-form { grid-template-columns: 1fr 1fr; }
+}
+
+/* Column widths for the CRM tasks table: the task carries the weight,
+   the rest size to their content. */
+#crm-contact-tasks { table-layout: auto; }
+#crm-contact-tasks th:nth-child(1) { width: 40%; }
+#crm-contact-tasks th:nth-child(2) { width: 20%; }
+#crm-contact-tasks th:nth-child(3),
+#crm-contact-tasks th:nth-child(4) { width: 1%; }
+#crm-contact-tasks td.td-row-actions { text-align: right; }
+#crm-contact-tasks td.td-row-actions .td-btn + .td-btn { margin-left: 8px; }
 
 .td-crm-inline-form textarea {
   grid-column: 1 / -1;
