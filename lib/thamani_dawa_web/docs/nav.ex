@@ -68,6 +68,34 @@ defmodule ThamaniDawaWeb.Docs.Nav do
     tools: "nav_tools"
   ]
 
+  @doc false
+  def on_mount(:default, _params, session, socket) do
+    socket =
+      socket
+      |> Phoenix.Component.assign(:docs_prefix, session["docs_prefix"] || "")
+      |> Phoenix.LiveView.attach_hook(:docs_canonical_url, :handle_params, fn _params,
+                                                                              uri,
+                                                                              socket ->
+        socket =
+          if socket.assigns.docs_prefix == "" do
+            socket
+          else
+            Phoenix.Component.assign(socket, :canonical_url, Hosts.url(:app, URI.parse(uri).path))
+          end
+
+        {:cont, socket}
+      end)
+
+    {:cont, socket}
+  end
+
+  @doc "Resolves a docs link under its current mount point."
+  def path("/" <> _ = path, prefix) when prefix != "" do
+    if String.starts_with?(path, "//"), do: path, else: prefix <> path
+  end
+
+  def path(path, _prefix), do: path
+
   @doc "Every docs page in sidebar order."
   @spec pages() :: [page()]
   def pages do
@@ -83,11 +111,22 @@ defmodule ThamaniDawaWeb.Docs.Nav do
     end
   end
 
+  @doc "AI and MCP discovery is temporarily hidden from the public docs UI."
+  def ai_mcp_visible?, do: Application.get_env(:thamani_dawa, :docs_ai_mcp_visible, false)
+
+  def visible_pages do
+    Enum.filter(pages(), &(ai_mcp_visible?() or &1.section != :ai_mcp))
+  end
+
   @doc "A page by id."
   def page!(id), do: Enum.find(pages(), &(&1.id == id)) || raise(ArgumentError, "no page #{id}")
 
   @doc "Sidebar sections in order: `{id, label}`."
-  def sections, do: Enum.map(@sections, fn {id, key} -> {id, Strings.t(key)} end)
+  def sections do
+    @sections
+    |> Enum.reject(fn {id, _key} -> id == :ai_mcp and not ai_mcp_visible?() end)
+    |> Enum.map(fn {id, key} -> {id, Strings.t(key)} end)
+  end
 
   @doc "The label of a section."
   def section_label(id), do: @sections |> Keyword.fetch!(id) |> Strings.t()
@@ -102,14 +141,14 @@ defmodule ThamaniDawaWeb.Docs.Nav do
   def groups, do: Groups.all()
 
   @doc """
-  The top bar's site links. Manufacturers and Distributors open the docs
-  quickstarts: the app has no marketing page for either. There is no Compliance
-  link, in either theme or in the mobile menu (Doop frames, 9 December 2026).
+  The same marketing links as the homepage navigation. Absolute app URLs keep
+  these links working on both the docs host and the /docs mount.
   """
   def top_links do
     [
-      %{label: Strings.t("top_manufacturers"), href: page!(:manufacturer_quickstart).path},
-      %{label: Strings.t("top_distributors"), href: page!(:distributor_quickstart).path},
+      %{label: Strings.t("top_manufacturers"), href: app_url("/#manufacturers")},
+      %{label: Strings.t("top_distributors"), href: app_url("/#distributors")},
+      %{label: "Compliance", href: app_url("/#compliance")},
       %{label: Strings.t("top_developers"), href: "/", current?: true}
     ]
   end
@@ -122,18 +161,11 @@ defmodule ThamaniDawaWeb.Docs.Nav do
     [
       {Strings.t("footer_platform"),
        [
-         %{label: Strings.t("top_manufacturers"), href: page!(:manufacturer_quickstart).path},
-         %{label: Strings.t("top_distributors"), href: page!(:distributor_quickstart).path},
+         %{label: Strings.t("top_manufacturers"), href: app_url("/#manufacturers")},
+         %{label: Strings.t("top_distributors"), href: app_url("/#distributors")},
+         %{label: Strings.t("top_developers"), href: "/"},
          %{label: Strings.t("top_log_in"), href: app_url("/login")},
          %{label: Strings.t("footer_create_account"), href: app_url("/signup")}
-       ]},
-      {Strings.t("footer_developers"),
-       [
-         %{label: Strings.t("nav_get_started"), href: page!(:manufacturer_quickstart).path},
-         %{label: Strings.t("nav_concepts"), href: page!(:authentication).path},
-         %{label: Strings.t("nav_guides"), href: page!(:orders_and_shipments).path},
-         %{label: Strings.t("nav_api_reference"), href: "/reference"},
-         %{label: Strings.t("nav_ai_mcp"), href: page!(:mcp_server).path}
        ]},
       {Strings.t("footer_company"),
        [%{label: Strings.t("footer_contact"), href: app_url("/contact")}]},

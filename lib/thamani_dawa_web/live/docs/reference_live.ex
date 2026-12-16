@@ -55,8 +55,8 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
   @impl true
   def render(%{live_action: :index} = assigns) do
     ~H"""
-    <.docs_shell>
-      <.docs_layout current={:reference}>
+    <.docs_shell docs_prefix={@docs_prefix}>
+      <.docs_layout docs_prefix={@docs_prefix} current={:reference}>
         <div class="ah">
           <.crumbs
             section={Strings.t("nav_api_reference")}
@@ -77,7 +77,7 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
           <div :if={group.operations != []} class="ref-list">
             <.link
               :for={op <- group.operations}
-              navigate={Nav.operation_path(op.id)}
+              navigate={Nav.path(Nav.operation_path(op.id), @docs_prefix)}
               class="ref-row"
               id={"ref-row-#{op.id}"}
             >
@@ -95,8 +95,8 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
 
   def render(assigns) do
     ~H"""
-    <.docs_shell>
-      <.docs_layout current={{:operation, @ref.op.id}}>
+    <.docs_shell docs_prefix={@docs_prefix}>
+      <.docs_layout docs_prefix={@docs_prefix} current={{:operation, @ref.op.id}}>
         <div class="ah">
           <.crumbs section={Strings.t("nav_api_reference")} current={@ref.group.title} />
           <h1 class="h1 page-t">{@ref.title}</h1>
@@ -172,7 +172,12 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
               {Strings.t("try_sandbox_toast_success")}
             </p>
           <% end %>
-          <a :if={@ref.samples != []} href={@key_url} class="ref-key" id="sandbox-key-link">
+          <a
+            :if={@ref.samples != []}
+            href={Nav.path(@key_url, @docs_prefix)}
+            class="ref-key"
+            id="sandbox-key-link"
+          >
             {Strings.t("try_sandbox_get_key")} <.d_icon name="arrow-up-right" size={12} />
           </a>
         </div>

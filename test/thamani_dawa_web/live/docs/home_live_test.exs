@@ -30,7 +30,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     assert html =~ "Build your integration with the Thamani Dawa Partner API"
     assert html =~ bare(:api, "/partner/v1")
     assert html =~ bare(:sandbox_api, "/partner/v1")
-    assert html =~ bare(:docs, "/mcp")
+    refute html =~ bare(:docs, "/mcp")
     assert html =~ ~s(property="og:image" content="#{Hosts.url(:docs, "/images/og/og-docs.png")}")
     assert html =~ ~s(name="twitter:card" content="summary_large_image")
     assert html =~ "Connect your ERP to Thamani Dawa"
@@ -129,17 +129,25 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     refute view |> element("#seq-distributor") |> render() =~ "look up products"
   end
 
-  test "lists the MCP URLs and all seven client buttons", %{conn: conn} do
+  test "hides AI and MCP discovery", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/")
 
-    assert has_element?(view, ".mcp-v", Hosts.url(:docs, "/mcp"))
-    assert has_element?(view, ".mcp-v", Hosts.url(:api, "/mcp"))
+    refute has_element?(view, "#mcp-title")
+    refute has_element?(view, ".btn-client")
+    refute has_element?(view, "a[href='/mcp-server']")
+    refute has_element?(view, "a[href='/llms.txt']")
+    refute has_element?(view, ".ck-mcp")
+  end
 
-    for client <- ~w(Cursor Claude Codex ChatGPT Gemini Grok) do
-      assert has_element?(view, ".btn-client", "Connect #{client}")
-    end
+  test "site chrome links to the homepage, compliance and signup", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/")
 
-    assert has_element?(view, ".btn-client", "Connect Claude Code")
+    assert has_element?(view, "#docs-site-header .wm[href='#{Hosts.url(:app, "/")}'] img")
+    assert has_element?(view, "#docs-site-header a[href='#{Hosts.url(:app, "/#compliance")}']")
+    assert has_element?(view, "#docs-signup[href='#{Hosts.url(:app, "/signup")}']")
+    assert has_element?(view, "#docs-site-footer .wm img")
+    assert has_element?(view, "#docs-site-footer a[href='#{Hosts.url(:app, "/privacy")}']")
+    assert has_element?(view, "#docs-site-footer a[href='#{Hosts.url(:app, "/terms")}']")
   end
 
   test "search shows its initial state, results, filters and the empty state", %{conn: conn} do
@@ -170,7 +178,9 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     html = view |> element("#docs-search-results") |> render()
     assert html =~ "shipment.dispatched"
     refute html =~ "Orders and shipments"
-    assert tab.() =~ "search_docs(&quot;shipment&quot;)"
+    tab.()
+    assert has_element?(view, "#docs-search-results a")
+    refute has_element?(view, "#docs-search-results a[href^='/mcp-server']")
   end
 
   test "an unmatched query shows the no-results state and Clear resets it", %{conn: conn} do
@@ -206,10 +216,10 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
       [img] =
         doc |> LazyHTML.query(~s(.hero > img.hero-art.hero-art-#{variant})) |> Enum.to_list()
 
-      assert LazyHTML.attribute(img, "src") == ["/images/docs/hero-pallet-#{variant}.png"]
+      assert LazyHTML.attribute(img, "src") == ["/images/docs/hero-pallet-#{variant}.webp"]
       assert LazyHTML.attribute(img, "alt") == [alt]
-      assert LazyHTML.attribute(img, "width") == ["1421"]
-      assert LazyHTML.attribute(img, "height") == ["1456"]
+      assert LazyHTML.attribute(img, "width") == ["960"]
+      assert LazyHTML.attribute(img, "height") == ["220"]
       assert LazyHTML.attribute(img, "aria-hidden") == []
     end
   end

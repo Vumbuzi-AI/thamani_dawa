@@ -21,17 +21,6 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ ~s(property="og:title")
     assert html =~ ~s(property="og:image")
     assert html =~ ~s(name="twitter:card" content="summary_large_image")
-
-    image = ThamaniDawaWeb.Hosts.url(:app, "/images/og/og-landing.png")
-    assert html =~ ~s(property="og:image" content="#{image}")
-    assert html =~ ~s(name="twitter:image" content="#{image}")
-    assert html =~ ~s(property="og:image:width" content="1200")
-    assert html =~ ~s(property="og:title" content="GS1 traceability for Kenyan medicine supply")
-    assert html =~ ~s(name="twitter:image:alt")
-
-    assert File.exists?(
-             Application.app_dir(:thamani_dawa, "priv/static/images/og/og-landing.png")
-           )
   end
 
   test "GET / authenticated as pharmacist redirects to /pharmacy", %{conn: conn} do
@@ -81,11 +70,16 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert redirected_to(conn) == ~p"/distributor"
   end
 
-  test "GET /get shows both store badges on a desktop browser", %{conn: conn} do
+  test "GET /get sends people to /download-app", %{conn: conn} do
+    conn = get(conn, ~p"/get")
+    assert redirected_to(conn, 302) == ~p"/download-app"
+  end
+
+  test "GET /download-app shows both store badges on a desktop browser", %{conn: conn} do
     conn =
       conn
       |> put_req_header("user-agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)")
-      |> get(~p"/get")
+      |> get(~p"/download-app")
 
     html = html_response(conn, 200)
     assert html =~ "Get the app"
@@ -95,38 +89,38 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ ThamaniDawa.AppStores.play_store_url()
   end
 
-  test "GET /get sends an iPhone straight to the App Store", %{conn: conn} do
+  test "GET /download-app sends an iPhone straight to the App Store", %{conn: conn} do
     conn =
       conn
       |> put_req_header("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)")
-      |> get(~p"/get")
+      |> get(~p"/download-app")
 
     assert redirected_to(conn, 302) == ThamaniDawa.AppStores.app_store_url()
   end
 
-  test "GET /get keeps a signed-in phone on the store redirect", %{conn: conn} do
+  test "GET /download-app keeps a signed-in phone on the store redirect", %{conn: conn} do
     user = staff_fixture(%{name: "Alice Specialist", role: :pharmacist})
 
     conn =
       conn
       |> log_in_user(user)
       |> put_req_header("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X)")
-      |> get(~p"/get")
+      |> get(~p"/download-app")
 
     assert redirected_to(conn, 302) == ThamaniDawa.AppStores.app_store_url()
   end
 
-  test "GET /get sends an Android phone to Google Play", %{conn: conn} do
+  test "GET /download-app sends an Android phone to Google Play", %{conn: conn} do
     conn =
       conn
       |> put_req_header("user-agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8)")
-      |> get(~p"/get")
+      |> get(~p"/download-app")
 
     assert redirected_to(conn, 302) ==
              "https://play.google.com/store/apps/details?id=com.gs1kenya.thamanimanufacturer"
   end
 
-  test "GET /get sends Android to Play once the listing URL is set", %{conn: conn} do
+  test "GET /download-app sends Android to Play once the listing URL is set", %{conn: conn} do
     play_url = "https://play.google.com/store/apps/details?id=com.thamani.dawa"
     previous = Application.get_env(:thamani_dawa, :play_store_url)
     Application.put_env(:thamani_dawa, :play_store_url, play_url)
@@ -135,7 +129,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     conn =
       conn
       |> put_req_header("user-agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8)")
-      |> get(~p"/get")
+      |> get(~p"/download-app")
 
     assert redirected_to(conn, 302) == play_url
   end
@@ -220,8 +214,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert html =~ "/serial-batches"
     assert html =~ "/receipts"
     assert html =~ "/developers/openapi.yaml"
-    assert html =~ "https://thamanidawa.com/partner/v1"
-    refute html =~ "localhost"
+    assert html =~ ThamaniDawaWeb.Endpoint.url() <> "/partner/v1"
   end
 
   test "GET /developers/openapi.yaml is public", %{conn: conn} do
@@ -233,7 +226,6 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     assert body =~ "/serial-batches:"
     assert body =~ "securitySchemes"
     assert body =~ "scheme: bearer"
-    assert body =~ "https://thamanidawa.com/partner/v1"
-    refute body =~ "localhost"
+    assert body =~ ThamaniDawaWeb.Endpoint.url() <> "/partner/v1"
   end
 end

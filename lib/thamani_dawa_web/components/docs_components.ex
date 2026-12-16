@@ -165,35 +165,58 @@ defmodule ThamaniDawaWeb.DocsComponents do
   attr :search?, :boolean, default: true, doc: "false outside a LiveView (the 404 page)"
   slot :inner_block, required: true
 
+  attr :docs_prefix, :string, default: ""
+
   def docs_shell(assigns) do
     ~H"""
     <a class="skip" href="#main">{Strings.t("mobile_skip_link")}</a>
     <div class="col">
-      <.top_bar search_id={@search_id} search?={@search?} />
+      <.top_bar docs_prefix={@docs_prefix} search_id={@search_id} search?={@search?} />
       <main id="main">
         {render_slot(@inner_block)}
       </main>
-      <.docs_footer />
+      <.docs_footer docs_prefix={@docs_prefix} />
     </div>
-    <.mobile_menu />
-    <.live_component :if={@search?} module={ThamaniDawaWeb.Docs.SearchComponent} id={@search_id} />
+    <.mobile_menu docs_prefix={@docs_prefix} />
+    <.live_component
+      :if={@search?}
+      module={ThamaniDawaWeb.Docs.SearchComponent}
+      id={@search_id}
+      docs_prefix={@docs_prefix}
+    />
     """
   end
 
   attr :search_id, :string, required: true
   attr :search?, :boolean, default: true
 
+  attr :docs_prefix, :string, default: ""
+
   defp top_bar(assigns) do
     assigns = assign(assigns, :links, Nav.top_links())
 
     ~H"""
-    <header class="tb">
+    <header id="docs-site-header" class="tb">
       <div class="tb-l">
-        <.link navigate="/" class="wm">Thamani Dawa</.link>
-        <nav class="hn" aria-label="Site">
-          <a :for={link <- @links} href={link.href} class={link[:current?] && "on"}>
+        <a href={Nav.app_url("/")} class="wm">
+          <img src="/images/logo-transparent.png" alt="Thamani Dawa" width="205" height="32" />
+        </a>
+        <nav class="hn" aria-label="Primary">
+          <a
+            :for={link <- @links}
+            href={Nav.path(link.href, @docs_prefix)}
+            class={link[:current?] && "on"}
+            aria-current={link[:current?] && "page"}
+          >
+            <ThamaniDawaWeb.CoreComponents.icon
+              :if={link[:current?]}
+              name="hero-code-bracket"
+              class="site-code-icon"
+            />
             {link.label}
+            <span :if={link[:current?]} class="site-new">New</span>
           </a>
+          <a href={Nav.app_url("/login")}>{Strings.t("top_log_in")}</a>
         </nav>
       </div>
       <div class="tb-r">
@@ -215,8 +238,11 @@ defmodule ThamaniDawaWeb.DocsComponents do
             {Strings.t("search_open_hint_mac")}
           </span>
         </button>
+        <a id="docs-signup" class="site-signup" href={Nav.app_url("/signup")}>
+          Get compliant
+          <ThamaniDawaWeb.CoreComponents.icon name="hero-arrow-right" class="site-arrow" />
+        </a>
         <.theme_control variant={:bar} />
-        <a class="btn sec tb-login" href={Nav.app_url("/login")}>{Strings.t("top_log_in")}</a>
         <button
           :if={@search?}
           type="button"
@@ -240,19 +266,29 @@ defmodule ThamaniDawaWeb.DocsComponents do
     """
   end
 
+  attr :docs_prefix, :string, default: ""
+
   defp docs_footer(assigns) do
     assigns = assign(assigns, :columns, Nav.footer_columns())
 
     ~H"""
-    <footer class="ft">
+    <footer id="docs-site-footer" class="ft">
       <div class="ft-cols">
         <div>
-          <.link navigate="/" class="wm">Thamani Dawa</.link>
-          <p>{Strings.t("footer_tagline")}</p>
+          <a href={Nav.app_url("/")} class="wm">
+            <img
+              src="/images/logo-transparent.png"
+              alt="Thamani Dawa"
+              width="205"
+              height="32"
+              loading="lazy"
+            />
+          </a>
+          <p>GS1-based traceability for the medicine supply chain.</p>
         </div>
         <div :for={{heading, links} <- @columns}>
           <div class="h">{heading}</div>
-          <a :for={link <- links} class="l" href={link.href}>{link.label}</a>
+          <a :for={link <- links} class="l" href={Nav.path(link.href, @docs_prefix)}>{link.label}</a>
         </div>
       </div>
       <div class="ft-b">
@@ -262,11 +298,13 @@ defmodule ThamaniDawaWeb.DocsComponents do
     """
   end
 
+  attr :docs_prefix, :string, default: ""
+
   defp mobile_menu(assigns) do
     assigns =
       assigns
       |> assign(:sections, Nav.sections())
-      |> assign(:pages, Nav.pages())
+      |> assign(:pages, Nav.visible_pages())
 
     ~H"""
     <div
@@ -280,7 +318,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
       phx-key="Escape"
     >
       <div class="mm-h">
-        <.link navigate="/" class="wm">Thamani Dawa</.link>
+        <.link navigate={Nav.path("/", @docs_prefix)} class="wm">Thamani Dawa</.link>
         <button
           id="docs-menu-close"
           type="button"
@@ -294,7 +332,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
       <nav class="mm-b" aria-label={Strings.t("mobile_menu_title")}>
         <a
           :for={link <- Nav.top_links()}
-          href={link.href}
+          href={Nav.path(link.href, @docs_prefix)}
           class={["mm-top", link[:current?] && "on"]}
           aria-current={link[:current?] && "page"}
         >
@@ -304,13 +342,17 @@ defmodule ThamaniDawaWeb.DocsComponents do
           <div class="sl">{label}</div>
           <a
             :for={page <- Enum.filter(@pages, &(&1.section == section))}
-            href={page.path}
+            href={Nav.path(page.path, @docs_prefix)}
             class="pg"
           >
             {page.title}
           </a>
           <%= if section == :api_reference do %>
-            <a :for={group <- Nav.groups()} href={Nav.group_path(group)} class="pg">
+            <a
+              :for={group <- Nav.groups()}
+              href={Nav.path(Nav.group_path(group), @docs_prefix)}
+              class="pg"
+            >
               {group.title}
             </a>
           <% end %>
@@ -333,8 +375,12 @@ defmodule ThamaniDawaWeb.DocsComponents do
   attr :current, :any, required: true
   slot :inner_block, required: true
 
+  attr :docs_prefix, :string, default: ""
+
   def docs_layout(assigns) do
-    pages = Nav.pages() |> Enum.filter(&(&1.built? and &1.id not in [:openapi, :llms_txt]))
+    pages =
+      Nav.visible_pages() |> Enum.filter(&(&1.built? and &1.id not in [:openapi, :llms_txt]))
+
     next =
       if assigns.current in [:manufacturer_quickstart, :distributor_quickstart] do
         Nav.page!(:authentication)
@@ -344,14 +390,16 @@ defmodule ThamaniDawaWeb.DocsComponents do
           index -> Enum.at(pages, index + 1)
         end
       end
+
     assigns = assign(assigns, :next_page, next)
+
     ~H"""
     <div class="dbody">
-      <.sidebar current={@current} />
+      <.sidebar docs_prefix={@docs_prefix} current={@current} />
       <div class="art">
         {render_slot(@inner_block)}
         <nav :if={@next_page} class="docs-next" aria-label="Next page">
-          <.link navigate={@next_page.path} class="btn sec lg">
+          <.link navigate={Nav.path(@next_page.path, @docs_prefix)} class="btn sec lg">
             Next: {@next_page.title} <.d_icon name="arrow-right" size={14} />
           </.link>
         </nav>
@@ -361,6 +409,8 @@ defmodule ThamaniDawaWeb.DocsComponents do
   end
 
   attr :current, :any, required: true
+
+  attr :docs_prefix, :string, default: ""
 
   defp sidebar(assigns) do
     current_group =
@@ -380,7 +430,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
     assigns =
       assigns
       |> assign(:sections, Nav.sections())
-      |> assign(:pages, Nav.pages())
+      |> assign(:pages, Nav.visible_pages())
       |> assign(:current_group, current_group)
 
     ~H"""
@@ -395,7 +445,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
             </summary>
             <.link
               :for={op <- group.operations}
-              navigate={Nav.operation_path(op.id)}
+              navigate={Nav.path(Nav.operation_path(op.id), @docs_prefix)}
               class={["it", @current == {:operation, op.id} && "on"]}
               aria-current={@current == {:operation, op.id} && "page"}
             >
@@ -407,7 +457,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
         <% else %>
           <.link
             :for={page <- Enum.filter(@pages, &(&1.section == section))}
-            navigate={page.path}
+            navigate={Nav.path(page.path, @docs_prefix)}
             class={["pg", @current == page.id && "on"]}
             aria-current={@current == page.id && "page"}
           >
@@ -523,11 +573,13 @@ defmodule ThamaniDawaWeb.DocsComponents do
       if other == lang do
         js
         |> JS.show(to: "##{id}-#{other}")
+        |> JS.show(to: "##{id}-connect-#{other}", display: "inline-flex")
         |> JS.add_class("on", to: "##{id}-tab-#{other}")
         |> JS.set_attribute({"aria-selected", "true"}, to: "##{id}-tab-#{other}")
       else
         js
         |> JS.hide(to: "##{id}-#{other}")
+        |> JS.hide(to: "##{id}-connect-#{other}")
         |> JS.remove_class("on", to: "##{id}-tab-#{other}")
         |> JS.set_attribute({"aria-selected", "false"}, to: "##{id}-tab-#{other}")
       end

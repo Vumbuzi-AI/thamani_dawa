@@ -58,7 +58,7 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
-      - name: Pull and deploy on the VPS
+      - name: Check out and deploy the CI commit on the VPS
         run: |
           ssh -i ~/.ssh/id_ed25519 -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
             'bash -se' -- "$VPS_APP_PATH" "$GITHUB_SHA" <<'DEPLOY'
@@ -66,7 +66,9 @@ jobs:
           app_path="$1"
           commit="$2"
           git -C "$app_path" fetch origin "$commit"
-          git -C "$app_path" merge --ff-only "$commit"
+          # Deploy the tested commit even when the server's branch has diverged.
+          # Keep that branch intact and refuse to overwrite conflicting local edits.
+          git -C "$app_path" checkout --detach "$commit"
           cd "$app_path"
           ./deploy.sh deploy
           DEPLOY

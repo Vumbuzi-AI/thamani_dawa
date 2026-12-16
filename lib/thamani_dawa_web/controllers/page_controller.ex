@@ -1,12 +1,10 @@
 defmodule ThamaniDawaWeb.PageController do
   use ThamaniDawaWeb, :controller
 
+  alias ThamaniDawa.AppStores
   alias ThamaniDawaWeb.{Hosts, PageComponents}
 
-  alias ThamaniDawa.AppStores
   alias ThamaniDawa.ContactNotifier
-
-  plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:get_app]
 
   def home(conn, _params) do
     case conn.assigns[:current_scope] do
@@ -23,32 +21,32 @@ defmodule ThamaniDawaWeb.PageController do
           meta_description: "GS1-based traceability for the medicine supply chain.",
           canonical_url: public_url("/"),
           meta_robots: "index, follow",
-          # Social card from /workspace/og-inspo/final/HANDOFF.md (frame zujpGYJuTL).
-          social_image_url: Hosts.url(:app, "/images/og/og-landing.png"),
-          social_image_png?: true,
-          social_image_alt:
-            "GS1 traceability for Kenyan medicine supply. Scan unit serials, pack shippers and pallets, and receive by SSCC.",
-          og_title: "GS1 traceability for Kenyan medicine supply",
-          og_description: "Scan unit serials, pack shippers and pallets, and receive by SSCC."
+          social_image_url: public_url("/images/hero-pharmacy-scan.webp")
         )
     end
   end
 
-  def get_app(conn, _params) do
+  plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:download_app]
+
+  def download_app(conn, _params) do
     case AppStores.destination(user_agent(conn)) do
       {:redirect, url} ->
         redirect(conn, external: url)
 
       :page ->
-        render(conn, :get_app,
+        render(conn, :download_app,
           page_title: "Get the app",
           meta_description: "Download the Thamani Dawa app from the App Store or Google Play.",
-          canonical_url: public_url("/get"),
+          canonical_url: public_url("/download-app"),
           meta_robots: "index, follow",
           app_store_url: AppStores.app_store_url(),
           play_store_url: AppStores.play_badge_url()
         )
     end
+  end
+
+  def download_app_redirect(conn, _params) do
+    redirect(conn, to: ~p"/download-app")
   end
 
   def privacy(conn, _params) do
@@ -157,7 +155,8 @@ defmodule ThamaniDawaWeb.PageController do
   end
 
   def partner_api_openapi(conn, _params) do
-    if Hosts.redirect_developers?() and docs_surface(conn) != :docs do
+    if Hosts.redirect_developers?() and docs_surface(conn) != :docs and
+         not String.starts_with?(conn.request_path, "/docs/") do
       redirect_to_docs(conn, "/openapi.yaml")
     else
       conn

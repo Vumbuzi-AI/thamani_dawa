@@ -1,8 +1,8 @@
 defmodule ThamaniDawa.AppStores do
   @moduledoc """
-  Store listings behind the public `/get` URL.
+  Store listings behind the public `/download-app` URL.
 
-  A QR code and the PIN email only store that URL. `GET /get` reads the
+  A QR code and the PIN email only store that URL. `GET /download-app` reads the
   browser User-Agent and sends iPhones to the App Store and Android phones
   to Google Play. Everyone else sees a page with both store badges.
   """
@@ -45,7 +45,7 @@ defmodule ThamaniDawa.AppStores do
     base =
       Application.get_env(:thamani_dawa, :email_asset_base_url) || "https://thamanidawa.com"
 
-    String.trim_trailing(base, "/") <> "/get"
+    String.trim_trailing(base, "/") <> "/download-app"
   end
 
   @doc """

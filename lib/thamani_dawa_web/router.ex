@@ -64,7 +64,7 @@ defmodule ThamaniDawaWeb.Router do
   scope "/", ThamaniDawaWeb.Docs, host: "docs." do
     pipe_through :docs_html
 
-    live_session :docs, layout: false do
+    live_session :docs, layout: false, on_mount: [ThamaniDawaWeb.Docs.Nav] do
       live "/", HomeLive, :index
       live "/quickstart/manufacturer", QuickstartLive, :manufacturer
       live "/quickstart/distributor", QuickstartLive, :distributor
@@ -111,6 +111,45 @@ defmodule ThamaniDawaWeb.Router do
     pipe_through :docs_html
 
     get "/*path", DocsFilesController, :not_found
+  end
+
+  scope "/docs", ThamaniDawaWeb.Docs do
+    pipe_through :docs_html
+
+    live_session :app_docs,
+      layout: false,
+      on_mount: [ThamaniDawaWeb.Docs.Nav],
+      session: %{"docs_prefix" => "/docs"} do
+      live "/", HomeLive, :index
+      live "/quickstart/manufacturer", QuickstartLive, :manufacturer
+      live "/quickstart/distributor", QuickstartLive, :distributor
+      live "/overview", PageLive, :overview
+      live "/authentication", PageLive, :authentication
+      live "/idempotency", PageLive, :idempotency
+      live "/jobs", PageLive, :jobs
+      live "/status-fields", PageLive, :status_fields
+      live "/errors", PageLive, :errors
+      live "/rate-limits", PageLive, :rate_limits
+      live "/versioning", PageLive, :versioning
+      live "/guides/orders-and-shipments", PageLive, :orders_and_shipments
+      live "/guides/manufacturer-workflow", PageLive, :manufacturer_workflow
+      live "/guides/bulk-import", PageLive, :bulk_import
+      live "/reference", ReferenceLive, :index
+      live "/reference/:operation_id", ReferenceLive, :show
+      live "/webhooks", ToolsLive, :webhooks
+      live "/mcp-server", ToolsLive, :mcp
+      live "/sandbox", ToolsLive, :sandbox
+      live "/changelog", ToolsLive, :changelog
+    end
+  end
+
+  scope "/docs", ThamaniDawaWeb do
+    pipe_through :docs_asset
+
+    get "/openapi.yaml", PageController, :partner_api_openapi
+    get "/llms.txt", DocsFilesController, :llms_txt
+    get "/sitemap.xml", DocsFilesController, :sitemap
+    get "/changelog.rss", DocsFilesController, :changelog_rss
   end
 
   pipeline :api_mcp do
@@ -208,7 +247,8 @@ defmodule ThamaniDawaWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
-    get "/get", PageController, :get_app
+    get "/download-app", PageController, :download_app
+    get "/get", PageController, :download_app_redirect
 
     get "/privacy", PageController, :privacy
     get "/terms", PageController, :terms

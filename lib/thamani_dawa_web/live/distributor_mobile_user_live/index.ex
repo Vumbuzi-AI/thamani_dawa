@@ -24,7 +24,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
     {:ok,
      socket
      |> assign(:page_title, "Mobile users")
-     |> assign(:app_download_url, app_download_url())
      |> assign(:sites, sites)
      |> assign(:permission_entries, Catalog.mobile_capability_entries([:distributor]))
      |> assign(:search, "")
@@ -244,10 +243,6 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
     end
   end
 
-  defp app_download_url do
-    Application.get_env(:thamani_dawa, :distributor_app_download_url)
-  end
-
   defp activity(activity, mobile_user, key), do: get_in(activity, [mobile_user.id, key]) || 0
 
   defp capability_checked?(form, entry) do
@@ -277,9 +272,8 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
           </.button>
 
           <.button
-            :if={@app_download_url}
             id="download-distributor-app"
-            href={@app_download_url}
+            href={~p"/download-app"}
           >
             <.icon name="hero-arrow-down-tray" class="size-4" /> Get the app
           </.button>

@@ -13,7 +13,7 @@ defmodule ThamaniDawaWeb.Docs.SearchComponent do
 
   import ThamaniDawaWeb.DocsComponents
 
-  alias ThamaniDawaWeb.Docs.{Search, Strings}
+  alias ThamaniDawaWeb.Docs.{Nav, Search, Strings}
 
   @impl true
   def mount(socket) do
@@ -21,7 +21,8 @@ defmodule ThamaniDawaWeb.Docs.SearchComponent do
   end
 
   @impl true
-  def update(assigns, socket), do: {:ok, assign(socket, :id, assigns.id)}
+  def update(assigns, socket),
+    do: {:ok, assign(socket, id: assigns.id, docs_prefix: assigns[:docs_prefix] || "")}
 
   @impl true
   def handle_event("search", %{"q" => query}, socket) do
@@ -128,7 +129,7 @@ defmodule ThamaniDawaWeb.Docs.SearchComponent do
             <div class="ck-g mono">{Search.group_label(group)}</div>
             <a
               :for={result <- results}
-              href={result.href}
+              href={Nav.path(result.href, @docs_prefix)}
               class="ck-r"
               role="option"
               data-result
@@ -157,7 +158,10 @@ defmodule ThamaniDawaWeb.Docs.SearchComponent do
               <span class="kbd" aria-label={Strings.t("search_hint_open")}>↵</span>
             </span>
             <span class="ck-sp"></span>
-            <span class="mono ck-mcp">search_docs · {host_path(:docs, "/mcp")}</span>
+            <span :if={Nav.ai_mcp_visible?()} class="mono ck-mcp">search_docs · {host_path(
+              :docs,
+              "/mcp"
+            )}</span>
           </div>
           <div class="ck-f2">
             <span class="kbd">Tab</span>

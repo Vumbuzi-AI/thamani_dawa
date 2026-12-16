@@ -31,15 +31,17 @@ defmodule ThamaniDawaWeb.Docs.PageLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.docs_shell>
-      <.docs_layout current={@nav.id}>
+    <.docs_shell docs_prefix={@docs_prefix}>
+      <.docs_layout docs_prefix={@docs_prefix} current={@nav.id}>
         <div class="ah">
           <.crumbs section={@section} current={@page.title} />
           <h1 class="h1 page-t">{@page.title}</h1>
           <p :if={@page.lead} class="lead page-l">{@page.lead}</p>
         </div>
         <.toc toc={@page.toc} />
-        <article class="md">{Phoenix.HTML.raw(@page.html)}</article>
+        <article class="md">
+          {Phoenix.HTML.raw(String.replace(@page.html, ~s(href="/), ~s(href="#{@docs_prefix}/)))}
+        </article>
       </.docs_layout>
     </.docs_shell>
     """

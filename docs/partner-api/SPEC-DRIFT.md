@@ -53,4 +53,3 @@ event each operation records: the event schemas exist, but no operation links to
 one (no `x-epcis-event` or similar). The docs leave the section out rather than
 guess. Add an `x-epcis-event` extension (event type, business step, disposition)
 to each write operation that records one, and the reference page can render it.
-

@@ -77,9 +77,9 @@ defmodule ThamaniDawa.Accounts.UserNotifierTest do
       assert email.html_body =~ "contact your organization administrator"
       refute email.html_body =~ "distributor administrator"
       assert email.html_body =~ "Download the app"
-      assert email.html_body =~ "https://thamanidawa.com/get"
+      assert email.html_body =~ "https://thamanidawa.com/download-app"
       assert email.text_body =~ "If you don't have the app, download it."
-      assert email.text_body =~ "Download the app: https://thamanidawa.com/get"
+      assert email.text_body =~ "Download the app: https://thamanidawa.com/download-app"
     end
 
     test "uses the public platform domain for the logo image" do

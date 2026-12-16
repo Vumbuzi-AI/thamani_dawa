@@ -67,12 +67,12 @@ defmodule ThamaniDawaWeb.Docs.ThemeTest do
       assert Strings.t("theme_switch_label") == "Appearance"
     end
 
-    test "sits between Search and Log in", %{conn: conn} do
+    test "sits after the signup button as on the homepage", %{conn: conn} do
       html = page(conn, "/")
       {search, _} = :binary.match(html, "class=\"srch\"")
       {control, _} = :binary.match(html, "seg thm")
-      {login, _} = :binary.match(html, "tb-login")
-      assert search < control and control < login
+      {signup, _} = :binary.match(html, "id=\"docs-signup\"")
+      assert search < signup and signup < control
     end
 
     test "uses the Desktop, Sun and Moon icons", %{conn: conn} do
@@ -108,7 +108,7 @@ defmodule ThamaniDawaWeb.Docs.ThemeTest do
       assert attr_values(doc, "#docs-menu .mm-f a.mm-login", "href") != []
     end
 
-    test "lists the three top links and marks Developers current", %{conn: conn} do
+    test "lists the homepage top links and marks Developers current", %{conn: conn} do
       doc = doc(page(conn, "/"))
 
       rows =
@@ -116,33 +116,21 @@ defmodule ThamaniDawaWeb.Docs.ThemeTest do
         |> LazyHTML.query("#docs-menu .mm-top")
         |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
-      assert rows == ["Manufacturers", "Distributors", "Developers"]
+      assert rows == ["Manufacturers", "Distributors", "Compliance", "Developers"]
       assert attr_values(doc, "#docs-menu .mm-top[aria-current=page]", "class") == ["mm-top on"]
     end
   end
 
   describe "Compliance" do
-    test "is not in the top bar or the mobile menu", %{conn: conn} do
+    test "is in the top bar and the mobile menu", %{conn: conn} do
       doc = doc(page(conn, "/"))
 
       for selector <- [".hn a", "#docs-menu .mm-top"] do
         texts = doc |> LazyHTML.query(selector) |> Enum.map(&LazyHTML.text/1)
-        refute Enum.any?(texts, &(&1 =~ "Compliance")), "Compliance in #{selector}"
+        assert Enum.any?(texts, &(&1 =~ "Compliance")), "Compliance in #{selector}"
       end
 
-      refute Enum.any?(ThamaniDawaWeb.Docs.Nav.top_links(), &(&1.label =~ "Compliance"))
-    end
-  end
-
-  describe "client logos" do
-    test "logos that are dark on light get a dark-theme twin", %{conn: conn} do
-      html = page(conn, "/")
-      assert html =~ "cursor_dark.svg"
-      assert html =~ ~s(class="lg-l lg-has-dark")
-
-      for file <- ~w(cursor_dark codex_dark grok-dark openai_dark) do
-        assert File.exists?("priv/static/images/docs/clients/#{file}.svg")
-      end
+      assert Enum.any?(ThamaniDawaWeb.Docs.Nav.top_links(), &(&1.label =~ "Compliance"))
     end
   end
 

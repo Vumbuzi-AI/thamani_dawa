@@ -196,8 +196,19 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
 
   defp config_tabs, do: [cursor: "Cursor", claude_code: "Claude Code", codex: "Codex"]
 
+  defp config_anchor(:claude_code), do: "claude-code"
+  defp config_anchor(lang), do: Atom.to_string(lang)
+
   defp client_logo(anchor) do
-    %{"cursor" => "cursor_light.svg", "claude" => "claude-ai-icon.svg", "claude-code" => "claude-code.svg", "codex" => "codex_light.svg", "chatgpt" => "openai.svg", "gemini" => "gemini.svg", "grok" => "grok-light.svg"}[anchor]
+    %{
+      "cursor" => "cursor_light.svg",
+      "claude" => "claude-ai-icon.svg",
+      "claude-code" => "claude-code.svg",
+      "codex" => "codex_light.svg",
+      "chatgpt" => "openai.svg",
+      "gemini" => "gemini.svg",
+      "grok" => "grok-light.svg"
+    }[anchor]
   end
 
   defp client_configs(api_mcp, docs_mcp) do
@@ -280,8 +291,8 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <.docs_shell>
-      <.docs_layout current={@nav.id}>
+    <.docs_shell docs_prefix={@docs_prefix}>
+      <.docs_layout docs_prefix={@docs_prefix} current={@nav.id}>
         <div class="ah">
           <.crumbs section={@section} current={@nav.title} />
           <h1 class="h1 page-t">{@nav.title}</h1>
@@ -339,7 +350,10 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
     </section>
     <section class="dsec" id="delivery-log">
       <h2 class="h3">{Strings.t("webhooks_section_delivery_log")}</h2>
-      <.link navigate={Nav.operation_path(@redeliver.id)} class="chip chip-op tl-op">
+      <.link
+        navigate={Nav.path(Nav.operation_path(@redeliver.id), @docs_prefix)}
+        class="chip chip-op tl-op"
+      >
         <.method_tag method={@redeliver.method} size={:chip} />{@redeliver.path}
       </.link>
       <div class="tl-empty" id="delivery-log-empty">
@@ -373,7 +387,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
           </tr>
           <tr>
             <td class="k">llms.txt</td>
-            <td class="mono nw"><a href={@llms}>{@llms}</a></td>
+            <td class="mono nw"><a href={Nav.path(@llms, @docs_prefix)}>{@llms}</a></td>
             <td class="ty">{Strings.t("mcp_url_markdown")}</td>
           </tr>
         </table>
@@ -397,7 +411,10 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
       <div class="tl-clients">
         <div :for={{anchor, key, how} <- @clients} id={"client-" <> anchor} class="tl-client">
           <div class="tl-ch">
-            <b class="tl-client-name"><.client_img src={"/images/docs/clients/" <> client_logo(anchor)} size={24} />{Strings.t(key)}</b><span class="mono">{how}</span>
+            <b class="tl-client-name"><.client_img
+              src={"/images/docs/clients/" <> client_logo(anchor)}
+              size={24}
+            />{Strings.t(key)}</b><span class="mono">{how}</span>
           </div>
           <p>{Strings.html(String.replace(key, "_button", "_note"))}</p>
         </div>
@@ -489,7 +506,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
       <div class="tl-kh">
         <h2 class="h3">{Strings.t("sandbox_section_keys")}</h2>
         <span class="chip tl-sample" id="sample-data-chip">{Strings.t("sandbox_keys_label")}</span>
-        <a href={@keys_url} class="btn pri tl-new" id="new-key">
+        <a href={Nav.path(@keys_url, @docs_prefix)} class="btn pri tl-new" id="new-key">
           <.d_icon name="plus" size={14} />{Strings.t("sandbox_new_key")}
         </a>
       </div>
@@ -514,7 +531,11 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
             <td class="ty cut tl-grants" title={grants}>{grants}</td>
             <td class="ty">{created}</td>
             <td class="ty">{used}</td>
-            <td><a href={@keys_url} class="tl-revoke">{Strings.t("sandbox_revoke")}</a></td>
+            <td>
+              <a href={Nav.path(@keys_url, @docs_prefix)} class="tl-revoke">{Strings.t(
+                "sandbox_revoke"
+              )}</a>
+            </td>
           </tr>
         </table>
       </div>
@@ -529,7 +550,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
   defp page(%{live_action: :changelog} = assigns) do
     ~H"""
     <div class="page-chips">
-      <a class="chip" href={@rss} id="rss-link"><.d_icon name="rss" size={12} />{host_path(
+      <a class="chip" href={Nav.path(@rss, @docs_prefix)} id="rss-link"><.d_icon name="rss" size={12} />{host_path(
         :docs,
         "/changelog.rss"
       )}</a>
@@ -551,7 +572,11 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
         <span class="tl-routes">
           <%= for route <- routes do %>
             <% op = Changelog.operation(route) %>
-            <.link :if={op} navigate={Nav.operation_path(op.id)} class="chip chip-op">{route}</.link>
+            <.link
+              :if={op}
+              navigate={Nav.path(Nav.operation_path(op.id), @docs_prefix)}
+              class="chip chip-op"
+            >{route}</.link>
             <span :if={!op} class="chip">{route}</span>
           <% end %>
         </span>
@@ -579,6 +604,22 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
         code={@configs}
         tabs={config_tabs()}
       />
+      <div class="mcp-connects">
+        <a
+          :for={{lang, i} <- Enum.with_index(Keyword.keys(config_tabs()))}
+          id={"client-config-connect-#{lang}"}
+          class="btn pri"
+          href={Nav.path("#client-" <> config_anchor(lang), @docs_prefix)}
+          style={i > 0 && "display: none"}
+        >
+          <img
+            alt=""
+            width="15"
+            height="15"
+            src={"/images/docs/clients/" <> client_logo(config_anchor(lang))}
+          /> Connect {config_tabs()[lang]}
+        </a>
+      </div>
     </div>
     <.toc toc={for {id, key} <- @toc, do: %{id: id, title: Strings.t(key)}} />
     """

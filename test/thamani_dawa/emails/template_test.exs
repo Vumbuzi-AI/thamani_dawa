@@ -88,12 +88,12 @@ defmodule ThamaniDawa.Emails.TemplateTest do
           footer_cta: %{
             note: "If you don't have the app, download it.",
             label: "Download the app",
-            url: "https://thamanidawa.com/get"
+            url: "https://thamanidawa.com/download-app"
           }
         })
 
       assert html =~ "Download the app"
-      assert html =~ ~s(href="https://thamanidawa.com/get")
+      assert html =~ ~s(href="https://thamanidawa.com/download-app")
       refute html =~ "Button not working?"
     end
 
