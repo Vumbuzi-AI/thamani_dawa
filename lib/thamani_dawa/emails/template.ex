@@ -15,6 +15,11 @@ defmodule ThamaniDawa.Emails.Template do
     * `:body` — a paragraph or list of paragraphs
     * `:cta` — `%{label: string, url: string}` rendered as the primary button
     * `:footer_note` — replaces the default sign-off line
+    * `:details` — `[{label, value}]` shown as a two-column table
+    * `:lines` — `[%{product, batch, quantity}]` shown as a table when an email covers several batches
+    * `:files` — `[%{name: string, url: string}]` shown as download rows
+    * `:note` — a small muted line under the files
+    * `:signoff` — closing lines, e.g. `["Thanks,", "Acme Manufacturing"]`
 
   `:intro`/`:body` entries are plain strings by default (escaped in full) —
   use `rich/1` to bold a name or organization within one instead of hand-
@@ -52,6 +57,11 @@ defmodule ThamaniDawa.Emails.Template do
               <td style="padding:14px 40px 40px;">
                 <h1 style="margin:0 0 24px;color:#{@forest};font-size:24px;font-weight:600;line-height:1.2;letter-spacing:-0.4px;font-family:#{@font};">#{esc(assigns[:title])}</h1>
                 #{paragraphs(assigns)}
+                #{details_table(assigns[:details])}
+                #{lines_table(assigns[:lines])}
+                #{file_list(assigns[:files])}
+                #{small_note(assigns[:note])}
+                #{signoff(assigns[:signoff])}
                 #{cta_button(assigns[:cta])}
                 #{fallback_link(assigns[:cta])}
               </td>
@@ -109,10 +119,25 @@ defmodule ThamaniDawa.Emails.Template do
         []
       end
 
+    details = Enum.map(assigns[:details] || [], fn {label, value} -> "#{label}: #{value}" end)
+
+    lines =
+      Enum.map(assigns[:lines] || [], fn l -> "#{l.product} · #{l.batch} · #{l.quantity}" end)
+
+    files =
+      case assigns[:files] || [] do
+        [] -> []
+        list -> ["Download the full list:" | Enum.map(list, fn f -> "#{f.name}: #{f.url}" end)]
+      end
+
+    signoff = assigns[:signoff] || ["The Thamani Dawa Team"]
+
     [assigns[:title], "", intro]
     |> Kernel.++(body)
+    |> Kernel.++(details ++ lines ++ files)
+    |> Kernel.++(List.wrap(assigns[:note]))
     |> Kernel.++(cta_lines)
-    |> Kernel.++(["", "The Thamani Dawa Team"])
+    |> Kernel.++(["", Enum.join(signoff, "\n")])
     |> Enum.reject(&is_nil/1)
     |> Enum.join("\n\n")
   end
@@ -143,6 +168,94 @@ defmodule ThamaniDawa.Emails.Template do
 
   defp plain_text({:safe, _html, plain}), do: plain
   defp plain_text(text), do: text
+
+  defp details_table(rows) when is_list(rows) and rows != [] do
+    cells =
+      Enum.map_join(rows, "", fn {label, value} ->
+        """
+        <tr>
+          <td style="padding:10px 14px;background:#{@stone};color:#{@muted};font-size:13px;width:34%;border-bottom:1px solid #{@border};font-family:#{@font};">#{esc(label)}</td>
+          <td style="padding:10px 14px;color:#{@body_color};font-size:14px;border-bottom:1px solid #{@border};font-family:#{@font};">#{esc(value)}</td>
+        </tr>
+        """
+      end)
+
+    table_shell(cells)
+  end
+
+  defp details_table(_), do: ""
+
+  defp lines_table(rows) when is_list(rows) and rows != [] do
+    head =
+      Enum.map_join(["Product", "Batch", "Quantity"], "", fn h ->
+        ~s(<td style="padding:10px 14px;background:#{@stone};color:#{@muted};font-size:13px;border-bottom:1px solid #{@border};font-family:#{@font};">#{h}</td>)
+      end)
+
+    body =
+      Enum.map_join(rows, "", fn l ->
+        cells =
+          Enum.map_join([l.product, l.batch, l.quantity], "", fn v ->
+            ~s(<td style="padding:10px 14px;color:#{@body_color};font-size:14px;border-bottom:1px solid #{@border};font-family:#{@font};">#{esc(v)}</td>)
+          end)
+
+        "<tr>#{cells}</tr>"
+      end)
+
+    table_shell("<tr>#{head}</tr>#{body}")
+  end
+
+  defp lines_table(_), do: ""
+
+  defp table_shell(rows) do
+    """
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 20px;border:1px solid #{@border};border-radius:12px;border-collapse:separate;overflow:hidden;">
+      #{rows}
+    </table>
+    """
+  end
+
+  defp file_list(files) when is_list(files) do
+    case Enum.filter(files, &safe_url?(&1.url)) do
+      [] -> ""
+      safe -> file_section(safe)
+    end
+  end
+
+  defp file_list(_), do: ""
+
+  defp file_section(files) do
+    ~s(<p style="margin:8px 0 8px;color:#{@body_color};font-size:15px;font-weight:500;font-family:#{@font};">Download the full list</p>) <>
+      file_rows(files)
+  end
+
+  defp file_rows(files) do
+    Enum.map_join(files, "", fn f ->
+      if safe_url?(f.url) do
+        """
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px;border:1px solid #{@border};border-radius:12px;">
+          <tr>
+            <td style="padding:12px 14px;color:#{@body_color};font-size:14px;font-family:#{@font};">#{esc(f.name)}</td>
+            <td align="right" style="padding:12px 14px;"><a href="#{esc(f.url)}" style="color:#{@forest};font-size:14px;font-weight:500;text-decoration:underline;font-family:#{@font};">Download</a></td>
+          </tr>
+        </table>
+        """
+      else
+        ""
+      end
+    end)
+  end
+
+  defp small_note(nil), do: ""
+
+  defp small_note(note) do
+    ~s(<p style="margin:8px 0 0;color:#{@muted};font-size:12px;line-height:1.5;font-family:#{@font};">#{esc(note)}</p>)
+  end
+
+  defp signoff(lines) when is_list(lines) and lines != [] do
+    ~s(<p style="margin:24px 0 0;color:#{@body_color};font-size:15px;line-height:1.65;font-family:#{@font};">#{Enum.map_join(lines, "<br>", &esc/1)}</p>)
+  end
+
+  defp signoff(_), do: ""
 
   defp cta_button(nil), do: ""
 

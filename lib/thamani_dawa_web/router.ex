@@ -108,6 +108,7 @@ defmodule ThamaniDawaWeb.Router do
     post "/reset-password/:token", PasswordResetController, :update
 
     get "/confirm/:token", ConfirmationController, :confirm
+    get "/n/:token/:file_id", NotificationFileController, :show
 
     patch "/switch-site", SiteSwitchController, :update
   end
@@ -778,6 +779,17 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, {:require_cap, :integrations_manage}}
       ] do
       live "/manufacturer/settings", OrganizationSettingsLive, :index
+    end
+
+    live_session :manufacturer_notifications,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_settings}}
+      ] do
+      live "/manufacturer/notifications", ManufacturerNotificationLive.Index, :index
+      live "/manufacturer/notifications/sent", ManufacturerNotificationLive.Index, :sent
+      live "/manufacturer/notifications/new", ManufacturerNotificationLive.New, :new
+      live "/manufacturer/notifications/:id", ManufacturerNotificationLive.Setup, :edit
     end
   end
 

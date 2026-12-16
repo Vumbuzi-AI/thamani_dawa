@@ -80,7 +80,8 @@ config :thamani_dawa, Oban,
     kmlttb: 1,
     partner_intake: 2,
     partner_allocation: 2,
-    partner_webhooks: 5
+    partner_webhooks: 5,
+    notifications: 3
   ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 30},

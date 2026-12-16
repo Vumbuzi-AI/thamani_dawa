@@ -1092,6 +1092,12 @@ defmodule ThamaniDawa.Manufacturing do
     )
     |> Repo.update_all(set: [status: kind, manufacturer_serial_declaration_id: declaration.id])
 
+    if kind == "damaged",
+      do:
+        ThamaniDawa.Notifications.event(organization_id, "damaged", %{
+          "declaration_id" => declaration.id
+        })
+
     write_audit_log!(
       organization_id,
       user.id,
@@ -6408,14 +6414,21 @@ defmodule ThamaniDawa.Manufacturing do
          {:ok, destination} <-
            resolve_destination_for_dispatch(organization_id, shipment),
          :ok <- verify_destination_unchanged(shipment, destination) do
-      dispatch_approved_shipment(
-        organization_id,
-        actor_id,
-        shipment,
-        approval,
-        destination,
-        shipped_at
-      )
+      result =
+        dispatch_approved_shipment(
+          organization_id,
+          actor_id,
+          shipment,
+          approval,
+          destination,
+          shipped_at
+        )
+
+      ThamaniDawa.Notifications.event(organization_id, "dispatched", %{
+        "shipment_id" => shipment.id
+      })
+
+      result
     else
       {:error, reason} -> Repo.rollback(reason)
     end
