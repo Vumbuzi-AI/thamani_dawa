@@ -399,7 +399,9 @@ defmodule ThamaniDawa.Distributor.MobileReturns do
            where:
              i.customer_return_id == ^result.id and
                i.product_id == ^attrs["product_id"] and i.serial == ^attrs["serial"]
-       ), do: {:error, :duplicate_scan}, else: :ok
+       ),
+       do: {:error, :duplicate_scan},
+       else: :ok
   end
 
   defp valid_condition(value) do

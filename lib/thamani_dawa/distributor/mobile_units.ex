@@ -144,7 +144,9 @@ defmodule ThamaniDawa.Distributor.MobileUnits do
     if Repo.exists?(
          from s in StockSerial,
            where: s.organization_id == ^org and s.gtin == ^gtin and s.serial == ^serial
-       ), do: {:error, :already_received}, else: :ok
+       ),
+       do: {:error, :already_received},
+       else: :ok
   end
 
   defp parse_input(%{"raw_data_matrix" => raw} = attrs) when is_binary(raw) do
@@ -183,7 +185,8 @@ defmodule ThamaniDawa.Distributor.MobileUnits do
   defp parse_input(_), do: {:error, :invalid_scan}
 
   defp acceptable_condition(%{"condition" => condition})
-       when condition not in [nil, "sellable"], do: {:error, :invalid_condition}
+       when condition not in [nil, "sellable"],
+       do: {:error, :invalid_condition}
 
   defp acceptable_condition(_), do: :ok
 

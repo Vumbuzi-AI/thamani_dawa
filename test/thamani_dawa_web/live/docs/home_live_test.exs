@@ -30,7 +30,10 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     assert html =~ bare(:api, "/partner/v1")
     assert html =~ bare(:sandbox_api, "/partner/v1")
     assert html =~ bare(:docs, "/mcp")
-    assert html =~ ~s(property="og:image" content="#{Hosts.url(:docs, "/images/og/og-docs-a1t4wHoCRW.png")}")
+
+    assert html =~
+             ~s(property="og:image" content="#{Hosts.url(:docs, "/images/og/og-docs-a1t4wHoCRW.png")}")
+
     assert html =~ ~s(name="twitter:card" content="summary_large_image")
     assert html =~ "Connect your ERP to Thamani Dawa"
   end
