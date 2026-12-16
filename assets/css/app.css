@@ -6328,7 +6328,7 @@ body:has(#pricing) {
 }
 
 /* Email notifications */
-.td-notif-card { max-width: 720px; }
+.td-notif-card { max-width: 1040px; }
 .td-notif-templates { display: flex; flex-direction: column; gap: var(--spacing-td-2); padding: var(--spacing-td-4); }
 .td-notif-q { display: flex; flex-direction: column; gap: var(--spacing-td-3); padding: var(--spacing-td-5); }
 .td-notif-progress { display: flex; align-items: center; gap: var(--spacing-td-3); }
