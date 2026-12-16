@@ -66,6 +66,11 @@ jobs:
           app_path="$1"
           commit="$2"
           git -C "$app_path" fetch origin "$commit"
+          # Preserve server-generated lockfile changes before deploying CI's version.
+          if ! git -C "$app_path" diff --quiet HEAD -- mix.lock; then
+            git -C "$app_path" stash push \
+              --message "Production mix.lock before deploy $commit" -- mix.lock
+          fi
           # Deploy the tested commit even when the server's branch has diverged.
           # Keep that branch intact and refuse to overwrite conflicting local edits.
           git -C "$app_path" checkout --detach "$commit"

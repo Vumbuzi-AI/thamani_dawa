@@ -136,7 +136,7 @@ build_release() {
     export MIX_ENV=prod
     mix local.hex --force --if-missing
     mix local.rebar --force --if-missing
-    mix deps.get --only prod
+    mix deps.get --only prod --check-locked
     mix compile
     mix assets.deploy
     mix release --overwrite
