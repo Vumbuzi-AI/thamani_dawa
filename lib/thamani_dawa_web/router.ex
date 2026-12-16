@@ -92,6 +92,7 @@ defmodule ThamaniDawaWeb.Router do
     get "/privacy", PageController, :privacy
     get "/terms", PageController, :terms
     get "/contact", PageController, :contact
+    post "/contact", PageController, :send_contact
     get "/developers", PageController, :partner_api_docs
     get "/developers/openapi.yaml", PageController, :partner_api_openapi
 

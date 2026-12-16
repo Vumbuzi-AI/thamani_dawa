@@ -8,13 +8,14 @@ defmodule ThamaniDawaWeb.PageControllerTest do
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Accounts.Scope
 
-  test "GET / unauthenticated shows Get started and Log in", %{conn: conn} do
+  test "GET / unauthenticated shows the landing page", %{conn: conn} do
     conn = get(conn, ~p"/")
     html = html_response(conn, 200)
-    assert html =~ "Every batch tracked. Every branch connected."
+    assert html =~ "The link between your GS1 codes and Kenya"
     assert html =~ "Log in"
-    assert html =~ "Get started"
-    assert html =~ "Medicine Traceability &amp; Pharmacy Operations · Thamani Dawa</title>"
+    assert html =~ "Get compliant"
+    assert html =~ ~s(href="/signup")
+    assert html =~ "GS1 traceability for Kenyan medicine supply · Thamani Dawa</title>"
     assert html =~ ~s(name="robots" content="index, follow")
     assert html =~ ~s(rel="canonical" href="#{ThamaniDawaWeb.Endpoint.url()}/")
     assert html =~ ~s(property="og:title")
@@ -83,7 +84,60 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     conn = get(conn, ~p"/contact")
     html = html_response(conn, 200)
     assert html =~ "Contact"
-    assert html =~ "<form"
+    assert html =~ ~s(id="contact-form")
+  end
+
+  describe "POST /contact" do
+    import Swoosh.TestAssertions
+
+    @valid %{
+      "name" => "Jane Wanjiru",
+      "email" => "jane@example.co.ke",
+      "organization" => "Acme Pharma",
+      "message" => "We would like a walkthrough for our plant."
+    }
+
+    test "emails the team with the agreed recipients", %{conn: conn} do
+      html = conn |> post(~p"/contact", %{"contact" => @valid}) |> html_response(200)
+      assert html =~ ~s(id="contact-sent")
+
+      assert_email_sent(fn email ->
+        assert email.to == [{"", "munavu@vumbuzi-ai.com"}]
+
+        assert email.cc |> Enum.map(&elem(&1, 1)) |> Enum.sort() ==
+                 Enum.sort([
+                   "lucy@vumbuzi-ai.com",
+                   "sean@vumbuzi-ai.com",
+                   "jackline.wavinya@gs1kenya.org",
+                   "joss@gs1kenya.org",
+                   "nelson@gs1kenya.org"
+                 ])
+
+        assert email.reply_to == {"Jane Wanjiru", "jane@example.co.ke"}
+        assert email.subject =~ "Jane Wanjiru (Acme Pharma)"
+        assert email.text_body =~ "walkthrough for our plant"
+      end)
+    end
+
+    test "re-renders with errors and sends nothing when invalid", %{conn: conn} do
+      html =
+        conn
+        |> post(~p"/contact", %{"contact" => %{@valid | "email" => "nope"}})
+        |> html_response(422)
+
+      assert html =~ "must be a valid email"
+      assert_no_email_sent()
+    end
+
+    test "silently drops honeypot submissions", %{conn: conn} do
+      html =
+        conn
+        |> post(~p"/contact", %{"contact" => Map.put(@valid, "website", "spam.example")})
+        |> html_response(200)
+
+      assert html =~ ~s(id="contact-sent")
+      assert_no_email_sent()
+    end
   end
 
   test "GET /developers is public and documents real partner workflows", %{conn: conn} do

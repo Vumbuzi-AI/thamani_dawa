@@ -9,7 +9,7 @@ defmodule ThamaniDawaWeb.PageComponents do
 
   - `site_footer/1`    — Shared marketing site footer (landing + contact pages)
   - `page_footer/1`    — Shared site footer with active-link pattern matching
-  - `legal_hero/1`     — Dark hero band used by Privacy and Terms pages
+  - `legal_hero/1`     — Header band used by Privacy and Terms pages
   - `legal_toc/1`      — Numbered table of contents
   - `legal_section/1`  — Numbered prose section scaffold (anchor + badge + h2 + slot)
   - `legal_page_nav/1` — "← Back / Back to top ↑" navigation strip
@@ -232,33 +232,15 @@ defmodule ThamaniDawaWeb.PageComponents do
     required: true,
     doc: "date string, e.g. 'Last updated: April 17, 2026'"
 
-  attr :back_href, :string, default: "/", doc: "href for the back link"
-
   def legal_hero(assigns) do
     ~H"""
-    <section style="background: var(--thamani-forest); padding: 72px 24px 64px;">
-      <div class="max-w-3xl mx-auto">
-        <a
-          href={@back_href}
-          style="font-size: 13px; color: rgba(252,252,247,0.45); text-decoration: none; display: inline-flex; align-items: center; gap: 6px; margin-bottom: 32px;"
-        >
-          ← Home
-        </a>
-        <div class="flex items-center gap-3 mb-5">
-          <span
-            class="thamani-badge"
-            style="background: var(--color-td-accent-tint); color: var(--thamani-forest); font-size: 11px;"
-          >
-            {@badge_label}
-          </span>
-          <span style="font-size: 12px; color: rgba(252,252,247,0.45);">
-            {@date_label}
-          </span>
-        </div>
-        <h1 style="font-size: clamp(32px, 4vw, 48px); font-weight: 350; letter-spacing: -0.72px; line-height: 1.1; color: var(--thamani-on-accent); text-wrap: balance; margin-bottom: 16px;">
+    <section class="border-b border-td-line">
+      <div class="mx-auto max-w-3xl px-5 pb-14 pt-16 lg:pt-24">
+        <p class="font-mono text-xs text-td-ink3">{@badge_label} · {@date_label}</p>
+        <h1 class="mt-3 text-4xl font-medium tracking-tight sm:text-5xl">
           {@title}
         </h1>
-        <p style="font-size: 17px; line-height: 1.65; color: rgba(252,252,247,0.6); max-width: 560px;">
+        <p class="mt-5 max-w-xl text-lg text-td-ink2">
           {@subtitle}
         </p>
       </div>
@@ -289,21 +271,16 @@ defmodule ThamaniDawaWeb.PageComponents do
 
   def legal_toc(assigns) do
     ~H"""
-    <div style="margin-bottom: 56px;">
-      <p style="font-size: 11px; font-weight: 500; color: var(--thamani-subtle); letter-spacing: 0.09em; text-transform: uppercase; margin-bottom: 16px;">
-        Table of Contents
-      </p>
-      <ol style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px;">
+    <div class="mb-14">
+      <p class="mb-3 font-mono text-xs text-td-ink3">Contents</p>
+      <ol class="grid border-t border-td-line">
         <%= for {{anchor, label}, idx} <- Enum.with_index(@entries, 1) do %>
-          <li style="display: flex; align-items: baseline; gap: 10px;">
-            <span style="font-size: 11px; font-weight: 500; color: var(--thamani-on-accent); background: var(--thamani-forest); border-radius: 1000px; padding: 2px 8px; flex-shrink: 0; font-variant-numeric: tabular-nums;">
-              {idx}
-            </span>
-            <a
-              href={"##{anchor}"}
-              style="font-size: 15px; color: var(--thamani-forest); text-decoration: underline; text-underline-offset: 3px;"
-            >
-              {label}
+          <li class="border-b border-td-line">
+            <a href={"##{anchor}"} class="flex gap-4 py-3 text-sm hover:text-td-ink2">
+              <span class="w-6 shrink-0 font-mono text-xs leading-5 text-td-ink3">
+                {idx |> Integer.to_string() |> String.pad_leading(2, "0")}
+              </span>
+              <span>{label}</span>
             </a>
           </li>
         <% end %>
@@ -337,17 +314,20 @@ defmodule ThamaniDawaWeb.PageComponents do
 
   def legal_section(assigns) do
     ~H"""
-    <div id={@id} style="margin-bottom: 56px; scroll-margin-top: 80px;">
-      <div class="flex items-center gap-3 mb-4">
-        <span class="thamani-badge">{@number}</span>
-        <h2 style="font-size: 22px; font-weight: 400; color: var(--thamani-forest); letter-spacing: -0.3px; margin: 0;">
-          {@title}
-        </h2>
+    <div id={@id} class="mb-14 scroll-mt-24">
+      <div class="mb-4 flex items-baseline gap-4">
+        <span class="font-mono text-xs text-td-ink3">{format_legal_number(@number)}</span>
+        <h2 class="text-2xl font-medium tracking-tight">{@title}</h2>
       </div>
       {render_slot(@inner_block)}
     </div>
     """
   end
+
+  defp format_legal_number(n) when is_integer(n),
+    do: n |> Integer.to_string() |> String.pad_leading(2, "0")
+
+  defp format_legal_number(n), do: to_string(n)
 
   # ============================================================
   # legal_page_nav
@@ -363,23 +343,13 @@ defmodule ThamaniDawaWeb.PageComponents do
       <.legal_page_nav back_href="/" back_label="← Back to Thamani Dawa" />
   """
   attr :back_href, :string, default: "/", doc: "href for the back link"
-  attr :back_label, :string, default: "← Back to Thamani Dawa", doc: "back link text"
+  attr :back_label, :string, default: "← Back to home", doc: "back link text"
 
   def legal_page_nav(assigns) do
     ~H"""
-    <div style="border-top: 1px solid var(--thamani-stone); padding-top: 32px; display: flex; align-items: center; justify-content: space-between;">
-      <a
-        href={@back_href}
-        style="font-size: 14px; color: var(--thamani-pewter); text-decoration: underline; text-underline-offset: 3px;"
-      >
-        {@back_label}
-      </a>
-      <a
-        href="#"
-        style="font-size: 14px; color: var(--thamani-pewter); text-decoration: underline; text-underline-offset: 3px;"
-      >
-        Back to top ↑
-      </a>
+    <div class="flex items-center justify-between border-t border-td-line pt-8 text-sm">
+      <a href={@back_href} class="text-td-ink2 hover:text-td-ink">{@back_label}</a>
+      <a href="#main" class="text-td-ink2 hover:text-td-ink">Back to top ↑</a>
     </div>
     """
   end

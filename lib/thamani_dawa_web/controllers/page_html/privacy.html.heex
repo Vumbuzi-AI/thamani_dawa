@@ -1,6 +1,6 @@
 <%!-- ============================================================
      PRIVACY POLICY — Thamani Dawa
-     Layout: <.legal_hero> / prose body with <.legal_section> / <.page_footer>
+     Layout: <.legal_hero> / prose body with <.legal_section>
      ============================================================ --%>
 
 <.legal_hero
@@ -10,35 +10,35 @@
 />
 
 <%!-- Prose body --%>
-<section style="background: var(--thamani-surface); padding: 72px 24px 96px;">
-  <div class="max-w-3xl mx-auto">
+<section class="px-5 pb-24 pt-14">
+  <div class="mx-auto max-w-3xl">
     <%!-- Summary callout (unique to privacy) --%>
-    <div style="background: var(--thamani-stone); border-radius: 16px; padding: 32px 36px; margin-bottom: 56px;">
-      <p style="font-size: 11px; font-weight: 500; color: var(--thamani-subtle); letter-spacing: 0.09em; text-transform: uppercase; margin-bottom: 16px;">
+    <div class="mb-14 border border-td-line bg-td-canvas p-6 sm:p-8">
+      <p class="mb-3 font-mono text-xs text-td-ink3">
         Summary of Key Points
       </p>
-      <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px;">
-        <li style="font-size: 15px; line-height: 1.6; color: var(--thamani-forest); display: flex; gap: 10px;">
-          <span style="color: var(--thamani-forest); font-weight: 500; flex-shrink: 0;">→</span>
+      <ul class="grid border-t border-td-line">
+        <li class="flex gap-3 border-b border-td-line py-3 text-sm leading-6 text-td-ink2 last:border-b-0">
+          <span class="shrink-0 font-mono text-td-ink3">—</span>
           <span><strong>What we collect.</strong>
           Account credentials, pharmacy/lab operational data you enter, usage logs, and device information.</span>
         </li>
-        <li style="font-size: 15px; line-height: 1.6; color: var(--thamani-forest); display: flex; gap: 10px;">
-          <span style="color: var(--thamani-forest); font-weight: 500; flex-shrink: 0;">→</span>
+        <li class="flex gap-3 border-b border-td-line py-3 text-sm leading-6 text-td-ink2 last:border-b-0">
+          <span class="shrink-0 font-mono text-td-ink3">—</span>
           <span><strong>Sensitive data.</strong>
           We do not process sensitive personal information such as health records beyond what you as a licensed operator explicitly enter for dispensing and lab purposes.</span>
         </li>
-        <li style="font-size: 15px; line-height: 1.6; color: var(--thamani-forest); display: flex; gap: 10px;">
-          <span style="color: var(--thamani-forest); font-weight: 500; flex-shrink: 0;">→</span>
+        <li class="flex gap-3 border-b border-td-line py-3 text-sm leading-6 text-td-ink2 last:border-b-0">
+          <span class="shrink-0 font-mono text-td-ink3">—</span>
           <span><strong>Third parties.</strong>
           We do not sell your data. We share only with sub-processors required to operate the service (hosting, email, analytics).</span>
         </li>
-        <li style="font-size: 15px; line-height: 1.6; color: var(--thamani-forest); display: flex; gap: 10px;">
-          <span style="color: var(--thamani-forest); font-weight: 500; flex-shrink: 0;">→</span>
+        <li class="flex gap-3 border-b border-td-line py-3 text-sm leading-6 text-td-ink2 last:border-b-0">
+          <span class="shrink-0 font-mono text-td-ink3">—</span>
           <span><strong>Your rights.</strong>
           Depending on your location you may access, correct, or delete your data. Submit a request at <a
             href="mailto:privacy@example.com"
-            style="color: var(--thamani-forest); text-decoration: underline;"
+            class="text-td-ink underline underline-offset-4 hover:text-td-ink2"
           >privacy@example.com</a>.</span>
         </li>
       </ul>
@@ -61,55 +61,55 @@
       {"contact", "How can you contact us about this notice?"}
     ]} />
 
-    <hr style="border: none; border-top: 1px solid var(--thamani-stone); margin-bottom: 56px;" />
+    <hr class="mb-14 border-0 border-t border-td-line" />
 
     <%!-- Section 1 --%>
     <.legal_section id="what-we-collect" number={1} title="What Information Do We Collect?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-forest); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink mb-4">
         <strong>In Short:</strong>
         We collect information you provide directly, information generated automatically when you use the platform, and certain device/network metadata.
       </p>
-      <h3 style="font-size: 17px; font-weight: 500; color: var(--thamani-forest); margin: 24px 0 10px;">
+      <h3 class="mb-2 mt-6 text-base font-medium text-td-ink">
         Information you provide to us
       </h3>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink2 mb-4">
         We collect personal information that you voluntarily provide to us when you register for an account, use features of Thamani Dawa, or contact us for support. This includes:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Account &amp; identity:</strong>
+      <ul class="mb-4 grid list-disc gap-2 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Account &amp; identity:</strong>
           Full name, email address, job title, and role (admin, pharmacist, lab technician) within your organisation.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Authentication data:</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Authentication data:</strong>
           Hashed passwords and 4-digit PIN credentials used for PIN-gated dispensing and verification actions.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Operational data:</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Operational data:</strong>
           Patient visit records, prescription items, lab orders, batch numbers, GS1 barcodes, dispense logs, stock levels, and other pharmacy/lab data you enter as part of your normal workflow. This data belongs to your organisation and is processed on your behalf as a data processor.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Communications:</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Communications:</strong>
           Messages you send to our support team or via email.
         </li>
       </ul>
-      <h3 style="font-size: 17px; font-weight: 500; color: var(--thamani-forest); margin: 24px 0 10px;">
+      <h3 class="mb-2 mt-6 text-base font-medium text-td-ink">
         Information collected automatically
       </h3>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink2 mb-4">
         When you access the platform, we automatically collect certain technical information:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Log data:</strong>
+      <ul class="grid list-disc gap-2 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Log data:</strong>
           IP address, browser type, operating system, referring URLs, pages visited, and timestamps.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Device data:</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Device data:</strong>
           Device identifiers, screen resolution, and language preferences.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Performance &amp; error telemetry:</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Performance &amp; error telemetry:</strong>
           Aggregated crash reports and performance metrics to help us improve stability.
         </li>
       </ul>
@@ -117,33 +117,33 @@
 
     <%!-- Section 2 --%>
     <.legal_section id="how-we-process" number={2} title="How Do We Process Your Information?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-forest); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink mb-4">
         <strong>In Short:</strong>
         We process your information to provide, improve, and secure the Thamani Dawa pharmacy management platform.
       </p>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 12px;">
+      <p class="text-base leading-7 text-td-ink2 mb-3">
         Specifically, we process your data to:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+      <ul class="grid list-disc gap-2 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
           Create and manage your account and your organisation's workspace.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Deliver the core features of the platform: GS1 barcode scanning, dispensing workflows, lab order management, prescription tracking, and multi-site stock visibility.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Generate audit trails required by the Kenya Pharmacy and Poisons Board for controlled substances.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Send transactional emails (account setup, invite links, password resets).
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Detect, investigate, and prevent fraud, abuse, and security incidents.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Comply with applicable law including the Kenya Data Protection Act 2019.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Improve the platform using anonymised, aggregated usage analytics.
         </li>
       </ul>
@@ -151,32 +151,32 @@
 
     <%!-- Section 3 --%>
     <.legal_section id="legal-bases" number={3} title="What Legal Bases Do We Rely On?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-forest); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink mb-4">
         <strong>In Short:</strong>
         We only process your personal information when we have a valid legal basis under applicable data protection law.
       </p>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 20px;">
+      <p class="text-base leading-7 text-td-ink2 mb-5">
         Our primary legal bases under the <strong>Kenya Data Protection Act 2019</strong>
         and, where applicable, the EU/UK GDPR are:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 12px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Contract performance.</strong>
+      <ul class="grid list-disc gap-3 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Contract performance.</strong>
           Processing necessary to create your account, provide the platform services, and fulfil our obligations under the subscription agreement with your organisation.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Legitimate interests.</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Legitimate interests.</strong>
           Fraud prevention, security monitoring, platform improvement (using anonymised data), and internal analytics, balanced against your rights and not overridden by them.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Legal obligation.</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Legal obligation.</strong>
           Compliance with the Kenya Pharmacy and Poisons Board regulations, the Kenya Data Protection Act 2019, and any court orders or government requests.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Consent.</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Consent.</strong>
           For optional communications (e.g., marketing emails), you may withdraw consent at any time by emailing <a
             href="mailto:privacy@example.com"
-            style="color: var(--thamani-forest);"
+            class="font-medium text-td-ink"
           >privacy@example.com</a>.
         </li>
       </ul>
@@ -188,29 +188,29 @@
       number={4}
       title="When and With Whom Do We Share Your Information?"
     >
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-forest); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink mb-4">
         <strong>In Short:</strong>
         We do not sell your data. We share it only with trusted sub-processors and when legally required.
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 12px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Cloud infrastructure.</strong>
+      <ul class="grid list-disc gap-3 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Cloud infrastructure.</strong>
           Our hosting provider stores data on servers located in the European Union or Africa (where available). All sub-processors are bound by data processing agreements.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Email delivery.</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Email delivery.</strong>
           Transactional emails are sent through a third-party email service provider. Only your email address and the content of the specific email are shared for this purpose.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Error monitoring.</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Error monitoring.</strong>
           Anonymised crash reports may be processed by an error-tracking service to help us diagnose and fix bugs.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Legal requirements.</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Legal requirements.</strong>
           We may disclose information where required by law, court order, or to protect the rights and safety of Thamani Dawa, our users, or the public.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Business transfers.</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Business transfers.</strong>
           In the event of a merger, acquisition, or sale of assets, your information may be transferred to the acquiring entity, subject to the same privacy protections.
         </li>
       </ul>
@@ -222,63 +222,63 @@
       number={5}
       title="Do We Use Cookies and Other Tracking Technologies?"
     >
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-forest); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink mb-4">
         <strong>In Short:</strong>
         We use session cookies for authentication and security. We do not use advertising or cross-site tracking cookies.
       </p>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 12px;">
+      <p class="text-base leading-7 text-td-ink2 mb-3">
         Thamani Dawa places a single, HTTP-only session cookie on your browser when you log in. This cookie:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+      <ul class="grid list-disc gap-2 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
           Maintains your authenticated session and multi-site context.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Is flagged
           <code
-            style="font-family: monospace; font-size: 14px; background: var(--thamani-stone); padding: 1px 6px; border-radius: 4px;"
+            class="bg-td-control px-1.5 py-0.5 font-mono text-sm text-td-ink"
             phx-no-curly-interpolation
           >Secure</code>
           and
           <code
-            style="font-family: monospace; font-size: 14px; background: var(--thamani-stone); padding: 1px 6px; border-radius: 4px;"
+            class="bg-td-control px-1.5 py-0.5 font-mono text-sm text-td-ink"
             phx-no-curly-interpolation
           >HttpOnly</code>
           and cannot be read by JavaScript.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Expires when you log out or after a period of inactivity.
         </li>
       </ul>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-top: 16px;">
+      <p class="text-base leading-7 text-td-ink2 mt-4">
         We do not use third-party advertising cookies, fingerprinting technologies, or pixel trackers. You can disable cookies in your browser settings, but this will prevent you from logging in.
       </p>
     </.legal_section>
 
     <%!-- Section 6 --%>
     <.legal_section id="data-retention" number={6} title="How Long Do We Keep Your Information?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-forest); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink mb-4">
         <strong>In Short:</strong>
         We keep your information for as long as necessary to provide the service and comply with legal obligations.
       </p>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 12px;">
+      <p class="text-base leading-7 text-td-ink2 mb-3">
         Specifically:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Account data</strong>
+      <ul class="grid list-disc gap-2 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Account data</strong>
           is retained for the duration of your organisation's subscription and for up to 90 days after account deletion (to allow for recovery).
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Pharmacy operational records</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Pharmacy operational records</strong>
           (prescriptions, dispense logs, controlled drug registers) are retained for a minimum of 5 years in line with Kenya Pharmacy and Poisons Board requirements.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Lab order data</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Lab order data</strong>
           is retained for a minimum of 3 years from the date of the test.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Log data</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Log data</strong>
           is retained for 12 months for security and debugging purposes.
         </li>
       </ul>
@@ -286,93 +286,93 @@
 
     <%!-- Section 7 --%>
     <.legal_section id="data-safety" number={7} title="How Do We Keep Your Information Safe?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 12px;">
+      <p class="text-base leading-7 text-td-ink2 mb-3">
         We implement the following technical and organisational safeguards:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+      <ul class="grid list-disc gap-2 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
           All data in transit is encrypted using TLS 1.2 or higher.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Passwords are hashed using bcrypt; PINs are stored hashed and never transmitted in plaintext.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Access to sensitive dispensing and verification actions is protected by a secondary 4-digit PIN gate.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Role-based access control (admin, pharmacist, lab technician) limits what each user can see and do.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Regular automated backups with point-in-time recovery.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           CSRF protection and HTTP security headers on all requests.
         </li>
       </ul>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-top: 16px;">
+      <p class="text-base leading-7 text-td-ink2 mt-4">
         No system is 100% secure. If you believe your account has been compromised, contact us immediately at <a
           href="mailto:privacy@example.com"
-          style="color: var(--thamani-forest);"
+          class="font-medium text-td-ink"
         >privacy@example.com</a>.
       </p>
     </.legal_section>
 
     <%!-- Section 8 --%>
     <.legal_section id="minors" number={8} title="Do We Collect Information from Minors?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+      <p class="text-base leading-7 text-td-ink2">
         Thamani Dawa is a B2B healthcare platform for licensed pharmacy and laboratory operators. We do not knowingly collect personal data from individuals under the age of 18 for <em>account registration</em>. Patient data entered into the system by licensed operators may relate to minors and is subject to applicable healthcare privacy law and your organisation's own data protection policies. If you believe we have inadvertently collected personal data from a minor in error, contact us at <a
           href="mailto:privacy@example.com"
-          style="color: var(--thamani-forest);"
+          class="font-medium text-td-ink"
         >privacy@example.com</a>.
       </p>
     </.legal_section>
 
     <%!-- Section 9 --%>
     <.legal_section id="your-rights" number={9} title="What Are Your Privacy Rights?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-forest); margin-bottom: 16px;">
+      <p class="text-base leading-7 text-td-ink mb-4">
         <strong>In Short:</strong>
         Depending on your location, you have rights over your personal data including access, correction, deletion, and portability.
       </p>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 12px;">
+      <p class="text-base leading-7 text-td-ink2 mb-3">
         Under the Kenya Data Protection Act 2019 and GDPR (where applicable), you may:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Access</strong>
+      <ul class="mb-4 grid list-disc gap-2 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Access</strong>
           the personal information we hold about you.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Correct</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Correct</strong>
           inaccurate or incomplete information.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Delete</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Delete</strong>
           your account and associated personal data, subject to legal retention requirements.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Port</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Port</strong>
           your data in a structured, machine-readable format.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Object</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Object</strong>
           to processing based on legitimate interests.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
-          <strong style="color: var(--thamani-forest);">Withdraw consent</strong>
+        <li class="text-base leading-7 text-td-ink2">
+          <strong class="font-medium text-td-ink">Withdraw consent</strong>
           for any consent-based processing at any time.
         </li>
       </ul>
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+      <p class="text-base leading-7 text-td-ink2">
         To exercise any of these rights, email <a
           href="mailto:privacy@thamanidawa.com"
-          style="color: var(--thamani-forest);"
+          class="font-medium text-td-ink"
         >privacy@thamanidawa.com</a>. We will respond within 30 days. Note that some requests may be limited where retention is required by law (e.g. pharmacy audit records).
       </p>
     </.legal_section>
 
     <%!-- Section 10 --%>
     <.legal_section id="do-not-track" number={10} title="Controls for Do-Not-Track Features">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+      <p class="text-base leading-7 text-td-ink2">
         Some browsers and mobile operating systems include a Do-Not-Track ("DNT") feature that signals your preference not to be tracked across websites. Because there is no agreed-upon standard for how to interpret DNT signals, Thamani Dawa does not currently respond to DNT browser signals. However, because we do not conduct cross-site behavioural tracking or advertising, DNT settings do not materially affect how we process your data.
       </p>
     </.legal_section>
@@ -383,29 +383,29 @@
       number={11}
       title="Do Kenya Residents Have Specific Privacy Rights?"
     >
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 12px;">
+      <p class="text-base leading-7 text-td-ink2 mb-3">
         Yes. Kenya residents have the rights listed in Section 9 above, derived from the
         <strong>Kenya Data Protection Act 2019 (DPA)</strong>
         and enforced by the Office of the Data Protection Commissioner (ODPC). In addition:
       </p>
-      <ul style="padding-left: 20px; display: flex; flex-direction: column; gap: 8px;">
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+      <ul class="grid list-disc gap-2 pl-5 marker:text-td-ink3">
+        <li class="text-base leading-7 text-td-ink2">
           You have the right to lodge a complaint with the ODPC at
           <a
             href="https://www.odpc.go.ke"
             target="_blank"
             rel="noopener"
-            style="color: var(--thamani-forest);"
+            class="font-medium text-td-ink"
           >odpc.go.ke</a>
           if you believe your data rights have been violated.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           We have appointed an internal Data Protection Officer. You may contact them at <a
             href="mailto:privacy@thamanidawa.com"
-            style="color: var(--thamani-forest);"
+            class="font-medium text-td-ink"
           >privacy@thamanidawa.com</a>.
         </li>
-        <li style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+        <li class="text-base leading-7 text-td-ink2">
           Cross-border transfers of data outside Kenya are conducted only to countries with adequate data protection frameworks or under Standard Contractual Clauses.
         </li>
       </ul>
@@ -413,25 +413,25 @@
 
     <%!-- Section 12 --%>
     <.legal_section id="updates" number={12} title="Do We Make Updates to This Notice?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter);">
+      <p class="text-base leading-7 text-td-ink2">
         We may update this Privacy Notice from time to time to reflect changes in law, our practices, or the features of the platform. The updated version will be indicated by a revised "Last updated" date at the top of this page. If we make material changes, we will notify you by email or through a prominent notice within the platform. Your continued use of Thamani Dawa after any changes constitutes your acceptance of the revised notice.
       </p>
     </.legal_section>
 
     <%!-- Section 13 --%>
     <.legal_section id="contact" number={13} title="How Can You Contact Us About This Notice?">
-      <p style="font-size: 16px; line-height: 1.75; color: var(--thamani-pewter); margin-bottom: 24px;">
+      <p class="text-base leading-7 text-td-ink2 mb-6">
         If you have questions, concerns, or requests regarding this Privacy Notice or your personal data, please reach out to us:
       </p>
-      <div style="background: var(--thamani-stone); border-radius: 16px; padding: 28px 32px; display: inline-block;">
-        <p style="font-size: 15px; font-weight: 500; color: var(--thamani-forest); margin-bottom: 8px;">
+      <div class="inline-block border border-td-line bg-td-canvas p-6 sm:p-8">
+        <p class="mb-2 font-medium text-td-ink">
           Thamani Dawa
         </p>
-        <p style="font-size: 15px; color: var(--thamani-pewter); line-height: 1.7;">
+        <p class="text-sm leading-6 text-td-ink2">
           Nairobi, Kenya<br /> Phone:
-          <a href="tel:+254799999999" style="color: var(--thamani-forest);">+254 799 999 999</a><br />
+          <a href="tel:+254799999999" class="font-medium text-td-ink">+254 799 999 999</a><br />
           Email:
-          <a href="mailto:privacy@example.com" style="color: var(--thamani-forest);">privacy@example.com</a>
+          <a href="mailto:privacy@example.com" class="font-medium text-td-ink">privacy@example.com</a>
         </p>
       </div>
     </.legal_section>
@@ -439,5 +439,3 @@
     <.legal_page_nav />
   </div>
 </section>
-
-<.page_footer active_link={:privacy} />
