@@ -183,8 +183,8 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
   describe "app host" do
     test "keeps serving the app, the existing developer page and the partner API" do
       conn = request("localhost", "/")
-      assert conn.status == 302
-      assert get_resp_header(conn, "location") == ["/login"]
+      assert conn.status == 200
+      assert html_response(conn, 200) =~ "Get compliant"
       assert request("localhost", "/login").status == 200
 
       html = "localhost" |> request("/developers") |> html_response(200)
