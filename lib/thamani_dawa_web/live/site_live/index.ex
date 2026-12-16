@@ -432,6 +432,17 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     end
   end
 
+  defp save_site(socket, :edit, attrs) do
+    case Sites.update_site(socket.assigns.site, attrs) do
+      {:ok, _site} ->
+        socket = socket |> put_flash(:info, "Site updated.") |> assign_sites()
+        {:noreply, return_after_save(socket)}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :form, to_form(changeset, as: :site))}
+    end
+  end
+
   defp save_error_message(changeset) do
     changeset
     |> Ecto.Changeset.traverse_errors(fn {msg, opts} ->
@@ -443,17 +454,6 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
     |> case do
       "" -> "Could not save this site."
       msg -> "Could not save this site: " <> msg
-    end
-  end
-
-  defp save_site(socket, :edit, attrs) do
-    case Sites.update_site(socket.assigns.site, attrs) do
-      {:ok, _site} ->
-        socket = socket |> put_flash(:info, "Site updated.") |> assign_sites()
-        {:noreply, return_after_save(socket)}
-
-      {:error, changeset} ->
-        {:noreply, assign(socket, :form, to_form(changeset, as: :site))}
     end
   end
 
