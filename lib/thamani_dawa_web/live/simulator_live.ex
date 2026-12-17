@@ -51,6 +51,7 @@ defmodule ThamaniDawaWeb.SimulatorLive do
      |> assign(:step, "serialise")
      |> assign(:playing?, false)
      |> assign(:sheet, 1)
+     |> assign(:bulk_packs, 6)
      |> assign(:pallet, 1)
      |> assign(:case, 1)
      |> assign(:scan, nil)
@@ -98,6 +99,16 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   end
 
   def handle_event("pause", _params, socket), do: {:noreply, assign(socket, :playing?, false)}
+
+  def handle_event("bulk", %{"bulk" => %{"packs" => packs}}, socket) do
+    n =
+      case Integer.parse(packs) do
+        {n, _} -> n |> max(1) |> min(socket.assigns.sim.units_per_case)
+        :error -> socket.assigns.bulk_packs
+      end
+
+    {:noreply, assign(socket, :bulk_packs, n)}
+  end
 
   def handle_event("sheet", %{"index" => index}, socket) do
     sheets = socket.assigns.sim.pallets * socket.assigns.sim.cases_per_pallet
@@ -357,7 +368,19 @@ defmodule ThamaniDawaWeb.SimulatorLive do
           </div>
           <.stage_body {assigns} />
         </div>
-        <.tnt_event stage={@stage} totals={@totals} sim={@sim} />
+        <.tnt_event
+          :if={@step != "dispatch"}
+          stage={@stage}
+          totals={@totals}
+          sim={@sim}
+        />
+        <.tnt_events
+          :if={@step == "dispatch"}
+          sim={@sim}
+          pallet={@pallet}
+          case_index={@case}
+          bulk_packs={@bulk_packs}
+        />
       </div>
 
       <div :if={@step == "cost"} id="sim-cost" class="td-sim-panel">
@@ -592,39 +615,149 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   end
 
   defp stage_body(%{step: "dispatch"} = assigns) do
-    unit = hd(assigns.units)
-    assigns = assign(assigns, :unit, unit)
+    bulk =
+      Simulator.break_bulk(assigns.sim, assigns.pallet, assigns.case, assigns.bulk_packs)
+
+    assigns =
+      assign(assigns,
+        bulk: bulk,
+        bulk_form: to_form(%{"packs" => to_string(length(bulk.picked))}, as: :bulk)
+      )
 
     ~H"""
     <div class="td-sim-dispatch">
-      <div class="td-sim-dispatch-col">
-        <h3>Whole cases</h3>
-        <p class="td-sub">
-          Scanning case {@case}'s label ships its {@sim.units_per_case} packs in one go.
-        </p>
-        <span class="td-mono">{Enum.at(@current_pallet.cases, @case - 1).sscc}</span>
-      </div>
-      <div class="td-sim-dispatch-col">
-        <h3>Single packs</h3>
-        <p class="td-sub">
-          Break a case and each pack is scanned on its own serial. The pharmacy or patient can check it.
-        </p>
-        <div class="td-sim-pack">
-          <canvas
-            id={"sim-dispatch-dm-#{@unit.serial}"}
-            class="td-sim-dm-lg"
-            phx-hook="DataMatrix"
-            phx-update="ignore"
-            data-gs1-text={@unit.element_string}
-          ></canvas>
-          <div class="td-sim-pack-info">
-            <strong>{@sim.product_name}</strong>
-            <.gs1_hri text={@unit.element_string} />
+      <section class="td-sim-lane" id="sim-dispatch-whole">
+        <header>
+          <span class="td-sim-lane-no">A</span>
+          <div>
+            <h3>Ship a whole case</h3>
+            <p class="td-sub">
+              The case stays sealed and keeps its SSCC. One scan ships all {@sim.units_per_case} packs.
+            </p>
+          </div>
+        </header>
+        <div class="td-sim-flow">
+          <div class="td-sim-flow-box">
+            <.td_icon name="package" />
+            <span>Case {@case}</span>
+            <span class="td-mono td-sub">{@bulk.source_sscc}</span>
+            <span class="td-sub">{@sim.units_per_case} packs</span>
+          </div>
+          <.td_icon name="arrow-right" class="td-sim-flow-arrow" />
+          <div class="td-sim-flow-box">
+            <.td_icon name="first-aid-kit" />
+            <span>Pharmacy</span>
+            <span class="td-sub">Scans the same case label</span>
           </div>
         </div>
-      </div>
+      </section>
+
+      <section class="td-sim-lane" id="sim-dispatch-bulk">
+        <header>
+          <span class="td-sim-lane-no">B</span>
+          <div>
+            <h3>Break bulk into a smaller shipper</h3>
+            <p class="td-sub">
+              The order needs fewer packs than a case holds. Open the case, pick the packs, and give them a new shipper with its own SSCC.
+            </p>
+          </div>
+        </header>
+        <.form for={@bulk_form} id="sim-bulk-form" phx-change="bulk" class="td-sim-bulk-form">
+          <.td_input
+            id="sim-bulk-packs"
+            field={@bulk_form[:packs]}
+            type="number"
+            label="Packs for this order"
+            min="1"
+            max={@sim.units_per_case}
+            phx-debounce="200"
+          />
+        </.form>
+        <div class="td-sim-flow">
+          <div class="td-sim-flow-box">
+            <.td_icon name="package" />
+            <span>Case {@case} opened</span>
+            <span class="td-mono td-sub">{@bulk.source_sscc}</span>
+            <span class="td-sub">{@bulk.left} packs stay in stock</span>
+          </div>
+          <.td_icon name="arrow-right" class="td-sim-flow-arrow" />
+          <div class="td-sim-flow-box is-new" id="sim-bulk-new">
+            <.td_icon name="package" />
+            <span>New shipper</span>
+            <span class="td-mono td-sub">{@bulk.new_sscc}</span>
+            <span class="td-sub">{length(@bulk.picked)} packs</span>
+          </div>
+          <.td_icon name="arrow-right" class="td-sim-flow-arrow" />
+          <div class="td-sim-flow-box">
+            <.td_icon name="first-aid-kit" />
+            <span>Pharmacy</span>
+            <span class="td-sub">Scans the new label</span>
+          </div>
+        </div>
+        <div class="td-sim-split">
+          <figure class="td-sim-label-fig" id="sim-bulk-label">
+            <ShipperLabel.sheet
+              sscc={bulk_record(@sim, @bulk, @organization, @role)}
+              product_name={@sim.product_name}
+              id_prefix="sim-bulk"
+            />
+            <figcaption>The new shipper's label, printed when the packs are repacked.</figcaption>
+          </figure>
+          <div class="td-list-table td-sim-scroll">
+            <table class="td-rows" id="sim-bulk-packs-table">
+              <thead>
+                <tr>
+                  <th>Pack</th>
+                  <th>DataMatrix</th>
+                  <th>Serial</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={u <- @bulk.picked} id={"sim-bulk-unit-#{u.index}"}>
+                  <td class="is-num">{u.index}</td>
+                  <td>
+                    <canvas
+                      id={"sim-bulk-dm-#{u.serial}"}
+                      class="td-sim-dm"
+                      phx-hook="DataMatrix"
+                      phx-update="ignore"
+                      data-gs1-text={u.element_string}
+                    ></canvas>
+                  </td>
+                  <td class="td-mono">{u.serial}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </div>
     """
+  end
+
+  # The repacked shipper, shaped like a ShipperSscc row: sent from the
+  # distributor to a pharmacy.
+  defp bulk_record(sim, bulk, organization, role) do
+    from =
+      if role == :distributor,
+        do: %{from_company_name: organization.name, from_gln: organization.gln},
+        else: %{from_company_name: "Your distributor", from_gln: nil}
+
+    Map.merge(from, %{
+      id: "bulk",
+      code: bulk.new_sscc,
+      gtin: sim.gtin,
+      batch: sim.batch,
+      expiry_date: sim.expiry,
+      production_date: sim.production,
+      count_of_trade_items: length(bulk.picked),
+      order_number: sim.order_number <> "-P1",
+      from_address: nil,
+      to_company_name: "Pharmacy",
+      to_address: "Their branch address",
+      to_gln: nil,
+      pallet: nil
+    })
   end
 
   ## Track and trace event panel
@@ -657,6 +790,45 @@ defmodule ThamaniDawaWeb.SimulatorLive do
         <summary>Show the event</summary>
         <pre phx-no-curly-interpolation><%= Jason.encode!(@stage.event, pretty: true) %></pre>
       </details>
+    </aside>
+    """
+  end
+
+  attr :sim, :any, required: true
+  attr :pallet, :integer, required: true
+  attr :case_index, :integer, required: true
+  attr :bulk_packs, :integer, required: true
+
+  defp tnt_events(assigns) do
+    bulk =
+      Simulator.break_bulk(assigns.sim, assigns.pallet, assigns.case_index, assigns.bulk_packs)
+
+    assigns =
+      assign(assigns,
+        groups: [
+          {"A. Whole case",
+           [
+             {"Shipping", "Case #{bulk.source_sscc}",
+              Simulator.ship_case_event(assigns.sim, assigns.pallet, assigns.case_index)}
+           ]},
+          {"B. Break bulk", bulk.events}
+        ]
+      )
+
+    ~H"""
+    <aside class="td-sim-tnt" id="sim-tnt" aria-label="Events sent to track and trace">
+      <span class="td-sub">Sent to PPB track and trace</span>
+      <div :for={{group, events} <- @groups} class="td-sim-tnt-group">
+        <strong>{group}</strong>
+        <details :for={{kind, what, event} <- events} class="td-sim-event">
+          <summary>
+            <span>{kind}</span>
+            <.td_badge tone="success" label="Accepted" />
+          </summary>
+          <span class="td-sub">{what}</span>
+          <pre phx-no-curly-interpolation><%= Jason.encode!(event, pretty: true) %></pre>
+        </details>
+      </div>
     </aside>
     """
   end
@@ -735,12 +907,14 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     >
       <svg viewBox="0 0 960 230" role="img" aria-hidden="true">
         <%!-- Track and trace cloud --%>
-        <g class="td-sim-cloud" transform="translate(480 38)">
-          <path d="M-70 12 a24 24 0 0 1 10-38 a32 32 0 0 1 58-12 a26 26 0 0 1 46 8 a22 22 0 0 1 26 42 z" />
-          <text y="-2" text-anchor="middle">PPB track &amp; trace</text>
-          <text y="14" text-anchor="middle" class="td-sim-cloud-count">
-            {@no + 1} of 6 events received
-          </text>
+        <g transform="translate(480 52)">
+          <g class="td-sim-cloud">
+            <path d="M-70 12 a24 24 0 0 1 10-38 a32 32 0 0 1 58-12 a26 26 0 0 1 46 8 a22 22 0 0 1 26 42 z" />
+            <text y="-2" text-anchor="middle">PPB track &amp; trace</text>
+            <text y="14" text-anchor="middle" class="td-sim-cloud-count">
+              {@no + 1} of 6 events received
+            </text>
+          </g>
         </g>
         <line
           :for={sx <- Enum.map(@stations, &elem(&1, 1))}
@@ -748,7 +922,7 @@ defmodule ThamaniDawaWeb.SimulatorLive do
           x1={sx}
           y1="118"
           x2="480"
-          y2="58"
+          y2="72"
         />
 
         <%!-- Road --%>

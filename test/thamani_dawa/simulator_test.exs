@@ -95,4 +95,20 @@ defmodule ThamaniDawa.SimulatorTest do
 
     assert sim |> Simulator.journey(:manufacturer) |> Enum.count(& &1.you?) == 4
   end
+
+  test "breaking bulk moves packs into a new, valid shipper SSCC" do
+    sim = Simulator.new(@params)
+    bulk = Simulator.break_bulk(sim, 1, 2, 3)
+
+    assert length(bulk.picked) == 3
+    assert bulk.left == 7
+    assert Sscc.valid?(bulk.new_sscc)
+
+    refute bulk.new_sscc in Enum.flat_map(
+             Simulator.pallets(sim),
+             &[&1.sscc | Enum.map(&1.cases, fn c -> c.sscc end)]
+           )
+
+    assert Enum.map(bulk.events, &elem(&1, 0)) == ["Unpacking", "Packing", "Shipping"]
+  end
 end

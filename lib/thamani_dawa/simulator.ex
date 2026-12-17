@@ -305,7 +305,7 @@ defmodule ThamaniDawa.Simulator do
         you?: role == :distributor,
         title: "Dispatch to pharmacies",
         summary:
-          "Whole cases, or single packs after breaking a case, are shipped on. Each pack stays traceable to the patient.",
+          "Ship a whole case as it is, or break bulk: open a case and repack just the packs an order needs into a new, smaller shipper with its own SSCC. Every pack stays traceable to the patient.",
         creates: "Shipping events per order",
         example: first_case,
         event: event("ObjectEvent", "OBSERVE", "shipping", [sscc_uri(first_case)], sim)
@@ -339,6 +339,45 @@ defmodule ThamaniDawa.Simulator do
 
   defp sscc_uri(sscc),
     do: "urn:epc:id:sscc:#{@prefix}.#{String.slice(sscc, 0, 1)}#{String.slice(sscc, 8, 9)}"
+
+  ## Dispatch
+
+  @doc """
+  Breaking case `c` of pallet `p` to ship `n` packs on their own: the case is
+  opened, the first `n` packs are repacked into a new, smaller shipper with
+  its own SSCC, and the rest stay in stock. Returns the new shipper, the
+  packs moved, what is left, and the track-and-trace events in order.
+  """
+  def break_bulk(%__MODULE__{} = sim, p, c, n) do
+    n = n |> max(1) |> min(sim.units_per_case)
+    source = case_sscc(sim, p, c)
+    shipper = sscc(sim, 5_000 + (p - 1) * sim.cases_per_pallet + c)
+    {picked, left} = sim |> units(p, c) |> Enum.split(n)
+    epcs = Enum.map(picked, &sgtin(sim, &1.serial))
+
+    %{
+      source_sscc: source,
+      new_sscc: shipper,
+      picked: picked,
+      left: length(left),
+      events: [
+        {"Unpacking", "Open case #{source}", unpack(source, epcs, sim)},
+        {"Packing", "#{n} packs into new shipper #{shipper}", aggregation(shipper, epcs, sim)},
+        {"Shipping", "New shipper to the pharmacy",
+         event("ObjectEvent", "OBSERVE", "shipping", [sscc_uri(shipper)], sim)}
+      ]
+    }
+  end
+
+  @doc "The single event for shipping a whole, unopened case."
+  def ship_case_event(%__MODULE__{} = sim, p, c),
+    do: event("ObjectEvent", "OBSERVE", "shipping", [sscc_uri(case_sscc(sim, p, c))], sim)
+
+  defp unpack(parent, children, sim) do
+    parent
+    |> aggregation(children, sim)
+    |> Map.merge(%{"action" => "DELETE", "bizStep" => "urn:epcglobal:cbv:bizstep:unpacking"})
+  end
 
   ## Cost
 

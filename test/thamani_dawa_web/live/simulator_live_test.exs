@@ -48,7 +48,14 @@ defmodule ThamaniDawaWeb.SimulatorLiveTest do
       refute has_element?(view, "#sim-stage-receive .td-badge", "You")
 
       go(view, "dispatch")
-      assert has_element?(view, "#sim-stage-dispatch")
+      assert has_element?(view, "#sim-dispatch-whole")
+      assert has_element?(view, "#sim-bulk-label .td-shipper-label")
+      assert has_element?(view, "#sim-tnt", "Unpacking")
+
+      view |> form("#sim-bulk-form", bulk: %{packs: "3"}) |> render_change()
+      assert has_element?(view, "#sim-bulk-unit-3")
+      refute has_element?(view, "#sim-bulk-unit-4")
+      assert has_element?(view, "#sim-bulk-new", "3 packs")
 
       go(view, "cost")
       assert has_element?(view, "#sim-rates")
