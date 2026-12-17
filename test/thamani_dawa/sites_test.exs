@@ -208,4 +208,36 @@ defmodule ThamaniDawa.SitesTest do
       assert %{gln: ["must be 13 digits"]} = errors_on(changeset)
     end
   end
+
+  describe "delete_site/1" do
+    import ThamaniDawa.SitesFixtures
+    import ThamaniDawa.BatchesFixtures
+
+    test "deletes an empty site" do
+      site = site_fixture()
+      extra = site_fixture(%{organization_id: site.organization_id})
+
+      assert {:ok, _} = Sites.delete_site(extra)
+      refute Repo.get(Site, extra.id)
+    end
+
+    test "refuses the organization's only site" do
+      site = site_fixture()
+
+      Repo.delete_all(
+        from s in Site, where: s.organization_id == ^site.organization_id and s.id != ^site.id
+      )
+
+      assert {:error, :last_site} = Sites.delete_site(site)
+    end
+
+    test "refuses a site holding stock" do
+      site = site_fixture()
+      _other = site_fixture(%{organization_id: site.organization_id})
+      batch_fixture(%{organization_id: site.organization_id, site_id: site.id})
+
+      assert {:error, :in_use} = Sites.delete_site(site)
+      assert Repo.get(Site, site.id)
+    end
+  end
 end

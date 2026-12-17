@@ -146,6 +146,35 @@ defmodule ThamaniDawa.Sites do
   end
 
   @doc """
+  Deletes a site that holds nothing. Refuses the organization's last site,
+  a site with stock batches or patient visits (the database would cascade
+  those away), and any site other records still point at. Staff lose the
+  site from their assignments.
+  """
+  def delete_site(%Site{} = site) do
+    cond do
+      Repo.aggregate(from(s in Site, where: s.organization_id == ^site.organization_id), :count) <=
+          1 ->
+        {:error, :last_site}
+
+      Repo.exists?(from b in ThamaniDawa.Batches.Batch, where: b.site_id == ^site.id) or
+          Repo.exists?(
+            from v in ThamaniDawa.PatientVisits.PatientVisit, where: v.site_id == ^site.id
+          ) ->
+        {:error, :in_use}
+
+      true ->
+        try do
+          Repo.audited_delete(site)
+        rescue
+          e in [Ecto.ConstraintError, Postgrex.Error] ->
+            _ = e
+            {:error, :in_use}
+        end
+    end
+  end
+
+  @doc """
   Per-site supply-chain overview for an organization: stock on hand, products
   in stock, and shipments out of and into each site.
   """
