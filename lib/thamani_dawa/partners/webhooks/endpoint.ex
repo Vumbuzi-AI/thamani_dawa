@@ -10,6 +10,8 @@ defmodule ThamaniDawa.Partners.Webhooks.Endpoint do
     belongs_to :integration, ThamaniDawa.Partners.Integration, type: :binary_id
     field :url, :string
     field :secret, ThamaniDawa.Encrypted.Binary, redact: true
+    field :previous_secret, ThamaniDawa.Encrypted.Binary, redact: true
+    field :previous_secret_expires_at, :utc_datetime
     field :event_types, {:array, :string}
     field :active, :boolean, default: true
     field :disabled_reason, :string
@@ -18,7 +20,23 @@ defmodule ThamaniDawa.Partners.Webhooks.Endpoint do
 
   def changeset(endpoint, attrs) do
     endpoint
-    |> cast(attrs, [:url, :event_types])
+    |> cast(attrs, [:url, :event_types, :active])
+    |> validate_endpoint()
+  end
+
+  def update_changeset(endpoint, attrs) do
+    changeset = cast(endpoint, attrs, [:url, :event_types, :active])
+
+    changeset =
+      if get_change(changeset, :active) == true,
+        do: put_change(changeset, :disabled_reason, nil),
+        else: changeset
+
+    validate_endpoint(changeset)
+  end
+
+  defp validate_endpoint(changeset) do
+    changeset
     |> update_change(:url, &String.trim/1)
     |> update_change(:event_types, &Enum.uniq/1)
     |> validate_required([:url, :event_types])

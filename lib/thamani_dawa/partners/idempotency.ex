@@ -17,6 +17,14 @@ defmodule ThamaniDawa.Partners.Idempotency do
     timestamps(type: :utc_datetime)
   end
 
+  @doc "True when this integration already used `key` for `operation`."
+  def claimed?(integration, operation, key) do
+    Repo.exists?(
+      from i in __MODULE__,
+        where: i.integration_id == ^integration.id and i.operation == ^operation and i.key == ^key
+    )
+  end
+
   def execute(integration, site, operation, key, params, apply_change) do
     digest = :crypto.hash(:sha256, :erlang.term_to_binary({site.id, params}, [:deterministic]))
 
@@ -33,19 +41,31 @@ defmodule ThamaniDawa.Partners.Idempotency do
     end)
   end
 
-  defp claim(owner, site, operation, key, digest, apply_change) do
+  def execute_for_integration(integration, operation, key, params, apply_change, stored \\ & &1) do
+    digest = :crypto.hash(:sha256, :erlang.term_to_binary({nil, params}, [:deterministic]))
+
+    Repo.transact(fn ->
+      owner = Repo.one!(from i in Integration, where: i.id == ^integration.id, lock: "FOR UPDATE")
+
+      if owner.active,
+        do: claim(owner, nil, operation, key, digest, apply_change, stored),
+        else: {:error, :not_found}
+    end)
+  end
+
+  defp claim(owner, site, operation, key, digest, apply_change, stored \\ & &1) do
     case Repo.get_by(__MODULE__, integration_id: owner.id, operation: operation, key: key) do
       nil ->
         with :ok <- consume_write(owner),
              {:ok, status, body, location} <- apply_change.() do
           Repo.insert!(%__MODULE__{
             integration_id: owner.id,
-            site_id: site.id,
+            site_id: site && site.id,
             operation: operation,
             key: key,
             digest: digest,
             status: status,
-            body: body,
+            body: stored.(body),
             location: location
           })
 
