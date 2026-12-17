@@ -1880,7 +1880,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
             lock: "FOR UPDATE"
         )
 
-        ensure_no_active_session!(organization_id, "pallet", nil)
+        ensure_no_active_session!(organization_id, "pallet", nil, {:partner, integration.id})
 
         session =
           %AggregationSession{
@@ -1908,7 +1908,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   def start_pallet_session(organization_id, user_id) do
     unwrap_transaction(
       Repo.transaction(fn ->
-        ensure_no_active_session!(organization_id, "pallet", nil)
+        ensure_no_active_session!(organization_id, "pallet", nil, :web)
 
         %AggregationSession{organization_id: organization_id, created_by_id: user_id}
         |> AggregationSession.changeset(%{session_type: "pallet", status: "scanning"})
@@ -2867,7 +2867,7 @@ defmodule ThamaniDawa.Manufacturing.Operations do
 
   defp ensure_status!(_, _), do: Repo.rollback({:error, :invalid_session_stage})
 
-  defp ensure_no_active_session!(organization_id, type, batch_id) do
+  defp ensure_no_active_session!(organization_id, type, batch_id, owner \\ :any) do
     query =
       from s in AggregationSession,
         where:
@@ -2878,6 +2878,13 @@ defmodule ThamaniDawa.Manufacturing.Operations do
       if is_nil(batch_id),
         do: query,
         else: where(query, [s], s.manufacturer_batch_id == ^batch_id)
+
+    query =
+      case owner do
+        :any -> query
+        :web -> where(query, [s], is_nil(s.partner_integration_id))
+        {:partner, id} -> where(query, [s], s.partner_integration_id == ^id)
+      end
 
     if Repo.exists?(query), do: Repo.rollback({:error, :active_session_exists}), else: :ok
   end
@@ -3010,8 +3017,8 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   defp ensure_serial_not_reserved!(organization_id, %Serial{} = serial) do
     ensure_serial_available!(serial)
 
-    linked = reserved_shipper_code(organization_id, serial.serial)
-    in_session = serial_in_active_preparation_session?(organization_id, serial.serial)
+    linked = reserved_shipper_code(organization_id, serial)
+    in_session = serial_in_active_preparation_session?(organization_id, serial)
 
     case linked || in_session do
       code when is_binary(code) -> Repo.rollback({:error, {:serial_reserved, code}})
@@ -3020,20 +3027,21 @@ defmodule ThamaniDawa.Manufacturing.Operations do
     end
   end
 
-  defp reserved_shipper_code(organization_id, serial) do
+  defp reserved_shipper_code(organization_id, %Serial{} = serial) do
     Repo.one(
       from linked in Serial,
         join: shipper in ShipperSscc,
         on: shipper.id == linked.manufacturer_shipper_sscc_id,
         where:
-          linked.organization_id == ^organization_id and linked.serial == ^serial and
+          linked.organization_id == ^organization_id and linked.serial == ^serial.serial and
+            linked.manufacturer_product_id == ^serial.manufacturer_product_id and
             shipper.status != "completed",
         select: shipper.code,
         limit: 1
     )
   end
 
-  defp serial_in_active_preparation_session?(organization_id, serial) do
+  defp serial_in_active_preparation_session?(organization_id, %Serial{} = serial) do
     Repo.one(
       from item in AggregationSessionItem,
         join: session in AggregationSession,
@@ -3044,7 +3052,8 @@ defmodule ThamaniDawa.Manufacturing.Operations do
           session.organization_id == ^organization_id and
             session.session_type == "shipper" and
             session.preparation_method == "during_packing" and
-            session.status in ^@active_session_statuses and scanned.serial == ^serial,
+            session.status in ^@active_session_statuses and scanned.serial == ^serial.serial and
+            scanned.manufacturer_product_id == ^serial.manufacturer_product_id,
         select: true,
         limit: 1
     )

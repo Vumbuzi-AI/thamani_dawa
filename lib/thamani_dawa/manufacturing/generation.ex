@@ -537,8 +537,33 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   end
 
   defp validate_create_response(op, request, response, serials) do
-    with :ok <- validate_serial_response(request, serials) do
+    with :ok <- validate_serial_response(request, serials),
+         :ok <- validate_serials_unused(op, serials) do
       validate_shipper_response(op, request, response, serials)
+    end
+  end
+
+  defp validate_serials_unused(op, serials) do
+    taken =
+      Repo.all(
+        from s in Serial,
+          where:
+            s.manufacturer_product_id == ^op.manufacturer_product_id and s.serial in ^serials and
+              s.manufacturer_batch_id != ^op.manufacturer_batch_id,
+          order_by: s.serial,
+          limit: 10,
+          select: s.serial
+      )
+
+    case taken do
+      [] ->
+        :ok
+
+      _ ->
+        {:error,
+         {:invalid_response,
+          "GS1 returned serials already used by another lot of this product: " <>
+            Enum.join(taken, ", ") <> "."}}
     end
   end
 
@@ -1436,7 +1461,7 @@ defmodule ThamaniDawa.Manufacturing.Generation do
          new_remote,
          _expected
        ) do
-    persist_reconciled_serials!(op, new_remote)
+    persist_reconciled_serials!(op, request, new_remote)
 
     mark_request_reconciled!(request, %{
       remote_serials: length(remote_serials),
@@ -1456,7 +1481,7 @@ defmodule ThamaniDawa.Manufacturing.Generation do
          new_remote,
          expected
        ) do
-    persist_reconciled_serials!(op, new_remote)
+    persist_reconciled_serials!(op, request, new_remote)
 
     mark_request_partial!(request, %{
       remote_serials: length(remote_serials),
@@ -1520,8 +1545,14 @@ defmodule ThamaniDawa.Manufacturing.Generation do
      }}
   end
 
-  defp persist_reconciled_serials!(op, serials) do
+  defp persist_reconciled_serials!(op, request, serials) do
     persist_serials!(op, serials)
+
+    from(r in GenerationRequest, where: r.id == ^request.id)
+    |> Repo.update_all(
+      set: [allocated_serials: Enum.uniq((request.allocated_serials || []) ++ serials)]
+    )
+
     update_counts!(op.id, op.manufacturer_batch_id)
   end
 
