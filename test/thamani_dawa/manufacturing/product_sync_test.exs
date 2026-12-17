@@ -11,10 +11,10 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
     organization = manufacturer_organization_fixture()
 
     MemberApiStub.put_products([
-      %{"gtin" => "06141410000017", "name" => "Amoxicillin 250mg", "status" => "active"},
-      %{"gtin" => "06141410000024", "name" => nil, "status" => "active"},
+      %{"gtin" => "06141410000014", "name" => "Amoxicillin 250mg", "status" => "active"},
+      %{"gtin" => "06141410000021", "name" => nil, "status" => "active"},
       %{"gtin" => "123", "name" => "Short GTIN", "status" => "active"},
-      %{"gtin" => "06141410000031", "name" => "Retired syrup", "status" => "inactive"}
+      %{"gtin" => "06141410000038", "name" => "Retired syrup", "status" => "inactive"}
     ])
 
     %{organization: organization}
@@ -24,7 +24,7 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
     assert {:ok, %{synced: 2, skipped: skipped}} =
              Manufacturing.sync_products(organization.id)
 
-    assert [%{gtin: "06141410000024"}, %{gtin: "123"}] = skipped
+    assert [%{gtin: "06141410000021"}, %{gtin: "123"}] = skipped
     assert Enum.all?(skipped, &(&1.reasons != []))
   end
 
@@ -34,9 +34,9 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
     assert {:ok, entries, skipped} = Manufacturing.list_gs1_products(organization.id)
 
     assert entries |> Enum.map(& &1.product.gtin) |> Enum.sort() ==
-             ["06141410000017", "06141410000031"]
+             ["06141410000014", "06141410000038"]
 
-    assert skipped |> Enum.map(& &1.gtin) |> Enum.sort() == ["06141410000024", "123"]
+    assert skipped |> Enum.map(& &1.gtin) |> Enum.sort() == ["06141410000021", "123"]
   end
 
   test "reading the catalogue mirrors GS1 status but leaves other local fields alone", %{
@@ -44,7 +44,7 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
   } do
     {:ok, local} =
       Manufacturing.create_product(organization.id, %{
-        gtin: "06141410000031",
+        gtin: "06141410000038",
         name: "Local name",
         description: "Local description",
         status: "active"
@@ -62,13 +62,13 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
   test "sync refreshes all fields from GS1", %{organization: organization} do
     {:ok, _} =
       Manufacturing.create_product(organization.id, %{
-        gtin: "06141410000031",
+        gtin: "06141410000038",
         name: "Local name",
         status: "active"
       })
 
     {:ok, _} = Manufacturing.sync_products(organization.id)
-    product = Manufacturing.get_product_by_gtin!(organization.id, "06141410000031")
+    product = Manufacturing.get_product_by_gtin!(organization.id, "06141410000038")
 
     assert product.name == "Retired syrup"
     assert product.status == "inactive"
@@ -78,7 +78,7 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
     assert {:ok, [product]} =
              ThamaniDawa.GS1.MemberApi.decode_products_response(
                {:ok, 200,
-                %{"products" => [%{"gtin" => "06141410000017", "brand_name" => "Acme Pharma"}]}}
+                %{"products" => [%{"gtin" => "06141410000014", "brand_name" => "Acme Pharma"}]}}
              )
 
     assert product["brand_owner"] == "Acme Pharma"
@@ -90,9 +90,9 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
                {:ok, 200,
                 %{
                   "products" => [
-                    %{"gtin" => "06141410000017", "status" => "true"},
-                    %{"gtin" => "06141410000024", "status" => nil},
-                    %{"gtin" => "06141410000031", "status" => "false"}
+                    %{"gtin" => "06141410000014", "status" => "true"},
+                    %{"gtin" => "06141410000021", "status" => nil},
+                    %{"gtin" => "06141410000038", "status" => "false"}
                   ]
                 }}
              )
@@ -102,7 +102,7 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
 
   test "prepare_generation refuses inactive products", %{organization: organization} do
     {:ok, _} = Manufacturing.sync_products(organization.id)
-    product = Manufacturing.get_product_by_gtin!(organization.id, "06141410000031")
+    product = Manufacturing.get_product_by_gtin!(organization.id, "06141410000038")
 
     assert {:error, :inactive_product} =
              Operations.prepare_generation(organization.id, product.id, %{
