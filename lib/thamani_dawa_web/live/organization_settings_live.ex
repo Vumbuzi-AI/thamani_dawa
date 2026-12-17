@@ -43,7 +43,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
      |> assign(:gln_check_value, nil)
      |> assign(:syncing_prefixes?, false)
      |> SerialisationBalance.assign_defaults()
-     |> assign(billing_cycle: nil, cycle_issued: nil, usage: [])
+     |> assign(billing_cycle: nil, cycle_issued: nil, usage: [], token_usage: nil)
      |> IntegrationKeys.assign_defaults()
      |> assign(
        :form,
@@ -87,6 +87,11 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
         do: SerialisationBalance.load_async(socket),
         else: socket
 
+    socket =
+      if tab == :billing and is_nil(socket.assigns[:token_usage]),
+        do: load_token_usage(socket),
+        else: socket
+
     section = if params["section"] == "tnt", do: :tnt, else: :gs1
 
     socket =
@@ -127,6 +132,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   attr :billing_cycle, :any, default: nil
   attr :cycle_issued, :integer, default: nil
   attr :usage, :list, default: []
+  attr :token_usage, :any, default: nil
   attr :organization, :map, required: true
 
   defp billing_tab(assigns) do
@@ -364,10 +370,133 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
         </div>
       </section>
 
+      <.token_usage_card token_usage={@token_usage} />
+
       <.token_services_card organization={@organization} />
     </div>
     """
   end
+
+  # How the GS1 tokens were used this year, as GS1 Kenya recorded them: by
+  # service, by kind of site and by site.
+  defp load_token_usage(socket) do
+    if connected?(socket) do
+      organization_id = socket.assigns.current_scope.organization_id
+
+      socket
+      |> assign(:token_usage, :loading)
+      |> start_async(:token_usage, fn ->
+        MemberApi.token_usage(
+          api_token: Organizations.gs1_api_key(organization_id),
+          receive_timeout: 10_000,
+          retry: false
+        )
+      end)
+    else
+      socket
+    end
+  end
+
+  attr :token_usage, :any, required: true
+
+  defp token_usage_card(assigns) do
+    usage =
+      case assigns.token_usage do
+        {:ok, %{usage: usage}} when is_map(usage) -> usage
+        _ -> nil
+      end
+
+    assigns =
+      assigns
+      |> assign(:usage, usage)
+      |> assign(:sites, Enum.take((usage && usage["by_site"]) || [], 10))
+
+    ~H"""
+    <section class="td-card td-billing-card" id="billing-token-usage">
+      <.td_card_header
+        title="Token usage this year"
+        subtitle="What your GS1 tokens paid for, by service and by site. KES, excluding VAT."
+      />
+      <div :if={is_nil(@usage)} class="td-pad">
+        <p :if={@token_usage in [nil, :loading]} class="td-note">Loading token usage…</p>
+        <p :if={match?({:error, _}, @token_usage)} class="td-note" id="billing-token-usage-error">
+          Token usage could not be loaded from GS1 Kenya. Check your GS1 API key in Integrations.
+        </p>
+      </div>
+      <div :if={@usage && token_units(@usage) == 0} class="td-pad">
+        <p class="td-note">No tokens used yet this year.</p>
+      </div>
+      <div :if={@usage && token_units(@usage) > 0} class="td-pad">
+        <div class="td-fgrid is-2">
+          <div
+            :for={
+              {role, label} <- [
+                {"manufacturer", "Manufacturer sites"},
+                {"distributor", "Distributor sites"}
+              ]
+            }
+            id={"billing-token-usage-#{role}"}
+            class="td-kv"
+          >
+            <span class="td-kv-label">{label}</span>
+            <span class="td-billing-value">
+              {token_kes(get_in(@usage, ["by_site_role", role, "amount_kes"]))}
+            </span>
+            <span class="td-billing-sub">
+              Serialisation {number(role_service(@usage, role, "serialisation", "units"))} units · Track &amp; Trace {number(
+                role_service(@usage, role, "track_and_trace", "units")
+              )} units
+            </span>
+          </div>
+        </div>
+      </div>
+      <div :if={@sites != []} class="td-list-table">
+        <table class="td-rows" id="billing-token-usage-sites">
+          <thead>
+            <tr>
+              <th style="width: 40%">Site</th>
+              <th style="width: 1%">Type</th>
+              <th class="is-num">Serialisation</th>
+              <th class="is-num">Track &amp; Trace</th>
+              <th class="is-num">Tokens</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={site <- @sites}>
+              <td>
+                {site["site_name"] || "Unnamed site"}
+                <span :if={site["site_gln"]} class="td-sub td-mono">{site["site_gln"]}</span>
+              </td>
+              <td>{String.capitalize(to_string(site["site_role"]))}</td>
+              <td class="is-num">{number(site["serialisation_units"] || 0)}</td>
+              <td class="is-num">{number(site["track_and_trace_units"] || 0)}</td>
+              <td class="is-num">{token_kes(site["amount_kes"])}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div :if={@sites != []} class="td-pad">
+        <p class="td-note">
+          Sites using the most tokens first. Track &amp; Trace is charged once per unit, when PPB first accepts it.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  defp token_units(usage), do: usage["units"] || 0
+
+  defp role_service(usage, role, service, key) do
+    Enum.find_value(usage["by_role_and_service"] || [], 0, fn row ->
+      if row["site_role"] == role and row["service"] == service, do: row[key]
+    end)
+  end
+
+  # GS1 reports amounts as floats, to four decimals.
+  defp token_kes(n) when is_number(n),
+    do: n |> Kernel.*(1.0) |> Float.round(2) |> Decimal.from_float() |> kes()
+
+  defp token_kes(_n), do: kes(nil)
 
   attr :organization, :map, required: true
 
@@ -801,6 +930,12 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
 
   def handle_event(event, params, socket),
     do: IntegrationKeys.handle_event(event, params, socket)
+
+  def handle_async(:token_usage, {:ok, result}, socket),
+    do: {:noreply, assign(socket, :token_usage, result)}
+
+  def handle_async(:token_usage, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :token_usage, {:error, :unavailable})}
 
   def handle_async(:serialisation_balance, result, socket) do
     socket = SerialisationBalance.assign_result(socket, result)
@@ -1260,6 +1395,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
             billing_cycle={@billing_cycle}
             cycle_issued={@cycle_issued}
             usage={@usage}
+            token_usage={@token_usage}
             organization={@organization}
           />
           <div class="td-pad is-account">

@@ -542,7 +542,10 @@ defmodule ThamaniDawa.Epcis.Outbox do
 
   def mark_accepted(%OutboxEvent{} = event, http_status, response) do
     status = if warnings?(response), do: "warning", else: "accepted"
-    update!(event, status: status, http_status: http_status, response: response)
+    updated = update!(event, status: status, http_status: http_status, response: response)
+    # Track & Trace is charged to the GS1 tokens once PPB has the event.
+    ThamaniDawa.Epcis.TokenChargeWorker.enqueue(updated)
+    updated
   end
 
   def mark_rejected(%OutboxEvent{} = event, http_status, response) do

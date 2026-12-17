@@ -30,6 +30,13 @@ defmodule ThamaniDawa.Sites do
     Repo.get_by!(Site, id: id, organization_id: organization_id)
   end
 
+  @doc "The name of the site with `gln`, or nil."
+  def name_for_gln(gln) when is_binary(gln) and gln != "" do
+    from(s in Site, where: s.gln == ^gln, select: s.name, limit: 1) |> Repo.one()
+  end
+
+  def name_for_gln(_gln), do: nil
+
   @doc """
   Whether `gln` is already in use by an existing site. Lets the signup
   wizard flag this as soon as the GLN itself is verified against the GS1

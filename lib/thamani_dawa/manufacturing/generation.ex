@@ -471,7 +471,10 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   end
 
   defp create_call_opts(opts, request, token) do
-    opts = Keyword.put(opts, :api_token, token)
+    opts =
+      opts
+      |> Keyword.put(:api_token, token)
+      |> Keyword.put(:token_site, %{site_role: "manufacturer"})
 
     if is_binary(request.idempotency_key),
       do: Keyword.put(opts, :idempotency_key, request.idempotency_key),

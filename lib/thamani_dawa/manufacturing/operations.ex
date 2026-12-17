@@ -390,7 +390,10 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   defp allocate_serials(operation) do
     token = Organizations.gs1_api_key(operation.organization_id)
 
-    case MemberApi.create_serials(operation.serial_request_payload, api_token: token) do
+    case MemberApi.create_serials(operation.serial_request_payload,
+           api_token: token,
+           token_site: %{site_role: "manufacturer"}
+         ) do
       {:ok, response} ->
         Organizations.invalidate_serialisation_balance(operation.organization_id)
         handle_serial_response(operation, response)
@@ -644,7 +647,10 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   defp request_generated_shipper(operation, payload) do
     token = Organizations.gs1_api_key(operation.organization_id)
 
-    case MemberApi.create_shipper_sscc(payload, api_token: token) do
+    case MemberApi.create_shipper_sscc(payload,
+           api_token: token,
+           token_site: %{site_role: "manufacturer"}
+         ) do
       {:ok, code} ->
         Organizations.invalidate_serialisation_balance(operation.organization_id)
         persist_and_continue_generated_shipper(operation, code, payload)
@@ -905,7 +911,10 @@ defmodule ThamaniDawa.Manufacturing.Operations do
   defp allocate_one_shipper(operation) do
     token = Organizations.gs1_api_key(operation.organization_id)
 
-    case MemberApi.create_shipper_sscc(operation.sscc_request_payload, api_token: token) do
+    case MemberApi.create_shipper_sscc(operation.sscc_request_payload,
+           api_token: token,
+           token_site: %{site_role: "manufacturer"}
+         ) do
       {:ok, code} ->
         Organizations.invalidate_serialisation_balance(operation.organization_id)
 

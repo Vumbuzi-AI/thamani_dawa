@@ -2659,7 +2659,8 @@ defmodule ThamaniDawa.Manufacturing do
        ) do
     case MemberApi.create_shipper_sscc(
            params,
-           api_token: Organizations.gs1_api_key(organization_id)
+           api_token: Organizations.gs1_api_key(organization_id),
+           token_site: %{site_role: "manufacturer"}
          ) do
       {:ok, code} ->
         Organizations.invalidate_serialisation_balance(organization_id)
@@ -3452,7 +3453,11 @@ defmodule ThamaniDawa.Manufacturing do
 
     api_token = Organizations.gs1_api_key(organization_id)
 
-    with {:ok, result} <- MemberApi.create_serials(params, api_token: api_token) do
+    with {:ok, result} <-
+           MemberApi.create_serials(params,
+             api_token: api_token,
+             token_site: %{site_role: "manufacturer"}
+           ) do
       Organizations.invalidate_serialisation_balance(organization_id)
 
       Repo.transaction(fn ->
@@ -4125,7 +4130,8 @@ defmodule ThamaniDawa.Manufacturing do
   """
   def mint_pallet_sscc(shippers, _params, api_token) do
     MemberApi.create_pallet_sscc(%{"ssccs" => Enum.map(shippers, & &1.code)},
-      api_token: api_token
+      api_token: api_token,
+      token_site: %{site_role: "manufacturer"}
     )
   end
 
@@ -4284,7 +4290,11 @@ defmodule ThamaniDawa.Manufacturing do
 
     api_token = Organizations.gs1_api_key(organization_id)
 
-    with {:ok, code} <- MemberApi.create_sscc(params, api_token: api_token) do
+    with {:ok, code} <-
+           MemberApi.create_sscc(params,
+             api_token: api_token,
+             token_site: %{site_role: "manufacturer"}
+           ) do
       Organizations.invalidate_serialisation_balance(organization_id)
 
       result =

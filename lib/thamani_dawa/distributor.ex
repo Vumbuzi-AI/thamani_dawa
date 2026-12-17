@@ -3510,7 +3510,10 @@ defmodule ThamaniDawa.Distributor do
     if pallet_child?(shipment, shipper) do
       mint_registered_shipper(shipment, shipper, api_token)
     else
-      MemberApi.create_sscc(sscc_request(shipment, shipper), api_token: api_token)
+      MemberApi.create_sscc(sscc_request(shipment, shipper),
+        api_token: api_token,
+        token_site: distributor_site(shipment)
+      )
     end
   end
 
@@ -3518,7 +3521,8 @@ defmodule ThamaniDawa.Distributor do
     children = pallet_children(shipment, pallet)
 
     case MemberApi.create_pallet_sscc(%{"ssccs" => Enum.map(children, & &1.sscc)},
-           api_token: api_token
+           api_token: api_token,
+           token_site: distributor_site(shipment)
          ) do
       {:error, {:invalid, message}} when replace_foreign? ->
         case replace_unregistered(shipment, children, message, api_token) do
@@ -3570,7 +3574,10 @@ defmodule ThamaniDawa.Distributor do
     if params["serials"] in [nil, []] do
       {:error, {:invalid, "This shipper has no units, so it cannot be registered for a pallet."}}
     else
-      case MemberApi.create_shipper_sscc(params, api_token: api_token) do
+      case MemberApi.create_shipper_sscc(params,
+             api_token: api_token,
+             token_site: distributor_site(shipment)
+           ) do
         {:error, {:invalid, message}} = error ->
           if unknown_destination_gln?(message),
             do: register_by_address(shipment, params, api_token, error),
@@ -3598,9 +3605,16 @@ defmodule ThamaniDawa.Distributor do
         error
 
       to ->
-        MemberApi.create_shipper_sscc(Map.put(params, "to", to), api_token: api_token)
+        MemberApi.create_shipper_sscc(Map.put(params, "to", to),
+          api_token: api_token,
+          token_site: distributor_site(shipment)
+        )
     end
   end
+
+  # GS1 charges a shipment's codes at distributor rates, to its origin site.
+  defp distributor_site(shipment),
+    do: %{site_role: "distributor", site_gln: shipment.origin_gln}
 
   defp pallet_child?(shipment, %Shipper{parent_shipper_id: parent_id})
        when is_integer(parent_id) do

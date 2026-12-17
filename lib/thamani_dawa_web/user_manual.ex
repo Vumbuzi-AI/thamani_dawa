@@ -1,0 +1,365 @@
+defmodule ThamaniDawaWeb.UserManual do
+  @moduledoc """
+  Content of the in-app user manual (`ThamaniDawaWeb.UserManualLive`), one
+  list of sections per portal. Screenshots live in `priv/static/images/manual`.
+  """
+
+  @shots "/images/manual"
+  @phones "/images/app-promo"
+
+  def intro(:manufacturer) do
+    "How to run serialisation, packing and dispatch in Thamani Dawa, and how the portal connects to the mobile app, GS1 Kenya and TNT reporting."
+  end
+
+  def intro(:distributor) do
+    "How to receive, store and ship stock in Thamani Dawa, and how the portal connects to the mobile app, GS1 Kenya and TNT reporting."
+  end
+
+  def sections(:manufacturer) do
+    [
+      %{
+        id: "how-it-fits",
+        title: "How it all fits together",
+        summary: "The journey of a pack from the production line to your customer.",
+        paragraphs: [
+          "Thamani Dawa gives every pack you make a GS1 identity and records each move it makes. The web portal is where your office team sets up products, issues serials, reviews packing and dispatches shipments. The mobile app is what your line and warehouse staff use to scan packs into shippers and pallets."
+        ],
+        steps: [
+          "Register your products (GTINs) and link your GS1 Kenya member API key.",
+          "Create a batch and generate DataMatrix serials for it. Print and apply the labels on the line.",
+          "Pack serialised units into shippers, then group shippers onto pallets (aggregation). Each shipper and pallet gets an SSCC.",
+          "Create a shipment for a customer. The mobile team packs it, and you approve it.",
+          "Dispatch the shipment. Thamani Dawa sends the shipping event to TNT reporting, and your distributor sees it as incoming stock."
+        ]
+      },
+      %{
+        id: "dashboard",
+        title: "Dashboard",
+        summary: "Your starting point after you sign in.",
+        path: "/manufacturer",
+        image: "#{@shots}/manufacturer-dashboard.png",
+        paragraphs: [
+          "The dashboard shows how many GTINs, batches, serials and SSCCs your organisation has, your GS1 serialisation balance, activity over the last 30 days, and the shipments waiting for you. If the balance card says \"Balance unavailable\", add your GS1 member API key in Org settings."
+        ]
+      },
+      %{
+        id: "products",
+        title: "Products",
+        summary: "The GTINs registered to your organisation.",
+        path: "/manufacturer/products",
+        image: "#{@shots}/manufacturer-products.png",
+        paragraphs: [
+          "Every product you serialise is listed here by name and GTIN. Open a product to see its batches, the serials issued for it and its SSCCs. From a product you can generate new serials for a batch."
+        ]
+      },
+      %{
+        id: "batches",
+        title: "Batches and serials",
+        summary: "Every batch you have issued DataMatrix serials for.",
+        path: "/manufacturer/batches",
+        image: "#{@shots}/manufacturer-batches.png",
+        steps: [
+          "Open a product and choose Generate serials.",
+          "Enter the batch number, expiry date and how many serials you need. Thamani Dawa requests them from GS1 Kenya and uses your serialisation balance.",
+          "Print the labels (one per serial) and apply them on the line.",
+          "Open the batch to follow its serials, shippers, packing progress and reporting."
+        ]
+      },
+      %{
+        id: "aggregation",
+        title: "Aggregation",
+        summary: "Pack serialised units into shippers, then group shippers onto pallets.",
+        path: "/manufacturer/aggregations",
+        image: "#{@shots}/manufacturer-aggregation.png",
+        steps: [
+          "Choose a batch that is ready to pack.",
+          "Scan a shipper label, then every serial you put in it, using the mobile app or a scanner on this page. A shipper is saved once all its serials are scanned.",
+          "Use Build a pallet to group completed shippers that go to the same place. GS1 issues an SSCC for each pallet.",
+          "Print the pallet and shipper logistic labels."
+        ],
+        paragraphs: [
+          "If a pack's label will not scan, use Add without scanning. Manual adds are marked on the shipper."
+        ]
+      },
+      %{
+        id: "inventory",
+        title: "Inventory",
+        summary: "Batches, shippers and pallets in your manufacturing stock.",
+        path: "/manufacturer/inventory",
+        image: "#{@shots}/manufacturer-inventory.png",
+        paragraphs: [
+          "Packed stock waits here until you dispatch it. Search by product, batch or SSCC to find where a pack is."
+        ]
+      },
+      %{
+        id: "shipments",
+        title: "Shipments",
+        summary: "Send packed stock to your customers.",
+        path: "/manufacturer/shipments",
+        image: "#{@shots}/manufacturer-shipments.png",
+        steps: [
+          "Choose New shipment and pick the customer (ship-to GLN) and order number.",
+          "The mobile team finds the shipment by its order number and scans shippers or pallets into it.",
+          "Review the draft. Approving it issues any new SSCCs.",
+          "Dispatch when the goods leave the plant. This sends the EPCIS shipping event, and the shipment appears in your distributor's Incoming list.",
+          "Print the packing list and delivery note from the shipment page."
+        ]
+      },
+      %{
+        id: "customers",
+        title: "Customers",
+        summary: "The distributors and facilities you ship to.",
+        path: "/manufacturer/customers",
+        image: "#{@shots}/manufacturer-customers.png",
+        paragraphs: [
+          "Search for a customer's GLN in the GS1 registry, then save the name your team uses. Shipments use the verified GLN as their destination, so the receiving warehouse can find them."
+        ]
+      },
+      %{
+        id: "mobile-users",
+        title: "Mobile users",
+        summary: "People who scan and pack with the Thamani Dawa mobile app.",
+        path: "/manufacturer/mobile-users",
+        image: "#{@shots}/manufacturer-mobile-users.png",
+        paragraphs: [
+          "Add a mobile user with their name and email. We email them a 4-digit PIN, and they sign in to the app with their username and PIN. Click a PIN to reveal it if someone forgets theirs."
+        ]
+      },
+      %{
+        id: "tnt",
+        title: "TNT reporting",
+        summary: "The track-and-trace events sent on your behalf.",
+        path: "/manufacturer/epcis",
+        image: "#{@shots}/manufacturer-tnt.png",
+        paragraphs: [
+          "Every commissioning, packing and shipping step creates an EPCIS event. This page shows each event's status, so you can see what has been reported and retry anything that failed."
+        ]
+      },
+      %{
+        id: "email-rules",
+        title: "Email rules",
+        summary: "Emails we send to your partners and team when work is done.",
+        path: "/manufacturer/email-rules",
+        image: "#{@shots}/manufacturer-email-rules.png",
+        paragraphs: [
+          "Start from a common rule, for example \"email the customer the delivery note when a shipment is dispatched\", or build your own. You choose who gets it; we fill in the step, files and wording."
+        ]
+      },
+      %{
+        id: "settings",
+        title: "Org settings and pricing",
+        summary: "Connect GS1 Kenya and manage your plan.",
+        path: "/manufacturer/settings",
+        image: "#{@shots}/manufacturer-settings.png",
+        paragraphs: [
+          "Org settings holds your organisation details, your GS1 member API key and your TNT keys. Without the GS1 key, Thamani Dawa cannot issue serials or SSCCs. Pricing shows your plan and token balance."
+        ]
+      }
+    ] ++ connections(:manufacturer)
+  end
+
+  def sections(:distributor) do
+    [
+      %{
+        id: "how-it-fits",
+        title: "How it all fits together",
+        summary: "The journey of stock through your warehouse.",
+        paragraphs: [
+          "Thamani Dawa tracks each pack you hold by its GS1 serial, batch and the SSCC of its shipper or pallet. The web portal is where your office team receives deliveries, manages stock, builds shipments and handles returns. The mobile app is what warehouse staff use to scan goods in and pack orders out."
+        ],
+        steps: [
+          "A manufacturer dispatches a shipment to your GLN. It appears under Receive, Incoming.",
+          "Scan the shippers or pallets as they come off the truck and receive them into stock.",
+          "Stock shows in Inventory by product and batch.",
+          "Create a shipment for a customer. The mobile team packs it, and you approve and dispatch it.",
+          "Each step is reported to TNT automatically."
+        ]
+      },
+      %{
+        id: "dashboard",
+        title: "Dashboard",
+        summary: "Your starting point after you sign in.",
+        path: "/distributor",
+        image: "#{@shots}/distributor-dashboard.png",
+        paragraphs: [
+          "The dashboard shows shipments waiting for review, stock received and shipments approved over time, and the products you hold most of."
+        ]
+      },
+      %{
+        id: "receive",
+        title: "Receive",
+        summary: "Goods received into your warehouses.",
+        path: "/distributor/receiving",
+        image: "#{@shots}/distributor-receiving.png",
+        steps: [
+          "Open the Incoming tab to see consignments manufacturers have dispatched to you and you have not yet received.",
+          "Choose Receive stock and scan each shipper SSCC or product barcode as it comes off the truck.",
+          "Check the contents against what was sent. Lower the received quantity if anything is missing.",
+          "Accept the delivery. Attach the GRN, invoice or other documents if you have them."
+        ],
+        paragraphs: [
+          "If GS1 Kenya doesn't recognise an SSCC, the receipt is marked Needs review so someone can check it."
+        ]
+      },
+      %{
+        id: "inventory",
+        title: "Inventory",
+        summary: "Stock on hand by batch.",
+        path: "/distributor/inventory",
+        image: "#{@shots}/distributor-inventory.png",
+        paragraphs: [
+          "See batch numbers, warehouse locations, expiry dates and remaining quantities. Open a batch or case to see the serials in it."
+        ]
+      },
+      %{
+        id: "products",
+        title: "Products",
+        summary: "The products this warehouse distributes.",
+        path: "/distributor/products",
+        image: "#{@shots}/distributor-products.png",
+        paragraphs: [
+          "Your catalogue of products by name and GTIN. Open a product to see its warehouse batches."
+        ]
+      },
+      %{
+        id: "shipments",
+        title: "Shipments",
+        summary: "Send stock to pharmacies, hospitals and other customers.",
+        path: "/distributor/shipments",
+        image: "#{@shots}/distributor-shipments.png",
+        steps: [
+          "Choose New shipment and pick the customer and order number. To create many at once, use Import shipments with a CSV or XLSX file.",
+          "The mobile team finds the shipment by its order number and scans units into shippers.",
+          "Approve the draft. This issues one SSCC per new shipper.",
+          "Dispatch when the goods leave. Use Break bulk to split a shipper when a customer orders less than a full case.",
+          "Print the packing list and delivery note from the shipment page."
+        ]
+      },
+      %{
+        id: "customers",
+        title: "Customers",
+        summary: "The facilities you supply.",
+        path: "/distributor/customers",
+        image: "#{@shots}/distributor-customers.png",
+        paragraphs: [
+          "Save the names you use for customers and verify their destination GLNs with GS1, so shipments go to the right place."
+        ]
+      },
+      %{
+        id: "returns",
+        title: "Returns",
+        summary: "Stock coming back from customers and going back to suppliers.",
+        path: "/distributor/returns",
+        image: "#{@shots}/distributor-returns.png",
+        steps: [
+          "Choose which way the stock is going: from a customer, or back to a supplier.",
+          "For a customer return, pick the customer and, if you can, the shipment it came from. Receive it, inspect each item, then complete the return.",
+          "For a return to a supplier, a draft is created. The mobile team packs it, and you approve it like a shipment."
+        ]
+      },
+      %{
+        id: "mobile-users",
+        title: "Mobile users",
+        summary: "People who pack shipments with the Thamani Dawa mobile app.",
+        path: "/distributor/mobile-users",
+        image: "#{@shots}/distributor-mobile-users.png",
+        paragraphs: [
+          "Add a mobile user with their name and email. We email them a 4-digit PIN, and they sign in to the app with their username and PIN. Click a PIN to reveal it if someone forgets theirs."
+        ]
+      },
+      %{
+        id: "data-upload",
+        title: "GS1 data upload",
+        summary: "Publish identifiers you already hold.",
+        path: "/distributor/data-upload",
+        image: "#{@shots}/distributor-data-upload.png",
+        paragraphs: [
+          "If stock arrives with SSCCs and serials that are not yet in GS1 Kenya, upload them here. Thamani Dawa sends GTINs first, then batches and their serials, and skips records GS1 already has. This does not use your serialisation balance."
+        ]
+      },
+      %{
+        id: "tnt",
+        title: "TNT reporting",
+        summary: "The track-and-trace events sent on your behalf.",
+        path: "/distributor/epcis",
+        image: "#{@shots}/distributor-tnt.png",
+        paragraphs: [
+          "Receiving a delivery or approving a shipment creates an EPCIS event. This page shows each event's status, so you can see what has been reported and retry anything that failed."
+        ]
+      },
+      %{
+        id: "email-rules",
+        title: "Email rules",
+        summary: "Emails we send to your partners and team when work is done.",
+        path: "/distributor/email-rules",
+        image: "#{@shots}/distributor-email-rules.png",
+        paragraphs: [
+          "Start from a common rule, for example \"email the customer the delivery note when a shipment is dispatched\", or build your own. You choose who gets it; we fill in the step, files and wording."
+        ]
+      },
+      %{
+        id: "settings",
+        title: "Org settings and pricing",
+        summary: "Connect GS1 Kenya and manage your plan.",
+        path: "/distributor/settings",
+        image: "#{@shots}/distributor-settings.png",
+        paragraphs: [
+          "Org settings holds your organisation details, your GS1 member API key and your TNT keys. Pricing shows your plan and token balance."
+        ]
+      }
+    ] ++ connections(:distributor)
+  end
+
+  defp connections(portal) do
+    [
+      %{
+        id: "mobile-app",
+        title: "The mobile app",
+        summary: "Scanning and packing on the warehouse floor.",
+        phones: [
+          "#{@phones}/#{portal}-left.png",
+          "#{@phones}/#{portal}-center.png",
+          "#{@phones}/#{portal}-right.png"
+        ],
+        paragraphs: [
+          mobile_copy(portal),
+          "Download it from the App Store or Google Play (use Get the app in the sidebar), then sign in with the username and PIN from Mobile users. Everything scanned in the app shows up in this portal straight away."
+        ]
+      },
+      %{
+        id: "connections",
+        title: "How Thamani Dawa connects to other systems",
+        summary: "What happens behind the scenes, and how to plug in your own systems.",
+        terms: [
+          {"GS1 Kenya",
+           "Issues your serials and SSCCs and verifies GLNs. Connected with the member API key in Org settings."},
+          {"TNT reporting",
+           "Every receive, pack and ship step is sent as an EPCIS event to the national track-and-trace system. Follow it on the TNT reporting page."},
+          {"Your trading partners",
+           "When you dispatch to another Thamani Dawa organisation, the shipment appears in their Incoming list, ready to scan in."},
+          {"Your ERP or WMS",
+           "The partner API and webhooks let your own systems create orders and read shipments. See Developer docs in the sidebar."},
+          {"Email",
+           "Email rules send delivery notes and alerts to customers and your team automatically."}
+        ],
+        path: "/docs",
+        image: "#{@shots}/manufacturer-docs.png"
+      },
+      %{
+        id: "help",
+        title: "Getting help",
+        paragraphs: [
+          "Use the search bar at the top of any page (Cmd+K or Ctrl+K) to jump to a product, GTIN or batch. The question mark beside it opens help. If you are stuck, contact the Thamani Dawa team from the Contact page and tell us which page you were on."
+        ]
+      }
+    ]
+  end
+
+  defp mobile_copy(:manufacturer),
+    do:
+      "Your line staff use the app to pack shippers, build pallets and print labels from the production line."
+
+  defp mobile_copy(:distributor),
+    do:
+      "Your warehouse staff use the app to receive deliveries by scanning SSCCs and to pack customer orders into shippers."
+end

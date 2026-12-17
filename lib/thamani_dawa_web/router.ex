@@ -1214,6 +1214,8 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/settings", OrganizationSettingsLive, :index
 
       live "/distributor/epcis", DistributorEpcisLive, :index
+
+      live "/distributor/manual", UserManualLive, :distributor
     end
 
     live_session :manufacturer,
@@ -1222,6 +1224,8 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, {:require_portal_page, :manufacturer}}
       ] do
       live "/manufacturer/settings", OrganizationSettingsLive, :index
+
+      live "/manufacturer/manual", UserManualLive, :manufacturer
     end
 
     live_session :distributor_notifications,

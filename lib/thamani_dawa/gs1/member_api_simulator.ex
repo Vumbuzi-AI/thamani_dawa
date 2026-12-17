@@ -429,6 +429,42 @@ defmodule ThamaniDawa.GS1.MemberApiSimulator do
      }}
   end
 
+  # Track & Trace token charges. The simulator keeps no ledger: every unique
+  # unit is charged, at the first-band prepay rate for the kind of site.
+  @impl true
+  def post_charge_track_and_trace(params) do
+    units = params |> Map.get("units", []) |> Enum.uniq() |> length()
+    role = if params["site_role"] == "distributor", do: "distributor", else: "manufacturer"
+
+    rate =
+      case {role, params["serialised_by_gs1"] in [true, "true"]} do
+        {"manufacturer", true} -> 0.045
+        {"manufacturer", false} -> 0.09
+        {"distributor", true} -> 0.045
+        {"distributor", false} -> 0.0675
+      end
+
+    {:ok,
+     %{charged_units: units, already_charged_units: 0, amount_kes: Float.round(units * rate, 4)}}
+  end
+
+  @impl true
+  def post_token_usage(_params) do
+    {:ok,
+     %{
+       usage: %{
+         "units" => 0,
+         "amount_kes" => 0.0,
+         "by_service" => %{},
+         "by_site_role" => %{},
+         "by_role_and_service" => [],
+         "by_site" => [],
+         "by_month" => []
+       },
+       balance: nil
+     }}
+  end
+
   # --- mobile users ------------------------------------------------------------
 
   @impl true

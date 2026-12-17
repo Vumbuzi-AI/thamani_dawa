@@ -306,6 +306,29 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     owned_get(:balance, nil) || {:ok, balance()}
   end
 
+  @impl true
+  def post_charge_track_and_trace(params) do
+    units = params |> Map.get("units", []) |> Enum.uniq() |> length()
+    {:ok, %{charged_units: units, already_charged_units: 0, amount_kes: 0.0}}
+  end
+
+  @impl true
+  def post_token_usage(_params) do
+    {:ok,
+     %{
+       usage: %{
+         "units" => 0,
+         "amount_kes" => 0.0,
+         "by_service" => %{},
+         "by_site_role" => %{},
+         "by_role_and_service" => [],
+         "by_site" => [],
+         "by_month" => []
+       },
+       balance: nil
+     }}
+  end
+
   @doc "Sets what `list_products/2` returns next, in the live client's normalized shape."
   def put_products(products) when is_list(products) do
     ensure_started()

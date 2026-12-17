@@ -1258,9 +1258,9 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Account",
        [
-         {"Pricing", "currency-circle-dollar", ~p"/account/pricing"},
-         {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
+         {"Pricing", "currency-circle-dollar", ~p"/account/pricing?portal=distributor"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
+         {"User manual", "book-open", ~p"/distributor/manual"},
          {"Developer docs", "hero-code-bracket", "/docs"},
          {"Email rules", "envelope-simple", ~p"/distributor/email-rules"},
          {"Org settings", "gear", ~p"/distributor/settings"}
@@ -1293,9 +1293,10 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Account",
        [
-         {"Pricing", "currency-circle-dollar", ~p"/account/pricing"},
+         {"Pricing", "currency-circle-dollar", ~p"/account/pricing?portal=manufacturer"},
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
          {"Email rules", "envelope-simple", ~p"/manufacturer/email-rules"},
+         {"User manual", "book-open", ~p"/manufacturer/manual"},
          {"Developer docs", "hero-code-bracket", "/docs"},
          {"Org settings", "gear", ~p"/manufacturer/settings"}
        ]}

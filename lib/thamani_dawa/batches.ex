@@ -952,7 +952,12 @@ defmodule ThamaniDawa.Batches do
     groups
     |> Enum.reduce_while({:ok, []}, fn group, {:ok, acc} ->
       case MemberApi.create_sscc(mini_sscc_request(batch, group),
-             api_token: ThamaniDawa.Organizations.gs1_api_key(batch.organization_id)
+             api_token: ThamaniDawa.Organizations.gs1_api_key(batch.organization_id),
+             token_site: %{
+               site_role: "distributor",
+               site_gln: batch.site && batch.site.gln,
+               site_name: batch.site && batch.site.name
+             }
            ) do
         {:ok, sscc} ->
           ThamaniDawa.Organizations.invalidate_serialisation_balance(batch.organization_id)
