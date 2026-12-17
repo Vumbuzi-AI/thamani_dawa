@@ -33,5 +33,35 @@ defmodule ThamaniDawa.Partners.Cursor do
     {page, next}
   end
 
+  def encode_key(%DateTime{} = time, id) when is_binary(id),
+    do: Base.url_encode64("#{DateTime.to_unix(time)}:#{id}", padding: false)
+
+  def decode_key(nil), do: {:ok, nil}
+
+  def decode_key(value) when is_binary(value) and byte_size(value) <= 80 do
+    with {:ok, raw} <- Base.url_decode64(value, padding: false),
+         [seconds, id] <- String.split(raw, ":", parts: 2),
+         {unix, ""} <- Integer.parse(seconds),
+         {:ok, time} <- DateTime.from_unix(unix),
+         {:ok, id} <- Ecto.UUID.cast(id) do
+      {:ok, {time, id}}
+    else
+      _ -> invalid()
+    end
+  end
+
+  def decode_key(_value), do: invalid()
+
+  def limit(nil), do: {:ok, 50}
+
+  def limit(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {limit, ""} when limit in 1..100 -> {:ok, limit}
+      _ -> {:error, {:validation, "limit", "Use a whole number from 1 to 100."}}
+    end
+  end
+
+  def limit(_value), do: {:error, {:validation, "limit", "Use a whole number from 1 to 100."}}
+
   defp invalid, do: {:error, {:validation, "cursor", "Use the cursor from the previous page."}}
 end

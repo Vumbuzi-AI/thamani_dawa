@@ -8,6 +8,7 @@ defmodule ThamaniDawaWeb.Partner.V1.OrderController do
   plug :require_grant, "orders:write" when action == :create
   plug :require_grant, "orders:read" when action in [:show, :index]
   plug :require_key when action == :create
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def create(conn, _params) do
     case Order.create(
@@ -36,6 +37,19 @@ defmodule ThamaniDawaWeb.Partner.V1.OrderController do
       )
     else
       respond(conn, Order.fetch_external(conn.assigns.partner_integration, reference, gln))
+    end
+  end
+
+  def index(conn, params)
+      when not is_map_key(params, "external_order_id") and not is_map_key(params, "ship_from_gln") do
+    case ThamaniDawa.Partners.list_page(
+           Order,
+           conn.assigns.partner_integration,
+           params,
+           &Order.public/1
+         ) do
+      {:ok, page} -> json(conn, page)
+      {:error, reason} -> ErrorJSON.send(conn, reason)
     end
   end
 
