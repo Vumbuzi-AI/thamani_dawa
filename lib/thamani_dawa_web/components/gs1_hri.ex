@@ -4,7 +4,7 @@ defmodule ThamaniDawaWeb.Gs1Hri do
   each on its own line with its label (GTIN, MFD, EXP, BN, SN, …).
 
   Takes the same bracketed element string the DataMatrix is drawn from,
-  e.g. `(01)06164001000020(11)260101(17)271231(10)LOT1(21)ABC123`.
+  e.g. `(01)06164001000026(11)260101(17)271231(10)LOT1(21)ABC123`.
   """
   use Phoenix.Component
 

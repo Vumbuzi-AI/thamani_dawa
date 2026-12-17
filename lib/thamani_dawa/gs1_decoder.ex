@@ -40,6 +40,8 @@ defmodule ThamaniDawa.GS1Decoder do
     "414" => :gln
   }
 
+  @identifier_lengths %{gtin: 14, gln: 13, sscc: 18}
+
   @empty_result %{
     sscc: nil,
     gtin: nil,
@@ -59,11 +61,12 @@ defmodule ThamaniDawa.GS1Decoder do
   doesn't handle, or a value that doesn't parse (wrong length, non-numeric
   digits, invalid date).
   """
-  def parse(data) when is_binary(data) do
+  def parse(data, opts \\ []) when is_binary(data) do
     data = normalize_input(data)
+    check? = Keyword.get(opts, :check_identifiers, true)
 
     with {:ok, ais} <- parse_elements(data) do
-      build_result(ais)
+      build_result(ais, check?)
     end
   end
 
@@ -164,8 +167,16 @@ defmodule ThamaniDawa.GS1Decoder do
   Unlike `parse/1`, unknown AIs such as `402` do not cause an error — shipper
   labels often carry partner-specific AIs alongside the SSCC.
   """
-  def extract_sscc(data) when is_binary(data) do
-    trimmed = String.trim(data)
+  def extract_sscc(data, opts \\ []) when is_binary(data) do
+    check? = Keyword.get(opts, :check_identifiers, true)
+
+    case find_sscc(String.trim(data)) do
+      {:ok, sscc} -> if not check? or valid_check_digit?(sscc), do: {:ok, sscc}, else: :error
+      :error -> :error
+    end
+  end
+
+  defp find_sscc(trimmed) do
 
     cond do
       Regex.match?(~r/^\d{18}$/, trimmed) ->
@@ -291,7 +302,7 @@ defmodule ThamaniDawa.GS1Decoder do
 
   defp valid_tail?(tail) do
     with {:ok, ais} <- do_parse(tail, %{}),
-         {:ok, _} <- build_result(ais) do
+         {:ok, _} <- build_result(ais, false) do
       true
     else
       _ -> false
@@ -301,25 +312,34 @@ defmodule ThamaniDawa.GS1Decoder do
   defp strip_gs(@gs <> rest), do: strip_gs(rest)
   defp strip_gs(rest), do: rest
 
-  defp build_result(ais) do
-    Enum.reduce_while(@field_by_ai, {:ok, @empty_result}, &put_cast_field(ais, &1, &2))
+  defp build_result(ais, check?) do
+    Enum.reduce_while(@field_by_ai, {:ok, @empty_result}, &put_cast_field(ais, check?, &1, &2))
   end
 
-  defp put_cast_field(ais, {ai, field}, {:ok, acc}) do
+  defp put_cast_field(ais, check?, {ai, field}, {:ok, acc}) do
     case Map.fetch(ais, ai) do
       :error -> {:cont, {:ok, acc}}
-      {:ok, raw} -> cast_and_put_field(acc, field, raw)
+      {:ok, raw} -> cast_and_put_field(acc, field, raw, check?)
     end
   end
 
-  defp cast_and_put_field(acc, field, raw) do
-    case cast_field(field, raw) do
+  defp cast_and_put_field(acc, field, raw, check?) do
+    case cast_field(field, raw, check?) do
       {:ok, value} -> {:cont, {:ok, Map.put(acc, field, value)}}
       {:error, reason} -> {:halt, {:error, reason}}
     end
   end
 
-  defp cast_field(field, raw) when field in [:gtin, :gln, :sscc], do: validate_digits(raw)
+  defp cast_field(field, raw, false) when field in [:gtin, :gln, :sscc], do: validate_digits(raw)
+
+  defp cast_field(field, raw, true) when field in [:gtin, :gln, :sscc] do
+    with {:ok, raw} <- validate_digits(raw),
+         :ok <- validate_length(field, raw) do
+      validate_check_digit(raw)
+    end
+  end
+
+  defp cast_field(field, raw, _check?), do: cast_field(field, raw)
   defp cast_field(field, raw) when field in [:production_date, :expiry_date], do: parse_date(raw)
   defp cast_field(_field, raw), do: {:ok, raw}
 
@@ -331,6 +351,41 @@ defmodule ThamaniDawa.GS1Decoder do
     end
   end
 
+  defp validate_length(field, raw) do
+    if byte_size(raw) == Map.fetch!(@identifier_lengths, field),
+      do: :ok,
+      else: {:error, {:invalid_length, field}}
+  end
+
+  @doc "True when the last digit of a GS1 identifier is its mod-10 check digit."
+  def valid_check_digit?(digits) when is_binary(digits) and byte_size(digits) > 1 do
+    if String.match?(digits, ~r/^\d+$/) do
+      {body, check} = String.split_at(digits, -1)
+      check_digit(body) == String.to_integer(check)
+    else
+      false
+    end
+  end
+
+  def valid_check_digit?(_digits), do: false
+
+  defp check_digit(body) do
+    sum =
+      body
+      |> String.graphemes()
+      |> Enum.reverse()
+      |> Enum.with_index()
+      |> Enum.reduce(0, fn {digit, index}, acc ->
+        acc + String.to_integer(digit) * if(rem(index, 2) == 0, do: 3, else: 1)
+      end)
+
+    rem(10 - rem(sum, 10), 10)
+  end
+
+  defp validate_check_digit(raw) do
+    if valid_check_digit?(raw), do: {:ok, raw}, else: {:error, {:invalid_check_digit, raw}}
+  end
+
   defp parse_date(<<yy::binary-size(2), mm::binary-size(2), dd::binary-size(2)>> = raw) do
     with {yy, ""} <- Integer.parse(yy),
          {mm, ""} <- Integer.parse(mm),
@@ -340,6 +395,8 @@ defmodule ThamaniDawa.GS1Decoder do
       _ -> {:error, {:invalid_date, raw}}
     end
   end
+
+  defp parse_date(raw), do: {:error, {:invalid_date, raw}}
 
   defp century(yy) when yy <= 49, do: 2000
   defp century(_yy), do: 1900

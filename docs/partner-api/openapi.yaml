@@ -618,7 +618,7 @@ paths:
             format: uuid
         - name: cursor
           in: query
-          example: "100"
+          example: "MTAx"
           required: false
           schema:
             type: string
@@ -1085,7 +1085,7 @@ paths:
         in: query
         required: false
         description: Pass next_cursor from the previous page.
-        example: "100"
+        example: "MTAw"
         schema:
           type: string
       - name: status
@@ -1927,7 +1927,7 @@ paths:
         in: query
         required: false
         description: Pass next_cursor from the previous page.
-        example: "100"
+        example: "MTAw"
         schema:
           type: string
       - name: type
@@ -2417,7 +2417,7 @@ paths:
         in: query
         required: false
         description: Pass next_cursor from the previous page.
-        example: "100"
+        example: "MTc2NTk1ODQwMHw3YzllNjY3OS03NDI1LTQwZGUtOTQ0Yi1lMDdmYzFmOTBhZTc"
         schema:
           type: string
       - name: state

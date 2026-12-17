@@ -218,7 +218,7 @@ defmodule ThamaniDawa.Partners.Directory do
     do: {:error, {:validation, "scan", "Send the raw scan as a string of up to 256 bytes."}}
 
   defp parse_element_string(scan) do
-    case GS1Decoder.parse(scan) do
+    case GS1Decoder.parse(scan, check_identifiers: false) do
       {:ok, result} ->
         result = Map.new(result, fn {key, value} -> {Atom.to_string(key), encode(value)} end)
 
@@ -257,7 +257,7 @@ defmodule ThamaniDawa.Partners.Directory do
   defp valid_gln?(_gln), do: false
 
   defp sscc_only(scan) do
-    case GS1Decoder.extract_sscc(scan) do
+    case GS1Decoder.extract_sscc(scan, check_identifiers: false) do
       {:ok, sscc} ->
         if Sscc.valid?(sscc), do: sscc_result(sscc), else: sscc_error()
 
