@@ -11,8 +11,6 @@ defmodule ThamaniDawa.VerifyGtin do
 
   @path "/grp/v3.2/gtins/verified"
   @default_base_url "https://grp.gs1.org"
-  # Shared GS1 GRP key; override per-environment with `GS1_GRP_API_KEY`.
-  @default_api_key "5c969e5eb17a4704a07c9ad7557190fa"
 
   @doc """
   Verifies `gtin` against the registry.
@@ -30,21 +28,25 @@ defmodule ThamaniDawa.VerifyGtin do
           {:ok, list() | :not_verified}
           | {:error, :unauthorized | :provider_error | :timeout}
   def verify(gtin) do
-    case Req.post(url(), req_options(gtin)) do
-      {:ok, %Req.Response{status: status, body: []}} when status in 200..299 ->
-        {:ok, :not_verified}
+    if api_key() in [nil, ""] do
+      {:error, :unauthorized}
+    else
+      case Req.post(url(), req_options(gtin)) do
+        {:ok, %Req.Response{status: status, body: []}} when status in 200..299 ->
+          {:ok, :not_verified}
 
-      {:ok, %Req.Response{status: status, body: body}} when status in 200..299 ->
-        {:ok, body}
+        {:ok, %Req.Response{status: status, body: body}} when status in 200..299 ->
+          {:ok, body}
 
-      {:ok, %Req.Response{status: status}} when status in [401, 403] ->
-        {:error, :unauthorized}
+        {:ok, %Req.Response{status: status}} when status in [401, 403] ->
+          {:error, :unauthorized}
 
-      {:ok, %Req.Response{}} ->
-        {:error, :provider_error}
+        {:ok, %Req.Response{}} ->
+          {:error, :provider_error}
 
-      {:error, _reason} ->
-        {:error, :timeout}
+        {:error, _reason} ->
+          {:error, :timeout}
+      end
     end
   end
 
@@ -55,7 +57,7 @@ defmodule ThamaniDawa.VerifyGtin do
       headers: [
         {"Content-Type", "application/json"},
         {"Cache-Control", "no-cache"},
-        {"APIKEY", Keyword.get(config(), :api_key) || @default_api_key}
+        {"APIKEY", api_key()}
       ],
       json: [gtin],
       retry: Keyword.get(config(), :retry, :transient),
@@ -68,6 +70,8 @@ defmodule ThamaniDawa.VerifyGtin do
       plug -> Keyword.put(options, :plug, plug)
     end
   end
+
+  defp api_key, do: Keyword.get(config(), :api_key)
 
   defp config, do: Application.get_env(:thamani_dawa, ThamaniDawa.GtinLookup, [])
 end

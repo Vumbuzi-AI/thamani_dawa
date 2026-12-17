@@ -22,6 +22,30 @@ defmodule ThamaniDawa.Environment do
   def sandbox?, do: current() == :sandbox
   def production?, do: current() == :production
 
+  @doc """
+  Chooses the environment at boot from `TD_ENVIRONMENT` and the Mix env.
+
+  An unset value is an error for a release (`:prod`), so a deployment can
+  never fall back to production by mistake. Local development defaults to
+  `:sandbox`, so it never reaches GS1 Kenya; tests default to `:production`.
+  """
+  @spec resolve(String.t() | nil, atom()) ::
+          {:ok, :production | :sandbox} | {:error, :missing | :invalid}
+  def resolve(value, mix_env) when value in [nil, ""] do
+    case mix_env do
+      :prod -> {:error, :missing}
+      :dev -> {:ok, :sandbox}
+      _ -> {:ok, :production}
+    end
+  end
+
+  def resolve(value, _mix_env) do
+    case parse(value) do
+      {:ok, environment} -> {:ok, environment}
+      :error -> {:error, :invalid}
+    end
+  end
+
   @doc "Parses a `TD_ENVIRONMENT` value. Empty means production."
   @spec parse(String.t() | nil) :: {:ok, :production | :sandbox} | :error
   def parse(value) when value in [nil, ""], do: {:ok, :production}
