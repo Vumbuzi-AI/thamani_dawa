@@ -118,22 +118,20 @@ defmodule ThamaniDawaWeb.UserManual do
         id: "simulator",
         title: "Simulator",
         summary:
-          "See how a consignment is serialised, packed, labelled, scanned and billed before you use any tokens.",
+          "Follow a sample shipment from serial generation to the patient, with every label, scan and track-and-trace event, before you use any tokens.",
         path: "/manufacturer/simulator",
         paragraphs: [
-          "Open Simulator from the sidebar. Choose one of your products (or the demo product), then set the batch, expiry, units per case, cases per pallet and number of pallets. Everything on the page updates as you type.",
-          "Anatomy of the consignment shows the pallet, its cases and the packs inside, with the pallet's logistic label: the SSCC as a GS1-128 barcode, content GTIN, count, batch and expiry. The table lists every case and its SSCC. Click View serials on a case to see each pack's serial, its GS1 DataMatrix and the GS1 element string it encodes.",
-          "What a scan shows resolves any code from the consignment (a pallet SSCC, a case SSCC or a pack's DataMatrix) to what it contains, as your distributor would see it on arrival.",
-          "How it moves lists each step from serialisation to dispatch to pharmacies, who does it, what it records, and the EPCIS event behind it. Your steps are marked You.",
-          "What it would cost estimates the tokens for the consignment's units at your organization's prices and selected services, on Flex and Prepay, with and without VAT, and shows the yearly rate bands.",
-          "Nothing in the Simulator is saved, sent to GS1 Kenya or PPB, or charged. It creates no batches, shipments, goods receipts, stock or EPCIS submissions.",
-          "Simulated SSCCs use the company prefix 6160000 (after the extension digit), which belongs to no real company. If one is scanned on the real Receive screen of a production account, it is refused with a message that it comes from the Simulator."
+          "Open Simulator from the sidebar. Pick a product (or the demo product), batch and expiry, then the packing plan: packs per case × cases per pallet × pallets. The total packs and the token cost show beside it.",
+          "The scene under the plan shows the whole journey: serials printed at the factory, packs into cases, cases onto a pallet, the truck to the distributor, then on to a pharmacy and the patient. Each step sends an event up to PPB track and trace. Play the whole flow runs it step by step; click any step to stop on it.",
+          "The six steps are Serials, Pack cases, Build pallet, Ship, Receive and Dispatch. Each shows the real artifact (the label sheet, the case label beside its packs, the pallet label beside its cases, the shipment, the distributor's Receive scan, and a pack as the pharmacy sees it) and, on the right, the event sent to track and trace with its full data. Your steps are marked You.",
+          "Every role sees the whole flow, so a manufacturer can try the distributor's Receive scan on their own pallet. On Receive, scan or type any pallet SSCC, case SSCC or pack DataMatrix from the shipment: a pallet or case lists its cases and every pack, and a pack shows its decoded data and where it sits.",
+          "Cost estimates the tokens for the shipment at your organization's prices, on Flex and Prepay, with and without VAT, and shows the yearly rate bands.",
+          "Nothing in the Simulator is saved, sent to GS1 Kenya or PPB, or charged. Simulated SSCCs use the company prefix 6160000, which belongs to no real company, and production receiving refuses them."
         ],
         steps: [
-          "Open Simulator from the sidebar.",
-          "Choose a product and set the packing plan.",
-          "Check the pallet label, open a case to see its serials, and try a scan.",
-          "Read How it moves and What it would cost before running the real batch."
+          "Open Simulator from the sidebar and set the product and packing plan.",
+          "Click Play the whole flow, or click through the six steps.",
+          "On Receive, scan a label to see everything inside it, then check Cost."
         ]
       },
       %{
@@ -282,22 +280,20 @@ defmodule ThamaniDawaWeb.UserManual do
         id: "simulator",
         title: "Simulator",
         summary:
-          "See what an incoming pallet carries, what each scan reveals and what it costs before you use any tokens.",
+          "Follow a sample shipment from the manufacturer to the patient, and try the Receive scan, before you use any tokens.",
         path: "/distributor/simulator",
         paragraphs: [
-          "Open Simulator from the sidebar. Choose one of your products (or the demo product), then set the batch, expiry, units per case, cases per pallet and number of pallets. Everything on the page updates as you type.",
-          "Anatomy of the consignment shows the pallet, its cases and the packs inside, with the pallet's logistic label: the SSCC as a GS1-128 barcode, content GTIN, count, batch and expiry. The table lists every case and its SSCC. Click View serials on a case to see each pack's serial, its GS1 DataMatrix and the GS1 element string it encodes.",
-          "What a scan shows resolves any code from the consignment (a pallet SSCC, a case SSCC or a pack's DataMatrix) to what it contains, as the Receive screen would when the delivery arrives.",
-          "How it moves lists each step from serialisation to dispatch to pharmacies, who does it, what it records, and the EPCIS event behind it. Your steps are marked You.",
-          "What it would cost estimates the tokens for the consignment's units at your organization's prices and selected services, on Flex and Prepay, with and without VAT, and shows the yearly rate bands.",
-          "Nothing in the Simulator is saved, sent to GS1 Kenya or PPB, or charged. It creates no batches, shipments, goods receipts, stock or EPCIS submissions.",
-          "Simulated SSCCs use the company prefix 6160000 (after the extension digit), which belongs to no real company. If one is scanned on the real Receive screen of a production account, it is refused with a message that it comes from the Simulator."
+          "Open Simulator from the sidebar. Pick a product (or the demo product), batch and expiry, then the packing plan: packs per case × cases per pallet × pallets. The total packs and the token cost show beside it.",
+          "The scene under the plan shows the whole journey: serials printed at the factory, packs into cases, cases onto a pallet, the truck to the distributor, then on to a pharmacy and the patient. Each step sends an event up to PPB track and trace. Play the whole flow runs it step by step; click any step to stop on it.",
+          "The six steps are Serials, Pack cases, Build pallet, Ship, Receive and Dispatch. Each shows the real artifact (the label sheet, the case label beside its packs, the pallet label beside its cases, the shipment, the distributor's Receive scan, and a pack as the pharmacy sees it) and, on the right, the event sent to track and trace with its full data. Your steps are marked You.",
+          "Every role sees the whole flow, so a manufacturer can try the distributor's Receive scan on their own pallet. On Receive, scan or type any pallet SSCC, case SSCC or pack DataMatrix from the shipment: a pallet or case lists its cases and every pack, and a pack shows its decoded data and where it sits.",
+          "Cost estimates the tokens for the shipment at your organization's prices, on Flex and Prepay, with and without VAT, and shows the yearly rate bands.",
+          "Nothing in the Simulator is saved, sent to GS1 Kenya or PPB, or charged. Simulated SSCCs use the company prefix 6160000, which belongs to no real company, and production receiving refuses them."
         ],
         steps: [
-          "Open Simulator from the sidebar.",
-          "Choose a product and set the packing plan.",
-          "Check the pallet label, open a case to see its serials, and try a scan.",
-          "Read How it moves and What it would cost before receiving real stock."
+          "Open Simulator from the sidebar and set the product and packing plan.",
+          "Click Play the whole flow, or click through the six steps.",
+          "On Receive, scan a label to see everything inside it, then check Cost."
         ]
       },
       %{

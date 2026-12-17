@@ -36,6 +36,8 @@ defmodule ThamaniDawa.Simulator do
     :gtin,
     :batch,
     :expiry,
+    :production,
+    :order_number,
     :units_per_case,
     :cases_per_pallet,
     :pallets,
@@ -72,7 +74,8 @@ defmodule ThamaniDawa.Simulator do
       pallets: int(params["pallets"], 1, @limits.pallets)
     }
 
-    %{sim | seed: :erlang.phash2({sim.gtin, sim.batch}, 90_000) + 10_000}
+    seed = :erlang.phash2({sim.gtin, sim.batch}, 90_000) + 10_000
+    %{sim | seed: seed, production: Date.utc_today(), order_number: "PO-#{seed}"}
   end
 
   @doc "The inputs as form params, for `to_form/2`."
@@ -141,11 +144,8 @@ defmodule ThamaniDawa.Simulator do
 
   @doc "The GS1 element string printed in a unit's DataMatrix."
   def unit_element_string(sim, serial),
-    do: "(01)#{sim.gtin}(17)#{yymmdd(sim.expiry)}(10)#{sim.batch}(21)#{serial}"
-
-  @doc "The GS1-128 element string on a pallet or case label."
-  def logistic_element_string(sim, sscc, count),
-    do: "(00)#{sscc}(02)#{sim.gtin}(37)#{count}(17)#{yymmdd(sim.expiry)}(10)#{sim.batch}"
+    do:
+      "(01)#{sim.gtin}(10)#{sim.batch}(11)#{yymmdd(sim.production)}(17)#{yymmdd(sim.expiry)}(21)#{serial}"
 
   defp serial(sim, p, c, u) do
     digest = :crypto.hash(:sha256, "#{sim.gtin}|#{sim.batch}|#{p}|#{c}|#{u}")
@@ -167,7 +167,12 @@ defmodule ThamaniDawa.Simulator do
   """
   def scan(%__MODULE__{} = sim, code) when is_binary(code) do
     code = code |> String.trim() |> String.replace(~r/\s/, "")
-    sscc = code |> String.replace(~r/\A\(00\)/, "") |> String.replace(~r/\A00(?=\d{18}\z)/, "")
+    # A label's DataMatrix reads as a GS-delimited string starting 00 + SSCC.
+    sscc =
+      case Regex.run(~r/\A\x1D?\(?00\)?(\d{18})(?:\D|\z|\x1D|01)/, code <> "\x1D") do
+        [_, sscc] -> sscc
+        _ -> code
+      end
 
     cond do
       code == "" -> {:error, :empty}

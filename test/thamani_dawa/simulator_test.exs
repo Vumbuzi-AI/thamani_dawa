@@ -48,7 +48,9 @@ defmodule ThamaniDawa.SimulatorTest do
     assert units |> Enum.map(& &1.serial) |> Enum.uniq() |> length() == 80
 
     assert hd(units).element_string =~
-             ~r/\A\(01\)06160000000017\(17\)\d{6}\(10\)B-42\(21\)\w{12}\z/
+             ~r/\A\(01\)06160000000017\(10\)B-42\(11\)\d{6}\(17\)\d{6}\(21\)\w{12}\z/
+
+    ~r/\A\(01\)06160000000017\(17\)\d{6}\(10\)B-42\(21\)\w{12}\z/
   end
 
   test "a scan resolves pallets, cases and packs" do
@@ -56,6 +58,10 @@ defmodule ThamaniDawa.SimulatorTest do
 
     assert Simulator.scan(sim, "(00)" <> Simulator.pallet_sscc(sim, 2)) == {:pallet, 2}
     assert Simulator.scan(sim, Simulator.case_sscc(sim, 1, 3)) == {:case, 1, 3}
+
+    # What a scanner returns for the label DataMatrix: GS, 00 + SSCC, GS, more AIs.
+    raw = <<29>> <> "00" <> Simulator.case_sscc(sim, 2, 1) <> <<29>> <> "0106160000000017"
+    assert Simulator.scan(sim, raw) == {:case, 2, 1}
 
     unit = sim |> Simulator.units(2, 4) |> Enum.at(6)
     assert Simulator.scan(sim, unit.element_string) == {:unit, 2, 4, 7}

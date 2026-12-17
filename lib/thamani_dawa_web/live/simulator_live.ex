@@ -1,18 +1,24 @@
 defmodule ThamaniDawaWeb.SimulatorLive do
   @moduledoc """
-  The Simulator: one page that shows a manufacturer or distributor exactly
-  what a consignment looks like before they spend tokens on a real one: the
-  pallet label and SSCC, every case SSCC, every unit serial and DataMatrix,
-  what each step of the journey records, what a scan resolves to, and what it
-  costs. Built on `ThamaniDawa.Simulator`, which stores and sends nothing.
+  The Simulator walks a manufacturer or distributor through one sample
+  consignment from end to end, before they spend tokens on a real one:
+  serial generation, packing into cases, building the pallet, shipping,
+  the distributor's receiving scan and dispatch to a pharmacy. Each step
+  shows the real artifact (label sheet, case and pallet labels, scan result)
+  and the event sent to track and trace. An animated scene plays the whole
+  flow. Built on `ThamaniDawa.Simulator`, which stores and sends nothing.
   """
   use ThamaniDawaWeb, :live_view
 
+  import ThamaniDawaWeb.SerialLabelComponents, only: [serial_label: 1]
+
   alias ThamaniDawa.Billing.TokenPricing
   alias ThamaniDawa.{Organizations, Products, Simulator}
-  alias ThamaniDawaWeb.TimeFormat
+  alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
+  alias ThamaniDawaWeb.ManufacturerSsccLive.Label, as: ShipperLabel
 
-  @unit_preview 48
+  @steps ~w(serialise pack palletise ship receive dispatch)
+  @step_beat 4_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -42,8 +48,11 @@ defmodule ThamaniDawaWeb.SimulatorLive do
      |> assign(:service, TokenPricing.service(organization))
      |> assign(:products, products)
      |> assign(:product_id, products |> List.first() |> then(&(&1 && to_string(&1.id))))
+     |> assign(:step, "serialise")
+     |> assign(:playing?, false)
+     |> assign(:sheet, 1)
      |> assign(:pallet, 1)
-     |> assign(:case, nil)
+     |> assign(:case, 1)
      |> assign(:scan, nil)
      |> assign(:scan_form, to_form(%{"code" => ""}, as: :scan))
      |> put_sim(sim)}
@@ -65,27 +74,43 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     sim = Simulator.new(params)
     pallet = min(socket.assigns.pallet, sim.pallets)
 
-    case_index =
-      if socket.assigns.case && socket.assigns.case <= sim.cases_per_pallet,
-        do: socket.assigns.case
+    case_index = min(socket.assigns.case || 1, sim.cases_per_pallet)
+    sheet = min(socket.assigns.sheet, sim.pallets * sim.cases_per_pallet)
 
     {:noreply,
      socket
      |> assign(:product_id, product_id)
      |> assign(:pallet, pallet)
      |> assign(:case, case_index)
+     |> assign(:sheet, sheet)
      |> assign(:scan, nil)
      |> put_sim(sim)}
   end
 
+  def handle_event("step", %{"tab" => step}, socket) do
+    step = if step in @steps or step == "cost", do: step, else: "serialise"
+    {:noreply, socket |> assign(:playing?, false) |> go(step)}
+  end
+
+  def handle_event("play", _params, socket) do
+    Process.send_after(self(), :advance, @step_beat)
+    {:noreply, socket |> assign(:playing?, true) |> go("serialise")}
+  end
+
+  def handle_event("pause", _params, socket), do: {:noreply, assign(socket, :playing?, false)}
+
+  def handle_event("sheet", %{"index" => index}, socket) do
+    sheets = socket.assigns.sim.pallets * socket.assigns.sim.cases_per_pallet
+    {:noreply, assign(socket, :sheet, index |> String.to_integer() |> max(1) |> min(sheets))}
+  end
+
   def handle_event("pallet", %{"index" => index}, socket) do
     p = index |> String.to_integer() |> max(1) |> min(socket.assigns.sim.pallets)
-    {:noreply, socket |> assign(:pallet, p) |> assign(:case, nil)}
+    {:noreply, socket |> assign(:pallet, p) |> assign(:case, 1)}
   end
 
   def handle_event("case", %{"index" => index}, socket) do
     c = index |> String.to_integer() |> max(1) |> min(socket.assigns.sim.cases_per_pallet)
-    c = if socket.assigns.case == c, do: nil, else: c
     {:noreply, assign(socket, :case, c)}
   end
 
@@ -105,13 +130,38 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     {:noreply, run_scan(socket, code)}
   end
 
+  @impl true
+  def handle_info(:advance, %{assigns: %{playing?: true, step: step}} = socket) do
+    case Enum.drop_while(@steps, &(&1 != step)) do
+      [_current, next | _] ->
+        Process.send_after(self(), :advance, @step_beat)
+        {:noreply, go(socket, next)}
+
+      _last ->
+        {:noreply, assign(socket, :playing?, false)}
+    end
+  end
+
+  def handle_info(:advance, socket), do: {:noreply, socket}
+
+  # Arriving at the receiving step shows the distributor's scan of pallet 1.
+  defp go(socket, "receive") do
+    socket = assign(socket, :step, "receive")
+
+    if socket.assigns.scan,
+      do: socket,
+      else: run_scan(socket, Simulator.pallet_sscc(socket.assigns.sim, 1))
+  end
+
+  defp go(socket, step), do: assign(socket, :step, step)
+
   defp run_scan(socket, code) do
     sim = socket.assigns.sim
     result = Simulator.scan(sim, code)
 
     socket =
       case result do
-        {:pallet, p} -> assign(socket, pallet: p, case: nil)
+        {:pallet, p} -> assign(socket, pallet: p, case: 1)
         {:case, p, c} -> assign(socket, pallet: p, case: c)
         {:unit, p, c, _u} -> assign(socket, pallet: p, case: c)
         _ -> socket
@@ -169,35 +219,39 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   end
 
   defp page(assigns) do
+    current_pallet = Enum.at(assigns.pallets, assigns.pallet - 1)
+    stage = Enum.find(assigns.journey, &(&1.id == assigns.step))
+
     assigns =
       assigns
-      |> assign(:current_pallet, Enum.at(assigns.pallets, assigns.pallet - 1))
-      |> assign(:unit_preview, @unit_preview)
-      |> assign(
-        :units,
-        if(assigns.case,
-          do: Simulator.units(assigns.sim, assigns.pallet, assigns.case),
-          else: []
-        )
-      )
+      |> assign(:steps, @steps)
+      |> assign(:current_pallet, current_pallet)
+      |> assign(:stage, stage)
+      |> assign(:stage_no, Enum.find_index(@steps, &(&1 == assigns.step)))
+      |> assign(:units, Simulator.units(assigns.sim, assigns.pallet, assigns.case || 1))
 
     ~H"""
     <section class="td-recipe td-sim" id="simulator">
       <.td_page_header
         id="simulator-header"
         title="Simulator"
-        subtitle={intro(@role)}
+        subtitle="Follow one sample shipment from serial numbers to the patient. Nothing is saved, sent or charged."
       >
-        <:status><.td_badge tone="info" label="Simulation · nothing is saved or charged" /></:status>
+        <:actions>
+          <.td_button
+            :if={!@playing?}
+            id="sim-play"
+            variant="primary"
+            glyph="play"
+            label="Play the whole flow"
+            phx-click="play"
+          />
+          <.td_button :if={@playing?} id="sim-pause" glyph="pause" label="Pause" phx-click="pause" />
+        </:actions>
       </.td_page_header>
 
-      <%!-- 1. The consignment --%>
-      <section class="td-card" id="sim-plan">
-        <.td_card_header
-          title="Consignment"
-          subtitle="Describe a shipment. Everything below updates as you type."
-        />
-        <.form for={@form} id="sim-form" phx-change="update" class="td-sim-form">
+      <.form for={@form} id="sim-form" phx-change="update" class="td-sim-setup">
+        <div class="td-sim-setup-what">
           <.td_select
             :if={@products != []}
             id="sim-product"
@@ -205,8 +259,8 @@ defmodule ThamaniDawaWeb.SimulatorLive do
             label="Product"
             value={@product_id}
             options={
-              Enum.map(@products, &{"#{product_label(&1)} · #{&1.gtin}", to_string(&1.id)}) ++
-                [{"Demo product", "demo"}]
+              Enum.map(@products, &{product_label(&1), to_string(&1.id), &1.gtin}) ++
+                [{"Demo product", "demo", Simulator.demo_product().gtin}]
             }
           />
           <.td_input
@@ -215,24 +269,32 @@ defmodule ThamaniDawaWeb.SimulatorLive do
             label="Product"
             phx-debounce="300"
           />
-          <input type="hidden" name="sim[product_name]" value={@sim.product_name} />
-          <.td_input
-            field={@form[:gtin]}
-            label="GTIN"
-            inputmode="numeric"
-            phx-debounce="400"
-            hint="14 digits"
+          <input
+            :if={@products != []}
+            type="hidden"
+            name="sim[product_name]"
+            value={@sim.product_name}
           />
+          <input type="hidden" name="sim[gtin]" value={@sim.gtin} />
           <.td_input field={@form[:batch]} label="Batch" phx-debounce="300" />
-          <.date_picker id="sim-expiry" field={@form[:expiry]} label="Expiry" min="today" />
+          <.td_select
+            id="sim-expiry"
+            name="sim[expiry]"
+            label="Expiry"
+            value={Date.to_iso8601(@sim.expiry)}
+            options={expiry_options(@sim.expiry)}
+          />
+        </div>
+        <div class="td-sim-setup-how" aria-label="Packing plan">
           <.td_input
             field={@form[:units_per_case]}
             type="number"
-            label="Units per case"
+            label="Packs per case"
             min="1"
             max="1000"
             phx-debounce="300"
           />
+          <span class="td-sim-times" aria-hidden="true">×</span>
           <.td_input
             field={@form[:cases_per_pallet]}
             type="number"
@@ -241,6 +303,7 @@ defmodule ThamaniDawaWeb.SimulatorLive do
             max="120"
             phx-debounce="300"
           />
+          <span class="td-sim-times" aria-hidden="true">×</span>
           <.td_input
             field={@form[:pallets]}
             type="number"
@@ -249,234 +312,70 @@ defmodule ThamaniDawaWeb.SimulatorLive do
             max="10"
             phx-debounce="300"
           />
-        </.form>
-      </section>
+          <div class="td-sim-total" id="sim-total-units">
+            <span>= {fmt(@totals.units)} {plural(@totals.units, "pack")}</span>
+            <span class="td-sub" id="sim-total-cost">KES {money(@cost.flex)} in tokens</span>
+          </div>
+        </div>
+      </.form>
 
-      <div class="td-sim-glance">
-        <.td_glance_strip id="sim-totals">
-          <.td_glance_cell id="sim-total-units" value={fmt(@totals.units)} caption="Serialised units">
-            <:icon><.td_icon name="pill" /></:icon>
-          </.td_glance_cell>
-          <.td_glance_cell id="sim-total-cases" value={fmt(@totals.cases)} caption="Cases">
-            <:icon><.td_icon name="package" /></:icon>
-          </.td_glance_cell>
-          <.td_glance_cell id="sim-total-pallets" value={fmt(@totals.pallets)} caption="Pallets">
-            <:icon><.td_icon name="stack" /></:icon>
-          </.td_glance_cell>
-          <.td_glance_cell
-            id="sim-total-cost"
-            tone="info"
-            value={"KES " <> money(@cost.flex)}
-            caption="Token cost, ex-VAT"
-          >
-            <:icon><.td_icon name="coins" /></:icon>
-          </.td_glance_cell>
-        </.td_glance_strip>
+      <.scene
+        step={@step}
+        stage_no={@stage_no}
+        totals={@totals}
+        playing?={@playing?}
+        role={@role}
+      />
+
+      <nav id="sim-steps" class="td-tabs td-sim-steps" aria-label="Steps">
+        <.td_tab
+          :for={{key, i} <- Enum.with_index(@steps, 1)}
+          id={"sim-tab-#{key}"}
+          label={"#{i}. #{step_name(key)}"}
+          active={@step == key}
+          phx-click="step"
+          phx-value-tab={key}
+        />
+        <.td_tab
+          id="sim-tab-cost"
+          label="Cost"
+          active={@step == "cost"}
+          phx-click="step"
+          phx-value-tab="cost"
+        />
+      </nav>
+
+      <div :if={@stage} id={"sim-stage-#{@step}"} class="td-sim-stage">
+        <div class="td-sim-stage-main">
+          <div class="td-sim-stage-head">
+            <.td_badge
+              tone={if(@stage.you?, do: "info", else: "neutral")}
+              label={if(@stage.you?, do: "You · #{@stage.actor}", else: @stage.actor)}
+            />
+            <h2>{@stage.title}</h2>
+            <p>{@stage.summary}</p>
+          </div>
+          <.stage_body {assigns} />
+        </div>
+        <.tnt_event stage={@stage} totals={@totals} sim={@sim} />
       </div>
 
-      <%!-- 2. Anatomy: label + contents --%>
-      <section class="td-card" id="sim-anatomy">
-        <.td_card_header
-          title="Anatomy of the consignment"
-          subtitle="A pallet carries one SSCC. Each case on it carries its own SSCC. Each pack inside carries a unique serial."
-        >
-          <:actions :if={@sim.pallets > 1}>
-            <div class="td-sim-pallet-tabs" role="tablist" aria-label="Pallet">
-              <.td_button
-                :for={p <- 1..@sim.pallets}
-                id={"sim-pallet-#{p}"}
-                variant={if(p == @pallet, do: "primary", else: "secondary")}
-                label={"Pallet #{p}"}
-                phx-click="pallet"
-                phx-value-index={p}
-                aria-pressed={to_string(p == @pallet)}
-              />
-            </div>
-          </:actions>
-        </.td_card_header>
-
-        <div class="td-sim-anatomy">
-          <div class="td-sim-hierarchy" aria-label="Packing hierarchy">
-            <div class="td-sim-level">
-              <.td_icon name="stack" />
-              <div>
-                <strong>Pallet</strong>
-                <span class="td-mono">{@current_pallet.sscc}</span>
-              </div>
-              <span class="td-sub">1 SSCC</span>
-            </div>
-            <div class="td-sim-level is-child">
-              <.td_icon name="package" />
-              <div>
-                <strong>{@sim.cases_per_pallet} cases</strong>
-                <span class="td-sub">each with its own SSCC</span>
-              </div>
-              <span class="td-sub">{@sim.cases_per_pallet} SSCCs</span>
-            </div>
-            <div class="td-sim-level is-grandchild">
-              <.td_icon name="pill" />
-              <div>
-                <strong>{@sim.units_per_case} packs per case</strong>
-                <span class="td-sub">each with a serial in a DataMatrix</span>
-              </div>
-              <span class="td-sub">{fmt(@sim.units_per_case * @sim.cases_per_pallet)} serials</span>
-            </div>
-          </div>
-
-          <.logistic_label
-            id="sim-pallet-label"
-            kind="Pallet"
-            sim={@sim}
-            sscc={@current_pallet.sscc}
-            count={@sim.units_per_case * @sim.cases_per_pallet}
-            from={@role == :manufacturer && @organization.name}
-            to={@role == :distributor && @organization.name}
-          />
-        </div>
-
-        <div class="td-list-table td-sim-cases">
-          <table class="td-rows" id="sim-cases">
-            <thead>
-              <tr>
-                <th>Case</th>
-                <th>SSCC</th>
-                <th>Units</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr :for={c <- @current_pallet.cases} id={"sim-case-#{c.index}"}>
-                <td>Case {c.index} of {@sim.cases_per_pallet}</td>
-                <td class="td-mono">{c.sscc}</td>
-                <td class="is-num">{@sim.units_per_case}</td>
-                <td class="td-row-actions">
-                  <.td_button
-                    id={"sim-open-case-#{c.index}"}
-                    label={if(@case == c.index, do: "Hide serials", else: "View serials")}
-                    phx-click="case"
-                    phx-value-index={c.index}
-                    aria-expanded={to_string(@case == c.index)}
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section :if={@case} class="td-card" id={"sim-case-#{@case}-detail"}>
-        <.td_card_header
-          title={"Case #{@case} on pallet #{@pallet}: serials"}
-          subtitle="Every pack in this case, as the packer aggregates it and as a scanner reads it."
-        >
-          <:actions>
-            <.td_button id="sim-close-case" label="Close" phx-click="case" phx-value-index={@case} />
-          </:actions>
-        </.td_card_header>
-        <.case_detail
-          sim={@sim}
-          pallet={@pallet}
-          case_index={@case}
-          sscc={Enum.at(@current_pallet.cases, @case - 1).sscc}
-          units={@units}
-          preview={@unit_preview}
-        />
-      </section>
-
-      <%!-- 3. Scan --%>
-      <section class="td-card" id="sim-scan">
-        <.td_card_header
-          title="What a scan shows"
-          subtitle="Type or scan any code from this consignment (a pallet SSCC, a case SSCC or a pack's DataMatrix) to see what the system resolves it to."
-        />
-        <.form for={@scan_form} id="sim-scan-form" phx-submit="scan" class="td-sim-scan-form">
-          <.td_input
-            field={@scan_form[:code]}
-            label="Code"
-            autocomplete="off"
-            placeholder="(00)061600000…"
-          />
-          <.td_button id="sim-scan-submit" type="submit" variant="primary" label="Scan" />
-        </.form>
-        <div class="td-sim-scan-samples">
-          <span class="td-sub">Try:</span>
-          <.td_button
-            id="sim-sample-pallet"
-            label="Pallet label"
-            phx-click="sample_scan"
-            phx-value-step="pallet"
-          />
-          <.td_button
-            id="sim-sample-case"
-            label="Case label"
-            phx-click="sample_scan"
-            phx-value-step="case"
-          />
-          <.td_button
-            id="sim-sample-unit"
-            label="A single pack"
-            phx-click="sample_scan"
-            phx-value-step="unit"
-          />
-        </div>
-        <div :if={@scan} id="sim-scan-result" class="td-sim-scan-result">
-          <.scan_result result={elem(@scan, 1)} sim={@sim} role={@role} />
-        </div>
-      </section>
-
-      <%!-- 4. Journey --%>
-      <section class="td-card" id="sim-journey">
-        <.td_card_header
-          title="How it moves"
-          subtitle="What happens to this consignment, who does it, and what gets recorded. Every step is reported for track and trace."
-        />
-        <ol class="td-sim-journey">
-          <li
-            :for={{step, i} <- Enum.with_index(@journey, 1)}
-            id={"sim-step-#{step.id}"}
-            class={["td-sim-step", step.you? && "is-you"]}
-          >
-            <span class="td-sim-step-num">{i}</span>
-            <div class="td-sim-step-body">
-              <div class="td-sim-step-head">
-                <strong>{step.title}</strong>
-                <.td_badge
-                  tone={if(step.you?, do: "info", else: "neutral")}
-                  label={if(step.you?, do: "You", else: step.actor)}
-                />
-              </div>
-              <p>{step.summary}</p>
-              <div class="td-sim-step-meta">
-                <span>{step.creates}</span>
-                <span class="td-mono td-sub">{step.example}</span>
-              </div>
-              <details class="td-sim-event">
-                <summary>EPCIS event recorded</summary>
-                <pre phx-no-curly-interpolation><%= Jason.encode!(step.event, pretty: true) %></pre>
-              </details>
-            </div>
-          </li>
-        </ol>
-      </section>
-
-      <%!-- 5. Cost --%>
-      <section class="td-card" id="sim-cost">
-        <.td_card_header
-          title="What it would cost"
-          subtitle={"Tokens for #{fmt(@cost.units)} units, #{service_label(@service)}, at your organization's prices. Nothing is charged here."}
-        />
+      <div :if={@step == "cost"} id="sim-cost" class="td-sim-panel">
+        <p class="td-sim-lead">
+          {fmt(@cost.units)} {plural(@cost.units, "pack")} at your prices for {service_label(@service)}. Nothing is charged here.
+        </p>
         <div class="td-sim-cost">
           <.td_key_value label="Flex, ex-VAT" value={"KES " <> money(@cost.flex)} />
           <.td_key_value label="Flex, incl. 16% VAT" value={"KES " <> money(@cost.flex_vat)} />
           <.td_key_value label="Prepay, ex-VAT" value={"KES " <> money(@cost.prepay)} />
-          <.td_key_value label="Average per unit" value={"KES " <> rate(@cost.per_unit_flex)} />
+          <.td_key_value label="Per pack" value={"KES " <> rate(@cost.per_unit_flex)} />
         </div>
         <div class="td-list-table">
           <table class="td-rows" id="sim-rates">
             <thead>
               <tr>
-                <th>Units this year</th>
-                <th>Flex rate per unit</th>
+                <th>Packs this year</th>
+                <th>Flex rate per pack</th>
               </tr>
             </thead>
             <tbody>
@@ -488,162 +387,621 @@ defmodule ThamaniDawaWeb.SimulatorLive do
           </table>
         </div>
         <p class="td-sim-note td-sub">
-          Rates are graduated through the year, like tax bands. This estimate assumes these are the first units charged this year, so later volume costs less per unit. Charged only when track and trace accepts the event.
+          Rates drop as your yearly volume grows, like tax bands. This estimate assumes these are your first packs this year. You are charged only when track and trace accepts the event.
         </p>
-      </section>
+      </div>
     </section>
     """
   end
 
-  attr :id, :string, required: true
-  attr :kind, :string, required: true
-  attr :sim, :any, required: true
-  attr :sscc, :string, required: true
-  attr :count, :integer, required: true
-  attr :from, :any, default: nil
-  attr :to, :any, default: nil
+  ## Stage bodies
 
-  defp logistic_label(assigns) do
+  defp stage_body(%{step: "serialise"} = assigns) do
+    sheets = assigns.sim.pallets * assigns.sim.cases_per_pallet
+    p = div(assigns.sheet - 1, assigns.sim.cases_per_pallet) + 1
+    c = rem(assigns.sheet - 1, assigns.sim.cases_per_pallet) + 1
+
+    assigns =
+      assign(assigns, sheets: sheets, sheet_units: Simulator.units(assigns.sim, p, c))
+
     ~H"""
-    <figure id={@id} class="td-sim-label" aria-label={"#{@kind} label"}>
-      <div class="td-sim-label-band">{@kind} label · simulated</div>
-      <div class="td-sim-label-parties">
-        <div>
-          <span>From</span><strong>{@from || "Manufacturer"}</strong>
-        </div>
-        <div>
-          <span>To</span><strong>{@to || "Your distributor"}</strong>
-        </div>
+    <div class="td-sim-sheet-bar">
+      <span>
+        <strong>{fmt(@totals.units)} serials</strong>
+        printed on {@sheets} label {plural(@sheets, "sheet")} of {@sim.units_per_case}.
+      </span>
+      <div class="td-sim-pager">
+        <.td_button
+          id="sim-sheet-prev"
+          glyph="arrow-left"
+          label="Previous"
+          disabled={@sheet == 1}
+          phx-click="sheet"
+          phx-value-index={@sheet - 1}
+        />
+        <span class="td-sub">Sheet {@sheet} of {@sheets}</span>
+        <.td_button
+          id="sim-sheet-next"
+          label="Next"
+          disabled={@sheet == @sheets}
+          phx-click="sheet"
+          phx-value-index={@sheet + 1}
+        />
       </div>
-      <dl class="td-sim-label-fields">
-        <div>
-          <dt>Content (02)</dt><dd>{@sim.gtin}</dd>
-        </div>
-        <div>
-          <dt>Count (37)</dt><dd>{@count}</dd>
-        </div>
-        <div>
-          <dt>Batch (10)</dt><dd>{@sim.batch}</dd>
-        </div>
-        <div>
-          <dt>Expiry (17)</dt><dd>{TimeFormat.date(@sim.expiry)}</dd>
-        </div>
-      </dl>
-      <div class="td-sim-label-sscc">
-        <span>SSCC</span>
-        <strong>(00) {@sscc}</strong>
-      </div>
-      <canvas
-        id={"#{@id}-barcode-#{@sscc}"}
-        class="td-sim-barcode"
-        phx-hook="DataMatrix"
-        phx-update="ignore"
-        data-bcid="gs1-128"
-        data-gs1-text={"(00)#{@sscc}"}
-        aria-label={"GS1-128 barcode for SSCC #{@sscc}"}
-      ></canvas>
-    </figure>
+    </div>
+    <div class="td-sim-sheet" id="sim-label-sheet">
+      <.serial_label
+        :for={u <- @sheet_units}
+        id={"sim-sheet-#{@sheet}-#{u.serial}"}
+        product={%{name: @sim.product_name, gtin: @sim.gtin}}
+        batch={%{batch_no: @sim.batch, production_date: @sim.production, expiry_date: @sim.expiry}}
+        serial={%{serial: u.serial}}
+      />
+    </div>
     """
   end
 
-  attr :sim, :any, required: true
-  attr :pallet, :integer, required: true
-  attr :case_index, :integer, required: true
-  attr :sscc, :string, required: true
-  attr :units, :list, required: true
-  attr :preview, :integer, required: true
-
-  defp case_detail(assigns) do
+  defp stage_body(%{step: "pack"} = assigns) do
     ~H"""
-    <div class="td-sim-case">
-      <div class="td-sim-case-head">
-        <.logistic_label
-          id={"sim-case-label-#{@case_index}"}
-          kind="Case"
-          sim={@sim}
-          sscc={@sscc}
-          count={@sim.units_per_case}
+    <div class="td-sim-split">
+      <figure class="td-sim-label-fig" id="sim-case-label">
+        <ShipperLabel.sheet
+          sscc={case_record(@sim, @pallet, @case, @organization, @role)}
+          product_name={@sim.product_name}
+          id_prefix="sim-case"
         />
-        <p class="td-sub">
-          Packers aggregate these {@sim.units_per_case} serials to SSCC <span class="td-mono">{@sscc}</span>. A distributor who scans the case gets all of them at once. Each pack's DataMatrix carries GTIN, expiry, batch and serial.
-        </p>
-      </div>
-      <div class="td-list-table">
-        <table class="td-rows" id={"sim-units-#{@case_index}"}>
+        <figcaption>
+          Case {@case} label. Its SSCC now stands for the {@sim.units_per_case} packs beside it.
+        </figcaption>
+      </figure>
+      <.case_browser sim={@sim} pallet={@current_pallet} case_index={@case} units={@units} />
+    </div>
+    """
+  end
+
+  defp stage_body(%{step: "palletise"} = assigns) do
+    ~H"""
+    <div :if={@sim.pallets > 1} class="td-sim-toolbar" role="group" aria-label="Pallet">
+      <.td_button
+        :for={p <- 1..@sim.pallets}
+        id={"sim-pallet-#{p}"}
+        variant={if(p == @pallet, do: "primary", else: "secondary")}
+        label={"Pallet #{p}"}
+        phx-click="pallet"
+        phx-value-index={p}
+      />
+    </div>
+    <div class="td-sim-split">
+      <figure class="td-sim-label-fig" id="sim-pallet-label">
+        <PalletLabel.sheet
+          pallet={pallet_record(@sim, @current_pallet, @organization, @role)}
+          id_prefix="sim-pallet"
+        />
+        <figcaption>
+          Pallet {@pallet} label. One scan of it stands for every case and pack on the pallet.
+        </figcaption>
+      </figure>
+      <div class="td-list-table td-sim-scroll">
+        <table class="td-rows" id="sim-cases">
           <thead>
             <tr>
-              <th>Pack</th>
-              <th>DataMatrix</th>
-              <th>Serial</th>
-              <th>GS1 element string</th>
+              <th>Case</th>
+              <th>SSCC</th>
+              <th>Packs</th>
             </tr>
           </thead>
           <tbody>
-            <tr :for={u <- Enum.take(@units, @preview)} id={"sim-unit-#{@case_index}-#{u.index}"}>
-              <td class="is-num">{u.index}</td>
-              <td>
-                <canvas
-                  id={"sim-dm-#{@pallet}-#{@case_index}-#{u.index}-#{u.serial}"}
-                  class="td-sim-dm"
-                  phx-hook="DataMatrix"
-                  phx-update="ignore"
-                  data-gs1-text={u.element_string}
-                ></canvas>
-              </td>
-              <td class="td-mono">{u.serial}</td>
-              <td class="td-mono td-sub is-wrap">{u.element_string}</td>
+            <tr :for={c <- @current_pallet.cases} id={"sim-case-#{c.index}"}>
+              <td>Case {c.index}</td>
+              <td class="td-mono">{c.sscc}</td>
+              <td class="is-num">{@sim.units_per_case}</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p :if={length(@units) > @preview} class="td-sim-note td-sub">
-        Showing the first {@preview} of {length(@units)} packs in this case.
-      </p>
     </div>
     """
+  end
+
+  defp stage_body(%{step: "ship"} = assigns) do
+    ~H"""
+    <div class="td-sim-ship" id="sim-shipment">
+      <.td_route
+        id="sim-route"
+        from_name={parties(@organization, @role).from_company_name}
+        from_gln={parties(@organization, @role).from_gln}
+        to_name={parties(@organization, @role).to_company_name}
+        to_gln={parties(@organization, @role).to_gln}
+      />
+      <div class="td-sim-cost">
+        <.td_key_value label="Order" value={@sim.order_number} mono />
+        <.td_key_value label="Pallets" value={fmt(@totals.pallets)} />
+        <.td_key_value label="Cases" value={fmt(@totals.cases)} />
+        <.td_key_value label="Packs" value={fmt(@totals.units)} />
+      </div>
+      <div class="td-list-table">
+        <table class="td-rows" id="sim-ship-pallets">
+          <thead>
+            <tr>
+              <th>Pallet</th>
+              <th>SSCC</th>
+              <th>Cases</th>
+              <th>Packs</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={p <- @pallets} id={"sim-ship-pallet-#{p.index}"}>
+              <td>Pallet {p.index}</td>
+              <td class="td-mono">{p.sscc}</td>
+              <td class="is-num">{length(p.cases)}</td>
+              <td class="is-num">{fmt(length(p.cases) * @sim.units_per_case)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    """
+  end
+
+  defp stage_body(%{step: "receive"} = assigns) do
+    ~H"""
+    <p :if={@role == :manufacturer} class="td-sim-lead">
+      This is your distributor's Receive screen when your pallet arrives. Try it yourself.
+    </p>
+    <.form for={@scan_form} id="sim-scan-form" phx-submit="scan" class="td-sim-scan-form">
+      <.td_input
+        field={@scan_form[:code]}
+        label="Scan a label or type a code"
+        autocomplete="off"
+        placeholder="Pallet SSCC, case SSCC or pack DataMatrix"
+      />
+      <.td_button id="sim-scan-submit" type="submit" variant="primary" label="Scan" />
+    </.form>
+    <div class="td-sim-scan-samples">
+      <span class="td-sub">Or try</span>
+      <.td_button
+        id="sim-sample-pallet"
+        label="Pallet label"
+        phx-click="sample_scan"
+        phx-value-step="pallet"
+      />
+      <.td_button
+        id="sim-sample-case"
+        label="Case label"
+        phx-click="sample_scan"
+        phx-value-step="case"
+      />
+      <.td_button
+        id="sim-sample-unit"
+        label="Pack label"
+        phx-click="sample_scan"
+        phx-value-step="unit"
+      />
+    </div>
+    <div :if={@scan} id="sim-scan-result">
+      <.scan_result
+        result={elem(@scan, 1)}
+        sim={@sim}
+        role={@role}
+        pallet={@current_pallet}
+        case_index={@case}
+        units={@units}
+      />
+    </div>
+    """
+  end
+
+  defp stage_body(%{step: "dispatch"} = assigns) do
+    unit = hd(assigns.units)
+    assigns = assign(assigns, :unit, unit)
+
+    ~H"""
+    <div class="td-sim-dispatch">
+      <div class="td-sim-dispatch-col">
+        <h3>Whole cases</h3>
+        <p class="td-sub">
+          Scanning case {@case}'s label ships its {@sim.units_per_case} packs in one go.
+        </p>
+        <span class="td-mono">{Enum.at(@current_pallet.cases, @case - 1).sscc}</span>
+      </div>
+      <div class="td-sim-dispatch-col">
+        <h3>Single packs</h3>
+        <p class="td-sub">
+          Break a case and each pack is scanned on its own serial. The pharmacy or patient can check it.
+        </p>
+        <div class="td-sim-pack">
+          <canvas
+            id={"sim-dispatch-dm-#{@unit.serial}"}
+            class="td-sim-dm-lg"
+            phx-hook="DataMatrix"
+            phx-update="ignore"
+            data-gs1-text={@unit.element_string}
+          ></canvas>
+          <div class="td-sim-pack-info">
+            <strong>{@sim.product_name}</strong>
+            <.gs1_hri text={@unit.element_string} />
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  ## Track and trace event panel
+
+  attr :stage, :map, required: true
+  attr :totals, :map, required: true
+  attr :sim, :any, required: true
+
+  defp tnt_event(assigns) do
+    assigns =
+      assign(assigns,
+        event_kind: tnt_kind(assigns.stage.id),
+        count: tnt_count(assigns.stage.id, assigns.totals, assigns.sim)
+      )
+
+    ~H"""
+    <aside class="td-sim-tnt" id="sim-tnt" aria-label="Event sent to track and trace">
+      <span class="td-sub">Sent to PPB track and trace</span>
+      <strong>{@event_kind}</strong>
+      <div class="td-sim-tnt-row">
+        <span class="td-sub">Event</span><span class="td-mono">{@stage.event["type"]}</span>
+      </div>
+      <div class="td-sim-tnt-row">
+        <span class="td-sub">Covers</span><span>{@count}</span>
+      </div>
+      <div class="td-sim-tnt-row">
+        <span class="td-sub">Status</span><.td_badge tone="success" label="Accepted (simulated)" />
+      </div>
+      <details class="td-sim-event">
+        <summary>Show the event</summary>
+        <pre phx-no-curly-interpolation><%= Jason.encode!(@stage.event, pretty: true) %></pre>
+      </details>
+    </aside>
+    """
+  end
+
+  defp tnt_kind("serialise"), do: "Commissioning"
+  defp tnt_kind("pack"), do: "Packing: packs into cases"
+  defp tnt_kind("palletise"), do: "Packing: cases onto pallets"
+  defp tnt_kind("ship"), do: "Shipping"
+  defp tnt_kind("receive"), do: "Receiving"
+  defp tnt_kind("dispatch"), do: "Shipping to pharmacy"
+
+  defp tnt_count("serialise", t, _sim), do: "#{fmt(t.units)} serials"
+  defp tnt_count("pack", t, sim), do: "#{fmt(t.cases)} cases of #{sim.units_per_case} packs"
+  defp tnt_count("palletise", t, _sim), do: "#{t.pallets} #{plural(t.pallets, "pallet")}"
+  defp tnt_count("ship", t, _sim), do: "#{t.pallets} #{plural(t.pallets, "pallet")} SSCC"
+  defp tnt_count("receive", t, _sim), do: "#{fmt(t.units)} packs into stock"
+  defp tnt_count("dispatch", _t, _sim), do: "Each order"
+
+  defp step_name("serialise"), do: "Serials"
+  defp step_name("pack"), do: "Pack cases"
+  defp step_name("palletise"), do: "Build pallet"
+  defp step_name("ship"), do: "Ship"
+  defp step_name("receive"), do: "Receive"
+  defp step_name("dispatch"), do: "Dispatch"
+
+  defp expiry_options(current) do
+    today = Date.utc_today()
+    first = Date.new!(today.year, today.month, 1)
+
+    months =
+      for n <- 6..60//1 do
+        date = Date.shift(first, month: n)
+        {Calendar.strftime(date, "%b %Y"), Date.to_iso8601(date)}
+      end
+
+    if Enum.any?(months, &(elem(&1, 1) == Date.to_iso8601(current))),
+      do: months,
+      else: [{Calendar.strftime(current, "%-d %b %Y"), Date.to_iso8601(current)} | months]
+  end
+
+  ## The animated scene
+
+  # Stations along the road, x in the 960-wide viewBox.
+  @stations [
+    {"serialise", 70, "Print serials"},
+    {"pack", 205, "Pack cases"},
+    {"palletise", 340, "Build pallet"},
+    {"ship", 500, "On the road"},
+    {"receive", 650, "Distributor"},
+    {"dispatch", 800, "Pharmacy"}
+  ]
+
+  attr :step, :string, required: true
+  attr :stage_no, :any, required: true
+  attr :totals, :map, required: true
+  attr :playing?, :boolean, required: true
+  attr :role, :atom, required: true
+
+  defp scene(assigns) do
+    no = assigns.stage_no || 5
+    x = @stations |> Enum.at(no) |> elem(1)
+
+    assigns =
+      assign(assigns,
+        stations: @stations,
+        no: no,
+        x: x,
+        carrier: Enum.at(~w(sheet box pallet truck truck van), no)
+      )
+
+    ~H"""
+    <figure
+      id="sim-scene"
+      class={["td-sim-scene", @playing? && "is-playing"]}
+      aria-label={"Step #{@no + 1} of 6"}
+    >
+      <svg viewBox="0 0 960 230" role="img" aria-hidden="true">
+        <%!-- Track and trace cloud --%>
+        <g class="td-sim-cloud" transform="translate(480 38)">
+          <path d="M-70 12 a24 24 0 0 1 10-38 a32 32 0 0 1 58-12 a26 26 0 0 1 46 8 a22 22 0 0 1 26 42 z" />
+          <text y="-2" text-anchor="middle">PPB track &amp; trace</text>
+          <text y="14" text-anchor="middle" class="td-sim-cloud-count">
+            {@no + 1} of 6 events received
+          </text>
+        </g>
+        <line
+          :for={sx <- Enum.map(@stations, &elem(&1, 1))}
+          class="td-sim-uplink"
+          x1={sx}
+          y1="118"
+          x2="480"
+          y2="58"
+        />
+
+        <%!-- Road --%>
+        <line class="td-sim-road" x1="20" y1="186" x2="940" y2="186" />
+        <line class="td-sim-road-dash" x1="20" y1="186" x2="940" y2="186" />
+
+        <%!-- Stations --%>
+        <g
+          :for={{{id, sx, label}, i} <- Enum.with_index(@stations)}
+          class={[
+            "td-sim-station",
+            i < @no && "is-done",
+            i == @no && "is-current"
+          ]}
+          transform={"translate(#{sx} 150)"}
+        >
+          <.station_icon id={id} />
+          <text y="58" text-anchor="middle" class="td-sim-station-label">{label}</text>
+        </g>
+        <g transform="translate(930 150)" class="td-sim-station">
+          <circle cx="0" cy="-8" r="7" />
+          <path d="M-9 14 q9 -18 18 0 z" />
+          <text y="58" text-anchor="middle" class="td-sim-station-label">Patient</text>
+        </g>
+
+        <%!-- The goods, gliding from station to station --%>
+        <g class="td-sim-carrier" style={"transform: translateX(#{@x}px)"}>
+          <.carrier kind={@carrier} />
+        </g>
+
+        <%!-- This step's event, flying up to track and trace --%>
+        <g
+          id={"sim-packet-#{@step}"}
+          class="td-sim-packet"
+          style={"--from-x: #{@x}px"}
+        >
+          <rect x="-11" y="-8" width="22" height="16" rx="3" />
+          <path d="M-11 -7 L0 2 L11 -7" />
+        </g>
+      </svg>
+      <figcaption>
+        <span class="td-sim-scene-count">{fmt(@totals.units)} packs</span>
+        <span>·</span>
+        <span>{fmt(@totals.cases)} {plural(@totals.cases, "case")}</span>
+        <span>·</span>
+        <span>{@totals.pallets} {plural(@totals.pallets, "pallet")}</span>
+      </figcaption>
+    </figure>
+    """
+  end
+
+  attr :id, :string, required: true
+
+  defp station_icon(%{id: "serialise"} = assigns) do
+    ~H"""
+    <path class="td-sim-ico" d="M-26 30 V-4 L-14 -14 V-4 L-2 -14 V-4 L10 -14 V-4 L26 -14 V30 Z" />
+    <rect class="td-sim-ico-cut" x="16" y="-30" width="6" height="16" />
+    <rect class="td-sim-ico-cut" x="-18" y="10" width="8" height="8" />
+    <rect class="td-sim-ico-cut" x="-4" y="10" width="8" height="8" />
+    """
+  end
+
+  defp station_icon(%{id: "pack"} = assigns) do
+    ~H"""
+    <path class="td-sim-ico" d="M-22 -6 L0 -16 L22 -6 V22 L0 32 L-22 22 Z" />
+    <path class="td-sim-ico-cut" d="M-22 -6 L0 4 L22 -6 M0 4 V32" />
+    """
+  end
+
+  defp station_icon(%{id: "palletise"} = assigns) do
+    ~H"""
+    <rect class="td-sim-ico" x="-24" y="-14" width="22" height="18" rx="2" />
+    <rect class="td-sim-ico" x="2" y="-14" width="22" height="18" rx="2" />
+    <rect class="td-sim-ico" x="-12" y="-34" width="22" height="18" rx="2" />
+    <rect class="td-sim-ico" x="-28" y="6" width="56" height="6" />
+    <rect class="td-sim-ico" x="-28" y="16" width="56" height="4" />
+    """
+  end
+
+  defp station_icon(%{id: "ship"} = assigns) do
+    ~H"""
+    <circle class="td-sim-ico-cut" cx="0" cy="22" r="4" />
+    """
+  end
+
+  defp station_icon(%{id: "receive"} = assigns) do
+    ~H"""
+    <path class="td-sim-ico" d="M-30 30 V-2 L0 -22 L30 -2 V30 Z" />
+    <rect class="td-sim-ico-cut" x="-12" y="8" width="24" height="22" />
+    <path class="td-sim-ico-cut" d="M-12 14 H12 M-12 20 H12" />
+    """
+  end
+
+  defp station_icon(%{id: "dispatch"} = assigns) do
+    ~H"""
+    <rect class="td-sim-ico" x="-24" y="-10" width="48" height="40" rx="3" />
+    <path class="td-sim-ico-cut" d="M-4 -2 H4 V6 H12 V14 H4 V22 H-4 V14 H-12 V6 H-4 Z" />
+    """
+  end
+
+  attr :kind, :string, required: true
+
+  defp carrier(%{kind: "sheet"} = assigns) do
+    ~H"""
+    <g transform="translate(0 112)">
+      <rect class="td-sim-goods" x="-16" y="-20" width="32" height="40" rx="2" />
+      <rect
+        :for={{dx, dy} <- for(r <- 0..3, c <- 0..2, do: {c * 9 - 12, r * 9 - 16})}
+        class="td-sim-goods-mark"
+        x={dx}
+        y={dy}
+        width="6"
+        height="6"
+      />
+    </g>
+    """
+  end
+
+  defp carrier(%{kind: "box"} = assigns) do
+    ~H"""
+    <g transform="translate(0 112)">
+      <path class="td-sim-goods" d="M-18 -8 L0 -16 L18 -8 V14 L0 22 L-18 14 Z" />
+      <path class="td-sim-goods-line" d="M-18 -8 L0 0 L18 -8 M0 0 V22" />
+    </g>
+    """
+  end
+
+  defp carrier(%{kind: "pallet"} = assigns) do
+    ~H"""
+    <g transform="translate(0 112)">
+      <rect class="td-sim-goods" x="-20" y="-18" width="18" height="15" rx="2" />
+      <rect class="td-sim-goods" x="2" y="-18" width="18" height="15" rx="2" />
+      <rect class="td-sim-goods" x="-9" y="-34" width="18" height="15" rx="2" />
+      <rect class="td-sim-goods-line" x="-24" y="-2" width="48" height="5" />
+    </g>
+    """
+  end
+
+  defp carrier(%{kind: kind} = assigns) when kind in ["truck", "van"] do
+    assigns = assign(assigns, :len, if(kind == "truck", do: 70, else: 44))
+
+    ~H"""
+    <g transform="translate(0 170)" class="td-sim-vehicle">
+      <rect class="td-sim-goods" x={-@len / 2 - 10} y="-34" width={@len} height="30" rx="3" />
+      <path
+        class="td-sim-cab"
+        d={"M#{@len / 2 - 10} -4 V-26 H#{@len / 2 + 6} L#{@len / 2 + 16} -14 V-4 Z"}
+      />
+      <circle class="td-sim-wheel" cx={-@len / 2 + 4} cy="0" r="6" />
+      <circle class="td-sim-wheel" cx={@len / 2 + 4} cy="0" r="6" />
+    </g>
+    """
+  end
+
+  # Label records shaped like the real ShipperSscc and Pallet rows, so the
+  # simulator renders the exact label components the app prints.
+  defp parties(organization, :manufacturer) do
+    %{
+      from_company_name: organization.name,
+      from_address: nil,
+      from_gln: organization.gln,
+      to_company_name: "Your distributor",
+      to_address: "Their warehouse address",
+      to_gln: nil
+    }
+  end
+
+  defp parties(organization, :distributor) do
+    %{
+      from_company_name: "The manufacturer",
+      from_address: "Their plant address",
+      from_gln: nil,
+      to_company_name: organization.name,
+      to_address: nil,
+      to_gln: organization.gln
+    }
+  end
+
+  defp case_record(sim, p, c, organization, role) do
+    Map.merge(parties(organization, role), %{
+      id: "#{p}-#{c}",
+      code: Simulator.case_sscc(sim, p, c),
+      gtin: sim.gtin,
+      batch: sim.batch,
+      expiry_date: sim.expiry,
+      production_date: sim.production,
+      count_of_trade_items: sim.units_per_case,
+      order_number: sim.order_number,
+      pallet: nil
+    })
+  end
+
+  defp pallet_record(sim, pallet, organization, role) do
+    shipper = %{
+      gtin: sim.gtin,
+      batch: sim.batch,
+      expiry_date: sim.expiry,
+      production_date: sim.production
+    }
+
+    Map.merge(parties(organization, role), %{
+      id: "#{pallet.index}",
+      code: pallet.sscc,
+      order_number: sim.order_number,
+      shipper_ssccs: List.duplicate(shipper, length(pallet.cases))
+    })
   end
 
   attr :result, :any, required: true
   attr :sim, :any, required: true
   attr :role, :atom, required: true
+  attr :pallet, :map, required: true
+  attr :case_index, :integer, default: nil
+  attr :units, :list, default: []
 
-  defp scan_result(%{result: {:pallet, p}} = assigns) do
-    assigns = assign(assigns, :p, p)
+  defp scan_result(%{result: {:pallet, _p}} = assigns), do: explorer(assigns)
 
-    ~H"""
-    <.td_badge tone="success" label="Pallet" />
-    <p>
-      Pallet {@p} of {@sim.pallets}: {@sim.cases_per_pallet} cases, {fmt(
-        @sim.cases_per_pallet * @sim.units_per_case
-      )} units of {@sim.product_name}, batch {@sim.batch}, expiry {TimeFormat.date(@sim.expiry)}.
-      <%= if @role == :distributor do %>
-        On the Receive screen, this one scan would bring in every serial on the pallet.
-      <% else %>
-        This is what your distributor sees when the pallet arrives.
-      <% end %>
-    </p>
-    """
-  end
-
-  defp scan_result(%{result: {:case, p, c}} = assigns) do
-    assigns = assign(assigns, p: p, c: c)
-
-    ~H"""
-    <.td_badge tone="success" label="Case" />
-    <p>
-      Case {@c} on pallet {@p}: {@sim.units_per_case} units, batch {@sim.batch}. Its serials are listed above. A case can be received on its own, or shipped on to a pharmacy unopened.
-    </p>
-    """
-  end
+  defp scan_result(%{result: {:case, _p, _c}} = assigns), do: explorer(assigns)
 
   defp scan_result(%{result: {:unit, p, c, u}} = assigns) do
-    assigns = assign(assigns, p: p, c: c, u: u)
+    unit = assigns.sim |> Simulator.units(p, c) |> Enum.at(u - 1)
+    assigns = assign(assigns, p: p, c: c, unit: unit)
 
     ~H"""
-    <.td_badge tone="success" label="Single pack" />
-    <p>
-      Pack {@u} in case {@c} on pallet {@p}. A pharmacy or patient scanning it sees the product, batch and expiry, and that it came through this chain.
-    </p>
+    <div class="td-sim-found">
+      <div class="td-sim-found-head">
+        <.td_badge tone="success" label="Pack found" />
+        <span>
+          Pack {@unit.index} of {@sim.units_per_case} in case {@c}, pallet {@p}. Anyone who scans it sees the product, batch and expiry, and that it's genuine.
+        </span>
+      </div>
+      <div class="td-sim-pack">
+        <canvas
+          id={"sim-scan-dm-#{@unit.serial}"}
+          class="td-sim-dm-lg"
+          phx-hook="DataMatrix"
+          phx-update="ignore"
+          data-gs1-text={@unit.element_string}
+        ></canvas>
+        <div class="td-sim-pack-info">
+          <strong>{@sim.product_name}</strong>
+          <.gs1_hri text={@unit.element_string} />
+          <ol class="td-sim-path" aria-label="Where this pack sits">
+            <li><span class="td-sub">Pallet</span> <span class="td-mono">{@pallet.sscc}</span></li>
+            <li>
+              <span class="td-sub">Case {@c}</span>
+              <span class="td-mono">{Enum.at(@pallet.cases, @c - 1).sscc}</span>
+            </li>
+            <li><span class="td-sub">Pack</span> <span class="td-mono">{@unit.serial}</span></li>
+          </ol>
+        </div>
+      </div>
+    </div>
     """
   end
 
@@ -651,31 +1009,128 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     assigns = assign(assigns, :message, scan_error(reason))
 
     ~H"""
-    <.td_badge tone="danger" label="Not recognised" />
-    <p>{@message}</p>
+    <div class="td-sim-found">
+      <div class="td-sim-found-head">
+        <.td_badge tone="danger" label="Not found" />
+        <span>{@message}</span>
+      </div>
+    </div>
     """
   end
 
-  defp scan_error(:empty), do: "Enter or scan a code."
+  # Everything a pallet or case scan brings up: cases on the left, the
+  # selected case's packs on the right. Both lists scroll on their own.
+  defp explorer(assigns) do
+    assigns =
+      assign(assigns,
+        pallet_scan?: elem(assigns.result, 0) == :pallet,
+        pallet_units: assigns.sim.cases_per_pallet * assigns.sim.units_per_case
+      )
+
+    ~H"""
+    <div class="td-sim-found">
+      <div class="td-sim-found-head">
+        <.td_badge tone="success" label={if(@pallet_scan?, do: "Pallet found", else: "Case found")} />
+        <span :if={@pallet_scan?}>
+          Pallet {@pallet.index}: {@sim.cases_per_pallet} {plural(@sim.cases_per_pallet, "case")}, {fmt(
+            @pallet_units
+          )} packs of {@sim.product_name}, batch {@sim.batch}. {if @role == :distributor,
+            do: "One scan on the Receive screen brings all of them into stock.",
+            else: "This is exactly what your distributor sees when the pallet arrives."}
+        </span>
+        <span :if={!@pallet_scan?}>
+          Case {@case_index} on pallet {@pallet.index}: {@sim.units_per_case} packs of {@sim.product_name}, batch {@sim.batch}. A case can be received on its own or shipped on unopened.
+        </span>
+      </div>
+
+      <.case_browser sim={@sim} pallet={@pallet} case_index={@case_index} units={@units} />
+    </div>
+    """
+  end
+
+  attr :sim, :any, required: true
+  attr :pallet, :map, required: true
+  attr :case_index, :integer, required: true
+  attr :units, :list, required: true
+  attr :id, :string, default: "sim-browser"
+
+  # Cases on the left, the selected case's packs on the right. Each list
+  # scrolls on its own, so the page never has to.
+  defp case_browser(assigns) do
+    ~H"""
+    <div class="td-sim-explorer">
+      <nav class="td-sim-explorer-cases" aria-label="Cases on the pallet">
+        <div class="td-sim-explorer-root">
+          <.td_icon name="stack" />
+          <div>
+            <strong>Pallet {@pallet.index}</strong>
+            <span class="td-mono td-sub">{@pallet.sscc}</span>
+          </div>
+        </div>
+        <button
+          :for={c <- @pallet.cases}
+          type="button"
+          id={"sim-scan-case-#{c.index}"}
+          class={["td-sim-explorer-case", @case_index == c.index && "is-active"]}
+          phx-click="case"
+          phx-value-index={c.index}
+          aria-pressed={to_string(@case_index == c.index)}
+        >
+          <.td_icon name="package" />
+          <span>
+            <strong>Case {c.index}</strong>
+            <span class="td-mono td-sub">{c.sscc}</span>
+          </span>
+          <span class="td-sub">{@sim.units_per_case}</span>
+        </button>
+      </nav>
+
+      <div class="td-sim-explorer-packs td-list-table">
+        <table class="td-rows" id={"sim-scan-units-#{@case_index}"}>
+          <thead>
+            <tr>
+              <th>Pack</th>
+              <th>DataMatrix</th>
+              <th>Serial and encoded data</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={u <- @units} id={"sim-scan-unit-#{@case_index}-#{u.index}"}>
+              <td class="is-num">{u.index}</td>
+              <td>
+                <canvas
+                  id={"sim-scan-dm-#{@pallet.index}-#{@case_index}-#{u.index}-#{u.serial}"}
+                  class="td-sim-dm"
+                  phx-hook="DataMatrix"
+                  phx-update="ignore"
+                  data-gs1-text={u.element_string}
+                ></canvas>
+              </td>
+              <td>
+                <div class="td-sim-serial">
+                  <span class="td-mono">{u.serial}</span>
+                  <span class="td-mono td-sub">{u.element_string}</span>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    """
+  end
+
+  defp scan_error(:empty), do: "Scan or type a code first."
 
   defp scan_error(:bad_check_digit),
-    do: "That SSCC's check digit is wrong. A real scanner would reject it."
+    do: "That SSCC has a wrong check digit. A real scanner would reject it."
 
   defp scan_error(:not_in_consignment),
-    do:
-      "That code isn't part of this consignment. In the real system it would be looked up across the platform and GS1 Kenya."
-
-  defp intro(:manufacturer),
-    do:
-      "See how your products are serialised, packed and labelled, what your distributor sees when they scan, and what it costs, before you use any tokens."
-
-  defp intro(:distributor),
-    do:
-      "See what an incoming pallet carries, what each scan reveals, how stock moves on to pharmacies, and what it costs, before you use any tokens."
+    do: "That code isn't in this shipment."
 
   defp service_label(:both), do: "serialisation and track and trace"
-  defp service_label(:serialisation), do: "serialisation only"
-  defp service_label(:track_and_trace), do: "track and trace only"
+  defp service_label(:serialisation), do: "serialisation"
+  defp service_label(:track_and_trace), do: "track and trace"
 
   defp bands(rates) do
     {rows, _} =
@@ -689,6 +1144,9 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   defp band_label(0, upper), do: "First #{fmt(upper)}"
   defp band_label(from, nil), do: "Above #{fmt(from)}"
   defp band_label(from, upper), do: "#{fmt(from + 1)} to #{fmt(upper)}"
+
+  defp plural(1, word), do: word
+  defp plural(_n, word), do: word <> "s"
 
   defp fmt(n) when is_integer(n),
     do: n |> Integer.to_string() |> String.replace(~r/\B(?=(\d{3})+\z)/, ",")

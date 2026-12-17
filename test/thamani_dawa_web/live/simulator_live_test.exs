@@ -11,66 +11,89 @@ defmodule ThamaniDawaWeb.SimulatorLiveTest do
 
   defp log_in(conn, user), do: conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
 
-  describe "distributor" do
+  defp go(view, step), do: view |> element("#sim-tab-#{step}") |> render_click()
+
+  describe "manufacturer" do
     setup %{conn: conn} do
-      user = distributor_user_fixture(%{roles: [:admin, :distributor]})
-      %{conn: log_in(conn, user)}
+      %{conn: log_in(conn, manufacturer_user_fixture())}
     end
 
-    test "shows the consignment, label, journey and cost", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/distributor/simulator")
+    test "starts at serial generation with the scene and the event sent", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manufacturer/simulator")
 
-      for id <-
-            ~w(#sim-form #sim-totals #sim-pallet-label #sim-cases #sim-scan-form #sim-journey #sim-cost #sim-rates) do
-        assert has_element?(view, id)
-      end
-
-      assert has_element?(view, "#sim-step-receive .td-badge", "You")
+      assert has_element?(view, "#sim-form")
+      assert has_element?(view, "#sim-scene")
+      assert has_element?(view, "#sim-stage-serialise #sim-label-sheet .td-serial-label")
+      assert has_element?(view, "#sim-tnt", "Commissioning")
+      assert has_element?(view, "#sim-stage-serialise .td-badge", "You")
     end
 
-    test "changing the plan updates the hierarchy", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/distributor/simulator")
+    test "walks the whole flow, including the distributor's receiving", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manufacturer/simulator")
+
+      go(view, "pack")
+      assert has_element?(view, "#sim-case-label .td-shipper-label canvas[phx-hook=DataMatrix]")
+      view |> element("#sim-scan-case-3") |> render_click()
+      assert has_element?(view, "#sim-scan-units-3 tbody tr")
+
+      go(view, "palletise")
+      assert has_element?(view, "#sim-pallet-label .td-shipper-label")
+      assert has_element?(view, "#sim-cases")
+
+      go(view, "ship")
+      assert has_element?(view, "#sim-tnt", "Shipping")
+
+      go(view, "receive")
+      assert has_element?(view, "#sim-scan-result", "Pallet found")
+      refute has_element?(view, "#sim-stage-receive .td-badge", "You")
+
+      go(view, "dispatch")
+      assert has_element?(view, "#sim-stage-dispatch")
+
+      go(view, "cost")
+      assert has_element?(view, "#sim-rates")
+    end
+
+    test "play steps through the flow", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manufacturer/simulator")
+
+      view |> element("#sim-play") |> render_click()
+      assert has_element?(view, "#sim-pause")
+
+      send(view.pid, :advance)
+      assert has_element?(view, "#sim-stage-pack")
+    end
+
+    test "changing the plan updates the shipment", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/manufacturer/simulator")
 
       view
       |> form("#sim-form", sim: %{units_per_case: "5", cases_per_pallet: "3", pallets: "2"})
       |> render_change()
 
+      assert has_element?(view, "#sim-total-units", "30")
+      go(view, "palletise")
       assert has_element?(view, "#sim-case-3")
       refute has_element?(view, "#sim-case-4")
       assert has_element?(view, "#sim-pallet-2")
-      assert has_element?(view, "#sim-total-units", "30")
-    end
-
-    test "opening a case lists its serials", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/distributor/simulator")
-
-      view |> element("#sim-open-case-2") |> render_click()
-
-      assert has_element?(view, "#sim-case-2-detail")
-      assert has_element?(view, "#sim-units-2 tbody tr")
-    end
-
-    test "scans resolve without receiving anything", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/distributor/simulator")
-
-      view |> element("#sim-sample-pallet") |> render_click()
-      assert has_element?(view, "#sim-scan-result", "Pallet")
-
-      view |> element("#sim-sample-unit") |> render_click()
-      assert has_element?(view, "#sim-scan-result", "Single pack")
-
-      view |> form("#sim-scan-form", scan: %{code: "nope"}) |> render_submit()
-      assert has_element?(view, "#sim-scan-result", "Not recognised")
-
-      assert Repo.aggregate(GoodsReceipt, :count) == 0
     end
   end
 
-  test "manufacturers get their own view", %{conn: conn} do
-    user = manufacturer_user_fixture()
-    {:ok, view, _html} = live(log_in(conn, user), ~p"/manufacturer/simulator")
+  test "a distributor scan shows everything inside, without receiving anything", %{conn: conn} do
+    user = distributor_user_fixture(%{roles: [:admin, :distributor]})
+    {:ok, view, _html} = live(log_in(conn, user), ~p"/distributor/simulator")
+    go(view, "receive")
 
-    assert has_element?(view, "#sim-step-serialise .td-badge", "You")
-    assert has_element?(view, "#sim-cost")
+    assert has_element?(view, "#sim-stage-receive .td-badge", "You")
+    assert has_element?(view, "#sim-scan-units-1 tbody tr")
+
+    view |> element("#sim-sample-unit") |> render_click()
+    assert has_element?(view, "#sim-scan-result", "Pack found")
+    assert has_element?(view, "#sim-scan-result .td-sim-path")
+
+    view |> form("#sim-scan-form", scan: %{code: "nope"}) |> render_submit()
+    assert has_element?(view, "#sim-scan-result", "Not found")
+
+    assert Repo.aggregate(GoodsReceipt, :count) == 0
   end
 end
