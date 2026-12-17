@@ -1292,6 +1292,13 @@ defmodule ThamaniDawa.GoodsReceipts do
     received?(organization_id, ssccs, SsccContents.all_lines(contents))
   end
 
+  @doc "True when the organization already received this SSCC."
+  def sscc_received?(organization_id, sscc) do
+    Repo.exists?(
+      from u in LogisticUnit, where: u.organization_id == ^organization_id and u.sscc == ^sscc
+    )
+  end
+
   defp ensure_not_received!(organization_id, ssccs, lines) do
     if received?(organization_id, ssccs, lines), do: Repo.rollback(:already_received)
   end

@@ -6,15 +6,25 @@ defmodule ThamaniDawa.Partners.Stock do
 
   alias ThamaniDawa.Distributor.{Inventory, MobileApi}
   alias ThamaniDawa.Partners
-  alias ThamaniDawa.Partners.Integration
+  alias ThamaniDawa.Partners.{Cursor, Integration}
 
   @filters %{"all" => :all, "near_expiry" => :near, "low" => :low}
+  @page 100
 
   def list(%Integration{role: :distributor} = integration, params) do
     with {:ok, site} <- Partners.fetch_site(integration, params["site_gln"]),
-         {:ok, filter} <- filter(params["filter"]) do
-      rows = Inventory.list(integration.organization_id, site.id, filter)
-      {:ok, %{data: Enum.map(rows, &row/1)}}
+         {:ok, filter} <- filter(params["filter"]),
+         {:ok, offset} <- offset(params["cursor"]) do
+      rows =
+        integration.organization_id
+        |> Inventory.list(site.id, filter)
+        |> Enum.drop(offset)
+        |> Enum.take(@page + 1)
+
+      page = Enum.take(rows, @page)
+      next = if length(rows) > @page, do: Cursor.encode(offset + @page)
+
+      {:ok, %{data: Enum.map(page, &row/1), next_cursor: next}}
     end
   end
 
@@ -37,6 +47,14 @@ defmodule ThamaniDawa.Partners.Stock do
 
   def resolve(_integration, _params), do: {:error, :forbidden}
 
+  defp offset(cursor) do
+    case Cursor.decode(cursor) do
+      {:ok, nil} -> {:ok, 0}
+      {:ok, offset} -> {:ok, offset}
+      error -> error
+    end
+  end
+
   defp filter(nil), do: {:ok, :all}
 
   defp filter(value) do
@@ -50,12 +68,22 @@ defmodule ThamaniDawa.Partners.Stock do
     %{
       "batch_id" => row.id,
       "product_name" => row.product_name,
+      "gtin" => gtin14(row.gtin),
       "lot" => row.batch_no,
       "expiry_date" => row.expiry_date && Date.to_iso8601(row.expiry_date),
       "units" => row.units,
       "opened" => row.opened?,
       "needs_review" => row.needs_review
     }
+  end
+
+  defp gtin14(nil), do: nil
+
+  defp gtin14(gtin) do
+    case ThamaniDawa.Gtin.normalize(gtin) do
+      {:ok, gtin14} -> gtin14
+      {:error, _} -> gtin
+    end
   end
 
   defp invalid(field, message), do: {:error, {:validation, field, message}}
