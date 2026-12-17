@@ -822,7 +822,6 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
          to_form(ContractManufacturer.registration_changeset(%ContractManufacturer{}, %{}))
      )
      |> stream_insert(:contract_manufacturers, manufacturer)
-     |> load_contract_directory(manufacturer)
      |> put_flash(
        :info,
        "Contract manufacturer added."
@@ -863,8 +862,8 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     message =
       case manufacturer.verification_status do
         :verified -> {:info, "#{manufacturer.name} is still active with GS1."}
-        :inactive -> {:error, "#{manufacturer.name}'s GCP is no longer active with GS1."}
-        :not_found -> {:error, "#{manufacturer.name}'s GCP was not found in the GS1 registry."}
+        :inactive -> {:error, "#{manufacturer.name}'s GLN is no longer active with GS1."}
+        :not_found -> {:error, "#{manufacturer.name}'s GLN was not found in the GS1 registry."}
       end
 
     {:noreply,
@@ -1051,10 +1050,10 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
   defp contract_manufacturers_enabled?(socket), do: socket.assigns.portal != :distributor
 
   defp contract_register_message(:inactive),
-    do: "That GCP is registered with GS1 but is not active. Ask the manufacturer to renew it."
+    do: "That GLN is registered with GS1 but is not active. Ask the manufacturer to renew it."
 
   defp contract_register_message(:not_found),
-    do: "That GCP was not found in the GS1 registry. Check the number and try again."
+    do: "That GLN was not found in the GS1 registry. Check the number and try again."
 
   defp contract_register_message(:unauthorized),
     do: "GS1 refused the API token. Check your GS1 connection in Integrations."
@@ -1074,10 +1073,10 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
       "GS1 Kenya has this prefix registered to more than one company, so it can't be verified. Contact GS1 Kenya to correct the record."
 
   defp contract_register_message(:missing_company_name),
-    do: "GS1 verified the prefix but returned no company name. Contact GS1 Kenya to update it."
+    do: "GS1 verified the GLN but returned no company name. Contact GS1 Kenya to update it."
 
   defp contract_register_message(_reason),
-    do: "GS1 could not be reached to check the GCP. Try again in a moment."
+    do: "GS1 could not be reached to check the GLN. Try again in a moment."
 
   defp prefix_sync_message(:unconfigured),
     do: "Add your GS1 member API key above, then sync again."
@@ -1407,14 +1406,14 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                     <thead>
                       <tr>
                         <th>Manufacturer</th>
-                        <th>GCP</th>
+                        <th>GLN</th>
                         <th><span class="sr-only">Actions</span></th>
                       </tr>
                     </thead>
                     <tbody id="contract-manufacturers" phx-update="stream">
                       <tr id="contract-manufacturers-empty" class="hidden only:table-row">
                         <td colspan="3" class="td-sub">
-                          No contract manufacturers yet. Use Add manufacturer to register one by its GS1 Company Prefix.
+                          No contract manufacturers yet. Use Add manufacturer to register one by its GLN.
                         </td>
                       </tr>
                       <tr
@@ -1426,9 +1425,10 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                         ]}
                       >
                         <td>{manufacturer.name}</td>
-                        <td class="td-mono">{manufacturer.gcp}</td>
+                        <td class="td-mono">{manufacturer.gln || manufacturer.gcp}</td>
                         <td class="td-row-actions">
                           <.td_button
+                            :if={is_nil(manufacturer.gln)}
                             id={"contract-glns-#{manufacturer.id}"}
                             variant="secondary"
                             phx-click="lookup_contract_glns"
@@ -1458,7 +1458,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 </div>
                 <div class="td-card-body">
                   <p class="td-note">
-                    Adding a manufacturing site registers its verified GLN with GS1 as a ship-from location for your account (needs Create GLN API access). Invite the manufacturer's staff through Web team and assign them to their site.
+                    Adding a site creates the manufacturer's premises at their verified GLN. Invite the manufacturer's staff through Web team and assign them to their site.
                   </p>
                 </div>
               </section>
@@ -1519,7 +1519,7 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                 id="contract-add"
                 show
                 title="Add contract manufacturer"
-                subtitle="Enter their GS1 Company Prefix. We look up the company name and GLNs with GS1."
+                subtitle="Enter their GLN. We verify it with GS1 and use the registered company name."
                 on_cancel={JS.push("close_add_contract_manufacturer")}
               >
                 <:body>
@@ -1529,11 +1529,11 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
                     phx-submit="add_contract_manufacturer"
                   >
                     <.input
-                      field={@contract_form[:gcp]}
-                      label="Manufacturer GCP"
-                      placeholder="e.g. 6164005409"
+                      field={@contract_form[:gln]}
+                      label="Manufacturer GLN"
+                      placeholder="13-digit GLN issued by GS1"
                       inputmode="numeric"
-                      maxlength="12"
+                      maxlength="13"
                       autocomplete="off"
                       phx-mounted={JS.focus()}
                       required

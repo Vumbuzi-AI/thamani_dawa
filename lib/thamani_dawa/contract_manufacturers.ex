@@ -4,6 +4,7 @@ defmodule ThamaniDawa.ContractManufacturers do
   import Ecto.Query
   alias Ecto.Changeset
   alias ThamaniDawa.Grp
+  alias ThamaniDawa.Grp.Licence
   alias ThamaniDawa.GS1.MemberApi
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.ContractManufacturer
@@ -32,8 +33,9 @@ defmodule ThamaniDawa.ContractManufacturers do
   def get(_organization_id, _id), do: nil
 
   @doc """
-  Registers a contract manufacturer found by GS1, preserving its licence status.
-  Duplicate and own-prefix checks run before the registry call.
+  Registers a contract manufacturer by its GLN. The GLN is checked with the
+  GS1 registry and the licensee name becomes the partner's name. Duplicate
+  and own-prefix checks run before the registry call.
   """
   def register(organization_id, attrs) do
     changeset =
@@ -43,15 +45,12 @@ defmodule ThamaniDawa.ContractManufacturers do
       )
 
     with {:ok, manufacturer} <- Changeset.apply_action(changeset, :insert),
-         :ok <- check_gcp_available(changeset, organization_id, manufacturer.gcp),
+         :ok <- check_gln_available(changeset, organization_id, manufacturer.gln),
          {:ok, status, licence} when status in [:verified, :inactive] <-
-           verify_prefix(organization_id, manufacturer.gcp),
+           Grp.verify_gln(manufacturer.gln),
          {:ok, name} <- registered_name(licence) do
       %ContractManufacturer{organization_id: organization_id}
-      |> ContractManufacturer.changeset(%{
-        "gcp" => manufacturer.gcp,
-        "name" => name
-      })
+      |> ContractManufacturer.changeset(%{"gln" => manufacturer.gln, "name" => name})
       |> Changeset.put_change(:verified_at, DateTime.utc_now(:second))
       |> Changeset.put_change(:verification_status, status)
       |> Repo.audited_insert()
@@ -61,25 +60,36 @@ defmodule ThamaniDawa.ContractManufacturers do
     end
   end
 
-  defp registered_name(%{"company_name" => name}) when is_binary(name) do
-    case String.trim(name) do
-      "" -> {:error, :missing_company_name}
-      name -> {:ok, name}
+  defp registered_name(licence) do
+    case Licence.name(licence) do
+      name when is_binary(name) ->
+        case String.trim(name) do
+          "" -> {:error, :missing_company_name}
+          name -> {:ok, name}
+        end
+
+      _ ->
+        {:error, :missing_company_name}
     end
   end
 
-  defp registered_name(_), do: {:error, :missing_company_name}
-
-  defp check_gcp_available(changeset, organization_id, gcp) do
+  defp check_gln_available(changeset, organization_id, gln) do
     cond do
       Repo.exists?(
         from m in ContractManufacturer,
-          where: m.organization_id == ^organization_id and m.gcp == ^gcp
+          where: m.organization_id == ^organization_id and m.gln == ^gln
       ) ->
-        error(changeset, :gcp, "is already a contract manufacturer")
+        error(changeset, :gln, "is already a contract manufacturer")
 
-      Enum.any?(Organizations.list_gs1_prefixes(organization_id), &(&1.prefix == gcp)) ->
-        error(changeset, :gcp, "is your own GS1 prefix. Add your own sites from Sites instead")
+      Enum.any?(
+        Organizations.list_gs1_prefixes(organization_id),
+        &String.starts_with?(gln, &1.prefix)
+      ) ->
+        error(
+          changeset,
+          :gln,
+          "is under your own GS1 prefix. Add your own sites from Sites instead"
+        )
 
       true ->
         :ok
@@ -113,12 +123,12 @@ defmodule ThamaniDawa.ContractManufacturers do
   end
 
   @doc """
-  Re-checks the GCP with GS1 and records the outcome. A registry outage
+  Re-checks the GLN with GS1 and records the outcome. A registry outage
   leaves the stored status untouched.
   """
   def reverify(%ContractManufacturer{} = manufacturer) do
     status =
-      case verify_prefix(manufacturer.organization_id, manufacturer.gcp) do
+      case verify(manufacturer) do
         {:ok, :verified, _licence} -> :verified
         {:ok, :inactive, _licence} -> :inactive
         {:ok, :not_verified} -> :not_found
@@ -156,7 +166,10 @@ defmodule ThamaniDawa.ContractManufacturers do
     |> Enum.map(fn {:ok, manufacturer} -> manufacturer end)
   end
 
-  defp verify_prefix(organization_id, prefix) do
+  defp verify(%ContractManufacturer{gln: gln}) when is_binary(gln), do: Grp.verify_gln(gln)
+
+  # Legacy partners registered before GLN registration only have a GCP.
+  defp verify(%ContractManufacturer{organization_id: organization_id, gcp: prefix}) do
     with token when is_binary(token) <- Organizations.gs1_api_key(organization_id),
          {:ok, result} <- MemberApi.lookup_gcp(prefix, api_token: token) do
       case result["verification_status"] do
@@ -170,22 +183,24 @@ defmodule ThamaniDawa.ContractManufacturers do
     end
   end
 
-  @doc "Searches GS1 Kenya's directory for GLNs starting with the partner's GCP."
+  @doc "Searches GS1 Kenya's directory for a legacy partner's GLNs."
   def fetch_glns(organization_id, manufacturer_id) do
     with {:ok, directory} <- fetch_directory(organization_id, manufacturer_id) do
       {:ok, directory["glns"]}
     end
   end
 
-  @doc "Returns GS1's GLNs and their registry source and coverage."
+  @doc "Returns GS1's GLNs for a legacy GCP-registered partner."
   def fetch_directory(organization_id, manufacturer_id) do
-    with %ContractManufacturer{} = manufacturer <- get(organization_id, manufacturer_id),
+    with %ContractManufacturer{gcp: gcp} = manufacturer when is_binary(gcp) <-
+           get(organization_id, manufacturer_id),
          token when is_binary(token) <- Organizations.gs1_api_key(organization_id),
          {:ok, directory} <- MemberApi.lookup_gcp(manufacturer.gcp, api_token: token) do
       rows = MemberApi.prefix_glns(directory["glns"], manufacturer.gcp)
       {:ok, Map.put(directory, "glns", rows)}
     else
       nil -> {:error, :unconfigured}
+      %ContractManufacturer{} -> {:error, :not_found}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -227,10 +242,9 @@ defmodule ThamaniDawa.ContractManufacturers do
     changeset = Changeset.put_change(changeset, :contract_manufacturer_id, manufacturer.id)
 
     changeset =
-      if String.starts_with?(gln, manufacturer.gcp),
+      if gln_allowed?(manufacturer, gln),
         do: changeset,
-        else:
-          Changeset.add_error(changeset, :gln, "must start with the contract manufacturer's GCP")
+        else: Changeset.add_error(changeset, :gln, "must be the contract manufacturer's GLN")
 
     if activities == [:manufacturing],
       do: changeset,
@@ -241,6 +255,14 @@ defmodule ThamaniDawa.ContractManufacturers do
           "must be manufacturing for a contract manufacturer"
         )
   end
+
+  defp gln_allowed?(%ContractManufacturer{gln: gln}, site_gln) when is_binary(gln),
+    do: site_gln == gln
+
+  defp gln_allowed?(%ContractManufacturer{gcp: gcp}, site_gln) when is_binary(gcp),
+    do: String.starts_with?(site_gln, gcp)
+
+  defp gln_allowed?(_manufacturer, _site_gln), do: false
 
   @doc "Checks a contract site's GLN on save, including submissions outside LiveView."
   def verify_site(%Changeset{valid?: true} = changeset) do
@@ -274,6 +296,13 @@ defmodule ThamaniDawa.ContractManufacturers do
 
   @doc "Resolves a contract GLN from its company's API directory before checking an unlisted GLN."
   def lookup_site_gln(organization_id, manufacturer_id, gln) do
+    case get(organization_id, manufacturer_id) do
+      %ContractManufacturer{gln: own} when is_binary(own) -> Grp.verify_gln(gln)
+      _ -> lookup_directory_gln(organization_id, manufacturer_id, gln)
+    end
+  end
+
+  defp lookup_directory_gln(organization_id, manufacturer_id, gln) do
     with {:ok, directory} <- fetch_directory(organization_id, manufacturer_id) do
       case Enum.find(directory["glns"], &(&1["gln"] == gln)) do
         nil ->
@@ -293,7 +322,16 @@ defmodule ThamaniDawa.ContractManufacturers do
 
   # A GLN already listed in the company's GS1 directory exists; only new ones are registered.
   defp maybe_register_gs1_origin(changeset, %{"verificationSource" => "gs1_api"}), do: changeset
-  defp maybe_register_gs1_origin(changeset, _licence), do: register_gs1_origin(changeset)
+
+  defp maybe_register_gs1_origin(changeset, _licence) do
+    organization_id = Changeset.get_field(changeset, :organization_id)
+    manufacturer = get(organization_id, Changeset.get_field(changeset, :contract_manufacturer_id))
+
+    # A partner added by GLN already has that GLN active in the GS1 registry.
+    if manufacturer && manufacturer.gln,
+      do: changeset,
+      else: register_gs1_origin(changeset)
+  end
 
   defp register_gs1_origin(changeset) do
     organization_id = Changeset.get_field(changeset, :organization_id)

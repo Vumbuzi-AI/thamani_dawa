@@ -20,40 +20,33 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
     %{organization: organization, admin: admin, gln: gln}
   end
 
-  test "settings adds a verified manufacturer and shows its GLNs", %{
+  test "settings adds a manufacturer by GLN only", %{
     conn: conn,
     organization: organization,
     admin: admin,
     gln: gln
   } do
-    MemberApiStub.put_glns([
-      %{"gln" => gln, "description" => "Mumbai plant", "address" => "Mumbai, India"}
-    ])
-
     {:ok, view, _html} =
       live(log_in_user(conn, admin), "/org/settings?tab=contract-manufacturers")
 
     view |> element("#open-add-contract-manufacturer") |> render_click()
 
+    refute has_element?(
+             view,
+             "#contract-manufacturer-form input[name='contract_manufacturer[gcp]']"
+           )
+
     view
-    |> form("#contract-manufacturer-form",
-      contract_manufacturer: %{gcp: "8901234"}
-    )
+    |> form("#contract-manufacturer-form", contract_manufacturer: %{gln: gln})
     |> render_submit()
 
     render_async(view)
-    render_async(view)
+
     [manufacturer] = ContractManufacturers.list(organization.id)
-    assert manufacturer.name == "India Pharma"
-
-    refute has_element?(
-             view,
-             "#contract-manufacturer-form input[name='contract_manufacturer[name]']"
-           )
-
-    assert has_element?(view, "#contract-manufacturer-#{manufacturer.id}")
-    assert has_element?(view, "#contract-gln-#{gln}")
-    assert has_element?(view, "#contract-gln-source", "GS1 Kenya registry")
+    assert manufacturer.gln == gln
+    assert manufacturer.name == "Test Licensee"
+    assert has_element?(view, "#contract-manufacturer-#{manufacturer.id}", gln)
+    refute has_element?(view, "#contract-glns-#{manufacturer.id}")
 
     assert has_element?(
              view,
@@ -61,18 +54,9 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
            )
   end
 
-  test "adding the screenshot's GCP fills the GS1 name and opens its GLN", %{
-    conn: conn,
-    organization: organization,
-    admin: admin
-  } do
-    MemberApiStub.put_glns([
-      %{
-        "gln" => "6164005409009",
-        "description" => "Universal Corporation Limited",
-        "address" => "Club Road, Kikuyu"
-      }
-    ])
+  test "settings shows an error for a GLN GS1 does not know", %{conn: conn, admin: admin} do
+    body = "000123400000"
+    unknown = body <> Integer.to_string(Sscc.mod10_check_digit(body))
 
     {:ok, view, _html} =
       live(log_in_user(conn, admin), "/org/settings?tab=contract-manufacturers")
@@ -80,108 +64,42 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
     view |> element("#open-add-contract-manufacturer") |> render_click()
 
     view
-    |> form("#contract-manufacturer-form", contract_manufacturer: %{gcp: "6164005409"})
+    |> form("#contract-manufacturer-form", contract_manufacturer: %{gln: unknown})
     |> render_submit()
 
     render_async(view)
-    render_async(view)
-
-    [manufacturer] = ContractManufacturers.list(organization.id)
-    assert manufacturer.name == "UCL BRANDS LIMITED"
-    assert has_element?(view, "#contract-manufacturer-#{manufacturer.id}", "UCL BRANDS LIMITED")
-    assert has_element?(view, "#contract-gln-6164005409009")
-    assert has_element?(view, "#contract-gln-source", "GS1 Kenya registry")
+    assert has_element?(view, "#contract-manufacturer-error", "not found")
   end
 
-  test "settings adds inactive manufacturers without displaying GS1 status", %{
-    conn: conn,
-    organization: organization,
-    admin: admin
-  } do
-    {:ok, view, _html} =
-      live(log_in_user(conn, admin), "/org/settings?tab=contract-manufacturers")
-
-    view |> element("#open-add-contract-manufacturer") |> render_click()
-
-    view
-    |> form("#contract-manufacturer-form", contract_manufacturer: %{gcp: "9991234"})
-    |> render_submit()
-
-    render_async(view)
-    render_async(view)
-
-    [manufacturer] = ContractManufacturers.list(organization.id)
-    assert manufacturer.verification_status == :inactive
-    assert has_element?(view, "#contract-manufacturer-#{manufacturer.id}")
-    refute has_element?(view, "#contract-manufacturer-#{manufacturer.id}", "Inactive with GS1")
-    refute has_element?(view, "#contract-reverify-#{manufacturer.id}")
-    assert has_element?(view, "#contract-manufacturer-directory")
-  end
-
-  test "contract GLN picker creates a manufacturing site using the partner GCP", %{
+  test "adding a site for the manufacturer uses its GLN", %{
     conn: conn,
     organization: organization,
     admin: admin,
     gln: gln
   } do
-    {:ok, manufacturer} =
-      ContractManufacturers.register(organization.id, %{name: "India Pharma", gcp: "8901234"})
-
-    MemberApiStub.put_glns([
-      %{"gln" => gln, "description" => "Mumbai plant", "address" => "Mumbai, India"}
-    ])
+    {:ok, manufacturer} = ContractManufacturers.register(organization.id, %{gln: gln})
 
     {:ok, view, _html} =
-      live(
-        log_in_user(conn, admin),
-        "/org/sites/new?contract_manufacturer_id=#{manufacturer.id}&gln=#{gln}"
-      )
+      live(log_in_user(conn, admin), "/org/sites/new?contract_manufacturer_id=#{manufacturer.id}")
 
     render_async(view)
+    assert has_element?(view, "#site-gln[value='#{gln}']")
 
-    assert has_element?(
-             view,
-             "#site-contract-manufacturer option[value='#{manufacturer.id}'][selected]"
-           )
+    view
+    |> form("#site-form",
+      site: %{
+        gln: gln,
+        name: "Pune plant",
+        address: "Pune, India",
+        activity_choice: "manufacturing"
+      }
+    )
+    |> render_submit()
 
-    render_async(view)
-    assert has_element?(view, "#gln-picker-selected")
-    refute has_element?(view, "#site-gln-prefix-mismatch")
-    view |> form("#site-form") |> render_submit()
     assert_patch(view, "/org/sites")
     assert {:ok, site} = Sites.get_site_by_gln(organization.id, gln)
     assert site.contract_manufacturer_id == manufacturer.id
     assert site.activities == [:manufacturing]
-    assert site.address == "Mumbai, India"
-  end
-
-  test "saves an inactive API-listed contract GLN without the GRP check", %{
-    conn: conn,
-    organization: organization,
-    admin: admin
-  } do
-    {:ok, manufacturer} = ContractManufacturers.register(organization.id, %{gcp: "9995555"})
-    body = "999555500000"
-    gln = body <> Integer.to_string(Sscc.mod10_check_digit(body))
-
-    MemberApiStub.put_glns([
-      %{"gln" => gln, "description" => "Factory", "address" => "Factory Road", "active" => false}
-    ])
-
-    {:ok, view, _html} =
-      live(
-        log_in_user(conn, admin),
-        "/org/sites/new?contract_manufacturer_id=#{manufacturer.id}&gln=#{gln}"
-      )
-
-    render_async(view)
-    render_async(view)
-    assert has_element?(view, "#gln-picker-selected")
-    view |> form("#site-form") |> render_submit()
-    assert_patch(view, "/org/sites")
-    assert {:ok, site} = Sites.get_site_by_gln(organization.id, gln)
-    assert site.contract_manufacturer_id == manufacturer.id
-    assert site.gln_verification_source == "gs1_api"
   end
 
   test "staff at the contract site see the owner's GS1 product catalogue", %{
@@ -190,7 +108,7 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
     gln: gln
   } do
     {:ok, manufacturer} =
-      ContractManufacturers.register(organization.id, %{name: "India Pharma", gcp: "8901234"})
+      ContractManufacturers.register(organization.id, %{gln: gln})
 
     {:ok, site} =
       Sites.create_site(organization.id, %{
@@ -213,42 +131,6 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
     assert has_element?(view, "#manufacturer-product-#{product.id}")
   end
 
-  test "a known overseas GLN can be entered when directory discovery has no results", %{
-    conn: conn,
-    organization: organization,
-    admin: admin,
-    gln: gln
-  } do
-    {:ok, manufacturer} =
-      ContractManufacturers.register(organization.id, %{name: "India Pharma", gcp: "8901234"})
-
-    MemberApiStub.put_glns([])
-
-    {:ok, view, _html} =
-      live(log_in_user(conn, admin), "/org/sites/new?contract_manufacturer_id=#{manufacturer.id}")
-
-    render_async(view)
-    assert has_element?(view, "#site-gln")
-    view |> form("#site-form", site: %{gln: gln}) |> render_submit()
-    render_async(view)
-
-    view
-    |> form("#site-form",
-      site: %{
-        gln: gln,
-        name: "Pune plant",
-        address: "Pune, India",
-        activity_choice: "manufacturing"
-      }
-    )
-    |> render_submit()
-
-    assert_patch(view, "/org/sites")
-    assert {:ok, site} = Sites.get_site_by_gln(organization.id, gln)
-    assert site.address == "Pune, India"
-    assert site.contract_manufacturer_id == manufacturer.id
-  end
-
   test "settings renames and removes a contract manufacturer", %{
     conn: conn,
     organization: organization,
@@ -256,7 +138,7 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
     gln: gln
   } do
     {:ok, manufacturer} =
-      ContractManufacturers.register(organization.id, %{name: "India Pharma", gcp: "8901234"})
+      ContractManufacturers.register(organization.id, %{gln: gln})
 
     {:ok, view, _html} =
       live(log_in_user(conn, admin), "/org/settings?tab=contract-manufacturers")
@@ -296,7 +178,7 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
     gln: gln
   } do
     {:ok, manufacturer} =
-      ContractManufacturers.register(organization.id, %{name: "India Pharma", gcp: "8901234"})
+      ContractManufacturers.register(organization.id, %{gln: gln})
 
     {:ok, _site} =
       Sites.create_site(organization.id, %{
@@ -308,6 +190,6 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
       })
 
     {:ok, _view, html} = live(log_in_user(conn, admin), "/org/sites")
-    assert html =~ "Contract: India Pharma"
+    assert html =~ "Contract: Test Licensee"
   end
 end

@@ -541,11 +541,29 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         gs1_glns_error: nil
       )
 
-    if load_async? do
-      start_async(socket, :member_glns, fn -> fetch_site_glns(organization, manufacturer) end)
-    else
-      socket
+    cond do
+      manufacturer && manufacturer.gln ->
+        use_contract_gln(socket, manufacturer)
+
+      load_async? ->
+        start_async(socket, :member_glns, fn -> fetch_site_glns(organization, manufacturer) end)
+
+      true ->
+        socket
     end
+  end
+
+  # A partner registered by GLN makes its sites at that GLN: prefill and verify it.
+  defp use_contract_gln(socket, manufacturer) do
+    attrs = %{"gln" => manufacturer.gln, "activities" => ["manufacturing"]}
+
+    socket
+    |> assign(:gs1_glns_loading?, false)
+    |> assign(
+      :form,
+      to_form(Site.changeset(%Site{contract_manufacturer_id: manufacturer.id}, attrs), as: :site)
+    )
+    |> check_gln(attrs)
   end
 
   defp fetch_site_glns(organization, nil), do: Organizations.fetch_member_gln_rows(organization)
@@ -740,14 +758,16 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
   end
 
   defp site_prefixes(organization_id, nil), do: org_prefixes(organization_id)
-  defp site_prefixes(_organization_id, manufacturer), do: [manufacturer.gcp]
+
+  defp site_prefixes(_organization_id, manufacturer),
+    do: [manufacturer.gln || manufacturer.gcp]
 
   defp contract_manufacturer_options(organization_id) do
     [
       {"Our own location", ""}
       | Enum.map(
           ContractManufacturers.list(organization_id),
-          &{"#{&1.name} — GCP #{&1.gcp}", &1.id}
+          &{"#{&1.name} — GLN #{&1.gln || &1.gcp}", &1.id}
         )
     ]
   end
@@ -756,7 +776,8 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
 
   defp contract_site_changeset(manufacturer) do
     Site.changeset(%Site{contract_manufacturer_id: manufacturer.id}, %{
-      activities: [:manufacturing]
+      activities: [:manufacturing],
+      gln: manufacturer.gln
     })
   end
 
@@ -1043,7 +1064,12 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
         options={@contract_manufacturer_options}
       />
       <p :if={@contract_manufacturer} id="contract-site-note" class="td-note">
-        Manufacturing for your account: {@contract_manufacturer.name}. Staff assigned to this site use your account's product catalogue. A known overseas GLN can also be entered manually and verified with GS1.
+        Manufacturing for your account: {@contract_manufacturer.name}. Staff assigned to this site use your account's product catalogue.
+        <%= if @contract_manufacturer.gln do %>
+          This site uses their verified GLN.
+        <% else %>
+          A known overseas GLN can also be entered manually and verified with GS1.
+        <% end %>
       </p>
       <.td_button
         :if={@contract_manufacturer && @gs1_glns != []}
