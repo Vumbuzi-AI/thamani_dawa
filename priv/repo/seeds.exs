@@ -664,6 +664,7 @@ lot = fn value -> value |> String.replace(~r/[^A-Za-z0-9]/, "") |> String.slice(
 
 create_batch = fn product, site, batch_no, quantity, remaining, expiry_days, supplier, approver ->
   batch_no = lot.(batch_no)
+
   batch =
     insert_or_get.(
       Batch,
@@ -768,6 +769,7 @@ Enum.each(
 
 ensure_org_batch = fn product, batch_no, quantity, expiry_days, supplier ->
   batch_no = lot.(batch_no)
+
   existing =
     Repo.one(
       from b in Batch,
@@ -1573,6 +1575,7 @@ end
 # batches table enforces one batch number per product and site.
 receive_serialised_unit = fn product, batch_no, serial ->
   batch_no = lot.(batch_no)
+
   {:ok, batch} =
     Batches.create_batch(organization_id, %{
       "product_id" => product.id,
@@ -1740,6 +1743,7 @@ secondary_product = Enum.at(drug_products, 1) || pickable_product
 
 ensure_warehouse_batch = fn batch_no, product, quantity, expiry_offset ->
   batch_no = lot.(batch_no)
+
   case Repo.get_by(Batch,
          organization_id: organization_id,
          site_id: warehouse_site.id,
@@ -1887,6 +1891,7 @@ demo_sscc_product_b = Enum.at(drug_products, 1) || demo_sscc_product_a
 
 build_data_matrix = fn gtin, manufacture_date, expiry_date, batch_no, serial ->
   batch_no = lot.(batch_no)
+
   "01" <>
     gtin <>
     "11" <>
@@ -1898,6 +1903,7 @@ end
 
 ensure_lot_batch = fn product, batch_no, serials ->
   batch_no = lot.(batch_no)
+
   case Repo.get_by(Batch,
          organization_id: organization_id,
          site_id: warehouse_site.id,
@@ -2076,6 +2082,7 @@ disposal_demo_product = Enum.at(drug_products, 2) || Enum.at(drug_products, 0)
 
 ensure_disposal_batch = fn batch_no, product, quantity, opts ->
   batch_no = lot.(batch_no)
+
   case Repo.get_by(Batch,
          organization_id: organization_id,
          site_id: warehouse_site.id,

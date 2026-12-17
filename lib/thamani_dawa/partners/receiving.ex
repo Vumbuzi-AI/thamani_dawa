@@ -98,7 +98,12 @@ defmodule ThamaniDawa.Partners.Receiving do
              ) do
           {:ok, receipt} ->
             record_missing(integration, receipt, missing)
-            created(receipt, %{"consignment_id" => nil, "ssccs" => ssccs, "missing_serials" => Enum.map(missing, & &1.attrs["serial"])})
+
+            created(receipt, %{
+              "consignment_id" => nil,
+              "ssccs" => ssccs,
+              "missing_serials" => Enum.map(missing, & &1.attrs["serial"])
+            })
 
           {:error, reason} ->
             receipt_error(reason)
@@ -193,7 +198,10 @@ defmodule ThamaniDawa.Partners.Receiving do
         invalid("missing_serials.#{index}", "This serial is not in the SSCCs sent.")
 
       kept == [] ->
-        invalid("missing_serials", "At least one unit must arrive. Do not post a receipt for nothing.")
+        invalid(
+          "missing_serials",
+          "At least one unit must arrive. Do not post a receipt for nothing."
+        )
 
       true ->
         {:ok, kept, missing}

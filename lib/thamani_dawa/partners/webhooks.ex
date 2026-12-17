@@ -145,7 +145,8 @@ defmodule ThamaniDawa.Partners.Webhooks do
     end
   end
 
-  defp new_secret, do: "whsec_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+  defp new_secret,
+    do: "whsec_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
 
   ## Endpoints
 

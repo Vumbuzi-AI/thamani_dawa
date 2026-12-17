@@ -91,6 +91,7 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilmentTest do
     assert ManufacturerFulfilment.job_data(first)["state"] == "confirmed"
 
     second_params = %{ctx.params | "external_batch_id" => "LOT02", "lot" => "LOT02"}
+
     {:ok, {202, %{"data" => %{"id" => second_id}}, _location}} =
       ManufacturerFulfilment.create_serial_batch(ctx.integration, "lot-2", second_params)
 

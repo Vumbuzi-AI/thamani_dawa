@@ -239,8 +239,7 @@ defmodule ThamaniDawa.Partners.Directory do
         {"gln", result["gln"], &valid_gln?/1, "The GLN fails its check digit."},
         {"batch_no", result["batch_no"], &ai82?/1,
          "The lot (10) must be 1 to 20 GS1 characters."},
-        {"serial", result["serial"], &ai82?/1,
-         "The serial (21) must be 1 to 20 GS1 characters."}
+        {"serial", result["serial"], &ai82?/1, "The serial (21) must be 1 to 20 GS1 characters."}
       ]
       |> Enum.reject(fn {_field, value, valid?, _message} -> is_nil(value) or valid?.(value) end)
       |> Map.new(fn {field, _value, _valid?, message} -> {"scan." <> field, message} end)
@@ -271,16 +270,16 @@ defmodule ThamaniDawa.Partners.Directory do
     do: {:error, {:validation, %{"scan.sscc" => "The SSCC (00) fails its check digit."}}}
 
   defp sscc_result(sscc) do
-        {:ok,
-         %{
-           "sscc" => sscc,
-           "gtin" => nil,
-           "batch_no" => nil,
-           "production_date" => nil,
-           "expiry_date" => nil,
-           "serial" => nil,
-           "gln" => nil
-         }}
+    {:ok,
+     %{
+       "sscc" => sscc,
+       "gtin" => nil,
+       "batch_no" => nil,
+       "production_date" => nil,
+       "expiry_date" => nil,
+       "serial" => nil,
+       "gln" => nil
+     }}
   end
 
   defp products(integration),

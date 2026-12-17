@@ -238,8 +238,7 @@ defmodule ThamaniDawa.InventoryDisposals do
       from i in InventoryDisposalItem,
         join: d in InventoryDisposal,
         on: d.id == i.inventory_disposal_id,
-        where:
-          i.batch_id == ^batch_id and d.status == :pending and d.id != ^except_disposal_id,
+        where: i.batch_id == ^batch_id and d.status == :pending and d.id != ^except_disposal_id,
         select: coalesce(sum(i.quantity), 0)
     )
   end
@@ -249,8 +248,7 @@ defmodule ThamaniDawa.InventoryDisposals do
       from i in InventoryDisposalItem,
         join: d in InventoryDisposal,
         on: d.id == i.inventory_disposal_id,
-        where:
-          i.batch_id == ^batch_id and d.status == :pending and d.id != ^except_disposal_id,
+        where: i.batch_id == ^batch_id and d.status == :pending and d.id != ^except_disposal_id,
         order_by: d.id,
         limit: 1,
         select: d.id

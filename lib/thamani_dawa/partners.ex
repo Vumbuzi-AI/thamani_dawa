@@ -156,7 +156,9 @@ defmodule ThamaniDawa.Partners do
 
   defp iso8601(nil), do: nil
   defp iso8601(%DateTime{} = time), do: DateTime.to_iso8601(time)
-  defp iso8601(%NaiveDateTime{} = time), do: time |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_iso8601()
+
+  defp iso8601(%NaiveDateTime{} = time),
+    do: time |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_iso8601()
 
   def list_page(schema, %Integration{} = integration, params, render) do
     alias ThamaniDawa.Partners.Cursor
