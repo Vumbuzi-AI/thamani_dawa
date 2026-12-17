@@ -82,6 +82,27 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
 
   def resolve_party(_gln), do: {:error, :not_found}
 
+  @doc """
+  Like `resolve_party/1`, but keeps a registry outage apart from a miss:
+  `{:error, :not_found}` only when GS1 answered, `{:error, :unavailable}`
+  when it could not be asked.
+  """
+  def lookup_party(gln) when is_binary(gln) do
+    case Repo.get_by(Site, gln: gln, is_active: true) do
+      %Site{} -> resolve_party(gln)
+      nil -> registry_party(gln)
+    end
+  end
+
+  defp registry_party(gln) do
+    case Grp.verify_gln(gln) do
+      {:ok, :verified, _licence} -> resolve_via_registry(gln)
+      {:ok, _status} -> {:error, :not_found}
+      {:ok, _status, _licence} -> {:error, :not_found}
+      {:error, _reason} -> {:error, :unavailable}
+    end
+  end
+
   @doc "Searches the GS1 all-GLN directory used by the GS1 Admin portal."
   @spec search_destination(String.t() | nil, String.t() | nil, pos_integer()) ::
           {:ok, [resolved()]} | {:error, term()}
