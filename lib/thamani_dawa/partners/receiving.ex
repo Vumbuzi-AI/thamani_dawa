@@ -171,6 +171,12 @@ defmodule ThamaniDawa.Partners.Receiving do
       Enum.uniq(ssccs) != ssccs ->
         invalid("ssccs", "Each SSCC may appear once.")
 
+      index = Enum.find_index(ssccs, &Sscc.reject_practice?/1) ->
+        invalid(
+          "ssccs.#{index}",
+          "This is a simulated SSCC from the Simulator (prefix 6160000). It cannot be received in production."
+        )
+
       true ->
         case Enum.find_index(ssccs, &(not Sscc.valid?(&1))) do
           nil -> :ok

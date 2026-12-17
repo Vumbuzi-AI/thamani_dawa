@@ -483,6 +483,11 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
   end
 
   defp lookup_error(:invalid), do: "An SSCC is 18 digits with a valid check digit."
+
+  defp lookup_error(:practice_sscc),
+    do:
+      "This SSCC comes from the Simulator (prefix 6160000) and can't be received. Scan the real label."
+
   defp lookup_error(_reason), do: "GS1 Kenya couldn't be reached. Try again in a moment."
 
   defp receive_error({:wrong_destination, gln}),
@@ -508,6 +513,9 @@ defmodule ThamaniDawaWeb.DistributorReceiveLive.New do
 
   defp receive_error({:epcis, _reason}),
     do: "The receiving event couldn't be created, so nothing was received."
+
+  defp receive_error(:practice_sscc),
+    do: "This SSCC comes from the Simulator and can't be received."
 
   defp receive_error(_reason), do: "The stock couldn't be received."
 

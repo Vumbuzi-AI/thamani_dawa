@@ -23,6 +23,9 @@ export const DataMatrix = {
     try {
       const bw = window.bwipjs || bwipjs;
       if (bw && typeof bw.toCanvas === "function") {
+        // data-bcid="gs1-128" draws a linear GS1-128 (logistic label) code
+        // from the same bracketed element string.
+        const linear = this.el.dataset.bcid === "gs1-128";
         bw.toCanvas(this.el, {
           // gs1_admin ships a raw GS-delimited element string (see its
           // DataMatrix helper). Plain `datamatrix` encodes it verbatim without
@@ -34,6 +37,7 @@ export const DataMatrix = {
           includetext: false,
           barcolor: "000000",
           backgroundcolor: rawPayload ? "f2f4f8" : "ffffff",
+          ...(linear ? {bcid: "gs1-128", scale: 2, height: 18} : {}),
         });
       }
     } catch (err) {

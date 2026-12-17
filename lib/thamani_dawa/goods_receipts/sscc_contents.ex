@@ -42,13 +42,18 @@ defmodule ThamaniDawa.GoodsReceipts.SsccContents do
   def resolve(sscc, opts \\ []) when is_binary(sscc) do
     sscc = String.trim(sscc)
 
-    if Sscc.valid?(sscc) do
-      case platform_contents(sscc) do
-        nil -> gs1_contents(sscc, opts)
-        contents -> {:ok, contents}
-      end
-    else
-      {:error, :invalid}
+    cond do
+      Sscc.reject_practice?(sscc) ->
+        {:error, :practice_sscc}
+
+      Sscc.valid?(sscc) ->
+        case platform_contents(sscc) do
+          nil -> gs1_contents(sscc, opts)
+          contents -> {:ok, contents}
+        end
+
+      true ->
+        {:error, :invalid}
     end
   end
 

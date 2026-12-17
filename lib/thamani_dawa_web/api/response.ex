@@ -138,6 +138,9 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:already_received),
     do: {409, "already_received", "This SSCC, or something in it, was already received."}
 
+  defp reason_details(:practice_sscc),
+    do: {422, "practice_sscc", "This SSCC comes from the Simulator and can't be received."}
+
   defp reason_details(:origin_required),
     do: {422, "origin_required", "We couldn't tell who sent this SSCC."}
 

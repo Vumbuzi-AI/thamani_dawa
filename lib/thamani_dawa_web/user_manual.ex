@@ -115,6 +115,28 @@ defmodule ThamaniDawaWeb.UserManual do
         ]
       },
       %{
+        id: "simulator",
+        title: "Simulator",
+        summary:
+          "See how a consignment is serialised, packed, labelled, scanned and billed before you use any tokens.",
+        path: "/manufacturer/simulator",
+        paragraphs: [
+          "Open Simulator from the sidebar. Choose one of your products (or the demo product), then set the batch, expiry, units per case, cases per pallet and number of pallets. Everything on the page updates as you type.",
+          "Anatomy of the consignment shows the pallet, its cases and the packs inside, with the pallet's logistic label: the SSCC as a GS1-128 barcode, content GTIN, count, batch and expiry. The table lists every case and its SSCC. Click View serials on a case to see each pack's serial, its GS1 DataMatrix and the GS1 element string it encodes.",
+          "What a scan shows resolves any code from the consignment (a pallet SSCC, a case SSCC or a pack's DataMatrix) to what it contains, as your distributor would see it on arrival.",
+          "How it moves lists each step from serialisation to dispatch to pharmacies, who does it, what it records, and the EPCIS event behind it. Your steps are marked You.",
+          "What it would cost estimates the tokens for the consignment's units at your organization's prices and selected services, on Flex and Prepay, with and without VAT, and shows the yearly rate bands.",
+          "Nothing in the Simulator is saved, sent to GS1 Kenya or PPB, or charged. It creates no batches, shipments, goods receipts, stock or EPCIS submissions.",
+          "Simulated SSCCs use the company prefix 6160000 (after the extension digit), which belongs to no real company. If one is scanned on the real Receive screen of a production account, it is refused with a message that it comes from the Simulator."
+        ],
+        steps: [
+          "Open Simulator from the sidebar.",
+          "Choose a product and set the packing plan.",
+          "Check the pallet label, open a case to see its serials, and try a scan.",
+          "Read How it moves and What it would cost before running the real batch."
+        ]
+      },
+      %{
         id: "mobile-users",
         title: "Mobile users",
         summary: "People who scan and pack with the Thamani Dawa mobile app.",
@@ -151,7 +173,7 @@ defmodule ThamaniDawaWeb.UserManual do
         path: "/manufacturer/settings",
         image: "#{@shots}/manufacturer-settings.png",
         paragraphs: [
-          "Org settings holds your organisation details, your GS1 member API key and your TNT keys. Without the GS1 key, Thamani Dawa cannot issue serials or SSCCs. Pricing shows your plan and token balance."
+          "Org settings holds your organisation details, your GS1 member API key and your TNT keys. Without the GS1 key, Thamani Dawa cannot issue serials or SSCCs. To activate Serialisation + Track & Trace on GS1 Kenya, link your organisation using Continue with GS1 Kenya and add your manufacturer TNT/PPB key here. Return to GS1 Kenya Billing and check the connection; activation requires a successful PPB verification, not just a saved key. Pricing shows your plan and token balance."
         ]
       }
     ] ++ connections(:manufacturer)
@@ -257,6 +279,28 @@ defmodule ThamaniDawaWeb.UserManual do
         ]
       },
       %{
+        id: "simulator",
+        title: "Simulator",
+        summary:
+          "See what an incoming pallet carries, what each scan reveals and what it costs before you use any tokens.",
+        path: "/distributor/simulator",
+        paragraphs: [
+          "Open Simulator from the sidebar. Choose one of your products (or the demo product), then set the batch, expiry, units per case, cases per pallet and number of pallets. Everything on the page updates as you type.",
+          "Anatomy of the consignment shows the pallet, its cases and the packs inside, with the pallet's logistic label: the SSCC as a GS1-128 barcode, content GTIN, count, batch and expiry. The table lists every case and its SSCC. Click View serials on a case to see each pack's serial, its GS1 DataMatrix and the GS1 element string it encodes.",
+          "What a scan shows resolves any code from the consignment (a pallet SSCC, a case SSCC or a pack's DataMatrix) to what it contains, as the Receive screen would when the delivery arrives.",
+          "How it moves lists each step from serialisation to dispatch to pharmacies, who does it, what it records, and the EPCIS event behind it. Your steps are marked You.",
+          "What it would cost estimates the tokens for the consignment's units at your organization's prices and selected services, on Flex and Prepay, with and without VAT, and shows the yearly rate bands.",
+          "Nothing in the Simulator is saved, sent to GS1 Kenya or PPB, or charged. It creates no batches, shipments, goods receipts, stock or EPCIS submissions.",
+          "Simulated SSCCs use the company prefix 6160000 (after the extension digit), which belongs to no real company. If one is scanned on the real Receive screen of a production account, it is refused with a message that it comes from the Simulator."
+        ],
+        steps: [
+          "Open Simulator from the sidebar.",
+          "Choose a product and set the packing plan.",
+          "Check the pallet label, open a case to see its serials, and try a scan.",
+          "Read How it moves and What it would cost before receiving real stock."
+        ]
+      },
+      %{
         id: "mobile-users",
         title: "Mobile users",
         summary: "People who pack shipments with the Thamani Dawa mobile app.",
@@ -303,7 +347,7 @@ defmodule ThamaniDawaWeb.UserManual do
         path: "/distributor/settings",
         image: "#{@shots}/distributor-settings.png",
         paragraphs: [
-          "Org settings holds your organisation details, your GS1 member API key and your TNT keys. Pricing shows your plan and token balance."
+          "Org settings holds your organisation details, your GS1 member API key and your TNT keys. To activate Serialisation + Track & Trace on GS1 Kenya, link your organisation using Continue with GS1 Kenya and add your distributor TNT/PPB key here. Return to GS1 Kenya Billing and check the connection; activation requires a successful PPB verification, not just a saved key. Pricing shows your plan and token balance."
         ]
       }
     ] ++ connections(:distributor)

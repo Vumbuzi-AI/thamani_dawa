@@ -206,6 +206,7 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.DistributorCaseLive, :show},
              {ThamaniDawaWeb.DistributorInventoryLive, :index},
              {ThamaniDawaWeb.DistributorReceiveLive.Index, :index},
+             {ThamaniDawaWeb.SimulatorLive, :distributor},
              {ThamaniDawaWeb.DistributorReceiveLive.New, :new},
              {ThamaniDawaWeb.DistributorReceiveLive.Incoming, :show},
              {ThamaniDawaWeb.DistributorGoodsReceiptLive, :distributor_show},
@@ -262,6 +263,7 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.ManufacturerSsccLive.Serials, :show},
              {ThamaniDawaWeb.ManufacturerSsccLive.Serials, :label},
              {ThamaniDawaWeb.ManufacturerEpcisLive, :index},
+             {ThamaniDawaWeb.SimulatorLive, :manufacturer},
              {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :index},
              {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :new},
              {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :edit}
@@ -532,6 +534,8 @@ defmodule ThamaniDawaWeb.Router do
 
   scope "/api", ThamaniDawaWeb do
     pipe_through :api
+
+    get "/gs1/track-and-trace-status", Gs1IntegrationController, :track_and_trace_status
 
     post "/mpesa/callback/:token", DarajaCallbackController, :create
   end
@@ -973,6 +977,8 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/distributor/receiving", DistributorReceiveLive.Index, :index
 
+      live "/distributor/simulator", SimulatorLive, :distributor
+
       live "/distributor/receiving/new", DistributorReceiveLive.New, :new
 
       live "/distributor/receiving/incoming/:id", DistributorReceiveLive.Incoming, :show
@@ -1086,6 +1092,8 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/sscc/:id/label", ManufacturerSsccLive.Serials, :label
 
       live "/manufacturer/epcis", ManufacturerEpcisLive, :index
+
+      live "/manufacturer/simulator", SimulatorLive, :manufacturer
 
       live "/manufacturer/mobile-users", ManufacturerMobileUserLive.Index, :index
 
