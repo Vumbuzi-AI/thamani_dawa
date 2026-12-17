@@ -509,6 +509,7 @@ defmodule ThamaniDawaWeb.Router do
     post "/shipments/:id/cancel", ShipmentController, :cancel
     get "/receipts/incoming", WarehouseController, :incoming
     post "/receipts", WarehouseController, :receive
+    get "/receipts/:id", WarehouseController, :show_receipt
     get "/stock", WarehouseController, :stock
     post "/stock/resolve", WarehouseController, :resolve
     post "/disposals", WarehouseController, :create_disposal
@@ -519,8 +520,10 @@ defmodule ThamaniDawaWeb.Router do
     get "/webhooks/:id", WebhookController, :show
     patch "/webhooks/:id", WebhookController, :update
     delete "/webhooks/:id", WebhookController, :delete
+    post "/webhooks/:id/rotate-secret", WebhookController, :rotate_secret
     get "/webhook-deliveries", WebhookController, :deliveries
     post "/webhook-deliveries/:id/redeliver", WebhookController, :redeliver
+    match :*, "/*path", FallbackController, :unmatched
   end
 
   scope "/", ThamaniDawaWeb do

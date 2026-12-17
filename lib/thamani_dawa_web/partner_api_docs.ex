@@ -67,7 +67,8 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
         outcome: "Avoid duplicate orders, serial batches, labels and dispatch events.",
         steps: [
           "Generate one idempotency key per logical POST and store it with the ERP transaction.",
-          "Reuse the same key and byte-equivalent payload after a timeout.",
+          "Reuse the same key and byte-equivalent payload after a timeout. Keys are kept for 30 days.",
+          "A request that failed does not use up its key: fix the cause and retry with the same key.",
           "Follow Location for every 202 response instead of submitting the operation again.",
           "Deduplicate webhook deliveries by event id and re-read the referenced resource.",
           "Store request IDs and external references for support and reconciliation."
@@ -319,12 +320,20 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "receipts:write",
             [:distributor],
             "Receive a delivery: 1 to 100 SSCCs as one goods receipt, or a consignment_id from /receipts/incoming. " <>
-              "Stock is booked and PPB is told. Send from_gln when the supplier is not on the platform.",
+              "Stock is booked and PPB is told. Send from_gln when the supplier is not on the platform. " <>
+              "List serials that did not arrive in missing_serials: they stay out of stock and open a discrepancy.",
             request: ~s|{"ship_to_gln": "6164001000037", "ssccs": ["061640010000000050"],
- "from_gln": "6164001000013"}|,
+ "from_gln": "6164001000013", "missing_serials": []}|,
             response:
               ~s|{"data": {"id": 812, "number": "GRN-2026-00812", "received_at": "2026-12-04T09:10:00Z",
-  "ssccs": ["061640010000000050"], "consignment_id": null}}|
+  "ssccs": ["061640010000000050"], "consignment_id": null, "missing_serials": []}}|
+          ),
+          ep(
+            "GET",
+            "/receipts/{id}",
+            "receipts:read",
+            [:distributor],
+            "A goods receipt: what was booked per SSCC, GTIN and lot, and units recorded as missing with their status."
           ),
           ep(
             "GET",

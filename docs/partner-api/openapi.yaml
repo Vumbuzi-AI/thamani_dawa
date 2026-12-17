@@ -81,7 +81,7 @@ paths:
                   lines:
                     - gtin: "00012345600012"
                       quantity: 2
-                  state: "draft"
+                  state: "open"
         '200':
           description: "Matching external reference resolved to the existing order"
           content:
@@ -96,7 +96,7 @@ paths:
                   lines:
                     - gtin: "00012345600012"
                       quantity: 2
-                  state: "draft"
+                  state: "open"
         '400':
           $ref: '#/components/responses/Error'
         '401':
@@ -117,21 +117,35 @@ paths:
       operationId: lookupOrder
       x-status: live
       tags: [Orders]
-      summary: "Look up an order by your reference"
-      description: "Finds an order by external_order_id and ship_from_gln."
+      summary: "List orders, or look one up by your reference"
+      description: "With external_order_id and ship_from_gln, returns that order. With neither, returns a page of orders, newest first, with next_cursor."
       x-role: [distributor, manufacturer]
       x-grant: orders:read
       parameters:
         - name: external_order_id
           in: query
           example: "ERP-001"
-          required: true
+          required: false
+          x-sample: true
           schema:
             type: string
         - name: ship_from_gln
           in: query
           example: "0614141000012"
-          required: true
+          required: false
+          x-sample: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Page size when listing, 1 to 100 (default 50).
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          description: The next_cursor from the previous page.
           schema:
             type: string
       responses:
@@ -139,7 +153,10 @@ paths:
           description: "The order"
           content:
             application/json:
-              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Order"}}}
+              schema:
+                oneOf:
+                  - {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Order"}}}
+                  - {"type": "object", "required": ["data", "next_cursor"], "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Order"}}, "next_cursor": {"type": ["string", "null"]}}}
               example:
                 data:
                   id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
@@ -149,7 +166,7 @@ paths:
                   lines:
                     - gtin: "00012345600012"
                       quantity: 2
-                  state: "draft"
+                  state: "open"
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -297,7 +314,7 @@ paths:
                   lines:
                     - gtin: "00012345600012"
                       quantity: 2
-                  state: "draft"
+                  state: "open"
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -311,21 +328,35 @@ paths:
       operationId: lookupShipment
       x-status: live
       tags: [Shipments]
-      summary: "Look up a shipment by your reference"
-      description: "Finds a shipment by external_shipment_id and ship_from_gln."
+      summary: "List shipments, or look one up by your reference"
+      description: "With external_shipment_id and ship_from_gln, returns that shipment. With neither, returns a page of shipments, newest first, with next_cursor."
       x-role: [distributor, manufacturer]
       x-grant: shipments:read
       parameters:
         - name: external_shipment_id
           in: query
           example: "SHIP-001"
-          required: true
+          required: false
+          x-sample: true
           schema:
             type: string
         - name: ship_from_gln
           in: query
           example: "0614141000012"
-          required: true
+          required: false
+          x-sample: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Page size when listing, 1 to 100 (default 50).
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          description: The next_cursor from the previous page.
           schema:
             type: string
       responses:
@@ -333,7 +364,10 @@ paths:
           description: "The shipment"
           content:
             application/json:
-              schema: {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Shipment"}}}
+              schema:
+                oneOf:
+                  - {"type": "object", "required": ["data"], "properties": {"data": {"$ref": "#/components/schemas/Shipment"}}}
+                  - {"type": "object", "required": ["data", "next_cursor"], "properties": {"data": {"type": "array", "items": {"$ref": "#/components/schemas/Shipment"}}, "next_cursor": {"type": ["string", "null"]}}}
               example:
                 data:
                   id: "0b8e3f1a-52d4-4f0e-9c1d-3a6f6d1b2c44"
@@ -786,7 +820,7 @@ paths:
       x-status: live
       tags: [Imports]
       summary: "Validate or submit a bulk import"
-      description: "Distributor only. Send CSV (Content-Type: text/csv, with mode and ship_from_gln in the query string) or JSON with mode, ship_from_gln and either csv or entries. mode=validate runs read-only stock checks and stores a report; mode=submit rechecks stock and rights and holds each invalid shipment as a whole while others progress. The caller needs imports:write, orders:write and shipments:write; an entry with a dispatch object also needs shipments:dispatch. Returns 202 with a Location header for the job."
+      description: "Distributor only. Send CSV as the raw request body (Content-Type: text/csv, with mode and ship_from_gln in the query string; multipart form uploads get 415) or JSON with mode, ship_from_gln and either csv or entries. mode=validate runs read-only stock checks and stores a report; mode=submit rechecks stock and rights and holds each invalid shipment as a whole while others progress. The caller needs imports:write, orders:write and shipments:write; an entry with a dispatch object also needs shipments:dispatch. Returns 202 with a Location header for the job."
       x-role: distributor
       x-grant: imports:write
       x-required-grants: [imports:write, orders:write, shipments:write]
@@ -1241,6 +1275,12 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
+              required: [scan]
+              properties:
+                scan:
+                  type: string
+                  maxLength: 256
             example:
               scan: (01)00012345600012(17)271231(10)LOT1(21)ABC123
       responses:
@@ -1383,6 +1423,11 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  maxLength: 500
             example:
               reason: Customer cancelled the order
       responses:
@@ -1478,6 +1523,30 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
+              required: [ship_to_gln]
+              properties:
+                ship_to_gln:
+                  type: string
+                  description: GLN of the receiving site.
+                consignment_id:
+                  type: integer
+                  description: An incoming consignment id. Send this or ssccs, not both.
+                ssccs:
+                  type: array
+                  maxItems: 100
+                  items:
+                    type: string
+                  description: SSCCs on the delivery. Send this or consignment_id, not both.
+                from_gln:
+                  type: string
+                  description: Optional GLN of the party the delivery came from.
+                missing_serials:
+                  type: array
+                  maxItems: 10000
+                  items:
+                    type: string
+                  description: Serials listed in the SSCCs that did not arrive. They are left out of stock and opened as receiving discrepancies, shown under missing on getReceipt. Only with ssccs.
             example:
               ship_to_gln: "0614141000012"
               from_gln: "0614141000029"
@@ -1501,6 +1570,7 @@ paths:
                 ssccs:
                 - "061600000000000050"
                 consignment_id: null
+                missing_serials: []
           headers:
             Location:
               description: Path of the created resource.
@@ -1520,6 +1590,62 @@ paths:
           "$ref": "#/components/responses/Error"
         "429":
           "$ref": "#/components/responses/Limited"
+  /receipts/{id}:
+    get:
+      operationId: getReceipt
+      x-status: live
+      tags:
+      - Receiving and stock
+      summary: Get a goods receipt
+      description: "A goods receipt: what was booked into stock per SSCC, GTIN and lot, and any units recorded as missing with their investigation status (open, found, lost or stolen)."
+      x-role:
+      - distributor
+      x-grant: "receipts:read"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Goods receipt ID.
+        example: "812"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The goods receipt
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: 812
+                number: GRN-2026-00812
+                received_at: "2026-12-04T09:10:00Z"
+                origin_gln: "0614141000029"
+                origin_company: Demo Care Manufacturing
+                needs_review: false
+                lines:
+                - sscc: "061600000000000050"
+                  gtin: "06160001000011"
+                  lot: LOT2026A
+                  expiry_date: "2028-06-30"
+                  quantity: 23
+                missing:
+                - sscc: "061600000000000050"
+                  gtin: "06160001000011"
+                  lot: LOT2026A
+                  serial: SN000124
+                  quantity: 1
+                  status: open
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
   /stock:
     get:
       operationId: listStock
@@ -1550,6 +1676,12 @@ paths:
           - all
           - near_expiry
           - low
+      - name: cursor
+        in: query
+        required: false
+        description: The next_cursor from the previous page. Pages hold up to 100 lots.
+        schema:
+          type: string
       responses:
         "200":
           description: Stock rows
@@ -1561,9 +1693,14 @@ paths:
                 - data
                 properties:
                   data: {}
+                  next_cursor:
+                    type:
+                    - string
+                    - "null"
               example:
               - batch_id: 3301
                 product_name: Amoxicillin 500 mg capsules
+                gtin: "06141410000014"
                 lot: LOT1
                 expiry_date: "2028-10-31"
                 units: 1200
@@ -1595,6 +1732,14 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
+              required: [site_gln, scan]
+              properties:
+                site_gln:
+                  type: string
+                scan:
+                  type: string
+                  maxLength: 256
             example:
               site_gln: "0614141000012"
               scan: (00)061600000000000050
@@ -1610,9 +1755,13 @@ paths:
                 properties:
                   data: {}
               example:
-                kind: sscc
-                sscc: "061600000000000050"
-                status: in_stock
+                kind: unit
+                gtin: "06164005056425"
+                batch: "666999"
+                batch_id: 3301
+                expiry_date: "2033-12-08"
+                serial: "000001"
+                product_name: Amoxicillin 500 mg capsules
         "400":
           "$ref": "#/components/responses/Error"
         "401":
@@ -1642,6 +1791,34 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
+              required: [site_gln, kind, items]
+              properties:
+                site_gln:
+                  type: string
+                kind:
+                  type: string
+                  enum: [expiry, supplier_return]
+                reason:
+                  type: string
+                  maxLength: 1000
+                notes:
+                  type: string
+                  maxLength: 1000
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [batch_id, quantity]
+                    properties:
+                      batch_id:
+                        type: integer
+                      quantity:
+                        type: integer
+                        minimum: 1
             example:
               site_gln: "0614141000012"
               kind: supplier_return
@@ -1672,6 +1849,8 @@ paths:
                 - batch_id: 3301
                   lot: LOT1
                   quantity: 12
+                created_at: "2026-12-17T08:00:00Z"
+                updated_at: "2026-12-17T08:00:00Z"
           headers:
             Location:
               description: Path of the created resource.
@@ -1738,7 +1917,7 @@ paths:
       tags:
       - Events
       summary: List EPCIS events
-      description: Your EPCIS events, newest first, with their PPB submission state.
+      description: Your EPCIS events, newest first, with their PPB submission state. attempts counts failed sends only, so an event stored on the first try shows 0.
       x-role:
       - distributor
       - manufacturer
@@ -1944,17 +2123,33 @@ paths:
       tags:
       - Webhooks
       summary: Register a webhook endpoint
-      description: "Registers an HTTPS endpoint for the given event types. The signing secret is returned once, in this response. Does not take an Idempotency-Key: a duplicate endpoint is visible and can be deleted."
+      description: "Registers an HTTPS endpoint for the given event types. The signing secret is returned once, in the first response. A replay with the same Idempotency-Key returns the same endpoint without the secret."
       x-role:
       - distributor
       - manufacturer
       x-grant: "webhooks:manage"
+      parameters:
+      - "$ref": "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
+              additionalProperties: false
+              required: [url, event_types]
+              properties:
+                url:
+                  type: string
+                  description: A public https URL with no user name or password.
+                event_types:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                active:
+                  type: boolean
+                  description: Defaults to true. Send false to create the endpoint paused.
             example:
               url: "https://erp.example.com/hooks/thamani"
               event_types:
@@ -2050,8 +2245,8 @@ paths:
       x-status: live
       tags:
       - Webhooks
-      summary: Pause or resume a webhook endpoint
-      description: Sets active to false to pause deliveries or true to resume them.
+      summary: Update a webhook endpoint
+      description: Changes the URL, the event types or active (false pauses deliveries, true resumes them). Send any of them; each is validated as on create.
       x-role:
       - distributor
       - manufacturer
@@ -2070,6 +2265,18 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                url:
+                  type: string
+                event_types:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                active:
+                  type: boolean
             example:
               active: false
       responses:
@@ -2129,6 +2336,69 @@ paths:
         "403":
           "$ref": "#/components/responses/Error"
         "404":
+          "$ref": "#/components/responses/Error"
+  /webhooks/{id}/rotate-secret:
+    post:
+      operationId: rotateWebhookSecret
+      x-status: live
+      tags:
+      - Webhooks
+      summary: Rotate a webhook signing secret
+      description: "Returns a new signing secret, shown once. For overlap_hours (default 24, up to 168) each delivery is signed with both secrets, so the Thamani-Signature header carries two v1 values. Accept either while you switch over. A retry during the overlap keeps your original secret as the old one."
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Endpoint ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                overlap_hours:
+                  type: integer
+                  minimum: 0
+                  maximum: 168
+            example:
+              overlap_hours: 24
+      responses:
+        "200":
+          description: The endpoint with its new secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                url: "https://erp.example.com/hooks/thamani"
+                event_types:
+                - shipment.dispatched
+                active: true
+                disabled_reason: null
+                previous_secret_expires_at: "2026-12-18T08:00:00Z"
+                created_at: "2026-12-01T08:00:00Z"
+                secret: "whsec_new"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
           "$ref": "#/components/responses/Error"
   /webhook-deliveries:
     get:
@@ -2646,7 +2916,11 @@ components:
             properties:
               gtin: {$ref: '#/components/schemas/GTIN'}
               quantity: {type: integer}
-        state: {enum: [draft]}
+        state:
+          enum: [open, in_progress, partially_dispatched, dispatched]
+          description: Derived from the order's shipments. open has none; in_progress has shipments but none dispatched; partially_dispatched and dispatched compare dispatched quantities with the lines. Cancelled shipments are ignored.
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     Job:
       type: object
       required: [id, kind, state, shipment_id]
@@ -2659,6 +2933,8 @@ components:
           type: string
           description: Job state, for example queued, issuing, confirmed, rejected or needs_review. Treat unknown values as not final.
         shipment_id: {type: [string, 'null'], format: uuid}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     SerialBatchJob:
       allOf:
         - $ref: '#/components/schemas/Job'
@@ -2667,6 +2943,9 @@ components:
             quantity: {type: integer}
             lot: {type: string}
             gtin: {$ref: '#/components/schemas/GTIN'}
+            reason:
+              type: [string, 'null']
+              description: Present when the batch is rejected or needs_review, for example when GS1 returned serials already used by another lot of the product.
     LogisticUnitJob:
       allOf:
         - $ref: '#/components/schemas/Job'
@@ -2687,7 +2966,9 @@ components:
       required: [serial, state, packed]
       properties:
         serial: {type: string}
-        state: {enum: [issued]}
+        state:
+          enum: [issued, commissioned, packed, shipped, unused, damaged]
+          description: Where the serial is now. issued by GS1, commissioned to a lot, packed into a shipper, shipped when its shipper was dispatched, unused when returned unused, or damaged.
         packed: {type: boolean, description: True when the serial is associated with a shipper.}
     ParcelResult:
       type: object
@@ -2712,7 +2993,9 @@ components:
         event_time: {type: [string, 'null'], format: date-time}
         epcis_state:
           enum: [not_started, queued, confirmed, rejected, unknown]
-          description: Reading of the EPCIS outbox record for the shipping event. Not proof the Hub stored the event unless confirmed.
+          description: Reading of the EPCIS outbox record for the shipping event. confirmed means the Hub stored it (201, 202 or a 409 duplicate, with or without warnings). unknown means retries ran out on temporary errors, so it may or may not have reached the Hub.
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
     DistributorShipment:
       allOf:
         - $ref: '#/components/schemas/ShipmentStates'
@@ -2866,10 +3149,13 @@ components:
         external_batch_id: {$ref: '#/components/schemas/Reference'}
         ship_from_gln: {$ref: '#/components/schemas/GLN'}
         gtin: {$ref: '#/components/schemas/GTIN'}
-        lot: {$ref: '#/components/schemas/Reference'}
+        lot:
+          type: string
+          pattern: '^[A-Za-z0-9]{1,20}$'
+          description: 1 to 20 letters and digits. GS1 Kenya will not issue SSCC labels for lots with other characters. A lot already used for this product is a 409 state_conflict with reason lot_exists.
         quantity: {type: integer, minimum: 1, maximum: 75000}
-        production_date: {type: string, format: date}
-        expiry_date: {type: string, format: date}
+        production_date: {type: string, format: date, description: Today or earlier.}
+        expiry_date: {type: string, format: date, description: After production_date.}
     LogisticUnit:
       oneOf:
         - type: object
@@ -2930,16 +3216,18 @@ components:
                   event_time: {type: string, format: date-time}
 x-error-codes:
   - {code: malformed_input, status: 400, meaning: "The body is not a valid JSON object, or the Content-Type is unsupported."}
+  - {code: unsupported_media_type, status: 415, meaning: "A multipart form upload to /imports. Send the CSV file itself as the body with Content-Type: text/csv."}
   - {code: idempotency_key_required, status: 400, meaning: "A POST arrived without exactly one valid Idempotency-Key header."}
   - {code: unauthorized, status: 401, meaning: "The bearer credential is missing, invalid, inactive or revoked."}
   - {code: forbidden, status: 403, meaning: "The integration lacks the grant this operation needs."}
   - {code: not_found, status: 404, meaning: "The resource, or the site, is not available in this credential's scope."}
+  - {code: method_not_allowed, status: 405, meaning: "The path exists but not for this method. The Allow header lists the methods it accepts."}
   - {code: idempotency_conflict, status: 409, meaning: "The Idempotency-Key was already used for a different request."}
   - {code: reference_conflict, status: 409, meaning: "The external reference already identifies a different resource."}
-  - {code: state_conflict, status: 409, meaning: "The action conflicts with the current resource state."}
+  - {code: state_conflict, status: 409, meaning: "The action conflicts with the current resource state. details.reason names the conflict, for example already_dispatched, already_received, shipment_cancelled or ssccs_mismatch. lot_exists: the lot is already used for this product. unit_allocated: details.sscc is already on another shipment. pending_disposal: details.disposal_id already holds units of that lot. active_session_exists: another pallet is being built at the site; retry after the Retry-After seconds."}
   - {code: stock_conflict, status: 409, meaning: "Reserved stock is no longer available, or an item is already reserved."}
   - {code: request_too_large, status: 413, meaning: "The request exceeds the size or row limits."}
-  - {code: validation_failed, status: 422, meaning: "A named field or row failed validation. See details.fields."}
+  - {code: validation_failed, status: 422, meaning: "A named field or row failed validation, including a missing required field, an unknown field or query parameter, or a value outside an enum. See details.fields."}
   - {code: reporting_unbuildable, status: 422, meaning: "The configured identifiers cannot produce the dispatch events."}
   - {code: rate_limited, status: 429, meaning: "The integration write limit was reached. Wait for the Retry-After interval."}
   - {code: gs1_unconfigured, status: 409, meaning: "The organization has no GS1 member API key. Add it in the portal settings."}
