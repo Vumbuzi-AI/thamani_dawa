@@ -139,6 +139,16 @@ build_release() {
     mix deps.get --only prod --check-locked
     mix compile
     mix assets.deploy
+    # The running release generates manual PDFs on demand, outside Docker too.
+    command -v python3 >/dev/null 2>&1 || fail "Install python3 and python3-venv for manual PDF downloads"
+    local manual_python="$APP_DIR/_build/manual-python"
+    if [[ -z "${TD_MANUAL_PYTHON:-}" ]]; then
+      python3 -m venv "$manual_python" || fail "Install python3-venv to prepare the PDF renderer"
+      "$manual_python/bin/pip" install -r scripts/manuals-requirements.txt
+      export TD_MANUAL_PYTHON="$manual_python/bin/python"
+    fi
+    "$TD_MANUAL_PYTHON" -c 'import reportlab' || fail "The configured TD_MANUAL_PYTHON needs ReportLab"
+    mix manuals.export
     mix release --overwrite
   )
   [[ -x "$RELEASE_BIN/server" ]] || fail "Release did not create $RELEASE_BIN/server"

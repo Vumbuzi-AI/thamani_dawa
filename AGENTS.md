@@ -7,6 +7,8 @@ This is a web application written using the Phoenix web framework.
 - The UI Download PDF button renders the current `UserManual` content on each request through `UserManualPdfController` and `UserManualPdf`; do not replace it with a static PDF. `mix manuals.export` is only an optional offline export. Verify both download routes after changing manual content or rendering.
 - PDF generation at runtime requires Python 3 with `scripts/manuals-requirements.txt` installed. Set `TD_MANUAL_PYTHON` to a virtualenv interpreter when needed. Keep the shared branded renderer in `priv/manuals/render.py`.
 
+- Systemd deployments must provision the PDF renderer and run `mix manuals.export` before restarting. The service must use the same `TD_MANUAL_PYTHON` as the successful build check. Docker must include the renderer in the runtime image.
+
 ## Project guidelines
 
 - Use `mix precommit` alias when you are done with all changes and fix any pending issues
