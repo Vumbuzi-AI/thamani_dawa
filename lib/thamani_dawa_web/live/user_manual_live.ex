@@ -33,7 +33,18 @@ defmodule ThamaniDawaWeb.UserManualLive do
       current_path={"/#{@portal}/manual"}
     >
       <section id="user-manual" class="td-recipe td-manual" phx-hook="ManualScroll">
-        <.td_page_header title="User manual" subtitle={UserManual.intro(@portal)} />
+        <.td_page_header title="User manual" subtitle={UserManual.intro(@portal)}>
+          <:actions>
+            <.td_button
+              id="manual-download-pdf"
+              variant="primary"
+              href={"/#{@portal}/manual/pdf"}
+              download={"thamani-dawa-#{@portal}-manual.pdf"}
+              label="Download PDF"
+            />
+          </:actions>
+        </.td_page_header>
+
         <div id="manual-overview" class="td-manual-intro">
           <p :for={paragraph <- @overview.paragraphs}>{paragraph}</p>
 
@@ -105,6 +116,7 @@ defmodule ThamaniDawaWeb.UserManualLive do
                   class="td-manual-phone-flow"
                 >
                   <h3 :if={title}>{title}</h3>
+
                   <div class="td-manual-phones">
                     <figure :for={{screen, caption} <- phones} class="td-manual-phone">
                       <div class="td-manual-handset">
@@ -114,8 +126,7 @@ defmodule ThamaniDawaWeb.UserManualLive do
                             src={screen}
                             alt={"Thamani Dawa mobile app screen. " <> caption}
                             loading="lazy"
-                          />
-                          <.phone_label :if={is_atom(screen)} screen={screen} />
+                          /> <.phone_label :if={is_atom(screen)} screen={screen} />
                         </div>
 
                         <img
