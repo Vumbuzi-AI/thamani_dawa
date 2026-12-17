@@ -23,6 +23,27 @@ defmodule ThamaniDawa.GS1.MemberApiSimulatorTest do
     end
   end
 
+  test "a second lot of the same GTIN gets new serials" do
+    serials = fn batch ->
+      {:ok, response} =
+        MemberApiSimulator.post_create_serials(%{
+          "barcode" => @gtin,
+          "batch" => batch,
+          "production" => "2026-01-01",
+          "expiry" => "2028-01-01",
+          "trade_item_qty" => 3
+        })
+
+      Enum.map(response["primary_datamatrices"], & &1["serial"])
+    end
+
+    first = serials.("LOT1")
+    second = serials.("LOT2")
+
+    assert first == ~w(0001 0002 0003)
+    assert second == ~w(0004 0005 0006)
+  end
+
   test "serials it creates can be read back, and shipper packing is remembered" do
     params = %{
       "barcode" => @gtin,
