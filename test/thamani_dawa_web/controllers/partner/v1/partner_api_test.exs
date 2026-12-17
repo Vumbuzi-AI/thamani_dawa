@@ -86,7 +86,7 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     refute manufacturer_id == id
 
     other_site = site_fixture(%{organization_id: ctx.org.id, activities: [:distribution]})
-    assert error_code(submit(ctx.token, "order-2", order_params(other_site)), 404) == "not_found"
+    assert error_code(submit(ctx.token, "order-2", order_params(other_site)), 422) == "validation_failed"
 
     assert error_code(submit(ctx.token, "order-3", Map.put(params, "organization_id", 1)), 422) ==
              "validation_failed"
@@ -232,6 +232,23 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     assert get_resp_header(first, "ratelimit-limit") == [Integer.to_string(limit)]
     assert get_resp_header(first, "ratelimit-remaining") == [Integer.to_string(limit - 1)]
     assert get_resp_header(authorized(ctx.token) |> get(@orders), "ratelimit-limit") == []
+  end
+
+  test "an order names the bad ship-from GLN instead of answering not found", ctx do
+    params = %{order_params(ctx.site) | "ship_from_gln" => "6160001000059"}
+
+    assert %{"ship_from_gln" => _} =
+             submit(ctx.token, "foreign-site", params)
+             |> json_response(422)
+             |> get_in(["error", "details", "fields"])
+
+    lookup = %{"external_order_id" => "ERP-1", "ship_from_gln" => "6160001000058"}
+
+    assert %{"ship_from_gln" => _} =
+             authorized(ctx.token)
+             |> get(@orders, lookup)
+             |> json_response(422)
+             |> get_in(["error", "details", "fields"])
   end
 
   test "lists orders a page at a time, newest first", ctx do

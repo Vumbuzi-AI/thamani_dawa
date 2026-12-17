@@ -21,7 +21,7 @@ defmodule ThamaniDawa.Partners.Order do
 
   def create(integration, key, params) do
     with {:ok, attrs} <- validate(params),
-         {:ok, site} <- Partners.fetch_site(integration, attrs.ship_from_gln),
+         {:ok, site} <- ship_from_site(integration, attrs.ship_from_gln),
          :ok <- own_products(integration, attrs.lines) do
       Idempotency.execute(integration, site, "order.create", key, params, fn ->
         persist(integration, site, attrs)
@@ -38,7 +38,8 @@ defmodule ThamaniDawa.Partners.Order do
   end
 
   def fetch_external(integration, reference, gln) do
-    with {:ok, site} <- Partners.fetch_site(integration, gln) do
+    with {:ok, gln} <- gln(gln, "ship_from_gln"),
+         {:ok, site} <- Partners.fetch_site(integration, gln) do
       result(
         Repo.get_by(__MODULE__,
           integration_id: integration.id,
@@ -199,6 +200,13 @@ defmodule ThamaniDawa.Partners.Order do
   end
 
   defp gln(_value, field), do: invalid(field, "Use a valid 13-digit GLN.")
+
+  defp ship_from_site(integration, gln) do
+    case Partners.fetch_site(integration, gln) do
+      {:ok, site} -> {:ok, site}
+      {:error, :not_found} -> invalid("ship_from_gln", "Use one of this integration's locations.")
+    end
+  end
 
   defp lines(values) when is_list(values) and length(values) in 1..@max_lines do
     values
