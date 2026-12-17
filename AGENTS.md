@@ -1,5 +1,12 @@
 This is a web application written using the Phoenix web framework.
 
+## User manuals and PDF downloads
+
+- Every application change must include a review of the manufacturer and distributor manuals. When workflows, screens, permissions, settings, API contracts or integration behavior change, update the affected sections in `lib/thamani_dawa_web/user_manual.ex` in the same change. Update screenshots when their UI changes. For internal changes with no user-visible impact, state that the manuals were reviewed and need no content change.
+- `UserManual` is the single source for both portal manuals and PDF content. Never edit PDF copy separately or invent API behavior; verify integration instructions against the implemented contract.
+- The UI Download PDF button renders the current `UserManual` content on each request through `UserManualPdfController` and `UserManualPdf`; do not replace it with a static PDF. `mix manuals.export` is only an optional offline export. Verify both download routes after changing manual content or rendering.
+- PDF generation at runtime requires Python 3 with `scripts/manuals-requirements.txt` installed. Set `TD_MANUAL_PYTHON` to a virtualenv interpreter when needed. Keep the shared branded renderer in `priv/manuals/render.py`.
+
 ## Project guidelines
 
 - Use `mix precommit` alias when you are done with all changes and fix any pending issues

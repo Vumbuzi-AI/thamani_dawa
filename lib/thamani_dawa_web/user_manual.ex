@@ -346,6 +346,21 @@ defmodule ThamaniDawaWeb.UserManual do
         image: "#{@shots}/manufacturer-docs.png"
       },
       %{
+        id: "api-integration",
+        title: "Connect your ERP or warehouse system",
+        summary: "Set up a Partner API integration alongside your portal workflow.",
+        path: "/developers",
+        paragraphs: [
+          "An administrator with integration permissions creates a Partner API integration at /org/partner-api/new. Choose the appropriate integration role, approved sites and minimum grants. Store the once-displayed secret on your server; never put it in a browser, mobile app or shared manual.",
+          "Use the deployment address supplied by your onboarding team and the /partner/v1 base path. Send HTTPS requests with Authorization: Bearer YOUR_API_KEY and Content-Type: application/json. Keep GTINs, GLNs, SSCCs and serials as strings so leading zeros survive.",
+          "Begin with getMe and listLocations to confirm your role, environment and approved sites. Test in a separately configured sandbox deployment with its own database and keys before using production credentials.",
+          api_workflow(portal),
+          "Persist an idempotency key for each intended write. If a request times out, retry with the same key and payload. A 202 response means accepted work: poll getJob and inspect listJobResults before continuing. Preparing a manifest does not dispatch physical goods.",
+          "Configure webhook subscriptions from the integration's Webhooks page for the events your system needs. Follow the signature verification and delivery guidance in Developer docs. Reconcile shipment physical state separately from EPCIS reporting state, and investigate failed jobs before advancing stock.",
+          "Use /developers for the current API reference and /developers/openapi.yaml for the machine-readable contract. Agree site mappings, product identifiers, retry handling and a complete test shipment with your onboarding team before going live. This manual grants no API permissions."
+        ]
+      },
+      %{
         id: "help",
         title: "Getting help",
         paragraphs: [
@@ -354,6 +369,14 @@ defmodule ThamaniDawaWeb.UserManual do
       }
     ]
   end
+
+  defp api_workflow(:manufacturer),
+    do:
+      "Manufacturer connection points: issue a lot with createSerialBatch, wait for getJob, read listSerials, then pack confirmed stock with packLogisticUnit. Use createOrder and createShipment to prepare the manifest (201 response). Call dispatchShipment only when goods actually leave, then reconcile with getShipment."
+
+  defp api_workflow(:distributor),
+    do:
+      "Distributor connection points: map your receiving, stock and order processes to the live distributor operations in Developer docs. Allocation is asynchronous (202): wait for the job result before continuing packing or dispatch. Confirm incoming stock against physical scans and reconcile shipment state after goods move."
 
   defp mobile_copy(:manufacturer),
     do:

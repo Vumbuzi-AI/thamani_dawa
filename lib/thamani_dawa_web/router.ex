@@ -1269,6 +1269,8 @@ defmodule ThamaniDawaWeb.Router do
   scope "/", ThamaniDawaWeb do
     pipe_through [:browser, :require_distributor_user]
 
+    get "/distributor/manual/pdf", UserManualPdfController, :distributor
+
     get "/distributor/shipments/import/template",
         DistributorShipmentImportTemplateController,
         :show
@@ -1278,6 +1280,8 @@ defmodule ThamaniDawaWeb.Router do
 
   scope "/", ThamaniDawaWeb do
     pipe_through [:browser, :require_manufacturer_user]
+
+    get "/manufacturer/manual/pdf", UserManualPdfController, :manufacturer
 
     get "/manufacturer/sscc/:id/export", ManufacturerSsccExportController, :show
 

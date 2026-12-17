@@ -22,7 +22,7 @@ RUN mix release
 
 FROM ${RUNNER_IMAGE} AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libstdc++6 openssl libncurses6 ca-certificates curl tini \
+    libstdc++6 openssl libncurses6 ca-certificates curl tini python3 python3-reportlab \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --uid 10001 app \
     && mkdir -p /var/lib/thamani_dawa/uploads && chown -R app:app /var/lib/thamani_dawa

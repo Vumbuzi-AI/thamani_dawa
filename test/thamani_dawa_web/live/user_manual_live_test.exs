@@ -13,6 +13,13 @@ defmodule ThamaniDawaWeb.UserManualLiveTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/manual")
 
     assert has_element?(view, "#user-manual")
+    assert has_element?(view, "#manual-api-integration")
+
+    assert has_element?(
+             view,
+             ~s(#manual-download-pdf[href="/distributor/manual/pdf"])
+           )
+
     assert has_element?(view, "#manual-receive")
     assert has_element?(view, "#manual-mobile-app")
     assert has_element?(view, ~s(#sidebar-nav a[href="/distributor/manual"]))
@@ -23,6 +30,13 @@ defmodule ThamaniDawaWeb.UserManualLiveTest do
     {:ok, view, _html} = live(conn, ~p"/manufacturer/manual")
 
     assert has_element?(view, "#manual-aggregation")
+    assert has_element?(view, "#manual-api-integration")
+
+    assert has_element?(
+             view,
+             ~s(#manual-download-pdf[href="/manufacturer/manual/pdf"])
+           )
+
     assert has_element?(view, "#manual-connections")
     refute has_element?(view, "#manual-receive")
   end

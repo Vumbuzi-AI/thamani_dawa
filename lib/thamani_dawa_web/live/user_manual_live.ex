@@ -31,7 +31,17 @@ defmodule ThamaniDawaWeb.UserManualLive do
       current_path={"/#{@portal}/manual"}
     >
       <section id="user-manual" class="td-recipe td-manual">
-        <.td_page_header title="User manual" subtitle={UserManual.intro(@portal)} />
+        <.td_page_header title="User manual" subtitle={UserManual.intro(@portal)}>
+          <:actions>
+            <.td_button
+              id="manual-download-pdf"
+              variant="primary"
+              href={"/#{@portal}/manual/pdf"}
+              download={"thamani-dawa-#{@portal}-manual.pdf"}
+              label="Download PDF"
+            />
+          </:actions>
+        </.td_page_header>
 
         <div id="manual-overview" class="td-manual-intro">
           <p :for={paragraph <- @overview.paragraphs}>{paragraph}</p>

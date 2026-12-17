@@ -370,10 +370,111 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
         </div>
       </section>
 
+      <.token_allocation_card balance={@balance} />
+
       <.token_usage_card token_usage={@token_usage} />
 
       <.token_services_card organization={@organization} />
     </div>
+    """
+  end
+
+  attr :balance, :any, required: true
+
+  # What the GS1 prepay credit is for: its split between serialisation and
+  # Track & Trace and what each part has left and buys. The split is chosen on
+  # GS1 Kenya (when paying, or on its Billing page); this card only shows it.
+  defp token_allocation_card(assigns) do
+    by_service =
+      case assigns.balance do
+        {:ok, %{tokens: %{"by_service" => by_service}}} when is_map(by_service) -> by_service
+        _ -> nil
+      end
+
+    current = (by_service && get_in(by_service, ["track_and_trace", "percent"])) || 0
+
+    assigns =
+      assigns
+      |> assign(:by_service, by_service)
+      |> assign(:percent, current)
+      |> assign(:flex_services, flex_services(assigns.balance))
+      |> assign(:manage_url, ThamaniDawaWeb.SerialisationBalance.manage_url())
+
+    ~H"""
+    <section :if={@flex_services} class="td-card td-billing-card" id="billing-token-services">
+      <.td_card_header
+        title="What your tokens are for"
+        subtitle="You're on GS1 Kenya Flex: billed for what you use. The services you use are chosen on GS1 Kenya."
+      />
+      <div class="td-pad flex flex-wrap items-center justify-between gap-3">
+        <span class="td-billing-value">
+          {if @flex_services == "both",
+            do: "Serialisation + Track & Trace",
+            else: "Serialisation only"}
+        </span>
+        <.td_button
+          id="token-services-manage"
+          href={@manage_url}
+          target="_blank"
+          rel="noopener"
+          glyph="arrow-square-out"
+          label="Change on GS1 Kenya"
+        />
+        <p :if={@flex_services != "both"} class="td-note w-full">
+          Track &amp; Trace reports are not billed to GS1 Kenya tokens until you add Track &amp; Trace there.
+        </p>
+      </div>
+    </section>
+
+    <section :if={@by_service} class="td-card td-billing-card" id="billing-token-allocation">
+      <.td_card_header
+        title="What your tokens are for"
+        subtitle="Your GS1 Kenya credit is split between generating serials and reporting to Track & Trace. Each is spent only on its own service. To change the split, go to GS1 Kenya."
+      />
+      <div class="td-pad flex flex-col gap-td-4">
+        <div class="td-fgrid is-2">
+          <div
+            :for={
+              {service, label} <- [
+                {"serialisation", "Serialisation"},
+                {"track_and_trace", "Track & Trace"}
+              ]
+            }
+            id={"billing-allocation-#{service}"}
+            class="td-kv"
+          >
+            <% part = @by_service[service] || %{} %>
+            <span class="td-kv-label">{label} · {part["percent"] || 0}%</span>
+            <span class="td-billing-value">{token_kes(part["left"])} left</span>
+            <span class="td-billing-sub">
+              <%= if service == "serialisation" do %>
+                About {number(get_in(part, ["units_left", "manufacturer"]) || 0)} serials at a manufacturer site, or {number(
+                  get_in(part, ["units_left", "distributor"]) || 0
+                )} labels at a distributor site
+              <% else %>
+                About {number(get_in(part, ["units_left", "manufacturer"]) || 0)} units traced at a manufacturer site, or {number(
+                  get_in(part, ["units_left", "distributor"]) || 0
+                )} shipped at a distributor site
+              <% end %>
+            </span>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <p class="td-note">
+            Your split is Track &amp; Trace {@percent}%, serialisation {100 - @percent}%. You choose it on GS1 Kenya when you pay, and can change it on its Billing page.
+          </p>
+          <.td_button
+            id="token-allocation-manage"
+            href={@manage_url}
+            target="_blank"
+            rel="noopener"
+            glyph="arrow-square-out"
+            label="Change on GS1 Kenya"
+          />
+        </div>
+      </div>
+    </section>
     """
   end
 
@@ -483,6 +584,11 @@ defmodule ThamaniDawaWeb.OrganizationSettingsLive do
     </section>
     """
   end
+
+  defp flex_services({:ok, %{tokens: %{"services" => services}}}) when is_binary(services),
+    do: services
+
+  defp flex_services(_balance), do: nil
 
   defp token_units(usage), do: usage["units"] || 0
 
