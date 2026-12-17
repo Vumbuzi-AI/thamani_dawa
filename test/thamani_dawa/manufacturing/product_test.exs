@@ -11,7 +11,9 @@ defmodule ThamaniDawa.Manufacturing.ProductTest do
     for gtin <- ~w(6164005056648 0306406152 123 616400505664A) do
       changeset = Product.changeset(%Product{}, %{gtin: gtin, name: "P"})
       refute changeset.valid?, gtin
-      assert {"must be a GTIN-8, 12, 13 or 14 with a valid check digit", _} = changeset.errors[:gtin]
+
+      assert {"must be a GTIN-8, 12, 13 or 14 with a valid check digit", _} =
+               changeset.errors[:gtin]
     end
   end
 end

@@ -101,7 +101,11 @@ defmodule ThamaniDawaWeb.Partner.V1.WebhookApiTest do
   end
 
   test "create needs an Idempotency-Key and a replay never repeats the secret", ctx do
-    body = Jason.encode!(%{"url" => "https://erp.example.com/once", "event_types" => ["job.completed"]})
+    body =
+      Jason.encode!(%{
+        "url" => "https://erp.example.com/once",
+        "event_types" => ["job.completed"]
+      })
 
     post = fn key ->
       conn =
@@ -164,7 +168,9 @@ defmodule ThamaniDawaWeb.Partner.V1.WebhookApiTest do
 
     assert %{"error" => %{"details" => %{"fields" => %{"overlap_hours" => _}}}} =
              ctx.token
-             |> json_conn(:post, "/partner/v1/webhooks/#{id}/rotate-secret", %{"overlap_hours" => 500})
+             |> json_conn(:post, "/partner/v1/webhooks/#{id}/rotate-secret", %{
+               "overlap_hours" => 500
+             })
              |> json_response(422)
 
     {:ok, ended, _secret} = Webhooks.rotate_secret(endpoint, 0)
@@ -172,7 +178,8 @@ defmodule ThamaniDawaWeb.Partner.V1.WebhookApiTest do
   end
 
   test "special-purpose addresses are never treated as public" do
-    for host <- ~w(192.0.2.10 198.18.0.1 198.51.100.7 203.0.113.9 224.0.0.1 255.255.255.255
+    for host <-
+          ~w(192.0.2.10 198.18.0.1 198.51.100.7 203.0.113.9 224.0.0.1 255.255.255.255
                    192.0.0.8 [2001:db8::1] [ff02::1] [64:ff9b::a00:1] [2002:a00:1::1] [::ffff:10.0.0.1]) do
       assert Webhooks.private_host?(String.trim(host, "[") |> String.trim("]")), host
     end

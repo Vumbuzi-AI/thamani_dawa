@@ -18,7 +18,12 @@ defmodule ThamaniDawaWeb.Plugs.PartnerContract do
 
                  query =
                    for p <- op.parameters, p["in"] == "query", into: %{} do
-                     {p["name"], Map.put(Spec.resolve(p["schema"] || %{}), "required?", p["required"] == true)}
+                     {p["name"],
+                      Map.put(
+                        Spec.resolve(p["schema"] || %{}),
+                        "required?",
+                        p["required"] == true
+                      )}
                    end
 
                  body =
@@ -57,15 +62,16 @@ defmodule ThamaniDawaWeb.Plugs.PartnerContract do
 
   defp query_errors(params, allowed) do
     missing =
-      for {key, %{"required?" => true}} <- allowed, not Map.has_key?(params, key),
+      for {key, %{"required?" => true}} <- allowed,
+          not Map.has_key?(params, key),
           do: {key, "Required."}
 
     missing ++
       Enum.flat_map(params, fn {key, value} ->
-      case Map.fetch(allowed, key) do
-        :error -> [{key, "Unknown query parameter."}]
-        {:ok, schema} -> enum_errors(key, value, schema)
-      end
+        case Map.fetch(allowed, key) do
+          :error -> [{key, "Unknown query parameter."}]
+          {:ok, schema} -> enum_errors(key, value, schema)
+        end
       end)
   end
 
@@ -100,20 +106,21 @@ defmodule ThamaniDawaWeb.Plugs.PartnerContract do
     properties = schema["properties"]
 
     missing =
-      for key <- schema["required"] || [], not Map.has_key?(value, key),
+      for key <- schema["required"] || [],
+          not Map.has_key?(value, key),
           do: {join(path, key), "Required."}
 
     missing ++
       Enum.flat_map(value, fn {key, child} ->
-      case Map.fetch(properties, key) do
-        {:ok, child_schema} ->
-          walk(child, child_schema, join(path, key))
+        case Map.fetch(properties, key) do
+          {:ok, child_schema} ->
+            walk(child, child_schema, join(path, key))
 
-        :error ->
-          if schema["additionalProperties"] == false,
-            do: [{join(path, key), "Unknown field."}],
-            else: []
-      end
+          :error ->
+            if schema["additionalProperties"] == false,
+              do: [{join(path, key), "Unknown field."}],
+              else: []
+        end
       end)
   end
 
@@ -122,7 +129,11 @@ defmodule ThamaniDawaWeb.Plugs.PartnerContract do
     closed? = schemas != [] and Enum.all?(schemas, &(&1["additionalProperties"] == false))
 
     merged = %{
-      "required" => schemas |> Enum.map(&MapSet.new(&1["required"] || [])) |> Enum.reduce(&MapSet.intersection/2) |> MapSet.to_list(),
+      "required" =>
+        schemas
+        |> Enum.map(&MapSet.new(&1["required"] || []))
+        |> Enum.reduce(&MapSet.intersection/2)
+        |> MapSet.to_list(),
       "properties" =>
         Enum.reduce(schemas, %{}, fn s, acc -> Map.merge(s["properties"] || %{}, acc) end),
       "additionalProperties" => if(closed? and keys != [], do: false, else: true)

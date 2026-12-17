@@ -45,7 +45,11 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
 
       assert %{"error" => %{"details" => %{"fields" => %{"missing_serials.0" => _}}}} =
                ctx.token
-               |> post_json("/partner/v1/receipts", Map.put(body, "missing_serials", ["NOPE"]), "ms-bad")
+               |> post_json(
+                 "/partner/v1/receipts",
+                 Map.put(body, "missing_serials", ["NOPE"]),
+                 "ms-bad"
+               )
                |> json_response(422)
 
       assert %{"error" => %{"details" => %{"fields" => %{"missing_serials" => _}}}} =
@@ -57,12 +61,27 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
                )
                |> json_response(422)
 
-      conn = post_json(ctx.token, "/partner/v1/receipts", Map.put(body, "missing_serials", ["MS0002"]), "ms-1")
+      conn =
+        post_json(
+          ctx.token,
+          "/partner/v1/receipts",
+          Map.put(body, "missing_serials", ["MS0002"]),
+          "ms-1"
+        )
 
-      assert %{"data" => %{"id" => id, "missing_serials" => ["MS0002"]}} = json_response(conn, 201)
+      assert %{"data" => %{"id" => id, "missing_serials" => ["MS0002"]}} =
+               json_response(conn, 201)
+
       assert get_resp_header(conn, "location") == ["/partner/v1/receipts/#{id}"]
 
-      replay = post_json(ctx.token, "/partner/v1/receipts", Map.put(body, "missing_serials", ["MS0002"]), "ms-1")
+      replay =
+        post_json(
+          ctx.token,
+          "/partner/v1/receipts",
+          Map.put(body, "missing_serials", ["MS0002"]),
+          "ms-1"
+        )
+
       assert json_response(replay, 201) == json_response(conn, 201)
 
       assert %{
@@ -105,7 +124,9 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
                json_response(first, 201)
 
       assert %{
-               "data" => [%{"lot" => "666999", "units" => 1, "batch_id" => batch_id, "gtin" => gtin}],
+               "data" => [
+                 %{"lot" => "666999", "units" => 1, "batch_id" => batch_id, "gtin" => gtin}
+               ],
                "next_cursor" => nil
              } = get_json(ctx.token, "/partner/v1/stock?site_gln=#{ctx.site.gln}", 200)
 
@@ -115,7 +136,11 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
       past_end = ThamaniDawa.Partners.Cursor.encode(100)
 
       assert %{"data" => [], "next_cursor" => nil} =
-               get_json(ctx.token, "/partner/v1/stock?site_gln=#{ctx.site.gln}&cursor=#{past_end}", 200)
+               get_json(
+                 ctx.token,
+                 "/partner/v1/stock?site_gln=#{ctx.site.gln}&cursor=#{past_end}",
+                 200
+               )
 
       assert %{"error" => %{"details" => %{"fields" => %{"cursor" => _}}}} =
                get_json(ctx.token, "/partner/v1/stock?site_gln=#{ctx.site.gln}&cursor=bad!", 422)

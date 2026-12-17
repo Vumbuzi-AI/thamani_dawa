@@ -35,8 +35,11 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
 
   defp own_site(integration, gln) do
     case Partners.fetch_site(integration, gln) do
-      {:ok, site} -> {:ok, site}
-      {:error, :not_found} -> invalid("ship_from_gln", "Use the GLN of a site this key may act for.")
+      {:ok, site} ->
+        {:ok, site}
+
+      {:error, :not_found} ->
+        invalid("ship_from_gln", "Use the GLN of a site this key may act for.")
     end
   end
 
@@ -315,22 +318,25 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
 
       true ->
         packed_at =
-          EventTime.manufacturer_packed_at(integration.organization_id, shipment.manifest["ssccs"])
+          EventTime.manufacturer_packed_at(
+            integration.organization_id,
+            shipment.manifest["ssccs"]
+          )
 
         with :ok <- EventTime.check(timestamp, packed_at),
              {:ok, _domain} <-
                Manufacturing.dispatch_partner_shipment(integration, shipment.id, timestamp) do
-            updated =
-              shipment
-              |> Ecto.Changeset.change(physical_state: "dispatched", event_time: timestamp)
-              |> Repo.update!()
+          updated =
+            shipment
+            |> Ecto.Changeset.change(physical_state: "dispatched", event_time: timestamp)
+            |> Repo.update!()
 
-            data = public(updated, integration)
+          data = public(updated, integration)
 
-            {:ok, _} =
-              ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
+          {:ok, _} =
+            ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
 
-            {:ok, 200, %{"data" => data}, nil}
+          {:ok, 200, %{"data" => data}, nil}
         else
           {:error, {:validation, _field, _message}} = error -> error
           {:error, reason} -> domain_error(reason)
@@ -761,6 +767,7 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
 
   defp domain_error({reason, _detail}) when is_atom(reason),
     do: {:error, {:state_conflict, reason}}
+
   defp domain_error(_reason), do: {:error, :state_conflict}
   defp invalid(field, message), do: {:error, {:validation, field, message}}
 end

@@ -116,8 +116,11 @@ defmodule ThamaniDawa.Partners.Order do
       |> MapSet.new()
 
     case Enum.find_index(lines, &(not MapSet.member?(active, &1["gtin"]))) do
-      nil -> :ok
-      index -> invalid("lines.#{index}.gtin", "No active product with this GTIN in your catalogue.")
+      nil ->
+        :ok
+
+      index ->
+        invalid("lines.#{index}.gtin", "No active product with this GTIN in your catalogue.")
     end
   end
 
