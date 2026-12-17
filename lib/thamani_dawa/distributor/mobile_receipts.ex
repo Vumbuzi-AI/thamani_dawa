@@ -4,6 +4,7 @@ defmodule ThamaniDawa.Distributor.MobileReceipts do
 
   alias ThamaniDawa.Authorization
   alias ThamaniDawa.Batches.Batch
+  alias ThamaniDawa.Batches.LogisticUnit
   alias ThamaniDawa.Batches.StockSerial
   alias ThamaniDawa.Distributor.MobileUser
   alias ThamaniDawa.GoodsReceipts.GoodsReceipt
@@ -20,6 +21,28 @@ defmodule ThamaniDawa.Distributor.MobileReceipts do
          |> limit(100)
        )
        |> Enum.map(&json(&1, site.id))}
+    end
+  end
+
+  @doc """
+  The goods receipt at the operator's site that already holds this shipper SSCC.
+  Does not create a receipt.
+  """
+  def find_by_sscc(%MobileUser{} = user, sscc) do
+    with :ok <- Authorization.authorize_packer(user, :dist_receive),
+         {:ok, site} <- site(user),
+         sscc when is_binary(sscc) <- normalize_sscc(sscc),
+         %GoodsReceipt{} = receipt <- receipt_for_sscc(user.organization_id, site.id, sscc) do
+      {:ok,
+       %{
+         id: receipt.id,
+         number: receipt.number,
+         origin_gln: receipt.origin_gln,
+         origin_company: receipt.origin_company
+       }}
+    else
+      nil -> {:error, :not_found}
+      error -> error
     end
   end
 
@@ -88,6 +111,35 @@ defmodule ThamaniDawa.Distributor.MobileReceipts do
       items: lines
     }
   end
+
+  defp receipt_for_sscc(org, site_id, sscc) do
+    unit_ids =
+      from u in LogisticUnit,
+        where:
+          u.organization_id == ^org and u.site_id == ^site_id and u.sscc == ^sscc and
+            not is_nil(u.goods_receipt_id),
+        select: u.goods_receipt_id
+
+    Repo.one(
+      site_receipts(org, site_id)
+      |> where([r], r.sscc == ^sscc or r.id in subquery(unit_ids))
+      |> order_by([r], desc: r.id)
+      |> limit(1)
+    )
+  end
+
+  defp normalize_sscc(sscc) when is_binary(sscc) do
+    sscc = String.trim(sscc)
+
+    cond do
+      Regex.match?(~r/^\d{18}$/, sscc) -> sscc
+      Regex.match?(~r/^\(00\)\d{18}$/, sscc) -> binary_part(sscc, 4, 18)
+      Regex.match?(~r/^00\d{18}$/, sscc) -> binary_part(sscc, 2, 18)
+      true -> nil
+    end
+  end
+
+  defp normalize_sscc(_sscc), do: nil
 
   defp site_receipts(org, site_id) do
     serial_ids =

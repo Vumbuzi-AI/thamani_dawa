@@ -17,6 +17,7 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
          receive_units: :dist_receive,
          receipts: :dist_receive,
          receipt: :dist_receive,
+         receipt_by_sscc: :dist_receive,
          resolve_sscc: :dist_receive,
          receive_consignment: :dist_receive,
          receive_sealed: :dist_receive
@@ -44,6 +45,13 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorReceivingController do
   def receipts(conn, _params) do
     with {:ok, rows} <- ThamaniDawa.Distributor.MobileReceipts.list(mobile_user(conn)) do
       Response.data(conn, rows)
+    end
+  end
+
+  def receipt_by_sscc(conn, params) do
+    with {:ok, row} <-
+           ThamaniDawa.Distributor.MobileReceipts.find_by_sscc(mobile_user(conn), params["sscc"]) do
+      Response.data(conn, row)
     end
   end
 
