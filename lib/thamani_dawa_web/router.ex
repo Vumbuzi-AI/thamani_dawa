@@ -722,8 +722,10 @@ defmodule ThamaniDawaWeb.Router do
     post "/returns/customer/:id/inspect", DistributorReturnController, :customer_inspect
     post "/returns/customer/:id/complete", DistributorReturnController, :customer_complete
 
+    get "/glns", DistributorGlnController, :index
     get "/receiving/incoming", DistributorReceivingController, :incoming
     get "/receiving/receipts", DistributorReceivingController, :receipts
+    get "/receiving/receipts/by-sscc", DistributorReceivingController, :receipt_by_sscc
     get "/receiving/receipts/:id", DistributorReceivingController, :receipt
     post "/receiving/units/resolve", DistributorReceivingController, :resolve_unit
     post "/receiving/units", DistributorReceivingController, :receive_units
