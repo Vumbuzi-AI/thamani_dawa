@@ -17,7 +17,12 @@ defmodule ThamaniDawaWeb.UserManualPdf do
 
       File.write!(Path.join(directory, "#{portal}.json"), Jason.encode!(sections))
       script = Application.app_dir(:thamani_dawa, "priv/manuals/render.py")
-      python = System.get_env("TD_MANUAL_PYTHON", "python3")
+
+      python =
+        System.get_env("TD_MANUAL_PYTHON") ||
+          System.find_executable("python3") ||
+          System.find_executable("python") ||
+          raise "Python 3 is required to render the manual PDF"
 
       case System.cmd(python, [script, directory, Atom.to_string(portal)], stderr_to_stdout: true) do
         {_, 0} -> File.read(Path.join(directory, "#{portal}.pdf"))

@@ -40,6 +40,7 @@ defmodule ThamaniDawaWeb.UserManualLive do
               variant="primary"
               href={"/#{@portal}/manual/pdf"}
               download={"thamani-dawa-#{@portal}-manual.pdf"}
+              glyph="download-simple"
               label="Download PDF"
             />
           </:actions>
