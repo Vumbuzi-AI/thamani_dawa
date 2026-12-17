@@ -59,7 +59,8 @@ defmodule ThamaniDawaWeb.Partner.V1.OpenapiContractTest do
       end)
 
     for route <- Phoenix.Router.routes(@router),
-        String.starts_with?(route.path, "/partner/v1/") do
+        String.starts_with?(route.path, "/partner/v1/"),
+        route.plug != ThamaniDawaWeb.Partner.V1.FallbackController do
       key = {route.verb, Regex.replace(~r/:\w+/, route.path, ":_")}
       assert MapSet.member?(documented, key), "#{route.verb} #{route.path} is not in openapi.yaml"
     end

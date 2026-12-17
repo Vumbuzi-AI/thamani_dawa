@@ -46,7 +46,7 @@ defmodule ThamaniDawa.PartnerDocs.Groups do
       summary:
         "Distributors list incoming consignments, receive deliveries by SSCC, read stock on hand, look up what a scan is at a site, and request an expiry write-off or supplier return.",
       operation_ids:
-        ~w(listIncomingReceipts createReceipt listStock resolveStock createDisposal getDisposal)
+        ~w(listIncomingReceipts createReceipt getReceipt listStock resolveStock createDisposal getDisposal)
     },
     %{
       id: "events",
@@ -69,7 +69,7 @@ defmodule ThamaniDawa.PartnerDocs.Groups do
       summary:
         "Register and manage webhook endpoints, see the delivery log and redeliver a failed delivery.",
       operation_ids:
-        ~w(listWebhooks createWebhook getWebhook updateWebhook deleteWebhook listWebhookDeliveries redeliverWebhook)
+        ~w(listWebhooks createWebhook getWebhook updateWebhook rotateWebhookSecret deleteWebhook listWebhookDeliveries redeliverWebhook)
     }
   ]
 

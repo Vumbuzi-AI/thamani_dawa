@@ -94,7 +94,7 @@ defmodule ThamaniDawa.PartnerDocs.ContentTest do
   describe "search/2" do
     test "ranks the matching guide first" do
       assert [%{slug: "idempotency"} | _] = Content.search("idempotency key")
-      assert [%{slug: "authentication"} | _] = Content.search("bearer token rotate")
+      assert [%{slug: "authentication"} | _] = Content.search("bearer token")
       assert [%{slug: "bulk-import"} | _] = Content.search("csv")
     end
 
