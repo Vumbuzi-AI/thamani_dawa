@@ -4722,14 +4722,36 @@ textarea.td-field-control, .td-textarea, .internal-app textarea { height: auto; 
   .td-role-grid.is-roles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .td-role-grid.is-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.td-role-grid.is-compact { max-height: 15rem; overflow-y: auto; padding-right: 2px; }
-.td-role-grid .td-role-card { padding: 8px 10px; gap: 8px; min-width: 0; }
+.td-role-grid.is-compact { max-height: 17.5rem; overflow-y: auto; padding-right: 4px; }
+.td-role-grid .td-role-card { padding: 10px 12px; gap: 10px; min-width: 0; transition: border-color .12s, background-color .12s; }
+.td-role-grid .td-role-card:hover { border-color: var(--color-td-ink-3, var(--color-td-border)); }
+.td-role-grid .td-role-card.is-selected:hover { border-color: var(--color-td-accent); }
 .td-role-grid .td-role-card > span { min-width: 0; }
-.td-role-grid .td-role-card b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.td-role-grid.is-roles .td-role-card span span {
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+.td-role-grid .td-role-card b { font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
+.td-role-grid .td-role-card span span { line-height: 1.35; }
+.td-role-grid .td-role-card input[type="checkbox"] { margin-top: 1px; }
+.td-role-card:has(input:checked) { border-color: var(--color-td-accent); background: var(--color-td-accent-tint); }
+/* Section heading inside the invite/edit modal: label left, hint or count right. */
+.td-pick-section { margin-top: 20px; }
+.td-pick-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.td-pick-head b { font-size: 14px; font-weight: 500; color: var(--color-td-ink); }
+.td-pick-head span { font-size: 12px; color: var(--color-td-ink-2); }
+.td-pick-search { position: relative; margin-bottom: 8px; }
+.td-pick-search .td-pick-search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--color-td-ink-2); pointer-events: none; }
+.td-pick-search input {
+  width: 100%; height: 36px; padding: 0 12px 0 32px; font-size: 13px;
+  border: 1px solid var(--color-td-border); border-radius: 8px;
+  background: var(--color-td-surface); color: var(--color-td-ink);
 }
-.td-role-grid.is-compact .td-role-card span span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-pick-search input:focus { outline: none; border-color: var(--color-td-accent); }
+.td-pick-note {
+  display: flex; align-items: center; gap: 10px; padding: 12px;
+  font-size: 12px; color: var(--color-td-ink-2);
+  border: 1px dashed var(--color-td-border); border-radius: 10px;
+}
+.td-pick-summary { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-td-hairline); }
+.td-pick-summary p { margin: 0 0 6px; font-size: 12px; color: var(--color-td-ink-2); }
+.td-pick-summary div { display: flex; flex-wrap: wrap; gap: 6px; }
 .td-role-count { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--color-td-ink-2); }
 .td-access-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;

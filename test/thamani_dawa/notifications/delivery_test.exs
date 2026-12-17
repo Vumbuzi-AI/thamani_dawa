@@ -102,7 +102,8 @@ defmodule ThamaniDawa.Notifications.DeliveryTest do
     [file] = delivery.files
 
     assert {:ok, fetched} = Notifications.fetch_file(token, file.id)
-    assert fetched.body =~ "serial,gtin,product,batch,expiry\r\n"
+    assert fetched.body =~ "serial,gtin,product,batch,production_date,expiry,human_readable\r\n"
+    assert fetched.body =~ ~r"\(01\)\d{14}\(10\)\w+\(11\)\d{6}\(17\)\d{6}\(21\)S\d+"
     assert length(String.split(String.trim(fetched.body), "\r\n")) == 3
 
     assert {:error, :not_found} = Notifications.fetch_file("wrong", file.id)

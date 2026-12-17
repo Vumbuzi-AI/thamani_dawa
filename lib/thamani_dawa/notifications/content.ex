@@ -139,6 +139,7 @@ defmodule ThamaniDawa.Notifications.Content do
         product: p.name,
         gtin: p.gtin,
         batch: b.batch_no,
+        production: b.production_date,
         expiry: b.expiry_date,
         serial: s.serial,
         shipper: sh.code,
@@ -149,12 +150,15 @@ defmodule ThamaniDawa.Notifications.Content do
   @doc "Lines grouped by product and batch with a quantity each."
   def summary(lines) do
     lines
-    |> Enum.group_by(&{&1.product_id, &1.product, &1.gtin, &1.batch, &1.expiry})
-    |> Enum.map(fn {{_id, product, gtin, batch, expiry}, rows} ->
+    |> Enum.group_by(
+      &{&1.product_id, &1.product, &1.gtin, &1.batch, Map.get(&1, :production), &1.expiry}
+    )
+    |> Enum.map(fn {{_id, product, gtin, batch, production, expiry}, rows} ->
       %{
         product: product,
         gtin: gtin,
         batch: batch,
+        production: production,
         expiry: expiry,
         quantity: Enum.sum(Enum.map(rows, &Map.get(&1, :quantity, 1)))
       }
@@ -213,7 +217,9 @@ defmodule ThamaniDawa.Notifications.Content do
   defp serial_value(l, "gtin"), do: l.gtin
   defp serial_value(l, "product"), do: l.product
   defp serial_value(l, "batch"), do: l.batch
+  defp serial_value(l, "production_date"), do: date(Map.get(l, :production))
   defp serial_value(l, "expiry"), do: date(l.expiry)
+  defp serial_value(l, "human_readable"), do: human_readable(l)
   defp serial_value(l, "shipper_sscc"), do: l.shipper
   defp serial_value(l, "pallet_sscc"), do: l.pallet
 
@@ -231,7 +237,7 @@ defmodule ThamaniDawa.Notifications.Content do
       when trigger in ~w(dispatched shipper_packed pallet_built shipment_dispatched),
       do: ~w(serial gtin product batch expiry shipper_sscc pallet_sscc)
 
-  def columns(_rule), do: ~w(serial gtin product batch expiry)
+  def columns(_rule), do: ~w(serial gtin product batch production_date expiry human_readable)
 
   @doc "Three made-up rows in the rule's CSV format, for the setup screen."
   def sample_rows(rule, sample) do
@@ -257,6 +263,7 @@ defmodule ThamaniDawa.Notifications.Content do
             gtin: sample.gtin,
             product: sample.product,
             batch: sample.batch,
+            production: Map.get(sample, :production),
             expiry: sample.expiry,
             shipper: "06164005000000#{1233 + n}",
             pallet: "161640050000009876"
@@ -285,6 +292,25 @@ defmodule ThamaniDawa.Notifications.Content do
     do: "'" <> value
 
   defp guard_formula(value), do: value
+
+  # GS1 element string, the same order the serials page prints:
+  # (01) GTIN, (10) batch, (11) production, (17) expiry, (21) serial.
+  defp human_readable(%{serial: serial} = l) when is_binary(serial) and serial != "" do
+    [
+      {"01", l.gtin && String.pad_leading(l.gtin, 14, "0")},
+      {"10", l.batch},
+      {"11", ai_date(Map.get(l, :production))},
+      {"17", ai_date(l.expiry)},
+      {"21", serial}
+    ]
+    |> Enum.reject(fn {_, v} -> v in [nil, ""] end)
+    |> Enum.map_join(fn {ai, v} -> "(#{ai})#{v}" end)
+  end
+
+  defp human_readable(_), do: nil
+
+  defp ai_date(nil), do: nil
+  defp ai_date(%Date{} = d), do: Calendar.strftime(d, "%y%m%d")
 
   defp date(nil), do: nil
   defp date(%Date{} = d), do: Date.to_iso8601(d)

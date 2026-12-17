@@ -92,6 +92,7 @@ defmodule ThamaniDawa.Notifications.Email do
       {"GTIN", one.gtin},
       {"Batch", one.batch},
       {"Quantity", format_int(one.quantity)},
+      {"Production date", production(Map.get(one, :production))},
       {"Expiry", expiry(one.expiry)}
     ]
     |> Kernel.++(shipment_details(shipment))
@@ -119,6 +120,9 @@ defmodule ThamaniDawa.Notifications.Email do
     "#{link} until #{Calendar.strftime(expires_at, "%-d %b %Y")}. " <>
       "After that, ask #{org_name} to send #{it} again."
   end
+
+  defp production(nil), do: nil
+  defp production(%Date{} = d), do: Calendar.strftime(d, "%-d %b %Y")
 
   defp expiry(nil), do: nil
   defp expiry(%Date{} = d), do: Calendar.strftime(d, "%b %Y")

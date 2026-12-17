@@ -350,13 +350,15 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
       )
 
     ~H"""
-    <div class="mt-5">
-      <label class="block text-sm font-medium mb-2">
-        Access roles
-        <span :if={@selected_org_role_ids != []} class="td-role-count">
-          {length(@selected_org_role_ids)} selected
+    <div class="td-pick-section">
+      <div class="td-pick-head">
+        <b>Access roles</b>
+        <span>
+          {if @selected_org_role_ids == [],
+            do: "What they can do",
+            else: "#{length(@selected_org_role_ids)} selected"}
         </span>
-      </label>
+      </div>
       <input type="hidden" name="user[org_role_ids][]" value="" />
       <div id="org-role-grid" class="td-role-grid is-compact">
         <label
@@ -369,33 +371,26 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             name="user[org_role_ids][]"
             value={role.id}
             checked={to_string(role.id) in @selected_org_role_ids}
-            class="size-4 shrink-0 rounded accent-[var(--color-td-accent)] cursor-pointer mt-0.5"
+            class="size-4 shrink-0 rounded accent-[var(--color-td-accent)] cursor-pointer"
           />
           <span>
             <b>{role.name}</b>
             <span>
-              {number(length(role.capabilities || []))} perms · {number(role.member_count)} {if role.member_count ==
-                                                                                                  1,
-                                                                                                do:
-                                                                                                  "member",
-                                                                                                else:
-                                                                                                  "members"}
+              {number(length(role.capabilities || []))} permissions · {number(role.member_count)} {if role.member_count ==
+                                                                                                        1,
+                                                                                                      do:
+                                                                                                        "member",
+                                                                                                      else:
+                                                                                                        "members"}
             </span>
           </span>
         </label>
       </div>
 
-      <div
-        :if={@access_summary != []}
-        id="access-summary"
-        class="mt-3 rounded-xl border border-thamani-stone bg-thamani-stone/20 p-3"
-      >
-        <p class="text-xs font-semibold uppercase tracking-wide text-thamani-pewter">
-          Access summary
-        </p>
-
-        <div class="mt-2 flex flex-wrap gap-1.5">
-          <span :for={label <- @access_summary} class="td-badge is-neutral">{label}</span>
+      <div :if={@access_summary != []} id="access-summary" class="td-pick-summary">
+        <p>They will be able to</p>
+        <div>
+          <.td_badge :for={label <- @access_summary} tone="neutral" label={label} />
         </div>
       </div>
     </div>
@@ -418,8 +413,8 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
 
   defp role_checkboxes(assigns) do
     ~H"""
-    <div class="mt-3">
-      <label class="block text-sm font-medium mb-2">Roles</label>
+    <div class="td-pick-section">
+      <div class="td-pick-head"><b>Roles</b> <span>Where they work</span></div>
       <input type="hidden" name="user[roles][]" value="" />
       <div id="role-grid" class="td-role-grid is-roles">
         <label
@@ -431,7 +426,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             name="user[roles][]"
             value={role}
             checked={to_string(role) in @selected_roles}
-            class="size-4 shrink-0 rounded accent-[var(--color-td-accent)] cursor-pointer mt-0.5"
+            class="size-4 shrink-0 rounded accent-[var(--color-td-accent)] cursor-pointer"
           />
           <span>
             <b>{Phoenix.Naming.humanize(role)}</b> <span>{role_copy(role)}</span>
@@ -454,8 +449,14 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
     assigns = assign_new(assigns, :selected_roles, fn -> [] end)
 
     ~H"""
-    <div id="user-site-checkboxes" class="mt-3">
-      <label class="block text-sm font-medium mb-2 text-thamani-forest">Sites</label>
+    <div id="user-site-checkboxes" class="td-pick-section">
+      <div class="td-pick-head">
+        <b>Sites</b>
+        <span :if={@selected_roles != [] and @selected_roles != ["admin"]}>
+          {length(@checked_site_ids)} of {length(@sites)} selected
+        </span>
+        <span :if={@selected_roles == ["admin"]}>Admins cover every site</span>
+      </div>
       <select name="user[site_ids][]" class="hidden" multiple>
         <option value="">None</option>
 
@@ -467,70 +468,56 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
         </option>
       </select>
 
-      <div :if={@selected_roles == []}>
-        <div class="flex items-center gap-2.5 text-xs text-thamani-pewter bg-thamani-stone/30 border border-dashed border-thamani-stone rounded-xl p-3.5">
-          <.icon name="hero-lock-closed" class="size-4 shrink-0 text-thamani-pewter" />
-          <span>Select a role above to view and assign compatible sites.</span>
-        </div>
+      <div :if={@selected_roles == []} class="td-pick-note">
+        <.icon name="hero-lock-closed" class="size-4 shrink-0" />
+        <span>Pick a role above to see the sites it can work at.</span>
       </div>
 
       <div :if={@selected_roles != [] and @selected_roles != ["admin"]}>
-        <div
-          :if={@sites == []}
-          class="text-xs text-thamani-pewter bg-thamani-stone/30 border border-thamani-stone rounded-xl p-3 text-center"
-        >
-          No compatible sites available for this role.
+        <div :if={@sites == []} class="td-pick-note">
+          <.icon name="hero-building-office-2" class="size-4 shrink-0" />
+          <span>No sites match this role yet.</span>
         </div>
 
-        <label
-          :for={site <- @sites}
-          :if={match?([_], @sites)}
-          title={site.name}
-          class="flex items-center gap-3 rounded-lg border border-thamani-stone bg-thamani-canvas px-3 py-2 text-sm text-thamani-forest"
-        >
-          <input
-            type="checkbox"
-            id={"user_site_ids_#{site.id}"}
-            name="user[site_ids][]"
-            value={site.id}
-            checked
-            class="size-4 shrink-0 rounded accent-thamani-forest cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent focus-visible:ring-offset-2"
-          /> <span class="font-medium truncate min-w-0">{site.name}</span>
-        </label>
-
-        <div :if={length(@sites) > 1}>
+        <div :if={length(@sites) > 1} class="td-pick-search">
+          <.icon name="hero-magnifying-glass" class="td-pick-search-icon" />
           <input
             type="text"
             id="site-search"
-            placeholder="Search compatible sites…"
+            placeholder="Search sites"
             oninput="
               const q = this.value.toLowerCase();
               document.querySelectorAll('#site-checkbox-list label').forEach(lbl => {
-                lbl.style.display = lbl.querySelector('span').textContent.toLowerCase().includes(q) ? '' : 'none';
+                lbl.style.display = lbl.querySelector('b').textContent.toLowerCase().includes(q) ? '' : 'none';
               });
             "
-            class="thamani-input mb-2 h-9 w-full rounded-lg px-3 text-sm focus:border-thamani-forest focus:outline-none focus:ring-0 transition-colors"
             autocomplete="off"
           />
-          <div
-            id="site-checkbox-list"
-            class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-48 overflow-y-auto pr-1"
+        </div>
+
+        <div
+          :if={@sites != []}
+          id={if length(@sites) > 1, do: "site-checkbox-list", else: "site-single"}
+          class="td-role-grid is-compact"
+        >
+          <label
+            :for={site <- @sites}
+            title={site.name}
+            class={[
+              "td-role-card",
+              (match?([_], @sites) or site.id in @checked_site_ids) && "is-selected"
+            ]}
           >
-            <label
-              :for={site <- @sites}
-              title={site.name}
-              class="flex items-center gap-3 rounded-lg border border-thamani-stone bg-thamani-canvas px-3 py-2 text-sm text-thamani-forest cursor-pointer hover:bg-thamani-stone/50 transition-colors"
-            >
-              <input
-                type="checkbox"
-                id={"user_site_ids_#{site.id}"}
-                name="user[site_ids][]"
-                value={site.id}
-                checked={site.id in @checked_site_ids}
-                class="size-4 shrink-0 rounded accent-thamani-forest cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-thamani-accent focus-visible:ring-offset-2"
-              /> <span class="font-medium truncate min-w-0">{site.name}</span>
-            </label>
-          </div>
+            <input
+              type="checkbox"
+              id={"user_site_ids_#{site.id}"}
+              name="user[site_ids][]"
+              value={site.id}
+              checked={match?([_], @sites) or site.id in @checked_site_ids}
+              class="size-4 shrink-0 rounded accent-[var(--color-td-accent)] cursor-pointer"
+            />
+            <span><b>{site.name}</b></span>
+          </label>
         </div>
       </div>
 

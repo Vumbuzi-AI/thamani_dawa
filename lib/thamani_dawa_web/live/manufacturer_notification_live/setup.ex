@@ -812,7 +812,9 @@ defmodule ThamaniDawaWeb.ManufacturerNotificationLive.Setup do
   defp file_body(%{trigger: trigger}) when trigger in ["dispatched", "shipment_dispatched"],
     do: "Every serial number, with product, batch, expiry, shipper and pallet"
 
-  defp file_body(_), do: "Every serial number, with product, batch and expiry"
+  defp file_body(_),
+    do:
+      "Every serial number, with product, batch, production date, expiry and the GS1 human-readable code"
 
   defp unit(%{trigger: "shipper_packed"}), do: "shipper"
   defp unit(_), do: "pallet"

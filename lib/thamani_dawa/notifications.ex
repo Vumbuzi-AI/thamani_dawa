@@ -243,6 +243,7 @@ defmodule ThamaniDawa.Notifications do
       gtin: product.gtin,
       batch: "B7891738",
       quantity: 48_000,
+      production: Date.add(Date.utc_today(), -30),
       expiry: Date.add(Date.utc_today(), 700)
     }
   end
@@ -420,7 +421,11 @@ defmodule ThamaniDawa.Notifications do
 
   defp safe_name(s), do: String.replace(s, ~r/[^A-Za-z0-9_-]+/, "-")
 
-  defp dump_line(l), do: Map.update!(l, :expiry, &(&1 && Date.to_iso8601(&1)))
+  defp dump_line(l) do
+    l
+    |> Map.update!(:expiry, &(&1 && Date.to_iso8601(&1)))
+    |> Map.update(:production, nil, &(&1 && Date.to_iso8601(&1)))
+  end
 
   defp load_line(l) do
     %{
@@ -428,6 +433,7 @@ defmodule ThamaniDawa.Notifications do
       gtin: l["gtin"],
       batch: l["batch"],
       quantity: l["quantity"],
+      production: l["production"] && Date.from_iso8601!(l["production"]),
       expiry: l["expiry"] && Date.from_iso8601!(l["expiry"])
     }
   end
