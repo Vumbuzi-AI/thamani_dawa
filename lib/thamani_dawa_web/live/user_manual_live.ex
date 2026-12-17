@@ -7,6 +7,8 @@ defmodule ThamaniDawaWeb.UserManualLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawaWeb.UserManual
+  alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
+  alias ThamaniDawaWeb.ManufacturerSsccLive.Label, as: ShipperLabel
 
   @impl true
   def mount(_params, _session, socket) do
@@ -30,9 +32,8 @@ defmodule ThamaniDawaWeb.UserManualLive do
       current_scope={@current_scope}
       current_path={"/#{@portal}/manual"}
     >
-      <section id="user-manual" class="td-recipe td-manual">
+      <section id="user-manual" class="td-recipe td-manual" phx-hook="ManualScroll">
         <.td_page_header title="User manual" subtitle={UserManual.intro(@portal)} />
-
         <div id="manual-overview" class="td-manual-intro">
           <p :for={paragraph <- @overview.paragraphs}>{paragraph}</p>
 
@@ -45,11 +46,16 @@ defmodule ThamaniDawaWeb.UserManualLive do
         </div>
 
         <div class="td-manual-layout">
-          <nav id="manual-contents" class="td-manual-toc" aria-label="Manual contents">
+          <nav
+            id="manual-contents"
+            class="td-manual-toc"
+            phx-update="ignore"
+            aria-label="Manual contents"
+          >
             <p class="td-manual-toc-title">On this page</p>
+
             <a :for={{section, n} <- @sections} href={"#manual-" <> section.id}>
-              <span class="td-manual-toc-num">{pad(n)}</span>
-              {section.title}
+              <span class="td-manual-toc-num">{pad(n)}</span> {section.title}
             </a>
           </nav>
 
@@ -63,8 +69,10 @@ defmodule ThamaniDawaWeb.UserManualLive do
                 <span class="td-manual-section-num">{pad(n)}</span>
                 <div class="td-manual-section-title">
                   <h2>{section.title}</h2>
+
                   <p :if={section[:summary]}>{section.summary}</p>
                 </div>
+
                 <.td_button
                   :if={section[:path]}
                   id={"manual-open-" <> section.id}
@@ -80,25 +88,47 @@ defmodule ThamaniDawaWeb.UserManualLive do
 
                 <ol :if={section[:steps]} class="td-manual-steps">
                   <li :for={{step, i} <- Enum.with_index(section.steps, 1)}>
-                    <span class="td-manual-num">{i}</span>
-                    <span>{step}</span>
+                    <span class="td-manual-num">{i}</span> <span>{step}</span>
                   </li>
                 </ol>
 
                 <dl :if={section[:terms]} class="td-manual-terms">
                   <div :for={{term, meaning} <- section.terms}>
                     <dt>{term}</dt>
+
                     <dd>{meaning}</dd>
                   </div>
                 </dl>
 
-                <div :if={section[:phones]} class="td-manual-phones">
-                  <img
-                    :for={src <- section.phones}
-                    src={src}
-                    alt="Thamani Dawa mobile app screen"
-                    loading="lazy"
-                  />
+                <div
+                  :for={{title, phones} <- section[:phone_flows] || []}
+                  class="td-manual-phone-flow"
+                >
+                  <h3 :if={title}>{title}</h3>
+                  <div class="td-manual-phones">
+                    <figure :for={{screen, caption} <- phones} class="td-manual-phone">
+                      <div class="td-manual-handset">
+                        <div class="td-app-phone-glass">
+                          <img
+                            :if={is_binary(screen)}
+                            src={screen}
+                            alt={"Thamani Dawa mobile app screen. " <> caption}
+                            loading="lazy"
+                          />
+                          <.phone_label :if={is_atom(screen)} screen={screen} />
+                        </div>
+
+                        <img
+                          class="td-app-phone-chassis"
+                          src={~p"/images/app-promo/iphone-chassis.png"}
+                          alt=""
+                          loading="lazy"
+                        />
+                      </div>
+
+                      <figcaption>{caption}</figcaption>
+                    </figure>
+                  </div>
                 </div>
 
                 <figure :if={section[:image]} class="td-manual-shot">
@@ -114,6 +144,26 @@ defmodule ThamaniDawaWeb.UserManualLive do
         </div>
       </section>
     </Layouts.portal_shell>
+    """
+  end
+
+  attr :screen, :atom, required: true
+
+  defp phone_label(assigns) do
+    {heading, kind, label} = UserManual.mobile_label(assigns.screen)
+    assigns = assign(assigns, heading: heading, kind: kind, label: label)
+
+    ~H"""
+    <div class="td-manual-label-screen">
+      <p class="td-manual-label-heading">{@heading}</p>
+      <PalletLabel.sheet :if={@kind == :pallet} pallet={@label} id_prefix="manual-pallet" />
+      <ShipperLabel.sheet
+        :if={@kind == :shipper}
+        sscc={@label}
+        product_name="Ceftriaxone 1 g"
+        id_prefix="manual-shipper"
+      />
+    </div>
     """
   end
 

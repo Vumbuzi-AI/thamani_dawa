@@ -5,7 +5,6 @@ defmodule ThamaniDawaWeb.UserManual do
   """
 
   @shots "/images/manual"
-  @phones "/images/app-promo"
 
   def intro(:manufacturer) do
     "How to run serialisation, packing and dispatch in Thamani Dawa, and how the portal connects to the mobile app, GS1 Kenya and TNT reporting."
@@ -316,11 +315,7 @@ defmodule ThamaniDawaWeb.UserManual do
         id: "mobile-app",
         title: "The mobile app",
         summary: "Scanning and packing on the warehouse floor.",
-        phones: [
-          "#{@phones}/#{portal}-left.png",
-          "#{@phones}/#{portal}-center.png",
-          "#{@phones}/#{portal}-right.png"
-        ],
+        phone_flows: mobile_flows(portal),
         paragraphs: [
           mobile_copy(portal),
           "Download it from the App Store or Google Play (use Get the app in the sidebar), then sign in with the username and PIN from Mobile users. Everything scanned in the app shows up in this portal straight away."
@@ -353,6 +348,79 @@ defmodule ThamaniDawaWeb.UserManual do
         ]
       }
     ]
+  end
+
+  defp mobile_flows(:manufacturer) do
+    [
+      {"Pack a shipper",
+       [
+         {"#{@shots}/mobile-pack-units.webp", "Scan units into a shipper"},
+         {:shipper_label, "Print the shipper label"}
+       ]},
+      {"Build a pallet",
+       [
+         {"#{@shots}/mobile-build-pallet.webp", "Scan shippers onto a pallet"},
+         {:pallet_label, "Apply and scan the pallet label"}
+       ]}
+    ]
+  end
+
+  defp mobile_flows(:distributor) do
+    [
+      {"Receipt",
+       [
+         {"#{@shots}/mobile-scan-sscc.webp", "Scan the incoming SSCC label"},
+         {"#{@shots}/mobile-verify-receipt.webp", "Review the delivery contents"},
+         {:receipt_label, "Receive the delivery"}
+       ]},
+      {"Dispatch",
+       [
+         {"#{@shots}/mobile-dispatch-scan.webp", "Scan stock for the shipment"},
+         {"#{@shots}/mobile-dispatch-review.webp", "Review the whole pallet"},
+         {:dispatch_label, "Ship with the outbound label"}
+       ]}
+    ]
+  end
+
+  def mobile_label(screen) do
+    shipper = %{
+      id: screen,
+      code: "261640050560029314",
+      from_company_name: "Thamani Pharma",
+      from_address: "Industrial Area, Nairobi",
+      to_company_name: "Kilimo Distributors",
+      to_address: "Nairobi DC",
+      gtin: "06289001005670",
+      batch: "CFX-2411",
+      expiry_date: ~D[2028-11-22],
+      production_date: ~D[2026-11-22],
+      count_of_trade_items: 60,
+      order_number: "SO-1042",
+      pallet: nil
+    }
+
+    case screen do
+      :shipper_label ->
+        {"Shipper label", :shipper, shipper}
+
+      :receipt_label ->
+        {"Receipt recorded", :shipper, shipper}
+
+      :pallet_label ->
+        {"Pallet label", :pallet,
+         Map.merge(shipper, %{code: "061640010000000019", shipper_ssccs: [shipper, shipper]})}
+
+      :dispatch_label ->
+        {"Outbound pallet label", :pallet,
+         Map.merge(shipper, %{
+           code: "106141411234567897",
+           from_company_name: "Kilimo Distributors",
+           from_address: "Nairobi DC",
+           to_company_name: "Mwangaza Hospital",
+           to_address: "Nairobi",
+           shipper_ssccs: [shipper, shipper]
+         })}
+    end
   end
 
   defp mobile_copy(:manufacturer),
