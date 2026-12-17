@@ -6,7 +6,7 @@ defmodule ThamaniDawa.Emails.ContactTemplate do
   Follows Thamani Dawa's product design system (`assets/css/app.css`):
     * Forest (`#294636`) for headings, brand anchors, and the primary button.
     * Snow (`#fffefa`) canvas with a white card and a warm-mineral border.
-    * Rethink Sans with email-safe Inter/Arial fallbacks.
+    * Open Sans (the gs1_admin font) with an Arial fallback.
 
   `render/1` accepts:
 
@@ -30,7 +30,7 @@ defmodule ThamaniDawa.Emails.ContactTemplate do
   @bg "#fffefa"
   @stone "#f0efea"
   @border "#e5e5df"
-  @font "'Rethink Sans','Inter',Arial,sans-serif"
+  @font "'Open Sans',Arial,sans-serif"
 
   @doc "Renders the full HTML document for an email."
   def render(assigns) do
@@ -42,7 +42,7 @@ defmodule ThamaniDawa.Emails.ContactTemplate do
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Rethink+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
       </head>
       <body style="margin:0;padding:0;background-color:#{@bg};font-family:#{@font};-webkit-font-smoothing:antialiased;">
         <div style="max-width:560px;margin:0 auto;padding:48px 20px 32px;">

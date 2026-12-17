@@ -621,6 +621,7 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     assigns =
       assign(assigns,
         bulk: bulk,
+        whole: Simulator.ship_whole_case(assigns.sim, assigns.pallet, assigns.case),
         bulk_form: to_form(%{"packs" => to_string(length(bulk.picked))}, as: :bulk)
       )
 
@@ -632,22 +633,29 @@ defmodule ThamaniDawaWeb.SimulatorLive do
           <div>
             <h3>Ship a whole case</h3>
             <p class="td-sub">
-              The case stays sealed and keeps its SSCC. One scan ships all {@sim.units_per_case} packs.
+              The case stays sealed, but it now leaves from your warehouse, a new location with its own GLN. Scan it again: the manufacturer's SSCC is retired and the case gets a new SSCC label for this shipment, covering the same {@whole.packs} packs.
             </p>
           </div>
         </header>
         <div class="td-sim-flow">
           <div class="td-sim-flow-box">
             <.td_icon name="package" />
-            <span>Case {@case}</span>
-            <span class="td-mono td-sub">{@bulk.source_sscc}</span>
-            <span class="td-sub">{@sim.units_per_case} packs</span>
+            <span>Case {@case} scanned</span>
+            <span class="td-mono td-sub td-sim-retired">{@whole.source_sscc}</span>
+            <span class="td-sub">Manufacturer's SSCC</span>
+          </div>
+          <.td_icon name="arrow-right" class="td-sim-flow-arrow" />
+          <div class="td-sim-flow-box is-new" id="sim-whole-new">
+            <.td_icon name="package" />
+            <span>New SSCC label</span>
+            <span class="td-mono td-sub">{@whole.new_sscc}</span>
+            <span class="td-sub">{@whole.packs} packs, still sealed</span>
           </div>
           <.td_icon name="arrow-right" class="td-sim-flow-arrow" />
           <div class="td-sim-flow-box">
             <.td_icon name="first-aid-kit" />
             <span>Pharmacy</span>
-            <span class="td-sub">Scans the same case label</span>
+            <span class="td-sub">Scans the new label</span>
           </div>
         </div>
       </section>
@@ -658,7 +666,7 @@ defmodule ThamaniDawaWeb.SimulatorLive do
           <div>
             <h3>Break bulk into a smaller shipper</h3>
             <p class="td-sub">
-              The order needs fewer packs than a case holds. Open the case, pick the packs, and give them a new shipper with its own SSCC.
+              The order needs fewer packs than a case holds. Scan and open the case, pick the packs, and give them a new shipper with its own SSCC.
             </p>
           </div>
         </header>
@@ -738,10 +746,11 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   # The repacked shipper, shaped like a ShipperSscc row: sent from the
   # distributor to a pharmacy.
   defp bulk_record(sim, bulk, organization, role) do
-    from =
-      if role == :distributor,
-        do: %{from_company_name: organization.name, from_gln: organization.gln},
-        else: %{from_company_name: "Your distributor", from_gln: nil}
+    from = %{
+      from_company_name:
+        if(role == :distributor, do: organization.name, else: "Your distributor"),
+      from_gln: Simulator.gln_of(:distributor)
+    }
 
     Map.merge(from, %{
       id: "bulk",
@@ -755,7 +764,7 @@ defmodule ThamaniDawaWeb.SimulatorLive do
       from_address: nil,
       to_company_name: "Pharmacy",
       to_address: "Their branch address",
-      to_gln: nil,
+      to_gln: Simulator.gln_of(:pharmacy),
       pallet: nil
     })
   end
@@ -770,7 +779,8 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     assigns =
       assign(assigns,
         event_kind: tnt_kind(assigns.stage.id),
-        count: tnt_count(assigns.stage.id, assigns.totals, assigns.sim)
+        count: tnt_count(assigns.stage.id, assigns.totals, assigns.sim),
+        where: tnt_where(assigns.stage.id)
       )
 
     ~H"""
@@ -782,6 +792,9 @@ defmodule ThamaniDawaWeb.SimulatorLive do
       </div>
       <div class="td-sim-tnt-row">
         <span class="td-sub">Covers</span><span>{@count}</span>
+      </div>
+      <div :for={{label, gln} <- @where} class="td-sim-tnt-row">
+        <span class="td-sub">{label}</span><span class="td-mono">GLN {gln}</span>
       </div>
       <div class="td-sim-tnt-row">
         <span class="td-sub">Status</span><.td_badge tone="success" label="Accepted (simulated)" />
@@ -803,14 +816,12 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     bulk =
       Simulator.break_bulk(assigns.sim, assigns.pallet, assigns.case_index, assigns.bulk_packs)
 
+    whole = Simulator.ship_whole_case(assigns.sim, assigns.pallet, assigns.case_index)
+
     assigns =
       assign(assigns,
         groups: [
-          {"A. Whole case",
-           [
-             {"Shipping", "Case #{bulk.source_sscc}",
-              Simulator.ship_case_event(assigns.sim, assigns.pallet, assigns.case_index)}
-           ]},
+          {"A. Whole case, new SSCC", whole.events},
           {"B. Break bulk", bulk.events}
         ]
       )
@@ -847,6 +858,17 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   defp tnt_count("receive", t, _sim), do: "#{fmt(t.units)} packs into stock"
   defp tnt_count("dispatch", _t, _sim), do: "Each order"
 
+  defp tnt_where(step) when step in ~w(serialise pack palletise),
+    do: [{"Location", Simulator.gln_of(:manufacturer)}]
+
+  defp tnt_where("ship"),
+    do: [{"From", Simulator.gln_of(:manufacturer)}, {"To", Simulator.gln_of(:distributor)}]
+
+  defp tnt_where("receive"),
+    do: [{"Location", Simulator.gln_of(:distributor)}]
+
+  defp tnt_where(_step), do: []
+
   defp step_name("serialise"), do: "Serials"
   defp step_name("pack"), do: "Pack cases"
   defp step_name("palletise"), do: "Build pallet"
@@ -871,14 +893,14 @@ defmodule ThamaniDawaWeb.SimulatorLive do
 
   ## The animated scene
 
-  # Stations along the road, x in the 960-wide viewBox.
+  # Stations along the road, x in the 1320-wide viewBox.
   @stations [
-    {"serialise", 70, "Print serials"},
-    {"pack", 205, "Pack cases"},
-    {"palletise", 340, "Build pallet"},
-    {"ship", 500, "On the road"},
-    {"receive", 650, "Distributor"},
-    {"dispatch", 800, "Pharmacy"}
+    {"serialise", 100, "Print serials"},
+    {"pack", 290, "Pack cases"},
+    {"palletise", 480, "Build pallet"},
+    {"ship", 690, "On the road"},
+    {"receive", 900, "Distributor"},
+    {"dispatch", 1100, "Pharmacy"}
   ]
 
   attr :step, :string, required: true
@@ -896,7 +918,8 @@ defmodule ThamaniDawaWeb.SimulatorLive do
         stations: @stations,
         no: no,
         x: x,
-        carrier: Enum.at(~w(sheet box pallet truck truck van), no)
+        carrier: Enum.at(~w(sheet box pallet truck truck van), no),
+        glns: Simulator.locations() |> Map.new(fn {k, v} -> {k, v.gln} end)
       )
 
     ~H"""
@@ -905,13 +928,13 @@ defmodule ThamaniDawaWeb.SimulatorLive do
       class={["td-sim-scene", @playing? && "is-playing"]}
       aria-label={"Step #{@no + 1} of 6"}
     >
-      <svg viewBox="0 0 960 230" role="img" aria-hidden="true">
+      <svg viewBox="0 0 1320 246" role="img" aria-hidden="true">
         <%!-- Track and trace cloud --%>
-        <g transform="translate(480 52)">
+        <g transform="translate(660 52)">
           <g class="td-sim-cloud">
-            <path d="M-70 12 a24 24 0 0 1 10-38 a32 32 0 0 1 58-12 a26 26 0 0 1 46 8 a22 22 0 0 1 26 42 z" />
-            <text y="-2" text-anchor="middle">PPB track &amp; trace</text>
-            <text y="14" text-anchor="middle" class="td-sim-cloud-count">
+            <path d="M-90 22 a20 20 0 0 1 16-36 a32 32 0 0 1 54-22 a34 34 0 0 1 60 8 a22 22 0 0 1 36 24 a18 18 0 0 1 14 26 z" />
+            <text y="-3" text-anchor="middle">PPB track &amp; trace</text>
+            <text y="13" text-anchor="middle" class="td-sim-cloud-count">
               {@no + 1} of 6 events received
             </text>
           </g>
@@ -921,13 +944,13 @@ defmodule ThamaniDawaWeb.SimulatorLive do
           class="td-sim-uplink"
           x1={sx}
           y1="118"
-          x2="480"
-          y2="72"
+          x2="660"
+          y2="74"
         />
 
         <%!-- Road --%>
-        <line class="td-sim-road" x1="20" y1="186" x2="940" y2="186" />
-        <line class="td-sim-road-dash" x1="20" y1="186" x2="940" y2="186" />
+        <line class="td-sim-road" x1="30" y1="186" x2="1290" y2="186" />
+        <line class="td-sim-road-dash" x1="30" y1="186" x2="1290" y2="186" />
 
         <%!-- Stations --%>
         <g
@@ -942,10 +965,27 @@ defmodule ThamaniDawaWeb.SimulatorLive do
           <.station_icon id={id} />
           <text y="58" text-anchor="middle" class="td-sim-station-label">{label}</text>
         </g>
-        <g transform="translate(930 150)" class="td-sim-station">
+        <g transform="translate(1270 150)" class="td-sim-station">
           <circle cx="0" cy="-8" r="7" />
           <path d="M-9 14 q9 -18 18 0 z" />
           <text y="58" text-anchor="middle" class="td-sim-station-label">Patient</text>
+        </g>
+
+        <%!-- Each place the goods are handled is a GS1 location with a GLN --%>
+        <g class="td-sim-gln" id="sim-gln-manufacturer">
+          <path d="M60 214 V220 H520 V214" />
+          <text x="290" y="234" text-anchor="middle">
+            Manufacturer site · GLN {@glns.manufacturer}
+          </text>
+        </g>
+        <g class="td-sim-gln is-muted">
+          <text x="690" y="234" text-anchor="middle">In transit · SSCC only</text>
+        </g>
+        <g class="td-sim-gln" id="sim-gln-distributor">
+          <text x="900" y="234" text-anchor="middle">GLN {@glns.distributor}</text>
+        </g>
+        <g class="td-sim-gln" id="sim-gln-pharmacy">
+          <text x="1100" y="234" text-anchor="middle">GLN {@glns.pharmacy}</text>
         </g>
 
         <%!-- The goods, gliding from station to station --%>
@@ -970,6 +1010,20 @@ defmodule ThamaniDawaWeb.SimulatorLive do
         <span>·</span>
         <span>{@totals.pallets} {plural(@totals.pallets, "pallet")}</span>
       </figcaption>
+      <dl class="td-sim-standards" id="sim-standards" aria-label="GS1 standards in this flow">
+        <div>
+          <dt>GTIN + serial</dt><dd>each pack, in its DataMatrix</dd>
+        </div>
+        <div>
+          <dt>SSCC</dt><dd>each case or pallet, new for every shipment</dd>
+        </div>
+        <div>
+          <dt>GLN</dt><dd>each location that handles the goods</dd>
+        </div>
+        <div>
+          <dt>EPCIS</dt><dd>the events sent to PPB track and trace</dd>
+        </div>
+      </dl>
     </figure>
     """
   end
@@ -1083,10 +1137,10 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     %{
       from_company_name: organization.name,
       from_address: nil,
-      from_gln: organization.gln,
+      from_gln: Simulator.gln_of(:manufacturer),
       to_company_name: "Your distributor",
       to_address: "Their warehouse address",
-      to_gln: nil
+      to_gln: Simulator.gln_of(:distributor)
     }
   end
 
@@ -1094,10 +1148,10 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     %{
       from_company_name: "The manufacturer",
       from_address: "Their plant address",
-      from_gln: nil,
+      from_gln: Simulator.gln_of(:manufacturer),
       to_company_name: organization.name,
       to_address: nil,
-      to_gln: organization.gln
+      to_gln: Simulator.gln_of(:distributor)
     }
   end
 

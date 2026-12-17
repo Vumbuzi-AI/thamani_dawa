@@ -7,11 +7,12 @@ defmodule ThamaniDawa.Simulator do
 
     * a GS1 serial and DataMatrix element string for every unit,
     * an SSCC for every case (shipper) and every pallet,
+    * a GLN for every location the goods pass through,
     * example EPCIS events for each stage of the journey,
     * the token cost of the run at the organization's prices.
 
-  Nothing is stored, sent to GS1 Kenya or PPB, or charged. Every SSCC uses
-  the company prefix `6160000`, which belongs to no real company, so
+  Nothing is stored, sent to GS1 Kenya or PPB, or charged. Every SSCC and
+  GLN uses the company prefix `6160000`, which belongs to no real company, so
   production receiving refuses them (`ThamaniDawa.GS1.Sscc.reject_practice?/1`).
 
   Output is deterministic: the same inputs always give the same SSCCs and
@@ -54,6 +55,34 @@ defmodule ThamaniDawa.Simulator do
 
   @doc "The simulated company prefix."
   def prefix, do: @prefix
+
+  # Where the goods are handled, each identified by a GLN (GS1 Global
+  # Location Number). The road between them has none: goods in transit
+  # are tracked by SSCC alone.
+  @locations [
+    manufacturer: {"00001", "Manufacturer site"},
+    distributor: {"00002", "Distributor warehouse"},
+    pharmacy: {"00003", "Pharmacy"}
+  ]
+
+  @doc """
+  The locations of the journey, as `%{manufacturer: %{name, gln}, ...}`.
+  Each GLN is 13 digits: the simulated prefix, a location reference and a
+  check digit.
+  """
+  def locations do
+    Map.new(@locations, fn {key, {ref, name}} ->
+      {key, %{name: name, gln: gln(ref)}}
+    end)
+  end
+
+  @doc "The GLN of a location: `:manufacturer`, `:distributor` or `:pharmacy`."
+  def gln_of(key), do: locations() |> Map.fetch!(key) |> Map.fetch!(:gln)
+
+  defp gln(ref) do
+    body = @prefix <> ref
+    body <> Integer.to_string(Sscc.mod10_check_digit(body))
+  end
 
   @doc """
   Builds a simulation from form params (string keys). Missing or out-of-range
@@ -253,7 +282,10 @@ defmodule ThamaniDawa.Simulator do
           "Every pack gets a unique serial, printed with GTIN, batch and expiry in a GS1 DataMatrix.",
         creates: "#{fmt(t.units)} serials",
         example: unit_element_string(sim, first_serial),
-        event: event("ObjectEvent", "ADD", "commissioning", [sgtin(sim, first_serial)], sim)
+        event:
+          "ObjectEvent"
+          |> event("ADD", "commissioning", [sgtin(sim, first_serial)], sim)
+          |> at(:manufacturer)
       },
       %{
         id: "pack",
@@ -264,7 +296,7 @@ defmodule ThamaniDawa.Simulator do
           "#{sim.units_per_case} units go into each case. The case gets its own SSCC, so scanning it stands for everything inside.",
         creates: "#{fmt(t.cases)} case SSCCs",
         example: first_case,
-        event: aggregation(first_case, [sgtin(sim, first_serial)], sim)
+        event: first_case |> aggregation([sgtin(sim, first_serial)], sim) |> at(:manufacturer)
       },
       %{
         id: "palletise",
@@ -275,7 +307,7 @@ defmodule ThamaniDawa.Simulator do
           "#{sim.cases_per_pallet} cases are stacked on each pallet, which gets the SSCC on its logistic label.",
         creates: "#{fmt(t.pallets)} pallet SSCC#{if t.pallets > 1, do: "s"}",
         example: first_pallet,
-        event: aggregation(first_pallet, [sscc_uri(first_case)], sim)
+        event: first_pallet |> aggregation([sscc_uri(first_case)], sim) |> at(:manufacturer)
       },
       %{
         id: "ship",
@@ -283,10 +315,10 @@ defmodule ThamaniDawa.Simulator do
         you?: role == :manufacturer,
         title: "Ship and report",
         summary:
-          "The shipment is recorded against the pallet SSCC and reported to the regulator (PPB) for track and trace.",
+          "The pallet leaves the manufacturer's GLN for the distributor's GLN. The shipment is recorded against the pallet SSCC and reported to the regulator (PPB) for track and trace.",
         creates: "1 shipping event",
         example: first_pallet,
-        event: event("ObjectEvent", "OBSERVE", "shipping", [sscc_uri(first_pallet)], sim)
+        event: shipping(first_pallet, :manufacturer, :distributor, sim)
       },
       %{
         id: "receive",
@@ -294,10 +326,17 @@ defmodule ThamaniDawa.Simulator do
         you?: role == :distributor,
         title: "Scan and receive",
         summary:
-          "One scan of the pallet SSCC brings up every case and serial inside. The distributor checks it and receives #{fmt(t.units)} units into stock.",
+          "One scan of the pallet SSCC brings up every case and serial inside. The distributor checks it and receives #{fmt(t.units)} units into stock at its own GLN.",
         creates: "1 receiving event · #{fmt(t.units)} units in stock",
         example: first_pallet,
-        event: event("ObjectEvent", "OBSERVE", "receiving", [sscc_uri(first_pallet)], sim)
+        event:
+          "ObjectEvent"
+          |> event("OBSERVE", "receiving", [sscc_uri(first_pallet)], sim)
+          |> at(:distributor)
+          |> Map.merge(%{
+            "sourceList" => [party("source", :manufacturer)],
+            "destinationList" => [party("destination", :distributor)]
+          })
       },
       %{
         id: "dispatch",
@@ -305,10 +344,10 @@ defmodule ThamaniDawa.Simulator do
         you?: role == :distributor,
         title: "Dispatch to pharmacies",
         summary:
-          "Ship a whole case as it is, or break bulk: open a case and repack just the packs an order needs into a new, smaller shipper with its own SSCC. Every pack stays traceable to the patient.",
-        creates: "Shipping events per order",
+          "The goods now leave from a new location, the distributor's GLN, so every outgoing shipment is scanned again and gets a new SSCC. Ship a whole case under a new label, or break bulk into a smaller shipper. Every pack stays traceable to the patient.",
+        creates: "A new SSCC and shipping event per order",
         example: first_case,
-        event: event("ObjectEvent", "OBSERVE", "shipping", [sscc_uri(first_case)], sim)
+        event: shipping(first_case, :distributor, :pharmacy, sim)
       }
     ]
   end
@@ -323,6 +362,30 @@ defmodule ThamaniDawa.Simulator do
       "ilmd" => %{"lotNumber" => sim.batch, "itemExpirationDate" => Date.to_iso8601(sim.expiry)},
       "simulated" => true
     }
+  end
+
+  # Where an event happened: EPCIS readPoint and bizLocation, as GS1
+  # Digital Link URIs for the location's GLN.
+  defp at(event, key),
+    do:
+      Map.merge(event, %{
+        "readPoint" => %{"id" => gln_uri(key)},
+        "bizLocation" => %{"id" => gln_uri(key)}
+      })
+
+  defp party(role, key),
+    do: %{"type" => "urn:epcglobal:cbv:sdt:location", role => gln_uri(key)}
+
+  defp gln_uri(key), do: "https://id.gs1.org/414/#{gln_of(key)}"
+
+  defp shipping(sscc, from, to, sim) do
+    "ObjectEvent"
+    |> event("OBSERVE", "shipping", [sscc_uri(sscc)], sim)
+    |> at(from)
+    |> Map.merge(%{
+      "sourceList" => [party("source", from)],
+      "destinationList" => [party("destination", to)]
+    })
   end
 
   defp aggregation(parent, children, sim) do
@@ -353,25 +416,46 @@ defmodule ThamaniDawa.Simulator do
     source = case_sscc(sim, p, c)
     shipper = sscc(sim, 5_000 + (p - 1) * sim.cases_per_pallet + c)
     {picked, left} = sim |> units(p, c) |> Enum.split(n)
-    epcs = Enum.map(picked, &sgtin(sim, &1.serial))
 
     %{
       source_sscc: source,
       new_sscc: shipper,
       picked: picked,
       left: length(left),
-      events: [
-        {"Unpacking", "Open case #{source}", unpack(source, epcs, sim)},
-        {"Packing", "#{n} packs into new shipper #{shipper}", aggregation(shipper, epcs, sim)},
-        {"Shipping", "New shipper to the pharmacy",
-         event("ObjectEvent", "OBSERVE", "shipping", [sscc_uri(shipper)], sim)}
-      ]
+      events: reship_events(sim, source, shipper, picked, "Open case #{source}")
     }
   end
 
-  @doc "The single event for shipping a whole, unopened case."
-  def ship_case_event(%__MODULE__{} = sim, p, c),
-    do: event("ObjectEvent", "OBSERVE", "shipping", [sscc_uri(case_sscc(sim, p, c))], sim)
+  @doc """
+  Shipping case `c` of pallet `p` whole, from the distributor to a pharmacy.
+  The case stays sealed, but it leaves from a new location, so it is scanned
+  and relabelled with a new SSCC for this shipment: the manufacturer's SSCC
+  is retired and the same packs are aggregated under the new one.
+  """
+  def ship_whole_case(%__MODULE__{} = sim, p, c) do
+    source = case_sscc(sim, p, c)
+    shipper = sscc(sim, 7_000 + (p - 1) * sim.cases_per_pallet + c)
+    packs = units(sim, p, c)
+
+    %{
+      source_sscc: source,
+      new_sscc: shipper,
+      packs: length(packs),
+      events: reship_events(sim, source, shipper, packs, "Scan case #{source}, retire its SSCC")
+    }
+  end
+
+  defp reship_events(sim, source, shipper, packs, unpack_note) do
+    epcs = Enum.map(packs, &sgtin(sim, &1.serial))
+
+    [
+      {"Unpacking", unpack_note, source |> unpack(epcs, sim) |> at(:distributor)},
+      {"Packing", "#{length(packs)} packs under new SSCC #{shipper}",
+       shipper |> aggregation(epcs, sim) |> at(:distributor)},
+      {"Shipping", "SSCC #{shipper} to the pharmacy",
+       shipping(shipper, :distributor, :pharmacy, sim)}
+    ]
+  end
 
   defp unpack(parent, children, sim) do
     parent

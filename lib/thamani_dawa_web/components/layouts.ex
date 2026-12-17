@@ -1761,7 +1761,7 @@ defmodule ThamaniDawaWeb.Layouts do
     ~H"""
     <div
       class="flex min-h-screen items-center justify-center px-4"
-      style="background: var(--color-td-canvas); font-family: Inter, sans-serif;"
+      style="background: var(--color-td-canvas); font-family: 'Open Sans', Arial, sans-serif;"
     >
       <div
         class="w-full max-w-md rounded-xl border p-6"

@@ -122,7 +122,7 @@
 /* ============================================================
    Internal app typography
 
-   The operational UI uses Inter at 400 and 500 only (Doop canon,
+   The operational UI uses Open Sans (the gs1_admin font) at 400 and 500 only (Doop canon,
    --weight-td-regular / --weight-td-medium in td-tokens.css). Hierarchy
    comes from size and colour, not heavier weights.
    ============================================================ */
@@ -132,9 +132,9 @@ html {
 }
 
 /* Page font and ground. landing.css styles body for the marketing site in
-   the base layer; these unlayered rules win. The product UI and auth use
-   Inter (--font-sans). Only the Doop landing frames (home, contact) keep
-   Rethink Sans (--font-landing). The app shell paints the TD canvas on the
+   the base layer; these unlayered rules win. The product UI, auth and the
+   landing frames all use Open Sans (--font-sans, --font-landing), as
+   gs1_admin does. The app shell paints the TD canvas on the
    body too, so no landing paper shows around it in dark mode. */
 body {
   font-family: var(--font-sans);
@@ -178,7 +178,7 @@ body {
   font-weight: var(--weight-td-medium);
 }
 
-/* Headings use the same Inter family as the operational UI, with the
+/* Headings use the same Open Sans family as the operational UI, with the
    Doop tracking token (0) so hierarchy comes from scale and rhythm. */
 .internal-app :where(h1, h2, h3, h4, h5, h6),
 .internal-app .dashboard-chart-title,
@@ -5292,7 +5292,7 @@ td.td-row-actions > * + * { margin-left: 8px; }
 .td-print-sheet { position: fixed; left: -10000px; top: 0; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
 
 /* The shipper label uses gs1_admin's unmodified `font-sans` stack rather than
-   the TD Inter theme, so the artwork matches the benchmark in both preview and print. */
+   the TD Open Sans theme, so the artwork matches the benchmark in both preview and print. */
 .td-shipper-label,
 .td-shipper-label * {
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -6678,13 +6678,21 @@ body:has(#pricing) {
 
 /* Scene */
 .td-sim-scene { margin: 0; padding: var(--spacing-td-2) var(--spacing-td-6) var(--spacing-td-3); border-top: 1px solid var(--color-td-hairline); background: var(--color-td-wash); }
-.td-sim-scene svg { display: block; width: 100%; max-height: 240px; overflow: visible; }
+.td-sim-scene svg { display: block; width: 100%; max-height: 260px; overflow: visible; }
 .td-sim-scene figcaption { display: flex; justify-content: center; gap: var(--spacing-td-2); color: var(--color-td-ink-2); font-size: var(--text-td-12); }
 .td-sim-cloud { animation: td-sim-float 4s ease-in-out infinite alternate; }
 @keyframes td-sim-float { from { transform: translateY(-4px); } to { transform: translateY(4px); } }
 .td-sim-cloud path { fill: var(--color-td-surface); stroke: var(--color-td-border); stroke-width: 1.5; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.08)); }
 .td-sim-cloud text { fill: var(--color-td-ink); font-size: 12px; font-weight: 500; }
 .td-sim-cloud .td-sim-cloud-count { fill: var(--color-td-ink-2); font-size: 10px; font-weight: 400; }
+.td-sim-gln text { fill: var(--color-td-ink-2); font-family: var(--font-td-mono); font-size: 10px; }
+.td-sim-gln.is-muted text { fill: var(--color-td-ink-3); font-family: var(--font-sans); }
+.td-sim-gln path { fill: none; stroke: var(--color-td-border); stroke-width: 1; }
+.td-sim-standards { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-td-1) var(--spacing-td-5); margin: var(--spacing-td-2) 0 0; color: var(--color-td-ink-2); font-size: var(--text-td-12); }
+.td-sim-standards > div { display: flex; gap: var(--spacing-td-1); }
+.td-sim-standards dt { color: var(--color-td-ink); font-weight: var(--font-weight-td-medium); }
+.td-sim-standards dd { margin: 0; }
+.td-sim-retired { text-decoration: line-through; }
 .td-sim-uplink { stroke: var(--color-td-border); stroke-width: 1; stroke-dasharray: 2 5; }
 .td-sim-road { stroke: var(--color-td-border); stroke-width: 10; stroke-linecap: round; }
 .td-sim-road-dash { stroke: var(--color-td-surface); stroke-width: 1.5; stroke-dasharray: 12 12; }
@@ -6711,8 +6719,8 @@ body:has(#pricing) {
 @keyframes td-sim-packet {
   0% { opacity: 0; transform: translate(var(--from-x), 110px); }
   15% { opacity: 1; }
-  85% { opacity: 1; transform: translate(480px, 64px); }
-  100% { opacity: 0; transform: translate(480px, 60px) scale(.6); }
+  85% { opacity: 1; transform: translate(660px, 64px); }
+  100% { opacity: 0; transform: translate(660px, 60px) scale(.6); }
 }
 @media (prefers-reduced-motion: reduce) {
   .td-sim-carrier { transition: none; }

@@ -26,6 +26,20 @@ defmodule ThamaniDawaWeb.SimulatorLiveTest do
       assert has_element?(view, "#sim-stage-serialise #sim-label-sheet .td-serial-label")
       assert has_element?(view, "#sim-tnt", "Commissioning")
       assert has_element?(view, "#sim-stage-serialise .td-badge", "You")
+
+      assert has_element?(
+               view,
+               "#sim-gln-manufacturer",
+               ThamaniDawa.Simulator.gln_of(:manufacturer)
+             )
+
+      assert has_element?(
+               view,
+               "#sim-gln-distributor",
+               ThamaniDawa.Simulator.gln_of(:distributor)
+             )
+
+      assert has_element?(view, "#sim-standards")
     end
 
     test "walks the whole flow, including the distributor's receiving", %{conn: conn} do
@@ -49,6 +63,7 @@ defmodule ThamaniDawaWeb.SimulatorLiveTest do
 
       go(view, "dispatch")
       assert has_element?(view, "#sim-dispatch-whole")
+      assert has_element?(view, "#sim-whole-new")
       assert has_element?(view, "#sim-bulk-label .td-shipper-label")
       assert has_element?(view, "#sim-tnt", "Unpacking")
 

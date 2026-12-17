@@ -111,4 +111,42 @@ defmodule ThamaniDawa.SimulatorTest do
 
     assert Enum.map(bulk.events, &elem(&1, 0)) == ["Unpacking", "Packing", "Shipping"]
   end
+
+  test "every location has a valid, distinct GLN under the simulated prefix" do
+    glns = Simulator.locations() |> Map.values() |> Enum.map(& &1.gln)
+
+    assert length(Enum.uniq(glns)) == 3
+
+    for gln <- glns do
+      assert gln =~ ~r/\A6160000\d{6}\z/
+      body = String.slice(gln, 0, 12)
+      assert Sscc.mod10_check_digit(body) == gln |> String.last() |> String.to_integer()
+    end
+  end
+
+  test "shipping events name the GLNs they leave from and go to" do
+    sim = Simulator.new(@params)
+    ship = sim |> Simulator.journey(:manufacturer) |> Enum.find(&(&1.id == "ship"))
+
+    assert [%{"source" => from}] = ship.event["sourceList"]
+    assert [%{"destination" => to}] = ship.event["destinationList"]
+    assert from =~ Simulator.gln_of(:manufacturer)
+    assert to =~ Simulator.gln_of(:distributor)
+  end
+
+  test "a distributor shipping a whole case relabels it with a new SSCC" do
+    sim = Simulator.new(@params)
+    whole = Simulator.ship_whole_case(sim, 1, 2)
+    bulk = Simulator.break_bulk(sim, 1, 2, 3)
+
+    assert whole.source_sscc == Simulator.case_sscc(sim, 1, 2)
+    assert Sscc.valid?(whole.new_sscc)
+    refute whole.new_sscc in [whole.source_sscc, bulk.new_sscc]
+    assert whole.packs == 10
+    assert Enum.map(whole.events, &elem(&1, 0)) == ["Unpacking", "Packing", "Shipping"]
+
+    {_, _, shipping} = List.last(whole.events)
+    assert [%{"destination" => to}] = shipping["destinationList"]
+    assert to =~ Simulator.gln_of(:pharmacy)
+  end
 end
