@@ -82,6 +82,14 @@ defmodule ThamaniDawaWeb.DisposalLive.Show do
           {:noreply,
            put_flash(socket, :error, "An expiry write-off takes the whole remaining quantity.")}
 
+        {:error, {:already_pending, _disposal_id}} ->
+          {:noreply,
+           put_flash(
+             socket,
+             :error,
+             "Another disposal awaiting approval already holds units of that lot."
+           )}
+
         {:error, changeset} ->
           {:noreply, put_flash(socket, :error, format_changeset_error(changeset))}
       end

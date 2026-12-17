@@ -33,6 +33,52 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
   end
 
   describe "POST /receipts" do
+    test "missing serials stay out of stock, are recorded and show on GET /receipts/:id", ctx do
+      sscc = "261640050560029321"
+      put_case(sscc, ["MS0001", "MS0002", "MS0003"])
+
+      body = %{
+        "ship_to_gln" => ctx.site.gln,
+        "from_gln" => Gln.generate!(),
+        "ssccs" => [sscc]
+      }
+
+      assert %{"error" => %{"details" => %{"fields" => %{"missing_serials.0" => _}}}} =
+               ctx.token
+               |> post_json("/partner/v1/receipts", Map.put(body, "missing_serials", ["NOPE"]), "ms-bad")
+               |> json_response(422)
+
+      assert %{"error" => %{"details" => %{"fields" => %{"missing_serials" => _}}}} =
+               ctx.token
+               |> post_json(
+                 "/partner/v1/receipts",
+                 Map.put(body, "missing_serials", ["MS0001", "MS0002", "MS0003"]),
+                 "ms-all"
+               )
+               |> json_response(422)
+
+      conn = post_json(ctx.token, "/partner/v1/receipts", Map.put(body, "missing_serials", ["MS0002"]), "ms-1")
+
+      assert %{"data" => %{"id" => id, "missing_serials" => ["MS0002"]}} = json_response(conn, 201)
+      assert get_resp_header(conn, "location") == ["/partner/v1/receipts/#{id}"]
+
+      replay = post_json(ctx.token, "/partner/v1/receipts", Map.put(body, "missing_serials", ["MS0002"]), "ms-1")
+      assert json_response(replay, 201) == json_response(conn, 201)
+
+      assert %{
+               "data" => %{
+                 "id" => ^id,
+                 "lines" => [%{"sscc" => ^sscc, "lot" => "666999", "quantity" => 2}],
+                 "missing" => [%{"serial" => "MS0002", "status" => "open", "quantity" => 1}]
+               }
+             } = get_json(ctx.token, "/partner/v1/receipts/#{id}", 200)
+
+      assert %{"data" => [%{"units" => 2}]} =
+               get_json(ctx.token, "/partner/v1/stock?site_gln=#{ctx.site.gln}", 200)
+
+      assert get_json(ctx.token, "/partner/v1/receipts/999999999", 404)
+    end
+
     test "receives an SSCC delivery once, then stock shows it", ctx do
       put_case(@sscc, "000001")
       body = %{"ship_to_gln" => ctx.site.gln, "ssccs" => [@sscc]}
@@ -58,10 +104,61 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
       assert json_response(post_json(ctx.token, "/partner/v1/receipts", body, "rcpt-1"), 201) ==
                json_response(first, 201)
 
-      assert %{"data" => [%{"lot" => "666999", "units" => 1, "batch_id" => batch_id}]} =
-               get_json(ctx.token, "/partner/v1/stock?site_gln=#{ctx.site.gln}", 200)
+      assert %{
+               "data" => [%{"lot" => "666999", "units" => 1, "batch_id" => batch_id, "gtin" => gtin}],
+               "next_cursor" => nil
+             } = get_json(ctx.token, "/partner/v1/stock?site_gln=#{ctx.site.gln}", 200)
 
       assert is_binary(number) and is_integer(batch_id)
+      assert gtin =~ ~r/\A\d{14}\z/
+
+      past_end = ThamaniDawa.Partners.Cursor.encode(100)
+
+      assert %{"data" => [], "next_cursor" => nil} =
+               get_json(ctx.token, "/partner/v1/stock?site_gln=#{ctx.site.gln}&cursor=#{past_end}", 200)
+
+      assert %{"error" => %{"details" => %{"fields" => %{"cursor" => _}}}} =
+               get_json(ctx.token, "/partner/v1/stock?site_gln=#{ctx.site.gln}&cursor=bad!", 422)
+
+      assert %{
+               "data" => %{
+                 "kind" => "unit",
+                 "batch" => "666999",
+                 "batch_id" => ^batch_id,
+                 "expiry_date" => "2033-12-08"
+               }
+             } =
+               ctx.token
+               |> post_json(
+                 "/partner/v1/stock/resolve",
+                 %{"site_gln" => ctx.site.gln, "scan" => "(01)06164005056425(21)000001"},
+                 "resolve-unit"
+               )
+               |> json_response(200)
+
+      assert %{"error" => %{"details" => %{"reason" => "already_received"}}} =
+               ctx.token
+               |> post_json("/partner/v1/receipts", body, "rcpt-2")
+               |> json_response(409)
+
+      for {extra, field} <- [
+            {%{"consignment_id" => 1}, "consignment_id"},
+            {%{"note" => "x"}, "note"}
+          ] do
+        assert %{"error" => %{"details" => %{"fields" => %{^field => _}}}} =
+                 ctx.token
+                 |> post_json("/partner/v1/receipts", Map.merge(body, extra), "rcpt-#{field}")
+                 |> json_response(422)
+      end
+
+      assert %{"error" => %{"details" => %{"fields" => %{"consignment_id" => _}}}} =
+               ctx.token
+               |> post_json(
+                 "/partner/v1/receipts",
+                 %{"ship_to_gln" => ctx.site.gln, "consignment_id" => "7"},
+                 "rcpt-string"
+               )
+               |> json_response(422)
     end
 
     test "validates SSCCs before touching GS1 and refuses unknown ones", ctx do
@@ -131,6 +228,22 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
                ctx.token
                |> post_json("/partner/v1/disposals", partial, "d2")
                |> json_response(422)
+
+      assert %{
+               "error" => %{
+                 "code" => "state_conflict",
+                 "details" => %{
+                   "reason" => "pending_disposal",
+                   "item" => "items.0",
+                   "disposal_id" => ^id
+                 }
+               }
+             } =
+               ctx.token
+               |> post_json("/partner/v1/disposals", body, "d3")
+               |> json_response(409)
+
+      assert Repo.aggregate(InventoryDisposal, :count) == 1
     end
   end
 
@@ -212,7 +325,9 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
     })
   end
 
-  defp put_case(sscc, serial) do
+  defp put_case(sscc, serial) when is_binary(serial), do: put_case(sscc, [serial])
+
+  defp put_case(sscc, serials) do
     MemberApiStub.put_contents(sscc, [
       %{
         "gtin" => "6164005056425",
@@ -222,7 +337,7 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseApiTest do
             "batch" => "666999",
             "production_date" => "2026-12-02",
             "expiry_date" => "2033-12-08",
-            "serials" => [%{"serial" => serial}]
+            "serials" => Enum.map(serials, &%{"serial" => &1})
           }
         ]
       }

@@ -40,7 +40,7 @@ defmodule ThamaniDawa.Partners.Disposals do
           {:ok, 201, %{"data" => public(fetch!(integration, submitted.id))},
            "/partner/v1/disposals/#{submitted.id}"}
         else
-          {:error, :account_inactive} -> {:error, :state_conflict}
+          {:error, :account_inactive} -> {:error, {:state_conflict, :account_inactive}}
           {:error, reason} -> Repo.rollback(reason)
         end
       end)
@@ -80,7 +80,8 @@ defmodule ThamaniDawa.Partners.Disposals do
           from b in Batch,
             where:
               b.id == ^batch_id and b.organization_id == ^integration.organization_id and
-                b.site_id == ^site.id and b.status == :active
+                b.site_id == ^site.id and b.status == :active,
+            lock: "FOR UPDATE"
         )
 
       result =
@@ -116,6 +117,9 @@ defmodule ThamaniDawa.Partners.Disposals do
 
   defp item_error(:no_supplier, i),
     do: {:validation, "items.#{i}.batch_id", "This lot has no recorded supplier to return to."}
+
+  defp item_error({:already_pending, disposal_id}, i),
+    do: {:state_conflict, :pending_disposal, %{item: "items.#{i}", disposal_id: disposal_id}}
 
   defp item_error(%Ecto.Changeset{} = changeset, _i), do: changeset
   defp item_error(_reason, i), do: {:validation, "items.#{i}", "This item cannot be added."}
@@ -204,5 +208,6 @@ defmodule ThamaniDawa.Partners.Disposals do
           }
         end)
     }
+    |> Map.merge(ThamaniDawa.Partners.stamps(disposal))
   end
 end

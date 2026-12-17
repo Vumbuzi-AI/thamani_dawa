@@ -492,7 +492,9 @@ defmodule ThamaniDawa.Distributor.MobileApi do
        %{
          kind: "unit",
          gtin: parsed.gtin,
-         batch: parsed.batch_no,
+         batch: parsed.batch_no || batch.batch_no,
+         batch_id: batch.id,
+         expiry_date: batch.expiry_date,
          serial: parsed.serial,
          product_name: batch.product && batch.product.generic_name
        }}
