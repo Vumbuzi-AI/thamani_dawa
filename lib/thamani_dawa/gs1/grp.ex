@@ -21,8 +21,6 @@ defmodule ThamaniDawa.Grp do
   alias ThamaniDawa.RegistryCache
 
   @default_base_url "https://grp.gs1.org"
-  # Shared GS1 GRP key; override per-environment with `GS1_GRP_API_KEY`.
-  @default_api_key "5c969e5eb17a4704a07c9ad7557190fa"
 
   @type licence :: map()
 
@@ -65,26 +63,30 @@ defmodule ThamaniDawa.Grp do
   @type verify_error :: {:error, :unauthorized | :provider_error | :timeout}
 
   defp verify(type, number) do
-    case Req.post(url(type), req_options(number)) do
-      {:ok, %Req.Response{status: status, body: [licence | _]}}
-      when status in 200..299 and is_map(licence) ->
-        if active?(licence) do
-          {:ok, :verified, licence}
-        else
-          {:ok, :inactive, licence}
-        end
+    if api_key() in [nil, ""] do
+      {:error, :unauthorized}
+    else
+      case Req.post(url(type), req_options(number)) do
+        {:ok, %Req.Response{status: status, body: [licence | _]}}
+        when status in 200..299 and is_map(licence) ->
+          if active?(licence) do
+            {:ok, :verified, licence}
+          else
+            {:ok, :inactive, licence}
+          end
 
-      {:ok, %Req.Response{status: status, body: _body}} when status in 200..299 ->
-        {:ok, :not_verified}
+        {:ok, %Req.Response{status: status, body: _body}} when status in 200..299 ->
+          {:ok, :not_verified}
 
-      {:ok, %Req.Response{status: status}} when status in [401, 403] ->
-        {:error, :unauthorized}
+        {:ok, %Req.Response{status: status}} when status in [401, 403] ->
+          {:error, :unauthorized}
 
-      {:ok, %Req.Response{}} ->
-        {:error, :provider_error}
+        {:ok, %Req.Response{}} ->
+          {:error, :provider_error}
 
-      {:error, _reason} ->
-        {:error, :timeout}
+        {:error, _reason} ->
+          {:error, :timeout}
+      end
     end
   end
 
@@ -107,7 +109,7 @@ defmodule ThamaniDawa.Grp do
       headers: [
         {"Content-Type", "application/json"},
         {"Cache-Control", "no-cache"},
-        {"APIKEY", Keyword.get(config(), :api_key) || @default_api_key}
+        {"APIKEY", api_key()}
       ],
       json: [number],
       retry: Keyword.get(config(), :retry, :transient),
@@ -120,6 +122,8 @@ defmodule ThamaniDawa.Grp do
       plug -> Keyword.put(options, :plug, plug)
     end
   end
+
+  defp api_key, do: Keyword.get(config(), :api_key)
 
   defp config, do: Application.get_env(:thamani_dawa, __MODULE__, [])
 end

@@ -48,6 +48,7 @@ config :thamani_dawa, ThamaniDawa.Gln, company_prefix: "0614141"
 # it is asked about, unless the identifier is listed under
 # `:gs1_unknown_identifiers`.
 config :thamani_dawa, ThamaniDawa.Grp,
+  api_key: "test-api-key",
   plug: ThamaniDawa.Gs1RegistryStub,
   retry: false
 
