@@ -92,6 +92,46 @@ defmodule ThamaniDawa.Partners.DistributorFulfilmentTest do
            )
   end
 
+  test "dispatching a cancelled shipment is a conflict and moves no stock", ctx do
+    original = Repo.get!(Batch, ctx.item.id).remaining_quantity
+    {:ok, {202, %{"data" => %{"id" => id, "job_id" => job_id}}, _location}} = create(ctx)
+    assert :ok = run(job_id)
+    {:ok, shipment} = Shipment.fetch(ctx.integration, id)
+    %{"parcels" => [%{"sscc" => sscc}]} = DistributorFulfilment.public(shipment, ctx.integration)
+
+    assert {:ok, {200, %{"data" => %{"physical_state" => "cancelled"}}, nil}} =
+             ThamaniDawa.Partners.Cancellation.cancel(ctx.integration, "cancel-1", id, %{})
+
+    params = %{"event_time" => DateTime.to_iso8601(DateTime.utc_now(:second)), "ssccs" => [sscc]}
+
+    assert {:error, {:state_conflict, :shipment_cancelled}} =
+             DistributorFulfilment.dispatch(ctx.integration, "dispatch-1", id, params)
+
+    assert Repo.get!(Batch, ctx.item.id).remaining_quantity == original
+  end
+
+  test "refuses dispatch times older than the window or before the parcels were packed", ctx do
+    original = Repo.get!(Batch, ctx.item.id).remaining_quantity
+    {:ok, {202, %{"data" => %{"id" => id, "job_id" => job_id}}, _location}} = create(ctx)
+    assert :ok = run(job_id)
+    {:ok, shipment} = Shipment.fetch(ctx.integration, id)
+    %{"parcels" => [%{"sscc" => sscc}]} = DistributorFulfilment.public(shipment, ctx.integration)
+    now = DateTime.utc_now(:second)
+
+    for {key, time} <- [
+          {"old", ~U[2000-01-01 00:00:00Z]},
+          {"window", DateTime.add(now, -73, :hour)},
+          {"before-packing", DateTime.add(now, -3600)}
+        ] do
+      params = %{"event_time" => DateTime.to_iso8601(time), "ssccs" => [sscc]}
+
+      assert {:error, {:validation, "event_time", _message}} =
+               DistributorFulfilment.dispatch(ctx.integration, key, id, params)
+    end
+
+    assert Repo.get!(Batch, ctx.item.id).remaining_quantity == original
+  end
+
   test "a lost create response needs review and never mints a second time", ctx do
     {:ok, {202, %{"data" => %{"id" => id, "job_id" => job_id}}, _location}} = create(ctx)
     ThamaniDawa.GS1.MemberApiStub.fail_next(:unavailable)

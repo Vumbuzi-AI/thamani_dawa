@@ -37,7 +37,7 @@ defmodule ThamaniDawa.Partners.Cancellation do
     do: {:ok, 200, %{"data" => public(shipment, integration)}, nil}
 
   defp apply_cancel(%Shipment{physical_state: "dispatched"}, _integration, _reason),
-    do: {:error, :state_conflict}
+    do: {:error, {:state_conflict, :already_dispatched}}
 
   defp apply_cancel(%Shipment{allocation_state: state}, _integration, _reason)
        when state in ["queued", "issuing"],

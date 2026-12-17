@@ -6,6 +6,7 @@ defmodule ThamaniDawa.Partners.Import do
 
   alias ThamaniDawa.Partners.{
     DistributorFulfilment,
+    EventTime,
     Idempotency,
     ImportWorker,
     Integration,
@@ -31,7 +32,8 @@ defmodule ThamaniDawa.Partners.Import do
   def create(integration, key, params) do
     with :ok <- authorize(integration),
          {:ok, mode} <- mode(params),
-         {:ok, site} <- Partners.fetch_site(integration, params["ship_from_gln"]),
+         {:ok, gln} <- required(params, "ship_from_gln"),
+         {:ok, site} <- Partners.fetch_site(integration, gln),
          {:ok, entries} <- entries(params) do
       Idempotency.execute(integration, site, "import.create", key, params, fn ->
         {:ok, job} = persist(integration, site, mode, entries)
@@ -126,6 +128,13 @@ defmodule ThamaniDawa.Partners.Import do
 
   defp authorize(_integration), do: {:error, :forbidden}
 
+  defp required(params, field) do
+    case params[field] do
+      value when is_binary(value) and value != "" -> {:ok, value}
+      _ -> invalid(field, "Required.")
+    end
+  end
+
   defp mode(%{"mode" => mode}) when mode in ["validate", "submit"], do: {:ok, mode}
   defp mode(_params), do: invalid("mode", "Use validate or submit.")
 
@@ -142,11 +151,12 @@ defmodule ThamaniDawa.Partners.Import do
        when map_size(params) == 1 and is_binary(raw) do
     with true <- "shipments:dispatch" in integration.grants || {:error, :forbidden},
          {:ok, time, _offset} <- DateTime.from_iso8601(raw),
-         true <- DateTime.compare(time, DateTime.utc_now()) != :gt do
+         :ok <- EventTime.check(time, nil, "dispatch.event_time") do
       {:ok, params}
     else
       {:error, :forbidden} = error -> error
-      _ -> invalid("dispatch.event_time", "Use a past or current event time with an offset.")
+      {:error, {:validation, _field, _message}} = error -> error
+      _ -> invalid("dispatch.event_time", "Use an event time with an offset.")
     end
   end
 
