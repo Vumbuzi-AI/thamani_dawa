@@ -24,6 +24,17 @@ defmodule ThamaniDawaWeb.TeamLiveTest do
 
   defp log_in(conn, user), do: conn |> init_test_session(%{}) |> UserAuth.log_in_user(user)
 
+  test "admin deletes a team member from the edit dialog", %{conn: conn} do
+    admin = user_fixture()
+    staff = staff_fixture(%{organization_id: admin.organization_id})
+    {:ok, view, _} = live(log_in(conn, admin), ~p"/org/team/#{staff.id}/edit")
+    view |> element("#delete-user-#{staff.id}") |> render_click()
+    assert has_element?(view, "#delete-account-confirm")
+    view |> element("#confirm-delete-account") |> render_click()
+    refute ThamaniDawa.Repo.get(ThamaniDawa.Accounts.User, staff.id)
+    assert_redirect(view, ~p"/org/team")
+  end
+
   describe "GET /org/team/new" do
     test "an admin sees the invite form with unique field ids", %{conn: conn} do
       admin = user_fixture()

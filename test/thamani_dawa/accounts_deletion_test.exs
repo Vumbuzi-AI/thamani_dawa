@@ -26,4 +26,24 @@ defmodule ThamaniDawa.AccountsDeletionTest do
     user_fixture(%{organization_id: target.organization_id})
     assert {:ok, _} = Accounts.delete_user(scope, target.id)
   end
+
+  test "deletion preserves batch records when the approver can be cleared" do
+    admin = user_fixture()
+    staff = staff_fixture(%{organization_id: admin.organization_id})
+    batch = ThamaniDawa.BatchesFixtures.batch_fixture(%{organization_id: admin.organization_id})
+    batch |> Ecto.Changeset.change(approver_id: staff.id) |> Repo.update!()
+
+    assert {:ok, _} = Accounts.delete_user(Scope.for_user(admin), staff.id)
+    assert Repo.get(ThamaniDawa.Batches.Batch, batch.id).approver_id == nil
+  end
+
+  test "deletion preserves accounts required by stock count history" do
+    admin = user_fixture()
+    staff = staff_fixture(%{organization_id: admin.organization_id})
+    item = ThamaniDawa.StockTakesFixtures.stock_take_item_fixture()
+    item |> Ecto.Changeset.change(counted_by_id: staff.id) |> Repo.update!()
+
+    assert {:error, :referenced_account} = Accounts.delete_user(Scope.for_user(admin), staff.id)
+    assert Repo.get(Accounts.User, staff.id)
+  end
 end

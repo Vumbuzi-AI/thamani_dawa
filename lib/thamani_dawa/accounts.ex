@@ -24,7 +24,7 @@ defmodule ThamaniDawa.Accounts do
   ## Users
 
   @doc "Permanently deletes an account when the acting administrator is authorized."
-  def delete_user(%Scope{user: actor}, user_id) do
+  def delete_user(%Scope{user: %User{} = actor}, user_id) do
     Repo.transaction(fn ->
       actor = Repo.get(User, actor.id)
       scope = Scope.for_user(actor)
@@ -34,8 +34,7 @@ defmodule ThamaniDawa.Accounts do
         is_nil(target) ->
           Repo.rollback(:not_found)
 
-        not (Scope.superadmin?(scope) or Scope.platform_operator?(scope) or
-                 (Scope.admin?(scope) and actor.organization_id == target.organization_id)) ->
+        not can_delete_account?(scope, target) ->
           Repo.rollback(:unauthorized)
 
         actor.id == target.id ->
@@ -48,7 +47,7 @@ defmodule ThamaniDawa.Accounts do
           :ok
       end
 
-      # Serialize changes to the organization's membership during deletion.
+      # Serialize account deletions within the organization.
       members =
         Repo.all(
           from u in User,
@@ -57,8 +56,7 @@ defmodule ThamaniDawa.Accounts do
             lock: "FOR UPDATE"
         )
 
-      if target.is_active and :admin in target.roles and
-           not Enum.any?(members, &(&1.id != target.id and &1.is_active and :admin in &1.roles)) do
+      if last_active_admin?(target, members) do
         Repo.rollback(:last_active_admin)
       end
 
@@ -69,6 +67,16 @@ defmodule ThamaniDawa.Accounts do
   end
 
   def delete_user(_scope, _user_id), do: {:error, :unauthorized}
+
+  defp can_delete_account?(scope, target) do
+    Scope.superadmin?(scope) or Scope.platform_operator?(scope) or
+      (Scope.admin?(scope) and scope.organization_id == target.organization_id)
+  end
+
+  defp last_active_admin?(target, members) do
+    target.is_active and :admin in target.roles and
+      not Enum.any?(members, &(&1.id != target.id and &1.is_active and :admin in &1.roles))
+  end
 
   def deletion_error(:cannot_delete_self), do: "You cannot delete your own account."
 
