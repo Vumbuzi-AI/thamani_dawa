@@ -127,12 +127,12 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "col_status" => "Status",
     "reference_index_title" => "API reference",
     "reference_index_lead" =>
-      "The API reference lists all 49 Partner API operations in 7 groups, grouped by the work they do: 40 are live and 9 are planned. Planned operations are designed and not available yet.",
+      "The API reference lists all 51 Partner API operations in 7 groups, grouped by the work they do: 42 are live and 9 are planned. Planned operations are designed and not available yet.",
     "try_sandbox_get_key" => "Get a sandbox key",
     "crumb_get_started" => "Get started",
     # Tools, AI and sandbox pages: headings and labels as shown on the Merged frames (Webhooks 8a6x4xt1Oo, MCP jQIw6oF-gF, Sandbox D_3F9KOZ6O, Changelog 6Jw7DuKBPJ), which match R2's final copy
     "webhooks_page_lead" =>
-      "Register an HTTPS endpoint to receive a signed POST when a job finishes, a shipment is dispatched or cancelled, or an EPCIS event's reporting state is confirmed, rejected or unknown. Each request carries a `Thamani-Signature` header with a timestamp and an HMAC-SHA256 signature of the timestamp and body, made with the endpoint's secret. Check the signature before you trust the body. Delivery is at least once, and failed deliveries are retried with exponential backoff for about 16 hours before they are marked failed. You can redeliver a failed delivery from the delivery log.",
+      "Register an HTTPS endpoint to receive a signed POST when a job finishes, a shipment is dispatched or cancelled, or an EPCIS event's reporting state is confirmed, rejected or unknown. Each request carries a `Thamani-Signature` header with a timestamp and an HMAC-SHA256 signature of the timestamp and body, made with the endpoint's secret. Check the signature before you trust the body. After you rotate the secret, the header carries two `v1` signatures until the overlap ends; accept the request when either matches. Delivery is at least once, and failed deliveries are retried with exponential backoff for about 16 hours before they are marked failed. You can redeliver a failed delivery from the delivery log.",
     "webhooks_section_events" => "Events",
     "webhooks_section_signature" => "Thamani-Signature",
     "webhooks_section_retries" => "Retries",
@@ -265,10 +265,11 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "status_fields_epcis_not_started" =>
       "No shipping event exists yet. You see this before dispatch, and while event reporting is switched off.",
     "status_fields_epcis_queued" => "The event is waiting to be sent.",
-    "status_fields_epcis_confirmed" => "The reporting hub stored the event.",
+    "status_fields_epcis_confirmed" =>
+      "The reporting hub stored the event, including when it accepted it for processing (202), already had it (409), or stored it with warnings.",
     "status_fields_epcis_rejected" => "The event was rejected or blocked and was not stored.",
     "status_fields_epcis_unknown" =>
-      "The hub acknowledged the event without confirming that it stored it, or the retries ran out. Do not assume the event was stored.",
+      "Sending failed on temporary errors until the retries ran out, so the event may or may not have reached the hub. Do not assume it was stored; contact support to resubmit it.",
     "status_fields_h2_together" => "Reading the three fields together",
     "status_fields_together_body" =>
       "After you record dispatch, a shipment typically shows the values below. The shipment has left, and its event is queued until the hub confirms it.",

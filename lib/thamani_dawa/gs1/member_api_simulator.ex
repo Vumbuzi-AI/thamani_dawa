@@ -19,6 +19,8 @@ defmodule ThamaniDawa.GS1.MemberApiSimulator do
 
   @behaviour ThamaniDawa.GS1.MemberApi
 
+  import Ecto.Query
+
   alias ThamaniDawa.GS1.Sscc
 
   @prefix "6160000"
@@ -359,15 +361,32 @@ defmodule ThamaniDawa.GS1.MemberApiSimulator do
     |> Enum.filter(fn {params, _response} -> params["barcode"] == gtin end)
   end
 
-  defp next_serial_start(gtin, batch, quantity) do
+  defp next_serial_start(gtin, _batch, quantity) do
     ensure_started()
+    known = if Map.has_key?(get().serial_next, gtin), do: nil, else: highest_stored_serial(gtin)
 
     Agent.get_and_update(__MODULE__, fn state ->
-      current = Map.get(state.serial_next, {gtin, batch}, 1)
+      current = Map.get(state.serial_next, gtin, (known || 0) + 1)
 
-      {current,
-       %{state | serial_next: Map.put(state.serial_next, {gtin, batch}, current + quantity)}}
+      {current, %{state | serial_next: Map.put(state.serial_next, gtin, current + quantity)}}
     end)
+  end
+
+  defp highest_stored_serial(gtin) do
+    forms =
+      case ThamaniDawa.Gtin.normalize(gtin || "") do
+        {:ok, gtin14} -> ThamaniDawa.Gtin.stored_forms(gtin14)
+        {:error, _} -> [gtin]
+      end
+
+    ThamaniDawa.Repo.one(
+      from s in ThamaniDawa.Manufacturing.Serial,
+        join: p in assoc(s, :product),
+        where: p.gtin in ^forms and fragment("? ~ '^[0-9]{1,18}$'", s.serial),
+        select: max(type(s.serial, :integer))
+    )
+  rescue
+    _ -> nil
   end
 
   # --- directory -------------------------------------------------------------

@@ -131,4 +131,66 @@ defmodule ThamaniDawa.Partners do
   end
 
   defp hash(secret), do: :crypto.hash(:sha256, secret)
+
+  def write_allowance(integration_id) do
+    now = System.system_time(:second)
+    window = div(now, 60)
+    limit = Application.fetch_env!(:thamani_dawa, :partner_write_limit)
+
+    used =
+      Repo.one(
+        from i in Integration,
+          where: i.id == ^integration_id and i.write_window == ^window,
+          select: i.write_count
+      ) || 0
+
+    {limit, max(limit - used, 0), 60 - rem(now, 60)}
+  end
+
+  def stamps(record) do
+    %{
+      "created_at" => iso8601(record.inserted_at),
+      "updated_at" => iso8601(record.updated_at)
+    }
+  end
+
+  defp iso8601(nil), do: nil
+  defp iso8601(%DateTime{} = time), do: DateTime.to_iso8601(time)
+
+  defp iso8601(%NaiveDateTime{} = time),
+    do: time |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_iso8601()
+
+  def list_page(schema, %Integration{} = integration, params, render) do
+    alias ThamaniDawa.Partners.Cursor
+
+    with {:ok, limit} <- Cursor.limit(params["limit"]),
+         {:ok, after_key} <- Cursor.decode_key(params["cursor"]) do
+      query =
+        from r in scope(schema, integration),
+          order_by: [desc: r.inserted_at, desc: r.id],
+          limit: ^(limit + 1)
+
+      query =
+        case after_key do
+          nil ->
+            query
+
+          {time, id} ->
+            where(
+              query,
+              [r],
+              r.inserted_at < ^time or (r.inserted_at == ^time and r.id < type(^id, :binary_id))
+            )
+        end
+
+      rows = Repo.all(query)
+      page = Enum.take(rows, limit)
+
+      next =
+        if length(rows) > limit,
+          do: Cursor.encode_key(List.last(page).inserted_at, List.last(page).id)
+
+      {:ok, %{data: Enum.map(page, render), next_cursor: next}}
+    end
+  end
 end

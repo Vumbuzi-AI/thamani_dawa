@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.Partner.V1.DirectoryController do
   plug :require_grant, "products:read" when action in [:products, :product]
   plug :require_grant, "gs1:read" when action in [:gtin, :gln, :parse, :balance]
   plug :require_grant, "logistic_units:read" when action == :sscc
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def me(conn, _params), do: json(conn, %{data: Directory.me(conn.assigns.partner_integration)})
 

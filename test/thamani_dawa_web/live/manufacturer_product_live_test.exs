@@ -142,7 +142,10 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     products =
       for n <- 1..25 do
         %{
-          "gtin" => "6164005#{String.pad_leading(Integer.to_string(n), 7, "0")}",
+          "gtin" =>
+            "6164005#{String.pad_leading(Integer.to_string(n), 6, "0")}"
+            |> ThamaniDawa.Gtin.generate()
+            |> elem(1),
           "name" => "Row #{n}",
           "serial_count" => 0,
           "sscc_count" => 0

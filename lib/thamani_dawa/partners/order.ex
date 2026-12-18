@@ -21,7 +21,12 @@ defmodule ThamaniDawa.Partners.Order do
 
   def create(integration, key, params) do
     with {:ok, attrs} <- validate(params),
-         {:ok, site} <- Partners.fetch_site(integration, attrs.ship_from_gln) do
+         {:ok, site} <- ship_from_site(integration, attrs.ship_from_gln),
+         attrs = %{attrs | ship_from_gln: site.gln},
+         true <-
+           site.gln != attrs.destination_gln ||
+             invalid("destination_gln", "Must differ from ship-from GLN."),
+         :ok <- own_products(integration, attrs.lines) do
       Idempotency.execute(integration, site, "order.create", key, params, fn ->
         persist(integration, site, attrs)
       end)
@@ -37,7 +42,7 @@ defmodule ThamaniDawa.Partners.Order do
   end
 
   def fetch_external(integration, reference, gln) do
-    with {:ok, site} <- Partners.fetch_site(integration, gln) do
+    with {:ok, site} <- lookup_site(integration, gln) do
       result(
         Repo.get_by(__MODULE__,
           integration_id: integration.id,
@@ -55,16 +60,82 @@ defmodule ThamaniDawa.Partners.Order do
       "ship_from_gln" => order.ship_from_gln,
       "destination_gln" => order.destination_gln,
       "lines" => order.lines,
-      "state" => "draft"
+      "state" => state(order)
     }
+    |> Map.merge(Partners.stamps(order))
   end
+
+  def state(order) do
+    shipments =
+      Repo.all(
+        from s in ThamaniDawa.Partners.Shipment,
+          where: s.order_id == ^order.id and s.physical_state != "cancelled",
+          select: {s.physical_state, s.manifest}
+      )
+
+    dispatched =
+      shipments
+      |> Enum.filter(fn {physical, _manifest} -> physical == "dispatched" end)
+      |> Enum.map(fn {_physical, manifest} -> quantities(manifest) end)
+      |> Enum.reduce(%{}, &Map.merge(&1, &2, fn _gtin, a, b -> a + b end))
+
+    cond do
+      shipments == [] ->
+        "open"
+
+      dispatched == %{} ->
+        "in_progress"
+
+      Enum.all?(order.lines, &(Map.get(dispatched, &1["gtin"], 0) >= &1["quantity"])) ->
+        "dispatched"
+
+      true ->
+        "partially_dispatched"
+    end
+  end
+
+  defp quantities(%{"quantities" => quantities}) when is_map(quantities), do: quantities
+
+  defp quantities(%{"parcels" => parcels}) when is_list(parcels) do
+    parcels
+    |> Enum.flat_map(&(&1["items"] || []))
+    |> Enum.frequencies_by(& &1["gtin"])
+  end
+
+  defp quantities(_manifest), do: %{}
+
+  defp own_products(%Integration{role: :manufacturer} = integration, lines) do
+    active =
+      Repo.all(
+        from p in ThamaniDawa.Manufacturing.Product,
+          where: p.organization_id == ^integration.organization_id and p.status == "active",
+          select: p.gtin
+      )
+      |> Enum.flat_map(fn gtin ->
+        case Gtin.normalize(gtin) do
+          {:ok, gtin14} -> [gtin14]
+          {:error, _} -> []
+        end
+      end)
+      |> MapSet.new()
+
+    case Enum.find_index(lines, &(not MapSet.member?(active, &1["gtin"]))) do
+      nil ->
+        :ok
+
+      index ->
+        invalid("lines.#{index}.gtin", "No active product with this GTIN in your catalogue.")
+    end
+  end
+
+  defp own_products(_integration, _lines), do: :ok
 
   def validate(params) when is_map(params) do
     with true <-
            Map.keys(params) -- ~w(external_order_id ship_from_gln destination_gln lines) == [] ||
              invalid("body", "Contains unsupported fields."),
          {:ok, reference} <- reference(params["external_order_id"]),
-         {:ok, source} <- gln(params["ship_from_gln"], "ship_from_gln"),
+         {:ok, source} <- optional_gln(params["ship_from_gln"], "ship_from_gln"),
          {:ok, destination} <- gln(params["destination_gln"], "destination_gln"),
          true <-
            source != destination || invalid("destination_gln", "Must differ from ship-from GLN."),
@@ -132,6 +203,37 @@ defmodule ThamaniDawa.Partners.Order do
   end
 
   defp gln(_value, field), do: invalid(field, "Use a valid 13-digit GLN.")
+
+  defp lookup_site(integration, nil), do: ship_from_site(integration, nil)
+
+  defp lookup_site(integration, gln) do
+    with {:ok, gln} <- gln(gln, "ship_from_gln") do
+      Partners.fetch_site(integration, gln)
+    end
+  end
+
+  defp optional_gln(nil, _field), do: {:ok, nil}
+  defp optional_gln(value, field), do: gln(value, field)
+
+  defp ship_from_site(integration, nil) do
+    case Partners.list_sites(integration) do
+      [site] ->
+        {:ok, site}
+
+      _sites ->
+        invalid(
+          "ship_from_gln",
+          "Required when this integration has more than one location."
+        )
+    end
+  end
+
+  defp ship_from_site(integration, gln) do
+    case Partners.fetch_site(integration, gln) do
+      {:ok, site} -> {:ok, site}
+      {:error, :not_found} -> invalid("ship_from_gln", "Use one of this integration's locations.")
+    end
+  end
 
   defp lines(values) when is_list(values) and length(values) in 1..@max_lines do
     values

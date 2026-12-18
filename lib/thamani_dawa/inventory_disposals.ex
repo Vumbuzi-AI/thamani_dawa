@@ -197,8 +197,9 @@ defmodule ThamaniDawa.InventoryDisposals do
   rest saleable. A `:returned` disposal requires a recorded supplier, and
   may return part of the lot. Returns `{:error, :not_draft}` if the disposal
   is no longer a draft, `{:error, :not_expired}` or `{:error, :partial_expiry}`
-  for an expiry write-off, or `{:error, :no_supplier}` for a supplier-less
-  batch on a `:returned` disposal.
+  for an expiry write-off, `{:error, :no_supplier}` for a supplier-less
+  batch on a `:returned` disposal, or `{:error, {:already_pending, id}}` when
+  other pending disposals already hold the units.
   """
   def add_item(%InventoryDisposal{status: :draft} = disposal, %Batch{} = batch, quantity) do
     cond do
@@ -210,6 +211,9 @@ defmodule ThamaniDawa.InventoryDisposals do
 
       disposal.kind == :expiry and quantity != batch.remaining_quantity ->
         {:error, :partial_expiry}
+
+      held_elsewhere?(batch, disposal, quantity) ->
+        {:error, {:already_pending, pending_disposal_id(batch.id, disposal.id)}}
 
       true ->
         %InventoryDisposalItem{}
@@ -225,6 +229,36 @@ defmodule ThamaniDawa.InventoryDisposals do
   end
 
   def add_item(%InventoryDisposal{}, _batch, _quantity), do: {:error, :not_draft}
+
+  @doc """
+  Units of a lot already claimed by other disposals awaiting approval.
+  """
+  def pending_quantity(batch_id, except_disposal_id) do
+    Repo.one(
+      from i in InventoryDisposalItem,
+        join: d in InventoryDisposal,
+        on: d.id == i.inventory_disposal_id,
+        where: i.batch_id == ^batch_id and d.status == :pending and d.id != ^except_disposal_id,
+        select: coalesce(sum(i.quantity), 0)
+    )
+  end
+
+  defp pending_disposal_id(batch_id, except_disposal_id) do
+    Repo.one(
+      from i in InventoryDisposalItem,
+        join: d in InventoryDisposal,
+        on: d.id == i.inventory_disposal_id,
+        where: i.batch_id == ^batch_id and d.status == :pending and d.id != ^except_disposal_id,
+        order_by: d.id,
+        limit: 1,
+        select: d.id
+    )
+  end
+
+  defp held_elsewhere?(batch, disposal, quantity) do
+    held = pending_quantity(batch.id, disposal.id)
+    held > 0 and (disposal.kind == :expiry or quantity > batch.remaining_quantity - held)
+  end
 
   defp expired_batch?(%Batch{expiry_date: %Date{} = expiry_date}) do
     Date.compare(expiry_date, Date.utc_today()) == :lt
@@ -252,7 +286,8 @@ defmodule ThamaniDawa.InventoryDisposals do
   requested `quantity` is still available on its batch (stock may have
   moved since the item was added). Returns `{:error, :not_draft}`,
   `{:error, :not_requester}`, `{:error, :no_items}`, or
-  `{:error, {:stock_changed, item_id}}` on the relevant guard failures.
+  `{:error, {:stock_changed, item_id}}` on the relevant guard failures. Units
+  held by other pending disposals count as gone.
   """
   def submit_disposal(organization_id, disposal_id, requester_id) do
     Repo.transaction(fn ->
@@ -276,8 +311,10 @@ defmodule ThamaniDawa.InventoryDisposals do
 
     Enum.reduce_while(items, :ok, fn item, :ok ->
       case Repo.get(Batch, item.batch_id) do
-        %Batch{remaining_quantity: remaining} when item.quantity > remaining ->
-          {:halt, {:error, {:stock_changed, item.id}}}
+        %Batch{remaining_quantity: remaining} = batch ->
+          if item.quantity > remaining - pending_quantity(batch.id, disposal_id),
+            do: {:halt, {:error, {:stock_changed, item.id}}},
+            else: {:cont, :ok}
 
         _ ->
           {:cont, :ok}

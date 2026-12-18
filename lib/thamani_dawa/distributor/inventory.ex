@@ -95,6 +95,7 @@ defmodule ThamaniDawa.Distributor.Inventory do
         select: %{
           id: b.id,
           product_name: p.generic_name,
+          gtin: p.gtin,
           batch_no: b.batch_no,
           expiry_date: b.expiry_date,
           units: b.remaining_quantity,

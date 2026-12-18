@@ -64,7 +64,7 @@ defmodule ThamaniDawa.PartnerDocs.SpecTest do
 
   # Writes that do not take an Idempotency-Key: read-only POSTs and webhook
   # management, where the controllers deliberately skip the key.
-  @keyless_writes ~w(parseScan resolveStock createWebhook updateWebhook deleteWebhook redeliverWebhook)
+  @keyless_writes ~w(parseScan resolveStock updateWebhook rotateWebhookSecret deleteWebhook redeliverWebhook)
 
   test "every write needs an Idempotency-Key except the documented keyless ones, and no GET does" do
     for op <- Spec.operations() do

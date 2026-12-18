@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.Partner.V1.JobController do
   alias ThamaniDawaWeb.Partner.V1.ErrorJSON
 
   plug :require_grant, "jobs:read"
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def show(conn, %{"id" => id}) do
     case Job.fetch(conn.assigns.partner_integration, id) do

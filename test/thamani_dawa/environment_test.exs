@@ -11,6 +11,16 @@ defmodule ThamaniDawa.EnvironmentTest do
     assert Environment.parse("staging") == :error
   end
 
+  test "a release needs TD_ENVIRONMENT set, and local development defaults to sandbox" do
+    assert Environment.resolve(nil, :prod) == {:error, :missing}
+    assert Environment.resolve("", :prod) == {:error, :missing}
+    assert Environment.resolve("production", :prod) == {:ok, :production}
+    assert Environment.resolve(nil, :dev) == {:ok, :sandbox}
+    assert Environment.resolve("production", :dev) == {:ok, :production}
+    assert Environment.resolve(nil, :test) == {:ok, :production}
+    assert Environment.resolve("staging", :dev) == {:error, :invalid}
+  end
+
   test "defaults to production and follows config" do
     assert Environment.current() == :production
     assert Environment.production?()

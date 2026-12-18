@@ -283,8 +283,10 @@ if System.get_env("PHX_SERVER") do
   config :thamani_dawa, ThamaniDawaWeb.Endpoint, server: true
 end
 
-config :thamani_dawa, ThamaniDawa.GtinLookup, api_key: System.get_env("GS1_GRP_API_KEY")
-config :thamani_dawa, ThamaniDawa.Grp, api_key: System.get_env("GS1_GRP_API_KEY")
+if grp_api_key = System.get_env("GS1_GRP_API_KEY") do
+  config :thamani_dawa, ThamaniDawa.GtinLookup, api_key: grp_api_key
+  config :thamani_dawa, ThamaniDawa.Grp, api_key: grp_api_key
+end
 
 config :thamani_dawa, :google_maps, api_key: System.get_env("GOOGLE_MAPS_API_KEY")
 
@@ -333,37 +335,19 @@ config :thamani_dawa, ThamaniDawa.Epcis.Client,
   # never depends on live credentials.
   enabled: config_env() != :test
 
-# TD_ENVIRONMENT: "production" (default) or "sandbox". A sandbox is a separate
+# TD_ENVIRONMENT: "production" or "sandbox". A sandbox is a separate
 # deployment with its own database and keys; its GS1 member API calls go to the
-# in-memory simulator instead of GS1 Kenya. See docs/ENVIRONMENT.md.
+# in-memory simulator instead of GS1 Kenya. A release refuses to boot without
+# it; local development defaults to sandbox. See docs/ENVIRONMENT.md.
 td_environment =
-  case ThamaniDawa.Environment.parse(System.get_env("TD_ENVIRONMENT")) do
+  case ThamaniDawa.Environment.resolve(System.get_env("TD_ENVIRONMENT"), config_env()) do
     {:ok, environment} ->
       environment
 
-    :error ->
-      raise "TD_ENVIRONMENT must be production or sandbox (got #{inspect(System.get_env("TD_ENVIRONMENT"))})"
-  end
+    {:error, :missing} ->
+      raise "TD_ENVIRONMENT must be set to production or sandbox"
 
-config :thamani_dawa, :environment, td_environment
-
-# TD_UPLOADS_DIR: where uploaded documents are written. Unset keeps the default,
-# priv/static/uploads under the working directory (dev and test). The release
-# image sets it to a persistent volume; see ThamaniDawa.Uploads.
-case System.get_env("TD_UPLOADS_DIR") do
-  dir when dir not in [nil, ""] -> config :thamani_dawa, :uploads_dir, String.trim(dir)
-  _ -> :ok
-end
-
-# TD_ENVIRONMENT: "production" (default) or "sandbox". A sandbox is a separate
-# deployment with its own database and keys; its GS1 member API calls go to the
-# in-memory simulator instead of GS1 Kenya. See docs/ENVIRONMENT.md.
-td_environment =
-  case ThamaniDawa.Environment.parse(System.get_env("TD_ENVIRONMENT")) do
-    {:ok, environment} ->
-      environment
-
-    :error ->
+    {:error, :invalid} ->
       raise "TD_ENVIRONMENT must be production or sandbox (got #{inspect(System.get_env("TD_ENVIRONMENT"))})"
   end
 

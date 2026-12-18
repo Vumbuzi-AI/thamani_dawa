@@ -95,9 +95,58 @@ defmodule ThamaniDawa.Partners.Webhooks do
   ## Signing
 
   def sign(secret, timestamp, body) when is_integer(timestamp) do
-    mac = :crypto.mac(:hmac, :sha256, secret, Integer.to_string(timestamp) <> "." <> body)
-    "t=#{timestamp},v1=" <> Base.encode16(mac, case: :lower)
+    "t=#{timestamp},v1=" <> mac(secret, timestamp, body)
   end
+
+  def sign_for(%Endpoint{} = endpoint, timestamp, body) do
+    signature = sign(endpoint.secret, timestamp, body)
+
+    if previous_secret_active?(endpoint),
+      do: signature <> ",v1=" <> mac(endpoint.previous_secret, timestamp, body),
+      else: signature
+  end
+
+  defp mac(secret, timestamp, body) do
+    :hmac
+    |> :crypto.mac(:sha256, secret, Integer.to_string(timestamp) <> "." <> body)
+    |> Base.encode16(case: :lower)
+  end
+
+  defp previous_secret_active?(%Endpoint{previous_secret: secret, previous_secret_expires_at: at})
+       when is_binary(secret) and not is_nil(at),
+       do: DateTime.compare(at, DateTime.utc_now()) == :gt
+
+  defp previous_secret_active?(_endpoint), do: false
+
+  @doc """
+  Replaces the signing secret. The old one keeps signing alongside it for
+  `overlap_hours` (0 to 168, default 24) so receivers can switch over. While
+  an overlap runs, the secret from before it stays the old one, so a retried
+  rotation never drops the secret the receiver still holds.
+  """
+  def rotate_secret(%Endpoint{} = endpoint, overlap_hours \\ 24)
+      when is_integer(overlap_hours) and overlap_hours in 0..168 do
+    secret = new_secret()
+    expires = DateTime.add(DateTime.utc_now(:second), overlap_hours * 3600)
+
+    previous =
+      if previous_secret_active?(endpoint), do: endpoint.previous_secret, else: endpoint.secret
+
+    endpoint
+    |> Ecto.Changeset.change(
+      secret: secret,
+      previous_secret: if(overlap_hours > 0, do: previous),
+      previous_secret_expires_at: if(overlap_hours > 0, do: expires)
+    )
+    |> Repo.update()
+    |> case do
+      {:ok, endpoint} -> {:ok, endpoint, secret}
+      error -> error
+    end
+  end
+
+  defp new_secret,
+    do: "whsec_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
 
   ## Endpoints
 
@@ -125,7 +174,7 @@ defmodule ThamaniDawa.Partners.Webhooks do
       {:error,
        {:validation, "url", "An integration can have at most #{@max_endpoints} endpoints."}}
     else
-      secret = "whsec_" <> Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+      secret = new_secret()
 
       %Endpoint{integration_id: integration.id, secret: secret}
       |> Endpoint.changeset(attrs)
@@ -141,6 +190,12 @@ defmodule ThamaniDawa.Partners.Webhooks do
     with {:ok, endpoint} <- fetch_endpoint(integration, raw_id) do
       Repo.delete(endpoint)
     end
+  end
+
+  def update_endpoint(%Endpoint{} = endpoint, attrs) do
+    endpoint
+    |> Endpoint.update_changeset(attrs)
+    |> Repo.update()
   end
 
   def set_endpoint_active(%Endpoint{} = endpoint, active?) do
@@ -196,12 +251,21 @@ defmodule ThamaniDawa.Partners.Webhooks do
           |> Ecto.Changeset.change(state: "pending", last_error: nil)
           |> Repo.update!()
 
+        {:ok, _cancelled} = Oban.cancel_all_jobs(waiting_jobs(delivery.id))
         {:ok, _job} = Oban.insert(Worker.new(%{"delivery_id" => delivery.id}))
         {:ok, public_delivery(Repo.preload(delivery, :endpoint))}
       end)
     else
       _ -> {:error, :not_found}
     end
+  end
+
+  defp waiting_jobs(delivery_id) do
+    worker = inspect(Worker)
+
+    from j in Oban.Job,
+      where: j.worker == ^worker and j.state in ["available", "scheduled", "retryable"],
+      where: fragment("?->>'delivery_id' = ?", j.args, ^delivery_id)
   end
 
   def public_endpoint(%Endpoint{} = endpoint) do
@@ -211,6 +275,10 @@ defmodule ThamaniDawa.Partners.Webhooks do
       "event_types" => endpoint.event_types,
       "active" => endpoint.active,
       "disabled_reason" => endpoint.disabled_reason,
+      "previous_secret_expires_at" =>
+        if(previous_secret_active?(endpoint),
+          do: DateTime.to_iso8601(endpoint.previous_secret_expires_at)
+        ),
       "created_at" => DateTime.to_iso8601(endpoint.inserted_at)
     }
   end
@@ -274,8 +342,10 @@ defmodule ThamaniDawa.Partners.Webhooks do
     insecure? = config(:allow_insecure_urls, false)
 
     case URI.new(url) do
-      {:ok, %URI{scheme: scheme, host: host}} when is_binary(host) and host != "" ->
+      {:ok, %URI{scheme: scheme, host: host, userinfo: userinfo}}
+      when is_binary(host) and host != "" ->
         cond do
+          not is_nil(userinfo) -> {:error, "must not contain a user name or password"}
           scheme not in ["https", "http"] -> {:error, "must be an https URL"}
           scheme == "http" and not insecure? -> {:error, "must use https"}
           not insecure? and private_host?(host) -> {:error, "must be a public host"}
@@ -314,14 +384,28 @@ defmodule ThamaniDawa.Partners.Webhooks do
   defp private_ip?({172, b, _, _}) when b in 16..31, do: true
   defp private_ip?({192, 168, _, _}), do: true
   defp private_ip?({100, b, _, _}) when b in 64..127, do: true
+  defp private_ip?({192, 0, 0, _}), do: true
+  defp private_ip?({192, 0, 2, _}), do: true
+  defp private_ip?({192, 88, 99, _}), do: true
+  defp private_ip?({198, b, _, _}) when b in 18..19, do: true
+  defp private_ip?({198, 51, 100, _}), do: true
+  defp private_ip?({203, 0, 113, _}), do: true
+  defp private_ip?({a, _, _, _}) when a >= 224, do: true
   defp private_ip?({0, 0, 0, 0, 0, 0, 0, _}), do: true
 
-  defp private_ip?({0, 0, 0, 0, 0, 0xFFFF, a, b}),
-    do: private_ip?({div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)})
-
+  defp private_ip?({0, 0, 0, 0, 0, 0xFFFF, a, b}), do: private_ip?(embedded_v4(a, b))
+  defp private_ip?({0x64, 0xFF9B, 0, 0, 0, 0, a, b}), do: private_ip?(embedded_v4(a, b))
+  defp private_ip?({0x64, 0xFF9B, 1, _, _, _, _, _}), do: true
+  defp private_ip?({0x2002, a, b, _, _, _, _, _}), do: private_ip?(embedded_v4(a, b))
+  defp private_ip?({0x2001, second, _, _, _, _, _, _}) when second in 0..0x01FF, do: true
+  defp private_ip?({0x2001, 0x0DB8, _, _, _, _, _, _}), do: true
+  defp private_ip?({0x0100, 0, 0, 0, _, _, _, _}), do: true
   defp private_ip?({first, _, _, _, _, _, _, _}) when first in 0xFC00..0xFDFF, do: true
   defp private_ip?({first, _, _, _, _, _, _, _}) when first in 0xFE80..0xFEBF, do: true
+  defp private_ip?({first, _, _, _, _, _, _, _}) when first in 0xFF00..0xFFFF, do: true
   defp private_ip?(_ip), do: false
+
+  defp embedded_v4(a, b), do: {div(a, 256), rem(a, 256), div(b, 256), rem(b, 256)}
 
   def config(key, default),
     do: :thamani_dawa |> Application.get_env(__MODULE__, []) |> Keyword.get(key, default)

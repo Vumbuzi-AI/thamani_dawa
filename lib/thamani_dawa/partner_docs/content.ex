@@ -35,6 +35,8 @@ defmodule ThamaniDawa.PartnerDocs.Content do
       "The integration lacks a grant this operation needs. Ask for the grant listed on the operation's reference page.",
     "not_found" =>
       "Check the ID and the site. IDs from another integration or site look the same as IDs that do not exist.",
+    "method_not_allowed" =>
+      "The path exists but not for this method. Use one of the methods in the Allow header.",
     "idempotency_conflict" =>
       "This Idempotency-Key was used for a different request. Reuse the key only with the identical payload, or send a new key for a new request.",
     "reference_conflict" =>
@@ -43,6 +45,8 @@ defmodule ThamaniDawa.PartnerDocs.Content do
       "The resource is not in a state that allows this action. Read it, check its states, then decide whether to act.",
     "stock_conflict" =>
       "Reserved stock is no longer available, or an item is already reserved. Check stock and the items in the manifest before sending a new request.",
+    "unsupported_media_type" =>
+      "Send the CSV file itself as the request body with Content-Type: text/csv, not as a multipart form field.",
     "request_too_large" =>
       "Send fewer rows, entries, parcels or items per request and split the work across requests.",
     "validation_failed" =>

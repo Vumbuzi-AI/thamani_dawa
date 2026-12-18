@@ -16,7 +16,10 @@ defmodule ThamaniDawa.Partners.Receiving do
   the stored response cannot post the same delivery twice.
   """
 
-  alias ThamaniDawa.{GoodsReceipts, Manufacturing, Partners}
+  import Ecto.Query
+
+  alias ThamaniDawa.{GoodsReceipts, Manufacturing, Partners, Repo}
+  alias ThamaniDawa.GoodsReceipts.{GoodsReceipt, ReceivingDiscrepancy}
   alias ThamaniDawa.Distributor.{GlnLookup, Inbound}
   alias ThamaniDawa.GS1.Sscc
   alias ThamaniDawa.Partners.{Idempotency, Integration}
@@ -34,7 +37,7 @@ defmodule ThamaniDawa.Partners.Receiving do
 
       {:ok, %{data: data}}
     else
-      {:error, :account_inactive} -> {:error, :state_conflict}
+      {:error, :account_inactive} -> {:error, {:state_conflict, :account_inactive}}
       error -> error
     end
   end
@@ -44,11 +47,17 @@ defmodule ThamaniDawa.Partners.Receiving do
   def receive(%Integration{role: :distributor} = integration, key, params) do
     with {:ok, site} <- Partners.fetch_site(integration, params["ship_to_gln"]) do
       case params do
+        %{"consignment_id" => _id, "ssccs" => _ssccs} ->
+          invalid("consignment_id", "Send either consignment_id or ssccs, not both.")
+
         %{"consignment_id" => id} when is_integer(id) ->
           receive_consignment(integration, key, site, id, params)
 
         %{"ssccs" => ssccs} when is_list(ssccs) ->
           receive_delivery(integration, key, site, ssccs, params)
+
+        %{"consignment_id" => _id} ->
+          invalid("consignment_id", "Use an integer consignment id.")
 
         _ ->
           invalid("ssccs", "Send either consignment_id or a list of ssccs.")
@@ -64,7 +73,7 @@ defmodule ThamaniDawa.Partners.Receiving do
            {:ok, receipt} <- GoodsReceipts.receive_consignment(scope, site, id) do
         created(receipt, %{"consignment_id" => id, "ssccs" => []})
       else
-        {:error, :account_inactive} -> {:error, :state_conflict}
+        {:error, :account_inactive} -> {:error, {:state_conflict, :account_inactive}}
         {:error, reason} -> receipt_error(reason)
       end
     end)
@@ -72,7 +81,9 @@ defmodule ThamaniDawa.Partners.Receiving do
 
   defp receive_delivery(integration, key, site, ssccs, params) do
     with :ok <- validate_ssccs(ssccs),
-         {:ok, lines, origin} <- resolve(integration, site, ssccs),
+         replay? = Idempotency.claimed?(integration, "receipt.create", key),
+         {:ok, lines, origin} <- resolve(integration, site, ssccs, replay?),
+         {:ok, lines, missing} <- split_missing(lines, params["missing_serials"]),
          {:ok, origin} <- ensure_origin(origin, params["from_gln"]),
          {:ok, actor_id} <- Inbound.receipt_actor_id(integration.organization_id) do
       posting_key = posting_key(integration, key)
@@ -85,23 +96,33 @@ defmodule ThamaniDawa.Partners.Receiving do
                posting_key,
                origin
              ) do
-          {:ok, receipt} -> created(receipt, %{"consignment_id" => nil, "ssccs" => ssccs})
-          {:error, reason} -> receipt_error(reason)
+          {:ok, receipt} ->
+            record_missing(integration, receipt, missing)
+
+            created(receipt, %{
+              "consignment_id" => nil,
+              "ssccs" => ssccs,
+              "missing_serials" => Enum.map(missing, & &1.attrs["serial"])
+            })
+
+          {:error, reason} ->
+            receipt_error(reason)
         end
       end)
     else
-      {:error, :account_inactive} -> {:error, :state_conflict}
+      {:error, :account_inactive} -> {:error, {:state_conflict, :account_inactive}}
       error -> error
     end
   end
 
   # Resolves every SSCC first, so one bad label fails the whole delivery
   # before anything is posted. All SSCCs must come from one origin party.
-  defp resolve(integration, site, ssccs) do
+  defp resolve(integration, site, ssccs, replay?) do
     ssccs
     |> Enum.with_index()
     |> Enum.reduce_while({:ok, [], nil}, fn {sscc, index}, {:ok, lines, origin} ->
-      with {:ok, shipper} <- lookup(integration, sscc, index),
+      with :ok <- if(replay?, do: :ok, else: not_received(integration, sscc)),
+           {:ok, shipper} <- lookup(integration, sscc, index),
            :ok <- addressed_here(shipper, site, index),
            {:ok, items} <- receipt_lines(shipper, site, index) do
         {:cont, {:ok, lines ++ items, origin || Inbound.origin(shipper, sscc)}}
@@ -136,6 +157,12 @@ defmodule ThamaniDawa.Partners.Receiving do
       Sscc.mod10_check_digit(binary_part(gln, 0, 12)) == String.to_integer(String.last(gln))
   end
 
+  defp not_received(integration, sscc) do
+    if GoodsReceipts.sscc_received?(integration.organization_id, sscc),
+      do: {:error, {:state_conflict, :already_received}},
+      else: :ok
+  end
+
   defp lookup(integration, sscc, index) do
     case Inbound.lookup(integration.organization_id, sscc) do
       {:ok, shipper} -> {:ok, shipper}
@@ -154,6 +181,110 @@ defmodule ThamaniDawa.Partners.Receiving do
       _ ->
         :ok
     end
+  end
+
+  defp split_missing(lines, nil), do: {:ok, lines, []}
+
+  defp split_missing(lines, serials) when is_list(serials) do
+    wanted = Enum.map(serials, &to_string/1)
+    {missing, kept} = Enum.split_with(lines, &(&1.attrs["serial"] in wanted))
+    found = Enum.map(missing, & &1.attrs["serial"])
+
+    cond do
+      Enum.uniq(wanted) != wanted ->
+        invalid("missing_serials", "Each serial may appear once.")
+
+      index = Enum.find_index(wanted, &(&1 not in found)) ->
+        invalid("missing_serials.#{index}", "This serial is not in the SSCCs sent.")
+
+      kept == [] ->
+        invalid(
+          "missing_serials",
+          "At least one unit must arrive. Do not post a receipt for nothing."
+        )
+
+      true ->
+        {:ok, kept, missing}
+    end
+  end
+
+  defp split_missing(_lines, _serials), do: invalid("missing_serials", "Send a list of serials.")
+
+  defp record_missing(_integration, _receipt, []), do: :ok
+
+  defp record_missing(integration, receipt, missing) do
+    if not Repo.exists?(from d in ReceivingDiscrepancy, where: d.goods_receipt_id == ^receipt.id) do
+      Enum.each(missing, fn %{attrs: attrs} ->
+        GoodsReceipts.create_discrepancy!(integration.organization_id, receipt.id, %{
+          "sscc" => attrs["sscc"],
+          "gtin" => attrs["gtin"],
+          "batch_no" => attrs["batch_no"],
+          "serial" => attrs["serial"],
+          "expiry_date" => attrs["expiry_date"],
+          "site_id" => attrs["site_id"],
+          "quantity" => 1
+        })
+      end)
+    end
+
+    :ok
+  end
+
+  @doc "One goods receipt at a site the integration serves."
+  def fetch(%Integration{role: :distributor} = integration, id) do
+    with {id, ""} <- Integer.parse(to_string(id)),
+         %GoodsReceipt{} = receipt <-
+           Repo.one(
+             from r in GoodsReceipt,
+               where: r.id == ^id and r.organization_id == ^integration.organization_id,
+               preload: [:items, :discrepancies]
+           ),
+         true <- Enum.any?(receipt.items, &(&1.site_id in integration.site_ids)) do
+      {:ok, show(receipt)}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  def fetch(_integration, _id), do: {:error, :forbidden}
+
+  defp show(receipt) do
+    lines =
+      receipt.items
+      |> Enum.group_by(&{&1.gtin, &1.batch_no, &1.expiry_date, &1.sscc})
+      |> Enum.map(fn {{gtin, batch_no, expiry, sscc}, items} ->
+        %{
+          "gtin" => gtin,
+          "lot" => batch_no,
+          "expiry_date" => expiry && Date.to_iso8601(expiry),
+          "sscc" => sscc,
+          "quantity" => items |> Enum.map(& &1.quantity) |> Enum.sum()
+        }
+      end)
+      |> Enum.sort_by(&{&1["sscc"] || "", &1["gtin"] || "", &1["lot"] || ""})
+
+    %{
+      "id" => receipt.id,
+      "number" => receipt.number,
+      "received_at" => DateTime.to_iso8601(receipt.received_at),
+      "origin_gln" => receipt.origin_gln,
+      "origin_company" => receipt.origin_company,
+      "needs_review" => receipt.needs_review,
+      "lines" => lines,
+      "missing" =>
+        receipt.discrepancies
+        |> Enum.sort_by(& &1.id)
+        |> Enum.map(fn d ->
+          %{
+            "sscc" => d.sscc,
+            "gtin" => d.gtin,
+            "lot" => d.batch_no,
+            "serial" => d.serial,
+            "quantity" => d.quantity,
+            "status" => Atom.to_string(d.status)
+          }
+        end)
+    }
   end
 
   defp receipt_lines(shipper, site, index) do
@@ -207,7 +338,7 @@ defmodule ThamaniDawa.Partners.Receiving do
         )
     }
 
-    {:ok, 201, body, nil}
+    {:ok, 201, body, "/partner/v1/receipts/#{receipt.id}"}
   end
 
   defp consignment(shipment) do
@@ -227,8 +358,8 @@ defmodule ThamaniDawa.Partners.Receiving do
 
   defp receipt_error(%Ecto.Changeset{} = changeset), do: {:error, changeset}
   defp receipt_error(:not_found), do: {:error, :not_found}
-  defp receipt_error({:invalid_state, _}), do: {:error, :state_conflict}
-  defp receipt_error(:already_received), do: {:error, :state_conflict}
+  defp receipt_error({:invalid_state, _}), do: {:error, {:state_conflict, :invalid_state}}
+  defp receipt_error(:already_received), do: {:error, {:state_conflict, :already_received}}
   defp receipt_error(reason) when is_atom(reason), do: {:error, {:receipt_rejected, reason}}
   defp receipt_error(reason), do: {:error, {:receipt_rejected, inspect(reason)}}
 

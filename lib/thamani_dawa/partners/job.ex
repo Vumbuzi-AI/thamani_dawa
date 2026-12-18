@@ -40,5 +40,6 @@ defmodule ThamaniDawa.Partners.Job do
       "state" => job.state,
       "shipment_id" => job.shipment_id
     }
+    |> Map.merge(ThamaniDawa.Partners.stamps(job))
   end
 end

@@ -52,24 +52,47 @@ defmodule ThamaniDawaWeb.Partner.V1.DirectoryEventsTest do
 
   describe "GET /products" do
     test "pages the organization's GTIN master and hides other tenants", ctx do
-      for n <- 1..3, do: product!(ctx.org, "0000000000000#{n}")
+      for gtin <- ~w(00000000000017 00000000000024 00000000000031), do: product!(ctx.org, gtin)
       other = organization_fixture(%{operating_models: [:manufacturer]})
-      product!(other, "09999999999999")
+      product!(other, "09999999999994")
 
       assert %{"data" => products, "next_cursor" => nil} =
                get_json(ctx.token, "/partner/v1/products", 200)
 
       assert Enum.map(products, & &1["gtin"]) ==
-               ["00000000000001", "00000000000002", "00000000000003"]
+               ["00000000000017", "00000000000024", "00000000000031"]
 
-      assert %{"data" => %{"gtin" => "00000000000002"}} =
-               get_json(ctx.token, "/partner/v1/products/00000000000002", 200)
+      assert %{"data" => %{"gtin" => "00000000000024"}} =
+               get_json(ctx.token, "/partner/v1/products/00000000000024", 200)
 
-      assert error_code(get_conn(ctx.token, "/partner/v1/products/09999999999999"), 404) ==
+      assert error_code(get_conn(ctx.token, "/partner/v1/products/09999999999994"), 404) ==
                "not_found"
 
       assert error_code(get_conn(ctx.token, "/partner/v1/products?cursor=bad!"), 422) ==
                "validation_failed"
+    end
+
+    test "finds a product under any GTIN spelling and returns GTIN-14", ctx do
+      product!(ctx.org, "6164005056647")
+      product!(ctx.org, "96385074")
+
+      for path <- ~w(6164005056647 06164005056647) do
+        assert %{"data" => %{"gtin" => "06164005056647"}} =
+                 get_json(ctx.token, "/partner/v1/products/" <> path, 200)
+      end
+
+      assert %{"data" => %{"gtin" => "00000096385074"}} =
+               get_json(ctx.token, "/partner/v1/products/96385074", 200)
+
+      assert ["00000096385074", "06164005056647"] ==
+               get_json(ctx.token, "/partner/v1/products", 200)["data"]
+               |> Enum.map(& &1["gtin"])
+               |> Enum.sort()
+
+      for bad <- ~w(6164005056648 123 0306406152) do
+        assert %{"error" => %{"details" => %{"fields" => %{"gtin" => _}}}} =
+                 json_response(get_conn(ctx.token, "/partner/v1/products/" <> bad), 422)
+      end
     end
 
     test "is not granted to distributor integrations", ctx do
@@ -108,6 +131,36 @@ defmodule ThamaniDawaWeb.Partner.V1.DirectoryEventsTest do
 
       assert error_code(post_json(ctx.token, "/partner/v1/gs1/parse", %{}), 422) ==
                "validation_failed"
+    end
+
+    test "rejects identifiers that fail GS1 check digits or AI rules, naming each", ctx do
+      fields = fn scan ->
+        post_json(ctx.token, "/partner/v1/gs1/parse", %{"scan" => scan})
+        |> json_response(422)
+        |> get_in(["error", "details", "fields"])
+      end
+
+      assert fields.("(01)06164005056648(10)" <> String.duplicate("A", 21)) == %{
+               "scan.gtin" => "The GTIN (01) fails its check digit.",
+               "scan.batch_no" => "The lot (10) must be 1 to 20 GS1 characters."
+             }
+
+      assert %{"scan.sscc" => _} = fields.("106164005000000002")
+      assert %{"scan.sscc" => _} = fields.("(00)106164005000000002")
+
+      assert %{"data" => %{"gtin" => "06164005056647", "batch_no" => "LOT-1"}} =
+               post_json(ctx.token, "/partner/v1/gs1/parse", %{
+                 "scan" => "(01)06164005056647(10)LOT-1(21)X1"
+               })
+               |> json_response(200)
+    end
+
+    test "GLN lookups tell a bad check digit from a definite miss", ctx do
+      assert %{"error" => %{"details" => %{"fields" => %{"gln" => _}}}} =
+               json_response(get_conn(ctx.token, "/partner/v1/gs1/gln/6160001000058"), 422)
+
+      assert error_code(get_conn(ctx.token, "/partner/v1/gs1/gln/0000000000000"), 404) ==
+               "not_found"
     end
 
     test "GLN lookups validate before reaching GS1", ctx do

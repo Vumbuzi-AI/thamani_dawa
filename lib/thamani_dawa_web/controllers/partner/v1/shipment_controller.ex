@@ -10,6 +10,7 @@ defmodule ThamaniDawaWeb.Partner.V1.ShipmentController do
   plug :require_grant, "shipments:write" when action in [:create, :cancel]
   plug :require_grant, "shipments:dispatch" when action == :dispatch
   plug :require_key when action in [:create, :dispatch, :cancel]
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def create(conn, %{"order_id" => order_id}) do
     with {:ok, module} <- fulfilment(conn) do
@@ -61,6 +62,23 @@ defmodule ThamaniDawaWeb.Partner.V1.ShipmentController do
 
   def index(conn, %{"external_shipment_id" => reference, "ship_from_gln" => gln}) do
     respond(conn, Shipment.fetch_external(integration(conn), reference, gln))
+  end
+
+  def index(conn, params)
+      when not is_map_key(params, "external_shipment_id") and
+             not is_map_key(params, "ship_from_gln") do
+    with {:ok, module} <- fulfilment(conn),
+         {:ok, page} <-
+           ThamaniDawa.Partners.list_page(
+             Shipment,
+             integration(conn),
+             params,
+             &module.public(&1, integration(conn))
+           ) do
+      json(conn, page)
+    else
+      {:error, reason} -> ErrorJSON.send(conn, reason)
+    end
   end
 
   def index(conn, _params) do

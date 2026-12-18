@@ -8,6 +8,7 @@ defmodule ThamaniDawaWeb.Partner.V1.OrderController do
   plug :require_grant, "orders:write" when action == :create
   plug :require_grant, "orders:read" when action in [:show, :index]
   plug :require_key when action == :create
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def create(conn, _params) do
     case Order.create(
@@ -27,8 +28,12 @@ defmodule ThamaniDawaWeb.Partner.V1.OrderController do
     respond(conn, Order.fetch(conn.assigns.partner_integration, id))
   end
 
-  def index(conn, %{"external_order_id" => reference, "ship_from_gln" => gln})
-      when is_binary(reference) and byte_size(reference) in 1..128 do
+  def index(conn, %{"external_order_id" => reference} = params)
+      when is_binary(reference) and byte_size(reference) in 1..128 and
+             (not is_map_key(params, "ship_from_gln") or
+                is_binary(:erlang.map_get("ship_from_gln", params))) do
+    gln = params["ship_from_gln"]
+
     if String.contains?(reference, <<0>>) do
       ErrorJSON.send(
         conn,
@@ -39,8 +44,25 @@ defmodule ThamaniDawaWeb.Partner.V1.OrderController do
     end
   end
 
+  def index(conn, params)
+      when not is_map_key(params, "external_order_id") and not is_map_key(params, "ship_from_gln") do
+    case ThamaniDawa.Partners.list_page(
+           Order,
+           conn.assigns.partner_integration,
+           params,
+           &Order.public/1
+         ) do
+      {:ok, page} -> json(conn, page)
+      {:error, reason} -> ErrorJSON.send(conn, reason)
+    end
+  end
+
   def index(conn, _params) do
-    ErrorJSON.send(conn, {:validation, "query", "Provide external_order_id and ship_from_gln."})
+    ErrorJSON.send(
+      conn,
+      {:validation, "query",
+       "Provide external_order_id, with ship_from_gln when you have more than one location."}
+    )
   end
 
   defp respond(conn, {:ok, order}), do: json(conn, %{data: Order.public(order)})

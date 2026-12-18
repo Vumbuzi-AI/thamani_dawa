@@ -39,8 +39,15 @@ defmodule ThamaniDawa.Manufacturing.Product do
     |> trim_change(:gtin)
     |> trim_change(:name)
     |> validate_required([:gtin, :name])
-    |> validate_format(:gtin, ~r/^\d{8,14}$/, message: "must be 8 to 14 digits")
+    |> validate_change(:gtin, &gtin_error/2)
     |> unique_constraint([:organization_id, :gtin])
+  end
+
+  defp gtin_error(:gtin, gtin) do
+    case ThamaniDawa.Gtin.normalize(gtin) do
+      {:ok, _gtin14} -> []
+      {:error, _reason} -> [gtin: "must be a GTIN-8, 12, 13 or 14 with a valid check digit"]
+    end
   end
 
   defp trim_change(changeset, field) do

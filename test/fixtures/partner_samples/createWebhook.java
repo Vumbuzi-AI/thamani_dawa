@@ -3,6 +3,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.UUID;
 
 public class CreateWebhook {
     public static void main(String[] args) throws Exception {
@@ -20,9 +21,11 @@ public class CreateWebhook {
               "url": "https://erp.example.com/hooks/thamani"
             }
             """;
+        // Store the Idempotency-Key with your ERP transaction and reuse it when retrying.
         HttpRequest request = HttpRequest.newBuilder()
             .uri(URI.create("https://api.thamanidawa.com/partner/v1/webhooks"))
             .header("Authorization", "Bearer " + System.getenv("TD_API_KEY"))
+            .header("Idempotency-Key", UUID.randomUUID().toString())
             .header("Content-Type", "application/json")
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build();

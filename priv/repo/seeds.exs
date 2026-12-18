@@ -444,32 +444,32 @@ manufacturing_site =
     license_number: "PPB/MF/DEMO/001"
   })
 
-manufacturing_distribution_site =
+nakuru_distribution_site =
   insert_or_get.(
     Site,
-    %{organization_id: organization_id, name: "Demo Care Manufacturing & Distribution Hub"},
+    %{organization_id: organization_id, name: "Demo Care Nakuru Distribution Hub"},
     %{
-      activities: [:manufacturing, :distribution],
+      activities: [:distribution],
       gln: gln.("616400505675"),
       address: "Nakuru Industrial Park",
       lat: -0.2827,
       long: 36.0667,
-      ppb_facility_name: "Demo Care Manufacturing & Distribution Hub",
-      license_number: "PPB/MF/DEMO/002"
+      ppb_facility_name: "Demo Care Nakuru Distribution Hub",
+      license_number: "PPB/WD/DEMO/002"
     },
     fn attrs -> Sites.create_site(organization_id, attrs) end
   )
 
-{:ok, manufacturing_distribution_site} =
-  Sites.update_site(manufacturing_distribution_site, %{
-    activities: [:manufacturing, :distribution],
+{:ok, nakuru_distribution_site} =
+  Sites.update_site(nakuru_distribution_site, %{
+    activities: [:distribution],
     gln: gln.("616400505675"),
     address: "Nakuru Industrial Park",
     lat: -0.2827,
     long: 36.0667,
     is_active: true,
-    ppb_facility_name: "Demo Care Manufacturing & Distribution Hub",
-    license_number: "PPB/MF/DEMO/002"
+    ppb_facility_name: "Demo Care Nakuru Distribution Hub",
+    license_number: "PPB/WD/DEMO/002"
   })
 
 organization =
@@ -489,7 +489,7 @@ for site <- [
       warehouse_site,
       mombasa_warehouse_site,
       manufacturing_site,
-      manufacturing_distribution_site
+      nakuru_distribution_site
     ] do
   site
   |> Ecto.Changeset.change(
@@ -554,7 +554,7 @@ account_specs = [
    [warehouse_site, mombasa_warehouse_site]},
   {"manufacturer@gmail.com", "Esther Wanjiru", [:manufacturer], [manufacturing_site]},
   {"manufacturer-distributor@gmail.com", "Samuel Kiptoo", [:manufacturer, :distributor],
-   [manufacturing_distribution_site]}
+   [manufacturing_site, nakuru_distribution_site]}
 ]
 
 accounts =
@@ -660,7 +660,11 @@ products =
 drug_products = for {:drug, product} <- products, do: product
 lab_products = for {:lab_consumable, product} <- products, do: product
 
+lot = fn value -> value |> String.replace(~r/[^A-Za-z0-9]/, "") |> String.slice(0, 20) end
+
 create_batch = fn product, site, batch_no, quantity, remaining, expiry_days, supplier, approver ->
+  batch_no = lot.(batch_no)
+
   batch =
     insert_or_get.(
       Batch,
@@ -764,6 +768,8 @@ Enum.each(
 )
 
 ensure_org_batch = fn product, batch_no, quantity, expiry_days, supplier ->
+  batch_no = lot.(batch_no)
+
   existing =
     Repo.one(
       from b in Batch,
@@ -1568,6 +1574,8 @@ end
 # Each serialised unit is received as its own single-unit batch, since the
 # batches table enforces one batch number per product and site.
 receive_serialised_unit = fn product, batch_no, serial ->
+  batch_no = lot.(batch_no)
+
   {:ok, batch} =
     Batches.create_batch(organization_id, %{
       "product_id" => product.id,
@@ -1734,6 +1742,8 @@ pickable_product = Enum.at(drug_products, 2) || Enum.at(drug_products, 0)
 secondary_product = Enum.at(drug_products, 1) || pickable_product
 
 ensure_warehouse_batch = fn batch_no, product, quantity, expiry_offset ->
+  batch_no = lot.(batch_no)
+
   case Repo.get_by(Batch,
          organization_id: organization_id,
          site_id: warehouse_site.id,
@@ -1790,7 +1800,7 @@ unless Repo.exists?(
       "site_id" => warehouse_site.id,
       "product_id" => pickable_product.id,
       "gtin" => pickable_product.gtin,
-      "batch_no" => "RETURN-DEMO-001",
+      "batch_no" => "RETURNDEMO001",
       "quantity" => 15,
       "remaining_quantity" => 15,
       "expiry_date" => Date.add(today, 180),
@@ -1818,12 +1828,31 @@ unless Repo.exists?(
     )
 end
 
+# Roles are seeded in a migration before demo users exist; re-run after accounts
+# so Operator (legacy) assignments apply, then grant org admin to trading demo
+# users so they can open Mobile users (same sidebar entry as manufacturer).
+Seed.seed_organization(organization)
+
+org_admin_role =
+  Repo.get_by!(OrgRole, organization_id: organization_id, preset_key: "organization_admin")
+
+for user <- [
+      primary_distributor,
+      Map.fetch!(accounts, "manufacturer@gmail.com"),
+      Map.fetch!(accounts, "manufacturer-distributor@gmail.com")
+    ] do
+  %UserOrgRole{}
+  |> UserOrgRole.changeset(%{user_id: user.id, org_role_id: org_admin_role.id})
+  |> Ecto.Changeset.put_change(:organization_id, organization_id)
+  |> Repo.insert(on_conflict: :nothing)
+end
+
 supplier_return_receipt =
   Repo.one(
     from r in GoodsReceipts.GoodsReceipt,
       where:
         r.organization_id == ^organization_id and r.is_return == false and
-          not is_nil(r.origin_gln),
+          not is_nil(r.origin_gln) and r.origin_gln != ^warehouse_site.gln,
       order_by: [asc: r.id],
       limit: 1
   )
@@ -1861,6 +1890,8 @@ demo_sscc_product_a = Enum.at(drug_products, 0)
 demo_sscc_product_b = Enum.at(drug_products, 1) || demo_sscc_product_a
 
 build_data_matrix = fn gtin, manufacture_date, expiry_date, batch_no, serial ->
+  batch_no = lot.(batch_no)
+
   "01" <>
     gtin <>
     "11" <>
@@ -1871,6 +1902,8 @@ build_data_matrix = fn gtin, manufacture_date, expiry_date, batch_no, serial ->
 end
 
 ensure_lot_batch = fn product, batch_no, serials ->
+  batch_no = lot.(batch_no)
+
   case Repo.get_by(Batch,
          organization_id: organization_id,
          site_id: warehouse_site.id,
@@ -1996,7 +2029,7 @@ unless Repo.exists?(
         "product_id" => demo_sscc_product_a.id,
         "site_id" => mombasa_warehouse_site.id,
         "gtin" => demo_sscc_product_a.gtin,
-        "batch_no" => "LOT-DISC-SRC",
+        "batch_no" => "LOTDISCSRC",
         "manufacture_date" => Date.add(today, -60),
         "expiry_date" => Date.add(today, 540),
         "quantity" => length(serials),
@@ -2029,7 +2062,7 @@ unless Repo.exists?(
     GoodsReceipts.create_discrepancy!(organization_id, discrepancy_receipt.id, %{
       "sscc" => discrepancy_source_shipper.sscc,
       "gtin" => demo_sscc_product_a.gtin,
-      "batch_no" => "LOT-DISC-SRC",
+      "batch_no" => "LOTDISCSRC",
       "serial" => serial,
       "quantity" => 1,
       "product_id" => demo_sscc_product_a.id,
@@ -2048,6 +2081,8 @@ end
 disposal_demo_product = Enum.at(drug_products, 2) || Enum.at(drug_products, 0)
 
 ensure_disposal_batch = fn batch_no, product, quantity, opts ->
+  batch_no = lot.(batch_no)
+
   case Repo.get_by(Batch,
          organization_id: organization_id,
          site_id: warehouse_site.id,
@@ -2265,7 +2300,7 @@ unless Repo.exists?(
   {:ok, awaiting_item} =
     CustomerReturns.add_item(awaiting_return, %{
       "product_id" => Enum.at(drug_products, 0).id,
-      "batch_no" => "CRET-AWAITING-001",
+      "batch_no" => "CRETAWAITING001",
       "expiry_date" => Date.add(today, 365),
       "quantity" => 4
     })
@@ -2293,7 +2328,7 @@ unless Repo.exists?(
   {:ok, quarantined_item} =
     CustomerReturns.add_item(quarantined_return, %{
       "product_id" => Enum.at(drug_products, 0).id,
-      "batch_no" => "CRET-QUARANTINED-001",
+      "batch_no" => "CRETQUARANTINED001",
       "expiry_date" => Date.add(today, 365),
       "quantity" => 6
     })
@@ -2323,25 +2358,6 @@ if actual_account_roles != expected_account_roles do
   Expected: #{inspect(expected_account_roles)}
   Found: #{inspect(actual_account_roles)}
   """
-end
-
-# Roles are seeded in a migration before demo users exist; re-run after accounts
-# so Operator (legacy) assignments apply, then grant org admin to trading demo
-# users so they can open Mobile users (same sidebar entry as manufacturer).
-Seed.seed_organization(organization)
-
-org_admin_role =
-  Repo.get_by!(OrgRole, organization_id: organization_id, preset_key: "organization_admin")
-
-for user <- [
-      primary_distributor,
-      Map.fetch!(accounts, "manufacturer@gmail.com"),
-      Map.fetch!(accounts, "manufacturer-distributor@gmail.com")
-    ] do
-  %UserOrgRole{}
-  |> UserOrgRole.changeset(%{user_id: user.id, org_role_id: org_admin_role.id})
-  |> Ecto.Changeset.put_change(:organization_id, organization_id)
-  |> Repo.insert(on_conflict: :nothing)
 end
 
 IO.puts("""
@@ -2392,7 +2408,7 @@ Manufacturer account:
 
 Manufacturer + distributor account:
   manufacturer-distributor@gmail.com
-  Assigned to #{manufacturing_distribution_site.name}
+  Assigned to #{nakuru_distribution_site.name}
 
 Receiving test SSCCs (warehouse_site -> mombasa_warehouse_site, Demo Care only):
   Mixed-content case:        #{mixed_shipper.sscc}
