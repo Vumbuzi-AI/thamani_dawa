@@ -173,3 +173,7 @@ config :thamani_dawa, ThamaniDawa.Partners.Webhooks,
 
 config :thamani_dawa, ThamaniDawa.OAuth.MetadataDocument,
   req_options: [plug: {Req.Test, ThamaniDawa.OAuth.MetadataDocument}]
+
+# Fixtures and the dev seed use the simulator SSCC prefix 6160000; only real
+# production deployments refuse simulated (practice-prefix) SSCCs.
+config :thamani_dawa, :reject_practice_ssccs, false

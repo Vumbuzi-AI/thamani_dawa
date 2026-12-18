@@ -295,7 +295,7 @@ defmodule ThamaniDawaWeb.Layouts do
   def org_shell(assigns) do
     nav_groups =
       [
-        {nil, org_items(multi_site?(assigns.current_scope))}
+        {nil, org_items(assigns.current_scope, multi_site?(assigns.current_scope))}
         | org_management_groups(assigns.current_scope)
       ]
       |> filter_nav_groups(assigns.current_scope)
@@ -1096,7 +1096,7 @@ defmodule ThamaniDawaWeb.Layouts do
           end)
       end
 
-    labeled_ops ++ visible_account_groups(scope, ops_groups, site)
+    filter_nav_groups(labeled_ops, scope) ++ visible_account_groups(scope, ops_groups, site)
   end
 
   # Platform operators (gs1@gs1kenya.org) get "All users" in their Account group.
@@ -1151,7 +1151,7 @@ defmodule ThamaniDawaWeb.Layouts do
       ops_visible?(scope, :manufacturer, site),
       manufacturer_items()
     )
-    |> put_ops_group(:org, org_ops_visible?(scope, site), org_items(multi_site?))
+    |> put_ops_group(:org, org_ops_visible?(scope, site), org_items(scope, multi_site?))
   end
 
   defp put_ops_group(groups, _portal, false, _items), do: groups
@@ -1245,7 +1245,8 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Receive", "download-simple", ~p"/distributor/receiving"},
          {"Shipments", "truck", ~p"/distributor/shipments"},
          {"Customers", "users", ~p"/distributor/customers"},
-         {"Returns", "arrow-u-up-left", ~p"/distributor/returns"}
+         {"Returns", "arrow-u-up-left", ~p"/distributor/returns"},
+         {"Simulator", "cube", ~p"/distributor/simulator"}
        ]},
       {"Stock",
        [
@@ -1258,10 +1259,11 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Account",
        [
-         {"Pricing", "currency-circle-dollar", ~p"/account/pricing"},
-         {"GS1 data upload", "cloud-arrow-up", ~p"/distributor/data-upload"},
+         {"Pricing", "currency-circle-dollar", ~p"/account/pricing?portal=distributor"},
          {"TNT reporting", "broadcast", ~p"/distributor/epcis"},
+         {"User manual", "book-open", ~p"/distributor/manual"},
          {"Developer docs", "hero-code-bracket", "/docs"},
+         {"Email rules", "envelope-simple", ~p"/distributor/email-rules"},
          {"Org settings", "gear", ~p"/distributor/settings"}
        ]}
     ]
@@ -1284,7 +1286,8 @@ defmodule ThamaniDawaWeb.Layouts do
        [
          {"Inventory", "stack-simple", ~p"/manufacturer/inventory"},
          {"Shipments", "truck", ~p"/manufacturer/shipments"},
-         {"Customers", "users", ~p"/manufacturer/customers"}
+         {"Customers", "users", ~p"/manufacturer/customers"},
+         {"Simulator", "cube", ~p"/manufacturer/simulator"}
        ]},
       {"Team",
        [
@@ -1292,15 +1295,17 @@ defmodule ThamaniDawaWeb.Layouts do
        ]},
       {"Account",
        [
-         {"Pricing", "currency-circle-dollar", ~p"/account/pricing"},
+         {"Pricing", "currency-circle-dollar", ~p"/account/pricing?portal=manufacturer"},
          {"TNT reporting", "broadcast", ~p"/manufacturer/epcis"},
+         {"Email rules", "envelope-simple", ~p"/manufacturer/email-rules"},
+         {"User manual", "book-open", ~p"/manufacturer/manual"},
          {"Developer docs", "hero-code-bracket", "/docs"},
          {"Org settings", "gear", ~p"/manufacturer/settings"}
        ]}
     ]
   end
 
-  defp org_items(multi_site?) do
+  defp org_items(scope, multi_site?) do
     [
       {"Dashboard", "squares-four", ~p"/org/dashboard"},
       {"Receiving", "download-simple", ~p"/org/receiving"},
@@ -1308,7 +1313,19 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Transactions", "currency-circle-dollar", ~p"/org/earnings"}
     ]
     |> reject_single_site_requisitions(multi_site?)
+    |> reject_supply_chain_earnings(supply_chain_org?(scope))
   end
+
+  # Earnings are pharmacy and lab revenue; manufacturers and distributors have none.
+  defp reject_supply_chain_earnings(items, false), do: items
+
+  defp reject_supply_chain_earnings(items, true),
+    do: Enum.reject(items, fn {_label, _icon, path} -> path == "/org/earnings" end)
+
+  defp supply_chain_org?(%Scope{} = scope),
+    do: Portals.manufacturer_organization?(scope) or Portals.distributor_organization?(scope)
+
+  defp supply_chain_org?(_scope), do: false
 
   defp reject_single_site_requisitions(items, true), do: items
 
@@ -1343,6 +1360,16 @@ defmodule ThamaniDawaWeb.Layouts do
     |> Enum.reject(fn {_label, items} -> items == [] end)
   end
 
+  defp nav_allowed?(scope, {_label, _icon, path})
+       when path in [
+              "/org/suppliers",
+              "/org/requisitions",
+              "/pharmacy/requisitions",
+              "/lab/requisitions"
+            ] do
+    Portals.clinical_inventory?(scope)
+  end
+
   defp nav_allowed?(scope, {_label, _icon, "/org/roles"}) do
     Scope.admin?(scope) and Authorization.can?(scope, :org_roles_manage)
   end
@@ -1365,6 +1392,8 @@ defmodule ThamaniDawaWeb.Layouts do
   defp nav_capability("/distributor/settings"), do: :integrations_manage
   defp nav_capability("/manufacturer/mobile-users"), do: :org_team_manage
   defp nav_capability("/manufacturer/settings"), do: :integrations_manage
+  defp nav_capability("/distributor/email-rules"), do: :org_settings
+  defp nav_capability("/manufacturer/email-rules"), do: :org_settings
   defp nav_capability(_path), do: nil
 
   defp manufacturer_admin_groups do
@@ -1732,7 +1761,7 @@ defmodule ThamaniDawaWeb.Layouts do
     ~H"""
     <div
       class="flex min-h-screen items-center justify-center px-4"
-      style="background: var(--color-td-canvas); font-family: Inter, sans-serif;"
+      style="background: var(--color-td-canvas); font-family: 'Open Sans', Arial, sans-serif;"
     >
       <div
         class="w-full max-w-md rounded-xl border p-6"

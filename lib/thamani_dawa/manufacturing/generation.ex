@@ -471,7 +471,10 @@ defmodule ThamaniDawa.Manufacturing.Generation do
   end
 
   defp create_call_opts(opts, request, token) do
-    opts = Keyword.put(opts, :api_token, token)
+    opts =
+      opts
+      |> Keyword.put(:api_token, token)
+      |> Keyword.put(:token_site, %{site_role: "manufacturer"})
 
     if is_binary(request.idempotency_key),
       do: Keyword.put(opts, :idempotency_key, request.idempotency_key),
@@ -1063,7 +1066,13 @@ defmodule ThamaniDawa.Manufacturing.Generation do
 
         cond do
           generation_complete?(op) ->
-            complete_generation!(op, batch, now)
+            op = complete_generation!(op, batch, now)
+
+            ThamaniDawa.Notifications.event(op.organization_id, "serials_created", %{
+              "batch_id" => batch.id
+            })
+
+            op
 
           shippers_still_needed?(op) ->
             create_shipper_pack_requests!(op, loose_serials_for(op))

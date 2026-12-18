@@ -20,6 +20,16 @@ defmodule ThamaniDawaWeb.Router do
 
   # Keep one connection across operation pages, while retaining each route's
   # original authorization policy. Ambiguous view/action pairs stay isolated.
+  def on_mount(:require_clinical_inventory, _params, _session, socket) do
+    scope = socket.assigns.current_scope
+
+    if ThamaniDawaWeb.Portals.clinical_inventory?(scope) do
+      {:cont, socket}
+    else
+      {:halt, Phoenix.LiveView.redirect(socket, to: ThamaniDawaWeb.Portals.default_path(scope))}
+    end
+  end
+
   def on_mount(:operations_access, params, session, socket) do
     case run_operations_hooks(socket, params, session) do
       {:cont, allowed} ->
@@ -51,6 +61,23 @@ defmodule ThamaniDawaWeb.Router do
 
   def operations_hooks(view, action)
       when {view, action} in [
+             {ThamaniDawaWeb.SupplierLive.Index, :index},
+             {ThamaniDawaWeb.SupplierLive.Index, :new},
+             {ThamaniDawaWeb.SupplierLive.Index, :edit},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :index},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :review},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :reject},
+             {ThamaniDawaWeb.RequisitionQueueLive.Index, :fulfill},
+             {ThamaniDawaWeb.RequisitionQueueLive.Show, :show}
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_admin},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, :require_clinical_inventory}
+      ]
+
+  def operations_hooks(view, action)
+      when {view, action} in [
              {ThamaniDawaWeb.OnboardingLive, :index},
              {ThamaniDawaWeb.OrgDashboardLive, :index},
              {ThamaniDawaWeb.EarningsLive, :index},
@@ -65,15 +92,7 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.ProductLive.Show, :new_batch},
              {ThamaniDawaWeb.ProductLive.Show, :dispatch_batch},
              {ThamaniDawaWeb.ProductLive.Index, :edit},
-             {ThamaniDawaWeb.BatchLive.Show, :show},
-             {ThamaniDawaWeb.SupplierLive.Index, :index},
-             {ThamaniDawaWeb.SupplierLive.Index, :new},
-             {ThamaniDawaWeb.SupplierLive.Index, :edit},
-             {ThamaniDawaWeb.RequisitionQueueLive.Index, :index},
-             {ThamaniDawaWeb.RequisitionQueueLive.Index, :review},
-             {ThamaniDawaWeb.RequisitionQueueLive.Index, :reject},
-             {ThamaniDawaWeb.RequisitionQueueLive.Index, :fulfill},
-             {ThamaniDawaWeb.RequisitionQueueLive.Show, :show}
+             {ThamaniDawaWeb.BatchLive.Show, :show}
            ],
       do: [
         {ThamaniDawaWeb.UserAuth, :require_admin},
@@ -187,6 +206,7 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.DistributorCaseLive, :show},
              {ThamaniDawaWeb.DistributorInventoryLive, :index},
              {ThamaniDawaWeb.DistributorReceiveLive.Index, :index},
+             {ThamaniDawaWeb.SimulatorLive, :distributor},
              {ThamaniDawaWeb.DistributorReceiveLive.New, :new},
              {ThamaniDawaWeb.DistributorReceiveLive.Incoming, :show},
              {ThamaniDawaWeb.DistributorGoodsReceiptLive, :distributor_show},
@@ -243,6 +263,7 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.ManufacturerSsccLive.Serials, :show},
              {ThamaniDawaWeb.ManufacturerSsccLive.Serials, :label},
              {ThamaniDawaWeb.ManufacturerEpcisLive, :index},
+             {ThamaniDawaWeb.SimulatorLive, :manufacturer},
              {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :index},
              {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :new},
              {ThamaniDawaWeb.ManufacturerMobileUserLive.Index, :edit}
@@ -509,12 +530,15 @@ defmodule ThamaniDawaWeb.Router do
     post "/reset-password/:token", PasswordResetController, :update
 
     get "/confirm/:token", ConfirmationController, :confirm
+    get "/n/:token/:file_id", NotificationFileController, :show
 
     patch "/switch-site", SiteSwitchController, :update
   end
 
   scope "/api", ThamaniDawaWeb do
     pipe_through :api
+
+    get "/gs1/track-and-trace-status", Gs1IntegrationController, :track_and_trace_status
 
     post "/mpesa/callback/:token", DarajaCallbackController, :create
   end
@@ -705,8 +729,10 @@ defmodule ThamaniDawaWeb.Router do
     post "/returns/customer/:id/inspect", DistributorReturnController, :customer_inspect
     post "/returns/customer/:id/complete", DistributorReturnController, :customer_complete
 
+    get "/glns", DistributorGlnController, :index
     get "/receiving/incoming", DistributorReceivingController, :incoming
     get "/receiving/receipts", DistributorReceivingController, :receipts
+    get "/receiving/receipts/by-sscc", DistributorReceivingController, :receipt_by_sscc
     get "/receiving/receipts/:id", DistributorReceivingController, :receipt
     post "/receiving/units/resolve", DistributorReceivingController, :resolve_unit
     post "/receiving/units", DistributorReceivingController, :receive_units
@@ -954,6 +980,8 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/distributor/receiving", DistributorReceiveLive.Index, :index
 
+      live "/distributor/simulator", SimulatorLive, :distributor
+
       live "/distributor/receiving/new", DistributorReceiveLive.New, :new
 
       live "/distributor/receiving/incoming/:id", DistributorReceiveLive.Incoming, :show
@@ -1067,6 +1095,8 @@ defmodule ThamaniDawaWeb.Router do
       live "/manufacturer/sscc/:id/label", ManufacturerSsccLive.Serials, :label
 
       live "/manufacturer/epcis", ManufacturerEpcisLive, :index
+
+      live "/manufacturer/simulator", SimulatorLive, :manufacturer
 
       live "/manufacturer/mobile-users", ManufacturerMobileUserLive.Index, :index
 
@@ -1197,6 +1227,8 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/settings", OrganizationSettingsLive, :index
 
       live "/distributor/epcis", DistributorEpcisLive, :index
+
+      live "/distributor/manual", UserManualLive, :distributor
     end
 
     live_session :manufacturer,
@@ -1205,6 +1237,31 @@ defmodule ThamaniDawaWeb.Router do
         {ThamaniDawaWeb.UserAuth, {:require_portal_page, :manufacturer}}
       ] do
       live "/manufacturer/settings", OrganizationSettingsLive, :index
+
+      live "/manufacturer/manual", UserManualLive, :manufacturer
+    end
+
+    live_session :distributor_notifications,
+      session: %{"notification_portal" => "distributor"},
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_distributor_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_settings}}
+      ] do
+      live "/distributor/email-rules", ManufacturerNotificationLive.Index, :index
+      live "/distributor/email-rules/sent", ManufacturerNotificationLive.Index, :sent
+      live "/distributor/email-rules/new", ManufacturerNotificationLive.New, :new
+      live "/distributor/email-rules/:id", ManufacturerNotificationLive.Setup, :edit
+    end
+
+    live_session :manufacturer_notifications,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_manufacturer_access},
+        {ThamaniDawaWeb.UserAuth, {:require_cap, :org_settings}}
+      ] do
+      live "/manufacturer/email-rules", ManufacturerNotificationLive.Index, :index
+      live "/manufacturer/email-rules/sent", ManufacturerNotificationLive.Index, :sent
+      live "/manufacturer/email-rules/new", ManufacturerNotificationLive.New, :new
+      live "/manufacturer/email-rules/:id", ManufacturerNotificationLive.Setup, :edit
     end
   end
 
@@ -1225,6 +1282,8 @@ defmodule ThamaniDawaWeb.Router do
   scope "/", ThamaniDawaWeb do
     pipe_through [:browser, :require_distributor_user]
 
+    get "/distributor/manual/pdf", UserManualPdfController, :distributor
+
     get "/distributor/shipments/import/template",
         DistributorShipmentImportTemplateController,
         :show
@@ -1234,6 +1293,8 @@ defmodule ThamaniDawaWeb.Router do
 
   scope "/", ThamaniDawaWeb do
     pipe_through [:browser, :require_manufacturer_user]
+
+    get "/manufacturer/manual/pdf", UserManualPdfController, :manufacturer
 
     get "/manufacturer/sscc/:id/export", ManufacturerSsccExportController, :show
 

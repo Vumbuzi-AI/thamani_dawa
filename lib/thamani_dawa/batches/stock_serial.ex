@@ -8,7 +8,7 @@ defmodule ThamaniDawa.Batches.StockSerial do
   use Ecto.Schema
   import Ecto.Changeset
 
-  @statuses [:in_stock, :reserved, :shipped, :returned]
+  @statuses [:in_stock, :reserved, :shipped, :returned, :unseen, :not_found]
 
   schema "stock_serials" do
     field :gtin, :string

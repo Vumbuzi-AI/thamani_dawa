@@ -653,6 +653,9 @@ defmodule ThamaniDawa.Distributor.MobileApi do
       {:ok, %{source: :platform} = contents} ->
         platform_inbound(sscc, organization_id, contents)
 
+      {:error, :practice_sscc} ->
+        {:error, :practice_sscc}
+
       _other ->
         open_lookup(sscc, organization_id)
     end

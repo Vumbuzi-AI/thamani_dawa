@@ -483,3 +483,6 @@ if config_env() == :prod do
   #
   # See https://swoosh.hexdocs.pm/Swoosh.html#module-installation for details.
 end
+
+# Server-to-server readiness checks from GS1 Kenya; never exposed to members.
+config :thamani_dawa, :gs1_integration_secret, System.get_env("THAMANI_DAWA_INTEGRATION_SECRET")

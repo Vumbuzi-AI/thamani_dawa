@@ -15,6 +15,34 @@ defmodule ThamaniDawa.GS1.Sscc do
 
   def valid?(_code), do: false
 
+  @practice_prefix "6160000"
+
+  @doc """
+  Whether `code` is a practice SSCC: 18 digits whose company prefix (the
+  seven digits after the extension digit) is `#{@practice_prefix}`.
+
+  The Simulator page and `ThamaniDawa.GS1.MemberApiSimulator` mint SSCCs under
+  this prefix. It is not assigned to any real company.
+  """
+  @spec practice?(term()) :: boolean()
+  def practice?(code) when is_binary(code) do
+    Regex.match?(~r/\A[0-9]{18}\z/, code) and binary_part(code, 1, 7) == @practice_prefix
+  end
+
+  def practice?(_code), do: false
+
+  @doc """
+  Whether a practice SSCC must be refused here. Only production refuses them:
+  the sandbox deployment mints real-looking SSCCs under the same prefix. Dev
+  and test turn the check off (`:reject_practice_ssccs`), since their
+  fixtures use the simulator prefix.
+  """
+  @spec reject_practice?(term()) :: boolean()
+  def reject_practice?(code) do
+    Application.get_env(:thamani_dawa, :reject_practice_ssccs, true) and
+      ThamaniDawa.Environment.production?() and practice?(code)
+  end
+
   @doc """
   Computes the GS1 Mod-10 check digit for a numeric string.
 

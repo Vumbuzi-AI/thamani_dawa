@@ -2011,7 +2011,7 @@ defmodule ThamaniDawa.Distributor do
         left_join: p in assoc(b, :product),
         left_join: u in assoc(s, :logistic_unit),
         where: s.organization_id == ^organization_id and s.site_id == ^shipment.origin_site_id,
-        where: s.serial == ^String.trim(serial) and s.status == :in_stock,
+        where: s.serial == ^String.trim(serial) and s.status in [:in_stock, :unseen],
         select: %{
           gtin: s.gtin,
           serial: s.serial,
@@ -2091,7 +2091,11 @@ defmodule ThamaniDawa.Distributor do
         serials =
           Packing.free_packs(shipment, batch_id, Map.get(source, :logistic_unit_id), count)
 
-        if length(serials) < count, do: Repo.rollback(:not_enough_packs)
+        if length(serials) < count do
+          if Packing.short_unit?(Map.get(source, :logistic_unit_id)),
+            do: Repo.rollback(:unit_short),
+            else: Repo.rollback(:not_enough_packs)
+        end
 
         shipper = break_bulk_target!(shipment, target)
         scanned_at = now()
@@ -3506,7 +3510,10 @@ defmodule ThamaniDawa.Distributor do
     if pallet_child?(shipment, shipper) do
       mint_registered_shipper(shipment, shipper, api_token)
     else
-      MemberApi.create_sscc(sscc_request(shipment, shipper), api_token: api_token)
+      MemberApi.create_sscc(sscc_request(shipment, shipper),
+        api_token: api_token,
+        token_site: distributor_site(shipment)
+      )
     end
   end
 
@@ -3514,7 +3521,8 @@ defmodule ThamaniDawa.Distributor do
     children = pallet_children(shipment, pallet)
 
     case MemberApi.create_pallet_sscc(%{"ssccs" => Enum.map(children, & &1.sscc)},
-           api_token: api_token
+           api_token: api_token,
+           token_site: distributor_site(shipment)
          ) do
       {:error, {:invalid, message}} when replace_foreign? ->
         case replace_unregistered(shipment, children, message, api_token) do
@@ -3566,7 +3574,10 @@ defmodule ThamaniDawa.Distributor do
     if params["serials"] in [nil, []] do
       {:error, {:invalid, "This shipper has no units, so it cannot be registered for a pallet."}}
     else
-      case MemberApi.create_shipper_sscc(params, api_token: api_token) do
+      case MemberApi.create_shipper_sscc(params,
+             api_token: api_token,
+             token_site: distributor_site(shipment)
+           ) do
         {:error, {:invalid, message}} = error ->
           if unknown_destination_gln?(message),
             do: register_by_address(shipment, params, api_token, error),
@@ -3594,9 +3605,16 @@ defmodule ThamaniDawa.Distributor do
         error
 
       to ->
-        MemberApi.create_shipper_sscc(Map.put(params, "to", to), api_token: api_token)
+        MemberApi.create_shipper_sscc(Map.put(params, "to", to),
+          api_token: api_token,
+          token_site: distributor_site(shipment)
+        )
     end
   end
+
+  # GS1 charges a shipment's codes at distributor rates, to its origin site.
+  defp distributor_site(shipment),
+    do: %{site_role: "distributor", site_gln: shipment.origin_gln}
 
   defp pallet_child?(shipment, %Shipper{parent_shipper_id: parent_id})
        when is_integer(parent_id) do
@@ -3786,6 +3804,11 @@ defmodule ThamaniDawa.Distributor do
 
       shipment = finish_shipment_approval(shipment, opened)
       log_event!(shipment, "shipped", user: user)
+
+      ThamaniDawa.Notifications.event(organization_id, "shipment_dispatched", %{
+        "distributor_shipment_id" => shipment.id
+      })
+
       preload_shipment(shipment)
     end)
     |> case do
@@ -4020,8 +4043,15 @@ defmodule ThamaniDawa.Distributor do
     log_event!(shipment, "approved", details: %{partner_integration_id: integration.id})
 
     case ThamaniDawa.Epcis.record_partner_distributor_dispatch(shipment, event_time) do
-      {:ok, _events} -> shipment
-      {:error, _reason} -> Repo.rollback(:reporting_unbuildable)
+      {:ok, _events} ->
+        ThamaniDawa.Notifications.event(shipment.organization_id, "shipment_dispatched", %{
+          "distributor_shipment_id" => shipment.id
+        })
+
+        shipment
+
+      {:error, _reason} ->
+        Repo.rollback(:reporting_unbuildable)
     end
   end
 

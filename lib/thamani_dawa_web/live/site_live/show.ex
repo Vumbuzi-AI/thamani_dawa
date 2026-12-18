@@ -26,6 +26,7 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
       |> assign(:top_products, Dashboards.top_dispensed_products(organization_id, site.id, 8))
       |> assign(:sales_by_method, Payments.sales_by_payment_method(organization_id, site.id))
       |> assign(:return_to, ~p"/org/sites")
+      |> assign(:confirm_delete?, false)
       |> assign(:back_label, "Back to Sites")
       |> assign_range("today")
       |> load_pharmacy(organization_id, site)
@@ -46,6 +47,30 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
      |> assign(:tab, tab_from_params(params, socket.assigns.site))
      |> assign(:return_to, return_to)
      |> assign(:back_label, back_label)}
+  end
+
+  def handle_event("ask_delete_site", _params, socket),
+    do: {:noreply, assign(socket, :confirm_delete?, true)}
+
+  def handle_event("cancel_delete_site", _params, socket),
+    do: {:noreply, assign(socket, :confirm_delete?, false)}
+
+  def handle_event("delete_site", _params, socket) do
+    site = socket.assigns.site
+
+    case Sites.delete_site(site) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "#{site.name} was deleted.")
+         |> push_navigate(to: ~p"/org/sites")}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> assign(:confirm_delete?, false)
+         |> put_flash(:error, delete_error(reason))}
+    end
   end
 
   def handle_event("set_range", %{"range" => range}, socket) do
@@ -439,6 +464,14 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
           >
             <:icon><.td_icon name="note-pencil" /></:icon>
           </.td_button>
+          <.td_button
+            id="btn-delete-site"
+            variant="danger"
+            label="Delete site"
+            phx-click="ask_delete_site"
+          >
+            <:icon><.td_icon name="trash" /></:icon>
+          </.td_button>
         </:actions>
 
         <:strip :if={@clinical?} id="site-dashboard-stats">
@@ -658,6 +691,17 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
         </.td_dash_row>
       </.td_dashboard>
 
+      <.td_confirm
+        :if={@confirm_delete?}
+        id="confirm-delete-site"
+        title={"Delete #{@site.name}?"}
+        body="This removes the site and unassigns its staff. It cannot be undone. Sites that hold stock or records cannot be deleted; deactivate them instead."
+        confirm="Delete site"
+        confirm_id="confirm-delete-site-btn"
+        confirm_click="delete_site"
+        on_cancel={JS.push("cancel_delete_site")}
+      />
+
       <div
         :if={Site.pharmacy?(@site) and Site.lab?(@site)}
         class="tabs tabs-boxed w-fit mt-6 mb-2 p-1 bg-base-200"
@@ -751,4 +795,12 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
     </Layouts.org_shell>
     """
   end
+
+  defp delete_error(:last_site), do: "You cannot delete your organization's only site."
+
+  defp delete_error(:in_use),
+    do:
+      "This site still holds stock, shipments or records, so it cannot be deleted. Deactivate it instead."
+
+  defp delete_error(_), do: "The site could not be deleted."
 end

@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@@APP_DIR@@
+Environment=TD_MANUAL_PYTHON=@@APP_DIR@@/_build/manual-python/bin/python
 EnvironmentFile=-@@ENV_FILE@@
 Environment=PHX_SERVER=true
 ExecStart=@@APP_DIR@@/_build/prod/rel/@@APP_NAME@@/bin/server

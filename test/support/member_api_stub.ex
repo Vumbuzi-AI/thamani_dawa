@@ -306,6 +306,29 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     owned_get(:balance, nil) || {:ok, balance()}
   end
 
+  @impl true
+  def post_charge_track_and_trace(params) do
+    units = params |> Map.get("units", []) |> Enum.uniq() |> length()
+    {:ok, %{charged_units: units, already_charged_units: 0, amount_kes: 0.0}}
+  end
+
+  @impl true
+  def post_token_usage(_params) do
+    {:ok,
+     %{
+       usage: %{
+         "units" => 0,
+         "amount_kes" => 0.0,
+         "by_service" => %{},
+         "by_site_role" => %{},
+         "by_role_and_service" => [],
+         "by_site" => [],
+         "by_month" => []
+       },
+       balance: nil
+     }}
+  end
+
   @doc "Sets what `list_products/2` returns next, in the live client's normalized shape."
   def put_products(products) when is_list(products) do
     ensure_started()
@@ -614,6 +637,22 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
   end
 
   @impl true
+  def post_register_contract_location(params) do
+    ensure_started()
+
+    case consume_fail() do
+      nil ->
+        owned_update(:contract_locations, %{}, &Map.put(&1, params["gln"], params))
+        {:ok, Map.put(params, "active", true)}
+
+      reason ->
+        {:error, reason}
+    end
+  end
+
+  def registered_contract_locations, do: owned_get(:contract_locations, %{})
+
+  @impl true
   def post_list_glns(_params) do
     ensure_started()
 
@@ -621,6 +660,45 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       nil -> {:ok, owned_get(:glns, @default_glns)}
       reason -> {:error, reason}
     end
+  end
+
+  @impl true
+  def post_lookup_gcp(%{"gcp" => prefix}) do
+    ensure_started()
+
+    state =
+      cond do
+        String.starts_with?(prefix, "000") or
+            prefix in Application.get_env(:thamani_dawa, :gs1_unknown_identifiers, []) ->
+          "not_found"
+
+        String.starts_with?(prefix, "999") ->
+          "inactive"
+
+        true ->
+          "verified"
+      end
+
+    glns =
+      Enum.filter(owned_get(:glns, @default_glns), &String.starts_with?(&1["gln"] || "", prefix))
+
+    {:ok,
+     %{
+       "result" => "success",
+       "gcp" => prefix,
+       "company_name" =>
+         case prefix do
+           "8901234" -> "India Pharma"
+           "6164005409" -> "UCL BRANDS LIMITED"
+           _ -> "GS1 registered manufacturer"
+         end,
+       "verification_status" => state,
+       "valid" => state == "verified",
+       "source" => "local",
+       "glns" => glns,
+       "count" => length(glns),
+       "glns_complete" => true
+     }}
   end
 
   @impl true

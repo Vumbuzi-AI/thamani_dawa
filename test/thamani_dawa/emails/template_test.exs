@@ -36,7 +36,7 @@ defmodule ThamaniDawa.Emails.TemplateTest do
 
       assert html =~ ~s(src="https://thamanidawa.com/images/logo.png")
       assert html =~ "background-color:#EFEFF0"
-      assert html =~ "Inter,Arial,Helvetica,sans-serif"
+      assert html =~ "'Open Sans',Arial,sans-serif"
       assert html =~ "max-width:600px"
       assert html =~ "Jane &lt;Admin&gt; &amp; Co"
       assert text =~ "Jane <Admin> & Co"

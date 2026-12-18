@@ -1092,6 +1092,12 @@ defmodule ThamaniDawa.Manufacturing do
     )
     |> Repo.update_all(set: [status: kind, manufacturer_serial_declaration_id: declaration.id])
 
+    if kind == "damaged",
+      do:
+        ThamaniDawa.Notifications.event(organization_id, "damaged", %{
+          "declaration_id" => declaration.id
+        })
+
     write_audit_log!(
       organization_id,
       user.id,
@@ -2653,7 +2659,8 @@ defmodule ThamaniDawa.Manufacturing do
        ) do
     case MemberApi.create_shipper_sscc(
            params,
-           api_token: Organizations.gs1_api_key(organization_id)
+           api_token: Organizations.gs1_api_key(organization_id),
+           token_site: %{site_role: "manufacturer"}
          ) do
       {:ok, code} ->
         Organizations.invalidate_serialisation_balance(organization_id)
@@ -3446,7 +3453,11 @@ defmodule ThamaniDawa.Manufacturing do
 
     api_token = Organizations.gs1_api_key(organization_id)
 
-    with {:ok, result} <- MemberApi.create_serials(params, api_token: api_token) do
+    with {:ok, result} <-
+           MemberApi.create_serials(params,
+             api_token: api_token,
+             token_site: %{site_role: "manufacturer"}
+           ) do
       Organizations.invalidate_serialisation_balance(organization_id)
 
       Repo.transaction(fn ->
@@ -4119,7 +4130,8 @@ defmodule ThamaniDawa.Manufacturing do
   """
   def mint_pallet_sscc(shippers, _params, api_token) do
     MemberApi.create_pallet_sscc(%{"ssccs" => Enum.map(shippers, & &1.code)},
-      api_token: api_token
+      api_token: api_token,
+      token_site: %{site_role: "manufacturer"}
     )
   end
 
@@ -4278,7 +4290,11 @@ defmodule ThamaniDawa.Manufacturing do
 
     api_token = Organizations.gs1_api_key(organization_id)
 
-    with {:ok, code} <- MemberApi.create_sscc(params, api_token: api_token) do
+    with {:ok, code} <-
+           MemberApi.create_sscc(params,
+             api_token: api_token,
+             token_site: %{site_role: "manufacturer"}
+           ) do
       Organizations.invalidate_serialisation_balance(organization_id)
 
       result =
@@ -6408,14 +6424,21 @@ defmodule ThamaniDawa.Manufacturing do
          {:ok, destination} <-
            resolve_destination_for_dispatch(organization_id, shipment),
          :ok <- verify_destination_unchanged(shipment, destination) do
-      dispatch_approved_shipment(
-        organization_id,
-        actor_id,
-        shipment,
-        approval,
-        destination,
-        shipped_at
-      )
+      result =
+        dispatch_approved_shipment(
+          organization_id,
+          actor_id,
+          shipment,
+          approval,
+          destination,
+          shipped_at
+        )
+
+      ThamaniDawa.Notifications.event(organization_id, "dispatched", %{
+        "shipment_id" => shipment.id
+      })
+
+      result
     else
       {:error, reason} -> Repo.rollback(reason)
     end
@@ -6687,7 +6710,19 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   defp resolve_destination_party(organization_id, gln) do
-    case Repo.get_by(Site, gln: gln, is_active: true) do
+    # Own premises are unique platform-wide; a contract site is only
+    # unique within its brand owner, so resolve it within this org.
+    site =
+      Repo.one(
+        from s in Site,
+          where:
+            s.gln == ^gln and s.is_active and
+              (is_nil(s.contract_manufacturer_id) or s.organization_id == ^organization_id),
+          order_by: [asc_nulls_first: s.contract_manufacturer_id],
+          limit: 1
+      )
+
+    case site do
       %Site{} = site ->
         {:ok,
          %{gln: gln, company: site.name, address: site.address, po_box: nil, site_id: site.id}}

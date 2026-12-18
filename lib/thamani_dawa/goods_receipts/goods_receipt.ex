@@ -31,6 +31,7 @@ defmodule ThamaniDawa.GoodsReceipts.GoodsReceipt do
     has_many :items, ThamaniDawa.Batches.Batch, foreign_key: :goods_receipt_id
     has_many :attachments, ThamaniDawa.GoodsReceipts.Attachment
     has_many :discrepancies, ThamaniDawa.GoodsReceipts.ReceivingDiscrepancy
+    has_many :write_offs, ThamaniDawa.GoodsReceipts.WriteOff
 
     timestamps(type: :utc_datetime)
   end

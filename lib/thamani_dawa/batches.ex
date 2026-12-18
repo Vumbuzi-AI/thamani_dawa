@@ -952,7 +952,12 @@ defmodule ThamaniDawa.Batches do
     groups
     |> Enum.reduce_while({:ok, []}, fn group, {:ok, acc} ->
       case MemberApi.create_sscc(mini_sscc_request(batch, group),
-             api_token: ThamaniDawa.Organizations.gs1_api_key(batch.organization_id)
+             api_token: ThamaniDawa.Organizations.gs1_api_key(batch.organization_id),
+             token_site: %{
+               site_role: "distributor",
+               site_gln: batch.site && batch.site.gln,
+               site_name: batch.site && batch.site.name
+             }
            ) do
         {:ok, sscc} ->
           ThamaniDawa.Organizations.invalidate_serialisation_balance(batch.organization_id)
@@ -1399,10 +1404,10 @@ defmodule ThamaniDawa.Batches do
       &Epcis.record_batch_status(
         &1,
         "damaged",
-        "decommissioning",
+        "inspecting",
         "damaged",
         reference,
-        "incident"
+        "cert"
       )
     )
   end
@@ -1415,7 +1420,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :expired,
-      &Epcis.record_batch_status(&1, "expired", "decommissioning", "expired", nil, nil)
+      &Epcis.record_batch_status(&1, "expired", "inspecting", "expired", nil, nil)
     )
   end
 
@@ -1425,7 +1430,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :stolen,
-      &Epcis.record_batch_status(&1, "stolen", "decommissioning", "stolen", reference, "incident")
+      &Epcis.record_batch_status(&1, "stolen", "decommissioning", "stolen", reference, "cert")
     )
   end
 
@@ -1435,7 +1440,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :inactive,
-      &Epcis.record_batch_status(&1, "lost", "decommissioning", "inactive", reference, "incident")
+      &Epcis.record_batch_status(&1, "lost", "decommissioning", "inactive", reference, "cert")
     )
   end
 
@@ -1451,7 +1456,7 @@ defmodule ThamaniDawa.Batches do
         "decommissioning",
         "non_sellable_other",
         reference,
-        "export"
+        "cert"
       )
     )
   end
@@ -1468,7 +1473,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :recalled,
-      &Epcis.record_batch_status(&1, "recalled", "holding", "recalled", reference, "recall")
+      &Epcis.record_batch_status(&1, "recalled", "holding", "recalled", reference, "cert")
     )
   end
 
@@ -1481,7 +1486,7 @@ defmodule ThamaniDawa.Batches do
     transition_status(
       batch,
       :returned,
-      &Epcis.record_batch_status(&1, "returned", "returning", "returned", reference, "return")
+      &Epcis.record_batch_status(&1, "returned", "returning", "returned", reference, "desadv")
     )
   end
 
@@ -1500,7 +1505,7 @@ defmodule ThamaniDawa.Batches do
         "destroying",
         "destroyed",
         reference,
-        "destruction"
+        "cert"
       )
     )
   end

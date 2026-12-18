@@ -45,6 +45,43 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
   end
 
   @stub_name :thamani_dawa_member_api_test
+
+  test "GCP lookup rejects mismatched or contradictory responses and separates provider failures" do
+    body = %{
+      "result" => "success",
+      "gcp" => "6164005409",
+      "verification_status" => "verified",
+      "valid" => true,
+      "glns" => [],
+      "glns_complete" => true
+    }
+
+    assert {:error, :multiple_owners} =
+             MemberApi.decode_gcp_response(
+               {:ok, 409, %{"result" => "This prefix has multiple local owners."}},
+               "61620061"
+             )
+
+    assert {:ok, ^body} = MemberApi.decode_gcp_response({:ok, 200, body}, "6164005409")
+
+    assert {:error, :unavailable} =
+             MemberApi.decode_gcp_response({:ok, 200, body}, "6164005408")
+
+    for malformed <- [Map.put(body, "valid", false), Map.put(body, "glns", ["bad"]), %{}] do
+      assert {:error, :unavailable} =
+               MemberApi.decode_gcp_response({:ok, 200, malformed}, "6164005409")
+    end
+
+    for {status, reason} <- [
+          {401, :unauthorized},
+          {403, :forbidden},
+          {502, :registry_unauthorized},
+          {503, :unavailable}
+        ] do
+      assert {:error, ^reason} = MemberApi.decode_gcp_response({:ok, status, %{}}, "6164005409")
+    end
+  end
+
   @token "test-api-token"
   # Deliberately padded and trailing-slashed: the client must normalize it
   # before building URLs, and drop the path for the /HBS/products sibling.
@@ -70,6 +107,45 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
   end
 
   describe "serialisation_balance/1" do
+    test "registers an exact contract origin using the organization's bearer token" do
+      params = %{
+        "gcp" => "8901234",
+        "gln" => "8901234000007",
+        "description" => "Mumbai",
+        "address" => "India"
+      }
+
+      stub_post("/activate/register_contract_location", params, 200, %{
+        "result" => "success",
+        "contract_location" => Map.put(params, "active", true)
+      })
+
+      assert {:ok, %{"gln" => "8901234000007", "active" => true}} =
+               MemberApi.register_contract_location(params, api_token: @token)
+    end
+
+    test "contract manufacturer discovery uses the GCP directory and filters exact prefixes" do
+      stub_post(
+        "/activate/lookup_gcp",
+        %{"gcp" => "8901234"},
+        200,
+        %{
+          "result" => "success",
+          "gcp" => "8901234",
+          "verification_status" => "verified",
+          "valid" => true,
+          "glns_complete" => true,
+          "glns" => [
+            %{"gln" => "8901234000007", "description" => "Mumbai"},
+            %{"gln" => "0614141000784", "address" => "8901234 road"}
+          ]
+        }
+      )
+
+      assert {:ok, [%{"gln" => "8901234000007"}]} =
+               MemberApi.glns_for_prefix("8901234", api_token: @token)
+    end
+
     test "reads the balance" do
       stub_post("/activate/get_serialisation_balance", %{}, 200, %{
         "result" => "success",

@@ -1,4 +1,6 @@
 defmodule ThamaniDawa.GS1.MemberApi do
+  require Logger
+
   @moduledoc """
   Client for the GS1 Kenya member API (`/activate`, plus the sibling
   `/HBS/products` endpoint on the same host).
@@ -41,6 +43,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @callback post_get_company_prefixes(map()) :: {:ok, [String.t()]} | {:error, term()}
   @callback post_list_glns(map()) :: {:ok, [map()]} | {:error, term()}
   @callback post_search_glns(map()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_lookup_gcp(map()) :: {:ok, map()} | {:error, term()}
+  @callback post_register_contract_location(map()) :: {:ok, map()} | {:error, term()}
   @callback post_barcode_batches(String.t()) :: {:ok, [map()]} | {:error, term()}
   @callback post_batch_serials(String.t(), String.t()) :: {:ok, [map()]} | {:error, term()}
   @callback post_batch_serial_page(String.t(), String.t(), map()) ::
@@ -50,6 +54,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @callback post_mobile_users(String.t(), map()) :: {:ok, map()} | {:error, term()}
 
   @callback post_serialisation_balance(map()) :: {:ok, map()} | {:error, term()}
+  @callback post_charge_track_and_trace(map()) :: {:ok, map()} | {:error, term()}
+  @callback post_token_usage(map()) :: {:ok, map()} | {:error, term()}
   @callback post_upload_gtins(map()) :: {:ok, map()} | {:error, term()}
   @callback post_upload_batches(map()) :: {:ok, map()} | {:error, term()}
   @callback post_upload_serials(map()) :: {:ok, map()} | {:error, term()}
@@ -196,6 +202,36 @@ defmodule ThamaniDawa.GS1.MemberApi do
     dispatch(:post_serialisation_balance, [%{}], opts)
   end
 
+  @doc """
+  Charges Track & Trace reporting for `units` (EPC URNs or other unit
+  identifiers) to the member's GS1 tokens, via
+  `POST /charge_track_and_trace`. GS1 charges each unit once per kind of
+  site, so sending units that were already charged costs nothing.
+
+  `site` is `%{site_role: "manufacturer" | "distributor", site_gln:,
+  site_name:, serialised_by_gs1:}`.
+  """
+  def charge_track_and_trace(units, site, opts \\ [])
+      when is_list(units) and is_map(site) and is_list(opts) do
+    params =
+      site
+      |> Map.take([:site_role, :site_gln, :site_name, :serialised_by_gs1])
+      |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
+      |> Map.put("units", units)
+      |> Map.put("client", "thamani_dawa")
+
+    dispatch(:post_charge_track_and_trace, [params], with_idempotency_key(opts, "tnt", params))
+  end
+
+  @doc """
+  How the member's GS1 tokens were used this year, via `POST
+  /get_token_usage`: by service, kind of site, site and month (KES, VAT
+  excluded), with the balance.
+  """
+  def token_usage(opts \\ []) when is_list(opts) do
+    dispatch(:post_token_usage, [%{}], opts)
+  end
+
   @doc "Records existing GTINs in GS1 Data Upload; it does not allocate identifiers."
   def upload_gtins(gtins, opts \\ []) when is_list(gtins) and is_list(opts),
     do: dispatch(:post_upload_gtins, [%{"gtins" => gtins}], opts)
@@ -228,6 +264,33 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @doc "Searches the GS1 directory for GLNs available to the supplied API token."
   def search_glns(query, opts \\ []) when is_binary(query) and is_list(opts) do
     dispatch(:post_search_glns, [%{"query" => query, "per_page" => 25, "page" => 1}], opts)
+  end
+
+  @doc "Registers an exact verified contract-manufacturing ship-from GLN under this API token's member."
+  def register_contract_location(params, opts \\ []) when is_map(params),
+    do: dispatch(:post_register_contract_location, [params], opts)
+
+  @doc "Checks a GCP locally first through GS1 Kenya, with a Verified by GS1 fallback."
+  def lookup_gcp(prefix, opts \\ []) when is_binary(prefix),
+    do: dispatch(:post_lookup_gcp, [%{"gcp" => prefix}], opts)
+
+  @doc "Lists known GLNs for an exact GCP through GS1 Kenya's local-first directory."
+  def glns_for_prefix(prefix, opts \\ []) when is_binary(prefix) do
+    with {:ok, %{"glns" => rows}} <- lookup_gcp(prefix, opts) do
+      {:ok, prefix_glns(rows, prefix)}
+    end
+  end
+
+  @doc false
+  def prefix_glns(rows, prefix) do
+    rows
+    |> Enum.filter(fn row ->
+      gln = Map.get(row, "gln")
+
+      is_binary(gln) and Regex.match?(~r/\A[0-9]{13}\z/, gln) and
+        String.starts_with?(gln, prefix)
+    end)
+    |> Enum.uniq_by(& &1["gln"])
   end
 
   @doc """
@@ -463,6 +526,51 @@ defmodule ThamaniDawa.GS1.MemberApi do
     |> decode_prefixes_response()
   end
 
+  def post_charge_track_and_trace(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/charge_track_and_trace", opts)
+    |> decode_tnt_charge_response()
+  end
+
+  def post_token_usage(params, opts \\ []) when is_map(params) and is_list(opts) do
+    params
+    |> post("/get_token_usage", opts)
+    |> decode_token_usage_response()
+  end
+
+  @doc false
+  def decode_tnt_charge_response({:ok, status, %{"charged_units" => charged} = body})
+      when status in 200..299 do
+    {:ok,
+     %{
+       charged_units: charged,
+       already_charged_units: body["already_charged_units"] || 0,
+       amount_kes: body["amount_kes"] || 0
+     }}
+  end
+
+  def decode_tnt_charge_response({:ok, 402, body}),
+    do: {:error, {:billing, (is_map(body) && body["result"]) || "Not enough tokens"}}
+
+  def decode_tnt_charge_response({:ok, status, body}) when status in [401, 403],
+    do: {:error, auth_error(status, body)}
+
+  def decode_tnt_charge_response({:ok, 422, body}), do: {:error, {:invalid, body}}
+  def decode_tnt_charge_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_tnt_charge_response(_response), do: {:error, :unavailable}
+
+  @doc false
+  def decode_token_usage_response({:ok, status, %{"usage" => usage} = body})
+      when status in 200..299 and is_map(usage) do
+    {:ok, %{usage: usage, balance: body["balance"]}}
+  end
+
+  def decode_token_usage_response({:ok, status, _body}) when status in [401, 403],
+    do: {:error, auth_error(status, nil)}
+
+  def decode_token_usage_response({:error, :unconfigured}), do: {:error, :unconfigured}
+  def decode_token_usage_response(_response), do: {:error, :unavailable}
+
   def post_serialisation_balance(params, opts \\ []) when is_map(params) and is_list(opts) do
     params
     |> post("/get_serialisation_balance", opts)
@@ -491,6 +599,62 @@ defmodule ThamaniDawa.GS1.MemberApi do
     params
     |> post("/search_glns", opts)
     |> decode_glns_response()
+  end
+
+  def post_lookup_gcp(params, opts \\ []) do
+    params |> post("/lookup_gcp", opts) |> decode_gcp_response(params["gcp"])
+  end
+
+  @doc false
+  def decode_gcp_response(
+        {:ok, status,
+         %{
+           "result" => "success",
+           "gcp" => prefix,
+           "verification_status" => state,
+           "valid" => valid,
+           "glns" => glns,
+           "glns_complete" => complete
+         } = body},
+        prefix
+      )
+      when status in 200..299 and state in ["verified", "inactive", "not_found"] and
+             is_list(glns) and is_boolean(complete) and
+             ((state == "verified" and valid == true) or
+                (state in ["inactive", "not_found"] and valid == false)),
+      do: if(Enum.all?(glns, &is_map/1), do: {:ok, body}, else: {:error, :unavailable})
+
+  def decode_gcp_response({:ok, status, body}, _prefix) when status in [401, 403],
+    do: {:error, auth_error(status, body)}
+
+  def decode_gcp_response({:ok, 502, _body}, _prefix),
+    do: {:error, :registry_unauthorized}
+
+  def decode_gcp_response({:ok, 409, _body}, _prefix), do: {:error, :multiple_owners}
+  def decode_gcp_response({:error, :unconfigured}, _prefix), do: {:error, :unconfigured}
+
+  def decode_gcp_response(response, prefix) do
+    Logger.warning("GS1 lookup_gcp gave an unexpected response",
+      gcp: prefix,
+      response: inspect(response, limit: 20, printable_limit: 500)
+    )
+
+    {:error, :unavailable}
+  end
+
+  def post_register_contract_location(params, opts \\ []) do
+    case post(params, "/register_contract_location", opts) do
+      {:ok, status,
+       %{"result" => "success", "contract_location" => %{"active" => true} = location}}
+      when status in 200..299 ->
+        {:ok, location}
+
+      response ->
+        case decode_data_upload_response(response) do
+          {:ok, _body} -> {:error, :unavailable}
+          error -> error
+        end
+    end
   end
 
   # The test stub implements the callbacks at arity 1. The live client
@@ -712,7 +876,9 @@ defmodule ThamaniDawa.GS1.MemberApi do
        buffer_limit: balance["buffer_limit"] || 0,
        buffer_used: balance["buffer_used"] || 0,
        available: balance["available"],
-       next_billing_date: parse_balance_date(balance["next_billing_date"])
+       next_billing_date: parse_balance_date(balance["next_billing_date"]),
+       # KES token balance (VAT excluded); nil from an older GS1 API.
+       tokens: balance["tokens"]
      }}
   end
 
@@ -807,6 +973,8 @@ defmodule ThamaniDawa.GS1.MemberApi do
   defp auth_error(403, _body), do: :forbidden
 
   defp post(params, path, opts) do
+    params = tag_request(params, opts)
+
     with {:ok, base_url, token} <- credentials(opts) do
       options = [
         base_url: base_url,
@@ -833,6 +1001,45 @@ defmodule ThamaniDawa.GS1.MemberApi do
           {:error, exception}
       end
     end
+  end
+
+  # Calls that spend GS1 tokens pass `token_site:` (site_role, site_gln,
+  # site_name), so GS1 charges at that kind of site's rates and records the
+  # site; they are also marked as coming from Thamani Dawa.
+  defp tag_request(params, opts) when is_map(params) do
+    case Keyword.fetch(opts, :token_site) do
+      {:ok, site} when is_map(site) -> put_token_site(params, site)
+      _ -> params
+    end
+  end
+
+  defp tag_request(params, _opts), do: params
+
+  defp put_token_site(params, token_site) do
+    site =
+      token_site
+      |> Map.take([:site_role, :site_gln, :site_name])
+      |> with_site_details(params)
+      |> Enum.reject(fn {_k, v} -> v in [nil, ""] end)
+      |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
+
+    params
+    |> Map.put_new("client", "thamani_dawa")
+    |> Map.merge(site, fn _key, sent, _site -> sent end)
+  end
+
+  # The site's GLN, when not given, is the request's ship-from GLN; its name
+  # is the Thamani Dawa site with that GLN.
+  defp with_site_details(site, _params) when map_size(site) == 0, do: site
+
+  defp with_site_details(site, params) do
+    gln =
+      site[:site_gln] ||
+        get_in(params, ["from", "gln"]) || params["from_gln"] || params["facility_gln"]
+
+    site
+    |> Map.put(:site_gln, gln)
+    |> Map.put_new_lazy(:site_name, fn -> ThamaniDawa.Sites.name_for_gln(gln) end)
   end
 
   defp get(opts, path) do

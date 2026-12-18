@@ -92,10 +92,10 @@
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <%!-- Product UI: Inter 400/500 and JetBrains Mono 400/500 (Doop --font-sans, --font-mono).
-         Rethink Sans is only for the public landing page (Doop --font-landing). --%>
+    <%!-- Every surface uses Open Sans, the gs1_admin font (--font-sans, --font-landing),
+         and JetBrains Mono 400/500 for codes (--font-mono). --%>
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Rethink+Sans:wght@400..600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js">
@@ -104,8 +104,7 @@
     </script>
     <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
     </script>
-    <%!-- Body font and background are set in app.css (Inter for the app and auth,
-         Rethink Sans for the landing pages only). --%>
+    <%!-- Body font and background are set in app.css (Open Sans everywhere). --%>
     <script>
       // One theme switch for the whole app. The preference is "system", "light"
       // or "dark", stored in localStorage under "phx:theme" ("system" = no key).

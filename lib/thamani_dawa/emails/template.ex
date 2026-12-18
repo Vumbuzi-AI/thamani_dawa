@@ -20,7 +20,7 @@ defmodule ThamaniDawa.Emails.Template do
 
   @templates ~w(web_user_invite confirm_email reset_password mobile_pin
                 mobile_pin_manufacturer mobile_pin_distributor recall_notice
-                proposed_password_changed)a
+                notification proposed_password_changed)a
 
   for template <- @templates do
     text_path = Path.join(__DIR__, "templates/#{template}.text.eex")

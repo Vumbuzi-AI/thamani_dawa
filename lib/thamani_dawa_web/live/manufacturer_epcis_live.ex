@@ -19,14 +19,14 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
   def mount(_params, _session, socket) do
     scope = socket.assigns.current_scope
 
-    # An admin working in a site keeps that site's manufacturer sidebar.
     epcis_portal =
       if Scope.admin?(scope) and is_nil(scope.current_site_id),
         do: :organization,
         else: :manufacturer
 
-    epcis_path =
-      if epcis_portal == :organization, do: ~p"/org/epcis", else: ~p"/manufacturer/epcis"
+    # This page is only reached from the manufacturer sidebar, so it keeps
+    # that sidebar; an org admin still gets the all-sites filter.
+    epcis_path = ~p"/manufacturer/epcis"
 
     {:ok,
      socket
@@ -379,7 +379,11 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
 
   def render(%{epcis_portal: :organization} = assigns) do
     ~H"""
-    <Layouts.org_shell flash={@flash} current_scope={@current_scope} current_path={@epcis_path}>
+    <Layouts.manufacturer_shell
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path={@epcis_path}
+    >
       <.manufacturer_epcis_body
         empty_copy="Generate serials or complete a batch and its events will appear here."
         status_counts={@status_counts}
@@ -401,7 +405,7 @@ defmodule ThamaniDawaWeb.ManufacturerEpcisLive do
         search_query={@search_query}
         pagination={@pagination}
       />
-    </Layouts.org_shell>
+    </Layouts.manufacturer_shell>
     """
   end
 

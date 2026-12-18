@@ -16,6 +16,7 @@ defmodule ThamaniDawa.GoodsReceipts do
   alias ThamaniDawa.GoodsReceipts.Consignment
   alias ThamaniDawa.GoodsReceipts.GoodsReceipt
   alias ThamaniDawa.GoodsReceipts.ReceivingDiscrepancy
+  alias ThamaniDawa.GoodsReceipts.WriteOff
   alias ThamaniDawa.GoodsReceipts.ReceivingDraft
   alias ThamaniDawa.GoodsReceipts.ReceivingDraftAttachment
   alias ThamaniDawa.GoodsReceipts.SsccContents
@@ -205,6 +206,7 @@ defmodule ThamaniDawa.GoodsReceipts do
           preload: [
             items: [:product, :site, :supplier],
             discrepancies: [:product],
+            write_offs: [:product, :site],
             received_by: [],
             attachments: []
           ]
@@ -213,7 +215,39 @@ defmodule ThamaniDawa.GoodsReceipts do
     receipt
     |> with_consignment_lines()
     |> with_unit_lines()
+    |> with_write_offs()
   end
+
+  defp with_write_offs(%GoodsReceipt{write_offs: [_ | _] = write_offs} = receipt) do
+    kept = Enum.reject(receipt.items, &(&1.status in [:damaged, :expired, :quarantined]))
+
+    written_off =
+      Enum.map(write_offs, fn w ->
+        %Batch{
+          id: -w.id,
+          organization_id: w.organization_id,
+          goods_receipt_id: receipt.id,
+          product_id: w.product_id,
+          product: w.product,
+          site_id: w.site_id,
+          site: w.site,
+          supplier_id: nil,
+          supplier: nil,
+          gtin: w.gtin,
+          batch_no: w.batch_no,
+          sscc: w.sscc,
+          expiry_date: w.expiry_date,
+          quantity: w.quantity,
+          remaining_quantity: w.quantity,
+          serials: [],
+          status: w.kind
+        }
+      end)
+
+    %{receipt | items: kept ++ written_off}
+  end
+
+  defp with_write_offs(receipt), do: receipt
 
   defp with_unit_lines(%GoodsReceipt{} = receipt) do
     units =
@@ -229,7 +263,8 @@ defmodule ThamaniDawa.GoodsReceipts do
         from s in StockSerial,
           where: s.logistic_unit_id in ^Enum.map(units, & &1.id),
           order_by: [asc: s.id],
-          select: {s.logistic_unit_id, s.batch_id, s.serial}
+          where: s.status != :not_found,
+          select: {s.logistic_unit_id, s.batch_id, s.serial, s.status}
       )
 
     batches =
@@ -242,22 +277,28 @@ defmodule ThamaniDawa.GoodsReceipts do
 
     items =
       for unit <- units,
-          {batch_id, unit_serials} <-
+          {batch_id, rows} <-
             serials
             |> Enum.filter(&(elem(&1, 0) == unit.id))
-            |> Enum.group_by(&elem(&1, 1), &elem(&1, 2)),
+            |> Enum.group_by(&elem(&1, 1)),
           batch = Map.get(batches, batch_id),
           batch != nil do
+        unseen? = Enum.any?(rows, &(elem(&1, 3) == :unseen))
+        quantity = length(rows) - if(unseen?, do: unit.short_count, else: 0)
+
         %{
           batch
-          | quantity: length(unit_serials),
-            serials: unit_serials,
+          | quantity: max(quantity, 0),
+            serials: for({_, _, serial, status} <- rows, status != :unseen, do: serial),
             sscc: unit.sscc,
             goods_receipt_id: receipt.id
         }
       end
 
-    if items == [], do: receipt, else: %{receipt | items: items}
+    shown = MapSet.new(items, & &1.id)
+    unserialised = Enum.reject(receipt.items, &MapSet.member?(shown, &1.id))
+
+    if items == [], do: receipt, else: %{receipt | items: items ++ unserialised}
   end
 
   @doc """
@@ -636,28 +677,86 @@ defmodule ThamaniDawa.GoodsReceipts do
   """
   def receive_ssccs(scope, site, deliveries, origin, damaged_serials \\ [])
 
-  def receive_ssccs(
+  def receive_ssccs(scope, site, deliveries, origin, damaged_serials)
+      when is_list(damaged_serials),
+      do: receive_counted(scope, site, deliveries, origin, %{}, damaged_serials)
+
+  @doc """
+  Receives scanned SSCCs like `receive_ssccs/5`, with what was counted at
+  the door. `counts` maps `line_key/2` to `%{received: n, damaged: n}`. A
+  line without an entry is taken as all received. Serials past the
+  received count are recorded as one open missing discrepancy for the
+  line. Damaged serials are posted quarantined and marked damaged. A line
+  whose batch has expired is posted quarantined and marked expired, so it
+  never enters sellable stock.
+  """
+  def receive_counted(scope, site, deliveries, origin, counts, damaged_serials \\ [])
+
+  def receive_counted(
         %Scope{} = scope,
         %Site{} = site,
         [_ | _] = deliveries,
         origin,
+        counts,
         damaged_serials
       )
-      when is_list(damaged_serials) do
+      when is_map(counts) and is_list(damaged_serials) do
     damaged = damaged_serials |> Enum.map(&to_string/1) |> MapSet.new()
 
     with :ok <- Authorization.authorize(scope, :dist_receive),
          :ok <- ensure_site(scope, site),
          :ok <- ensure_origin(origin),
          :ok <- ensure_addressed_here(deliveries, site),
-         :ok <- ensure_known_damage(deliveries, damaged) do
-      fn -> post_ssccs!(scope, site, deliveries, origin, damaged) end
+         :ok <- ensure_known_damage(deliveries, damaged),
+         :ok <- ensure_valid_counts(deliveries, counts) do
+      fn -> post_ssccs!(scope, site, deliveries, origin, {damaged, counts}) end
       |> Repo.transaction()
       |> notify(scope.organization_id)
     end
   end
 
-  def receive_ssccs(_scope, _site, [], _origin, _damaged_serials), do: {:error, :empty_delivery}
+  def receive_counted(_scope, _site, [], _origin, _counts, _damaged_serials),
+    do: {:error, :empty_delivery}
+
+  @doc "The key of the `index`th line held directly by the unit `sscc`."
+  def line_key(sscc, index), do: "#{sscc}:#{index}"
+
+  @doc "Every line in `deliveries` with its shipper SSCC and `line_key/2`."
+  def counted_lines(deliveries) do
+    Enum.flat_map(deliveries, fn contents ->
+      units = [{contents.sscc, contents.lines} | Enum.map(contents.cases, &{&1.sscc, &1.lines})]
+
+      for {sscc, lines} <- units, {line, i} <- Enum.with_index(lines) do
+        %{key: line_key(sscc, i), sscc: sscc, line: line}
+      end
+    end)
+  end
+
+  @doc "True when the batch on `line` has expired by today."
+  def expired_line?(%{expiry_date: %Date{} = date}),
+    do: Date.compare(date, BusinessDate.today()) != :gt
+
+  def expired_line?(_line), do: false
+
+  defp ensure_valid_counts(deliveries, counts) do
+    bad =
+      deliveries
+      |> counted_lines()
+      |> Enum.find(fn %{key: key, line: line} ->
+        case Map.get(counts, key) do
+          nil ->
+            false
+
+          %{received: received, damaged: damaged} ->
+            expected = length(line.serials)
+
+            not (is_integer(received) and is_integer(damaged) and received in 0..expected//1 and
+                   damaged in 0..received//1)
+        end
+      end)
+
+    if bad, do: {:error, :invalid_count}, else: :ok
+  end
 
   @doc """
   True unless the sender addressed this scanned unit to a GLN other than the
@@ -840,6 +939,7 @@ defmodule ThamaniDawa.GoodsReceipts do
       if inserted != 1, do: Repo.rollback(:already_received)
     end)
 
+    notify_received(receipt)
     preload_receipt(receipt)
   end
 
@@ -888,7 +988,12 @@ defmodule ThamaniDawa.GoodsReceipts do
 
   @doc "One page of `list_distributor_receipts/2`."
   def paginate_distributor_receipts(organization_id, tab, page) do
-    organization_id |> distributor_receipts_query(tab) |> Repo.paginate(page: page, page_size: 10)
+    result =
+      organization_id
+      |> distributor_receipts_query(tab)
+      |> Repo.paginate(page: page, page_size: 10)
+
+    %{result | entries: Enum.map(result.entries, &(&1 |> with_unit_lines() |> with_write_offs()))}
   end
 
   defp distributor_receipts_query(organization_id, tab) do
@@ -896,7 +1001,12 @@ defmodule ThamaniDawa.GoodsReceipts do
       from receipt in GoodsReceipt,
         where: receipt.organization_id == ^organization_id,
         order_by: [desc: receipt.received_at, desc: receipt.id],
-        preload: [:received_by, :discrepancies, items: [:product, :site]]
+        preload: [
+          :received_by,
+          :discrepancies,
+          write_offs: [:product, :site],
+          items: [:product, :site]
+        ]
 
     if tab == :review, do: where(query, [r], r.needs_review), else: query
   end
@@ -923,7 +1033,7 @@ defmodule ThamaniDawa.GoodsReceipts do
          site,
          deliveries,
          origin,
-         damaged
+         {damaged, counts}
        ) do
     ssccs = Enum.flat_map(deliveries, &[&1.sscc | Enum.map(&1.cases, fn c -> c.sscc end)])
     lines = Enum.flat_map(deliveries, &SsccContents.all_lines/1)
@@ -931,15 +1041,15 @@ defmodule ThamaniDawa.GoodsReceipts do
     if lines == [], do: Repo.rollback(:empty_delivery)
     if Enum.uniq(ssccs) != ssccs, do: Repo.rollback(:duplicate_sscc)
     ensure_not_received!(organization_id, ssccs, lines)
-    ensure_not_expired!(lines)
+    if Enum.any?(lines, &is_nil(&1.expiry_date)), do: Repo.rollback(:expired_stock)
 
     [first | _] = deliveries
 
     receipt =
       insert_receipt!(scope, origin, false, %{sscc: first.sscc, sscc_kind: top_kind(first)})
 
-    Enum.each(deliveries, &post_unit!(scope, site, receipt, &1, damaged))
-    if MapSet.size(damaged) > 0, do: declare_receiving_damage!(receipt)
+    Enum.each(deliveries, &post_unit!(scope, site, receipt, &1, {damaged, counts}))
+    declare_receiving_problems!(receipt)
 
     record_receipt_event!(receipt, site, Enum.map(deliveries, & &1.sscc))
   end
@@ -952,33 +1062,115 @@ defmodule ThamaniDawa.GoodsReceipts do
          site,
          receipt,
          contents,
-         damaged
+         checks
        ) do
     top_id = ensure_unit!(organization_id, site, receipt, contents.sscc, top_kind(contents), nil)
-
-    Enum.each(
-      contents.lines,
-      &post_lines!(scope, site, receipt, top_id, &1, contents.sscc, damaged)
-    )
+    post_unit_lines!(scope, site, receipt, top_id, contents.sscc, contents.lines, checks)
 
     Enum.each(contents.cases, fn %{sscc: sscc, lines: case_lines} ->
       case_id = ensure_unit!(organization_id, site, receipt, sscc, :case, top_id)
-      Enum.each(case_lines, &post_lines!(scope, site, receipt, case_id, &1, sscc, damaged))
+      post_unit_lines!(scope, site, receipt, case_id, sscc, case_lines, checks)
     end)
   end
 
-  defp post_lines!(scope, site, receipt, unit_id, line, sscc, damaged) do
-    serials = line.serials || []
+  defp post_unit_lines!(scope, site, receipt, unit_id, sscc, lines, {damaged, counts}) do
+    lines
+    |> Enum.with_index()
+    |> Enum.each(fn {line, i} ->
+      count = Map.get(counts, line_key(sscc, i))
+      post_lines!(scope, site, receipt, unit_id, line, sscc, damaged, count)
+    end)
+  end
 
-    if serials == [] or MapSet.size(damaged) == 0 do
-      post_line!(scope, site, receipt, unit_id, line, sscc)
-    else
-      {bad, good} = Enum.split_with(serials, &MapSet.member?(damaged, &1))
-      if good != [], do: post_line!(scope, site, receipt, unit_id, %{line | serials: good}, sscc)
+  defp post_lines!(scope, site, receipt, unit_id, %{serials: []} = line, sscc, _damaged, _count) do
+    status = if expired_line?(line), do: :quarantined, else: :active
+    post_line!(scope, site, receipt, unit_id, line, sscc, status)
+  end
 
-      if bad != [],
-        do: post_line!(scope, site, receipt, unit_id, %{line | serials: bad}, sscc, :quarantined)
+  defp post_lines!(scope, site, receipt, unit_id, line, sscc, damaged, count) do
+    cond do
+      expired_line?(line) ->
+        {received, missing} = Enum.split(line.serials, received_count(count, line.serials))
+
+        if received != [],
+          do:
+            post_line!(
+              scope,
+              site,
+              receipt,
+              unit_id,
+              %{line | serials: received},
+              sscc,
+              :quarantined
+            )
+
+        if missing != [], do: record_missing!(scope, site, receipt, line, sscc, length(missing))
+
+      count && (count.received < length(line.serials) or count.damaged > 0) ->
+        post_short_line!(scope, site, receipt, unit_id, line, sscc, count)
+
+      true ->
+        {bad, good} = Enum.split_with(line.serials, &MapSet.member?(damaged, &1))
+
+        if good != [],
+          do: post_line!(scope, site, receipt, unit_id, %{line | serials: good}, sscc)
+
+        if bad != [],
+          do:
+            post_line!(scope, site, receipt, unit_id, %{line | serials: bad}, sscc, :quarantined)
     end
+  end
+
+  defp post_short_line!(scope, site, receipt, unit_id, line, sscc, count) do
+    good = count.received - count.damaged
+    missing = length(line.serials) - count.received
+    counted = line |> Map.put(:serials, []) |> Map.delete(:product_id)
+
+    batch =
+      if good > 0,
+        do: post_line!(scope, site, receipt, unit_id, Map.put(counted, :quantity, good), sscc)
+
+    if count.damaged > 0,
+      do:
+        post_line!(
+          scope,
+          site,
+          receipt,
+          unit_id,
+          Map.put(counted, :quantity, count.damaged),
+          sscc,
+          :quarantined
+        )
+
+    if missing > 0, do: record_missing!(scope, site, receipt, line, sscc, missing)
+
+    if batch,
+      do: put_stock_serials!(scope.organization_id, site, receipt, batch, unit_id, line, :unseen)
+
+    short = missing + count.damaged
+
+    if unit_id && short > 0 do
+      Repo.update_all(from(u in LogisticUnit, where: u.id == ^unit_id),
+        inc: [short_count: short]
+      )
+    end
+  end
+
+  defp received_count(nil, serials), do: length(serials)
+  defp received_count(%{received: received}, _serials), do: received
+
+  defp record_missing!(scope, site, receipt, line, sscc, quantity) do
+    product = consignment_product!(scope.organization_id, line.gtin)
+
+    create_discrepancy!(scope.organization_id, receipt.id, %{
+      "sscc" => sscc,
+      "gtin" => line.gtin,
+      "batch_no" => line.batch_no,
+      "expiry_date" => line.expiry_date,
+      "quantity" => quantity,
+      "product_id" => product.id,
+      "site_id" => site.id
+    })
   end
 
   defp ensure_known_damage(deliveries, %MapSet{} = damaged) do
@@ -998,11 +1190,7 @@ defmodule ThamaniDawa.GoodsReceipts do
     end
   end
 
-  # Quarantined lines on this receipt are the ones the receiver marked
-  # damaged. `Batches.mark_damaged/3` moves each batch to `:damaged` and
-  # queues the TNT decommissioning event. Must run inside the receipt
-  # transaction: a failed report rolls the receipt back.
-  defp declare_receiving_damage!(%GoodsReceipt{} = receipt) do
+  defp declare_receiving_problems!(%GoodsReceipt{} = receipt) do
     batches =
       Repo.all(
         from b in Batch,
@@ -1010,11 +1198,13 @@ defmodule ThamaniDawa.GoodsReceipts do
       )
 
     Enum.each(batches, fn batch ->
-      case Batches.mark_damaged(
-             batch,
-             "Flagged damaged at receiving — #{receipt.number}",
-             nil
-           ) do
+      result =
+        if expired_line?(batch),
+          do: Batches.mark_expired(batch, nil),
+          else:
+            Batches.mark_damaged(batch, "Flagged damaged at receiving — #{receipt.number}", nil)
+
+      case result do
         {:ok, _} -> :ok
         {:error, reason} -> Repo.rollback(reason)
       end
@@ -1035,12 +1225,25 @@ defmodule ThamaniDawa.GoodsReceipts do
     record_receipt_event!(receipt, site, ssccs)
   end
 
-  defp record_receipt_event!(receipt, _site, []), do: preload_receipt(receipt)
+  defp notify_received(receipt) do
+    ThamaniDawa.Notifications.event(receipt.organization_id, "stock_received", %{
+      "goods_receipt_id" => receipt.id
+    })
+  end
+
+  defp record_receipt_event!(receipt, _site, []) do
+    notify_received(receipt)
+    preload_receipt(receipt)
+  end
 
   defp record_receipt_event!(receipt, site, ssccs) do
     case ThamaniDawa.Epcis.record_consignment_receipt(receipt, site, ssccs) do
-      {:ok, _event} -> preload_receipt(receipt)
-      {:error, reason} -> Repo.rollback({:epcis, reason})
+      {:ok, _event} ->
+        notify_received(receipt)
+        preload_receipt(receipt)
+
+      {:error, reason} ->
+        Repo.rollback({:epcis, reason})
     end
   end
 
@@ -1166,7 +1369,25 @@ defmodule ThamaniDawa.GoodsReceipts do
     if status == :active,
       do: put_stock_serials!(scope.organization_id, site, receipt, batch, unit_id, line)
 
+    if status == :quarantined,
+      do: record_write_off!(scope.organization_id, site, receipt, batch, posting)
+
     batch
+  end
+
+  defp record_write_off!(organization_id, site, receipt, batch, posting) do
+    Repo.insert!(%WriteOff{
+      organization_id: organization_id,
+      goods_receipt_id: receipt.id,
+      product_id: batch.product_id,
+      site_id: site.id,
+      kind: if(expired_line?(posting), do: :expired, else: :damaged),
+      gtin: posting.gtin,
+      batch_no: posting.batch_no,
+      sscc: posting.sscc,
+      expiry_date: posting.expiry_date,
+      quantity: posting.quantity
+    })
   end
 
   defp post_product_line!(scope, site, receipt, product_id, line) do
@@ -1188,10 +1409,28 @@ defmodule ThamaniDawa.GoodsReceipts do
     end
   end
 
-  defp put_stock_serials!(_organization_id, _site, _receipt, _batch, _unit_id, %{serials: []}),
-    do: :ok
+  defp put_stock_serials!(
+         organization_id,
+         site,
+         receipt,
+         batch,
+         unit_id,
+         line,
+         status \\ :in_stock
+       )
 
-  defp put_stock_serials!(organization_id, site, receipt, %Batch{} = batch, unit_id, line) do
+  defp put_stock_serials!(
+         _organization_id,
+         _site,
+         _receipt,
+         _batch,
+         _unit_id,
+         %{serials: []},
+         _status
+       ),
+       do: :ok
+
+  defp put_stock_serials!(organization_id, site, receipt, %Batch{} = batch, unit_id, line, status) do
     now = DateTime.utc_now(:second)
 
     rows =
@@ -1204,7 +1443,7 @@ defmodule ThamaniDawa.GoodsReceipts do
           goods_receipt_id: receipt.id,
           gtin: line.gtin,
           serial: serial,
-          status: :in_stock,
+          status: status,
           inserted_at: now,
           updated_at: now
         }
@@ -1391,12 +1630,18 @@ defmodule ThamaniDawa.GoodsReceipts do
       {:ok, receipt} ->
         units = create_logistic_units!(organization_id, receipt.id, items)
         Enum.each(items, &post_item!(organization_id, user_id, receipt.id, &1, units))
-        if return_opts[:declare_damage], do: declare_receiving_damage!(receipt)
+        if return_opts[:declare_damage], do: declare_receiving_problems!(receipt)
 
         case ThamaniDawa.Epcis.record_goods_receipt(receipt) do
-          {:ok, _events} -> preload_receipt(receipt)
-          {:error, reason} -> Repo.rollback(reason)
-          other -> Repo.rollback(other)
+          {:ok, _events} ->
+            notify_received(receipt)
+            preload_receipt(receipt)
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+
+          other ->
+            Repo.rollback(other)
         end
 
       {:error, changeset} ->
@@ -1947,6 +2192,7 @@ defmodule ThamaniDawa.GoodsReceipts do
   def resolve_discrepancy(%ReceivingDiscrepancy{} = discrepancy, resolver_id, attrs) do
     Repo.transaction(fn ->
       discrepancy
+      |> split_discrepancy!(attrs)
       |> ReceivingDiscrepancy.resolve_changeset(Map.put(attrs, "resolved_by_id", resolver_id))
       |> Repo.audited_update()
       |> case do
@@ -1955,6 +2201,45 @@ defmodule ThamaniDawa.GoodsReceipts do
       end
     end)
   end
+
+  defp split_discrepancy!(%ReceivingDiscrepancy{quantity: total} = discrepancy, attrs) do
+    case parse_split(Map.get(attrs, "quantity"), total) do
+      nil ->
+        discrepancy
+
+      quantity ->
+        discrepancy
+        |> Map.take([
+          :sscc,
+          :gtin,
+          :batch_no,
+          :serial,
+          :expiry_date,
+          :reason,
+          :product_id,
+          :site_id
+        ])
+        |> Map.new(fn {k, v} -> {Atom.to_string(k), v} end)
+        |> Map.put("quantity", total - quantity)
+        |> then(
+          &create_discrepancy!(discrepancy.organization_id, discrepancy.goods_receipt_id, &1)
+        )
+
+        discrepancy |> Ecto.Changeset.change(quantity: quantity) |> Repo.audited_update!()
+    end
+  end
+
+  defp parse_split(value, total) when is_integer(value) and value > 0 and value < total,
+    do: value
+
+  defp parse_split(value, total) when is_binary(value) do
+    case Integer.parse(String.trim(value)) do
+      {int, ""} -> parse_split(int, total)
+      _ -> nil
+    end
+  end
+
+  defp parse_split(_value, _total), do: nil
 
   defp finish_discrepancy_resolution(resolved, resolver_id) do
     case escalate_if_needed(resolved, resolver_id) do
@@ -1975,7 +2260,7 @@ defmodule ThamaniDawa.GoodsReceipts do
       "expiry_date" => discrepancy.expiry_date,
       "quantity" => discrepancy.quantity,
       "serials" => if(discrepancy.serial, do: [discrepancy.serial], else: []),
-      "status" => "active",
+      "status" => "quarantined",
       "received_at" => DateTime.utc_now(),
       "approver_id" => resolver_id
     }
@@ -1985,6 +2270,56 @@ defmodule ThamaniDawa.GoodsReceipts do
         :lost -> Batches.mark_lost(batch, discrepancy.resolution_reference, resolver_id)
         :stolen -> Batches.mark_stolen(batch, discrepancy.resolution_reference, resolver_id)
       end
+    end
+  end
+
+  defp escalate_if_needed(%ReceivingDiscrepancy{status: :found} = discrepancy, resolver_id) do
+    existing =
+      Repo.one(
+        from b in Batch,
+          where:
+            b.organization_id == ^discrepancy.organization_id and
+              b.product_id == ^discrepancy.product_id and b.site_id == ^discrepancy.site_id and
+              b.batch_no == ^discrepancy.batch_no and b.status == :active,
+          lock: "FOR UPDATE"
+      )
+
+    result =
+      case existing do
+        nil ->
+          Batches.create_batch(discrepancy.organization_id, %{
+            "product_id" => discrepancy.product_id,
+            "site_id" => discrepancy.site_id,
+            "gtin" => discrepancy.gtin,
+            "batch_no" => discrepancy.batch_no,
+            "expiry_date" => discrepancy.expiry_date,
+            "quantity" => discrepancy.quantity,
+            "goods_receipt_id" => discrepancy.goods_receipt_id,
+            "status" => "active",
+            "received_at" => DateTime.utc_now(),
+            "approver_id" => resolver_id
+          })
+
+        batch ->
+          batch
+          |> Ecto.Changeset.change(
+            quantity: batch.quantity + discrepancy.quantity,
+            remaining_quantity: batch.remaining_quantity + discrepancy.quantity
+          )
+          |> Repo.audited_update()
+      end
+
+    with {:ok, _batch} <- result do
+      Repo.update_all(
+        from(u in LogisticUnit,
+          where:
+            u.organization_id == ^discrepancy.organization_id and u.sscc == ^discrepancy.sscc and
+              u.short_count >= ^discrepancy.quantity
+        ),
+        inc: [short_count: -discrepancy.quantity]
+      )
+
+      :ok
     end
   end
 

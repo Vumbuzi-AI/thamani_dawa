@@ -184,3 +184,7 @@ config :thamani_dawa, ThamaniDawa.OAuth.MetadataDocument, allow_loopback: true
 # Windows browsers may abort an idle HTTP keep-alive connection during navigation.
 # Filter only the matching OTP connection report; retain all other failures.
 config :thamani_dawa, :filter_expected_http_aborts, true
+
+# Fixtures and the dev seed use the simulator SSCC prefix 6160000; only real
+# production deployments refuse simulated (practice-prefix) SSCCs.
+config :thamani_dawa, :reject_practice_ssccs, false

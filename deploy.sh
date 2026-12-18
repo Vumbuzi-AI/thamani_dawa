@@ -139,6 +139,17 @@ build_release() {
     mix deps.get --only prod --check-locked
     mix compile
     mix assets.deploy
+    # The running release renders manual PDFs on demand. Preparing the
+    # renderer is best-effort: a PDF problem must never block a deploy.
+    if [[ -z "${TD_MANUAL_PYTHON:-}" ]] && command -v python3 >/dev/null 2>&1; then
+      local manual_python="$APP_DIR/_build/manual-python"
+      if python3 -m venv "$manual_python" &&
+        "$manual_python/bin/pip" install -q -r scripts/manuals-requirements.txt; then
+        export TD_MANUAL_PYTHON="$manual_python/bin/python"
+      else
+        echo "Warning: manual PDF renderer not installed; PDF downloads will be unavailable" >&2
+      fi
+    fi
     mix release --overwrite
   )
   [[ -x "$RELEASE_BIN/server" ]] || fail "Release did not create $RELEASE_BIN/server"

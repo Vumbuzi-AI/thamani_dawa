@@ -144,7 +144,8 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
         result =
           MemberApi.unpack_shipper_sscc(params,
             api_token: Organizations.gs1_api_key(source.organization_id),
-            idempotency_key: operation.request_key
+            idempotency_key: operation.request_key,
+            token_site: %{site_role: "manufacturer"}
           )
 
         case result do

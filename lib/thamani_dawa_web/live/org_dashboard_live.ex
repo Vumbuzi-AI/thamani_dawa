@@ -10,11 +10,47 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
   end
 
   def mount(params, _session, socket) do
+    scope = socket.assigns.current_scope
+
+    if ThamaniDawaWeb.Portals.manufacturer_organization?(scope) or
+         ThamaniDawaWeb.Portals.distributor_organization?(scope) do
+      {:ok, assign_site_overview(socket, params)}
+    else
+      mount_revenue_dashboard(socket, params)
+    end
+  end
+
+  defp mount_revenue_dashboard(socket, params) do
     {:ok,
      socket
      |> assign(:auto_start_tour?, params["tour"] == "1")
      |> assign_onboarding()
      |> assign_range("this_month")}
+  end
+
+  # Manufacturers and distributors earn no pharmacy/lab revenue: their org
+  # dashboard is an overview of the sites they run and what sits at each.
+  defp assign_site_overview(socket, params) do
+    rows = Sites.supply_chain_overview(socket.assigns.current_scope.organization_id)
+    active = Enum.filter(rows, & &1.site.is_active)
+
+    socket
+    |> assign(:supply_chain?, true)
+    |> assign(:auto_start_tour?, params["tour"] == "1")
+    |> assign(:site_rows, rows)
+    |> assign(:overview, %{
+      sites: length(active),
+      units: Enum.sum_by(active, & &1.units),
+      shipped_out: Enum.sum_by(active, & &1.shipped_out),
+      incoming: Enum.sum_by(active, & &1.incoming)
+    })
+  end
+
+  defp site_activity_label(site) do
+    case site.activities || [] do
+      [] -> "No activity"
+      activities -> format_activities(activities)
+    end
   end
 
   defp assign_onboarding(socket) do
@@ -54,6 +90,7 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
   defp humanize_activity(:pharmacy), do: "Pharmacy"
   defp humanize_activity(:laboratory), do: "Laboratory"
   defp humanize_activity(:distribution), do: "Distribution"
+  defp humanize_activity(:manufacturing), do: "Manufacturing"
 
   def handle_event("set_range", %{"range" => range}, socket) do
     {:noreply, assign_range(socket, range)}
@@ -282,6 +319,108 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
       end)
 
     patients ++ sites ++ staff ++ visits
+  end
+
+  def render(%{supply_chain?: true} = assigns) do
+    ~H"""
+    <Layouts.org_shell
+      flash={@flash}
+      current_scope={@current_scope}
+      current_path="/org/dashboard"
+      crumb="Dashboard"
+    >
+      <.td_list_page title="Sites overview" subtitle="Every site you run, and what is at each.">
+        <:actions>
+          <.td_button id="overview-add-site" variant="primary" navigate={~p"/org/sites/new"}>
+            <:icon><.td_icon name="plus" /></:icon>
+            Add site
+          </.td_button>
+        </:actions>
+
+        <.td_glance_strip id="site-overview-stats">
+          <.td_glance_cell
+            id="overview-sites"
+            value={number(@overview.sites)}
+            caption="Active sites"
+            navigate={~p"/org/sites"}
+          >
+            <:icon><.td_icon name="buildings" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            id="overview-units"
+            value={number(@overview.units)}
+            caption="Units in stock"
+          >
+            <:icon><.td_icon name="stack-simple" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            id="overview-shipped"
+            value={number(@overview.shipped_out)}
+            caption="Shipments out"
+          >
+            <:icon><.td_icon name="truck" /></:icon>
+          </.td_glance_cell>
+          <.td_glance_cell
+            id="overview-incoming"
+            value={number(@overview.incoming)}
+            caption="Shipments in"
+          >
+            <:icon><.td_icon name="download-simple" /></:icon>
+          </.td_glance_cell>
+        </.td_glance_strip>
+
+        <div class="td-list-table">
+          <table id="site-overview" class="td-rows">
+            <thead>
+              <tr>
+                <th>Site</th>
+                <th>Activity</th>
+                <th>Belongs to</th>
+                <th>Units in stock</th>
+                <th>Products</th>
+                <th>Shipments out</th>
+                <th>Shipments in</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :if={@site_rows == []}>
+                <td colspan="8" class="td-sub">No sites yet. Add your first site to get started.</td>
+              </tr>
+              <tr
+                :for={row <- @site_rows}
+                id={"overview-site-#{row.site.id}"}
+                class="is-link"
+                phx-click={JS.navigate(~p"/org/sites/#{row.site.id}/edit")}
+              >
+                <td>
+                  <.link class="td-link" navigate={~p"/org/sites/#{row.site.id}/edit"}>
+                    {row.site.name}
+                  </.link>
+                  <span :if={row.site.gln} class="td-mono td-sub">{row.site.gln}</span>
+                </td>
+                <td>{site_activity_label(row.site)}</td>
+                <td>
+                  {(row.site.contract_manufacturer && row.site.contract_manufacturer.name) ||
+                    "Own location"}
+                </td>
+                <td class="is-num">{number(row.units)}</td>
+                <td class="is-num">{number(row.products)}</td>
+                <td class="is-num">{number(row.shipped_out)}</td>
+                <td class="is-num">{number(row.incoming)}</td>
+                <td>
+                  <.td_badge
+                    tone={if(row.site.is_active, do: "success", else: "neutral")}
+                    label={if(row.site.is_active, do: "Active", else: "Inactive")}
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </.td_list_page>
+    </Layouts.org_shell>
+    """
   end
 
   def render(assigns) do
@@ -772,7 +911,7 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
                 title: "Monitor TNT reporting",
                 description: "Check whether reportable events reached PPB and resolve anything that needs resubmission."
               }
-            ].filter(step => !step.multiSiteOnly || this.el.dataset.multiSite === "true")
+            ].filter(step => (!step.multiSiteOnly || this.el.dataset.multiSite === "true") && document.querySelector(step.selector))
             this.index = 0
             this.activeTarget = null
             this.dismiss = () => this.finish()

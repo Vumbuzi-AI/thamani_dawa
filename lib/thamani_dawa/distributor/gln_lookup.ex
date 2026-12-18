@@ -70,7 +70,12 @@ defmodule ThamaniDawa.Distributor.GlnLookup do
   """
   @spec resolve_party(String.t() | nil) :: {:ok, resolved()} | {:error, :not_found}
   def resolve_party(gln) when is_binary(gln) do
-    case Repo.get_by(Site, gln: gln, is_active: true) do
+    # Contract-manufacturer sites can share a GLN across brand owners, so only
+    # an organization's own premises identify a platform party.
+    case Repo.one(
+           from s in Site,
+             where: s.gln == ^gln and s.is_active and is_nil(s.contract_manufacturer_id)
+         ) do
       %Site{} = site ->
         {:ok,
          %{gln: gln, company: site.name, address: site.address, po_box: nil, site_id: site.id}}

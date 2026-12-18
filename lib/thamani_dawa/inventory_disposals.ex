@@ -388,7 +388,7 @@ defmodule ThamaniDawa.InventoryDisposals do
     result =
       case disposal.kind do
         :expiry ->
-          Epcis.record_batch_status(batch, "expired", "decommissioning", "expired", nil, nil)
+          Epcis.record_batch_status(batch, "expired", "inspecting", "expired", nil, nil)
 
         :returned ->
           Epcis.record_batch_status(
@@ -397,7 +397,7 @@ defmodule ThamaniDawa.InventoryDisposals do
             "returning",
             "returned",
             "DISPOSAL-#{disposal.id}",
-            "return"
+            "desadv"
           )
       end
 

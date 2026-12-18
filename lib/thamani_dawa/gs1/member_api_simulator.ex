@@ -398,7 +398,29 @@ defmodule ThamaniDawa.GS1.MemberApiSimulator do
   def post_get_company_prefixes(_params), do: {:ok, [@prefix]}
 
   @impl true
+  def post_register_contract_location(params), do: {:ok, Map.put(params, "active", true)}
+
+  @impl true
   def post_list_glns(_params), do: {:ok, @glns}
+
+  @impl true
+  def post_lookup_gcp(%{"gcp" => prefix}) do
+    glns = Enum.filter(@glns, &String.starts_with?(&1["gln"], prefix))
+    valid = prefix == @prefix
+
+    {:ok,
+     %{
+       "result" => "success",
+       "gcp" => prefix,
+       "company_name" => if(valid, do: "Sandbox manufacturer", else: nil),
+       "valid" => valid,
+       "verification_status" => if(valid, do: "verified", else: "not_found"),
+       "source" => "local",
+       "glns" => glns,
+       "count" => length(glns),
+       "glns_complete" => true
+     }}
+  end
 
   @impl true
   def post_search_glns(%{"query" => query}) do
@@ -423,6 +445,42 @@ defmodule ThamaniDawa.GS1.MemberApiSimulator do
        buffer_used: 0,
        available: nil,
        next_billing_date: nil
+     }}
+  end
+
+  # Track & Trace token charges. The simulator keeps no ledger: every unique
+  # unit is charged, at the first-band prepay rate for the kind of site.
+  @impl true
+  def post_charge_track_and_trace(params) do
+    units = params |> Map.get("units", []) |> Enum.uniq() |> length()
+    role = if params["site_role"] == "distributor", do: "distributor", else: "manufacturer"
+
+    rate =
+      case {role, params["serialised_by_gs1"] in [true, "true"]} do
+        {"manufacturer", true} -> 0.045
+        {"manufacturer", false} -> 0.09
+        {"distributor", true} -> 0.045
+        {"distributor", false} -> 0.0675
+      end
+
+    {:ok,
+     %{charged_units: units, already_charged_units: 0, amount_kes: Float.round(units * rate, 4)}}
+  end
+
+  @impl true
+  def post_token_usage(_params) do
+    {:ok,
+     %{
+       usage: %{
+         "units" => 0,
+         "amount_kes" => 0.0,
+         "by_service" => %{},
+         "by_site_role" => %{},
+         "by_role_and_service" => [],
+         "by_site" => [],
+         "by_month" => []
+       },
+       balance: nil
      }}
   end
 

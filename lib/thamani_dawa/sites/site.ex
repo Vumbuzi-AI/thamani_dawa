@@ -38,6 +38,7 @@ defmodule ThamaniDawa.Sites.Site do
     field :kmlttb_verification_source, :string
 
     belongs_to :organization, ThamaniDawa.Organizations.Organization
+    belongs_to :contract_manufacturer, ThamaniDawa.Organizations.ContractManufacturer
 
     many_to_many :users, ThamaniDawa.Accounts.User, join_through: ThamaniDawa.Accounts.UserSite
     has_many :batches, ThamaniDawa.Batches.Batch
@@ -83,6 +84,7 @@ defmodule ThamaniDawa.Sites.Site do
     |> validate_activity_exclusivity()
     |> check_constraint(:activities, name: :sites_manufacturing_distribution_exclusive)
     |> unique_constraint(:gln)
+    |> unique_constraint(:gln, name: :sites_organization_id_gln_index)
   end
 
   @doc """
@@ -103,6 +105,7 @@ defmodule ThamaniDawa.Sites.Site do
       |> validate_activity_exclusivity()
       |> check_constraint(:activities, name: :sites_manufacturing_distribution_exclusive)
       |> unique_constraint(:gln)
+      |> unique_constraint(:gln, name: :sites_organization_id_gln_index)
 
     case Keyword.get(opts, :licences, :required) do
       :optional -> changeset
