@@ -44,7 +44,7 @@ paths:
       x-status: live
       tags: [Orders]
       summary: "Create a draft order"
-      description: "Registers the ERP order with the ship-from and destination GLNs and the expected GTIN quantities. A new order returns 201 with a Location header. A fresh Idempotency-Key with a matching external_order_id and ship_from_gln resolves to the existing order (200)."
+      description: "Registers the ERP order with the ship-from and destination GLNs and the expected GTIN quantities. ship_from_gln may be omitted when the integration has exactly one active location. A new order returns 201 with a Location header. A fresh Idempotency-Key with a matching external_order_id and ship_from_gln resolves to the existing order (200)."
       x-role: [distributor, manufacturer]
       x-grant: orders:write
       parameters:
@@ -1264,7 +1264,7 @@ paths:
       tags:
       - GS1
       summary: Parse a GS1 scan
-      description: Turns a raw scanner read into GTIN, serial, lot, expiry and SSCC. Read-only, so no Idempotency-Key is needed.
+      description: Turns a raw scanner read into GTIN, serial, lot, expiry and SSCC. Read-only, so no Idempotency-Key is needed. Fields other than scan are ignored and do not cause an error, so scanner metadata such as device_id can pass through; a missing or misnamed scan field returns 422.
       x-role:
       - distributor
       - manufacturer
@@ -1275,7 +1275,7 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: false
+              additionalProperties: true
               required: [scan]
               properties:
                 scan:
@@ -3051,10 +3051,12 @@ components:
     OrderDraft:
       type: object
       additionalProperties: false
-      required: [external_order_id, ship_from_gln, destination_gln, lines]
+      required: [external_order_id, destination_gln, lines]
       properties:
         external_order_id: {$ref: '#/components/schemas/Reference'}
-        ship_from_gln: {$ref: '#/components/schemas/GLN'}
+        ship_from_gln:
+          allOf: [{$ref: '#/components/schemas/GLN'}]
+          description: "One of this integration's locations (GET /locations). Optional when the integration has exactly one active location, which is then used; required (422) when it has more than one. The response always carries the resolved value."
         destination_gln: {$ref: '#/components/schemas/GLN'}
         lines:
           type: array

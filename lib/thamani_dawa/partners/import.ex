@@ -57,13 +57,17 @@ defmodule ThamaniDawa.Partners.Import do
 
   def validate_entry(integration, site, entry) do
     with :ok <- entry_errors(entry),
-         {:ok, order} <- Order.validate(entry["order"]),
+         order_params = with_ship_from(entry["order"], site),
+         {:ok, order} <- Order.validate(order_params),
          true <- order.ship_from_gln == site.gln || {:error, :not_found},
          {:ok, dispatch} <- dispatch_request(integration, entry["dispatch"]),
          :ok <- check_shipment(integration, site, entry, order) do
-      {:ok, %{order: entry["order"], shipment: entry["shipment"], dispatch: dispatch}}
+      {:ok, %{order: order_params, shipment: entry["shipment"], dispatch: dispatch}}
     end
   end
+
+  defp with_ship_from(%{} = order, site), do: Map.put_new(order, "ship_from_gln", site.gln)
+  defp with_ship_from(order, _site), do: order
 
   def results(job_id, after_id \\ 0, limit \\ @max_entries) do
     Repo.all(

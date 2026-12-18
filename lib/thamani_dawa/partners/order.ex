@@ -22,6 +22,10 @@ defmodule ThamaniDawa.Partners.Order do
   def create(integration, key, params) do
     with {:ok, attrs} <- validate(params),
          {:ok, site} <- ship_from_site(integration, attrs.ship_from_gln),
+         attrs = %{attrs | ship_from_gln: site.gln},
+         true <-
+           site.gln != attrs.destination_gln ||
+             invalid("destination_gln", "Must differ from ship-from GLN."),
          :ok <- own_products(integration, attrs.lines) do
       Idempotency.execute(integration, site, "order.create", key, params, fn ->
         persist(integration, site, attrs)
@@ -132,7 +136,7 @@ defmodule ThamaniDawa.Partners.Order do
            Map.keys(params) -- ~w(external_order_id ship_from_gln destination_gln lines) == [] ||
              invalid("body", "Contains unsupported fields."),
          {:ok, reference} <- reference(params["external_order_id"]),
-         {:ok, source} <- gln(params["ship_from_gln"], "ship_from_gln"),
+         {:ok, source} <- optional_gln(params["ship_from_gln"], "ship_from_gln"),
          {:ok, destination} <- gln(params["destination_gln"], "destination_gln"),
          true <-
            source != destination || invalid("destination_gln", "Must differ from ship-from GLN."),
@@ -200,6 +204,22 @@ defmodule ThamaniDawa.Partners.Order do
   end
 
   defp gln(_value, field), do: invalid(field, "Use a valid 13-digit GLN.")
+
+  defp optional_gln(nil, _field), do: {:ok, nil}
+  defp optional_gln(value, field), do: gln(value, field)
+
+  defp ship_from_site(integration, nil) do
+    case Partners.list_sites(integration) do
+      [site] ->
+        {:ok, site}
+
+      _sites ->
+        invalid(
+          "ship_from_gln",
+          "Required when this integration has more than one location."
+        )
+    end
+  end
 
   defp ship_from_site(integration, gln) do
     case Partners.fetch_site(integration, gln) do
