@@ -66,7 +66,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
       assert redirected_to(conn) == ~p"/pharmacy"
     end
 
-    test "redirects an authenticated admin with unfinished setup to onboarding", %{conn: conn} do
+    test "sends an authenticated admin with unfinished setup to their portal", %{conn: conn} do
       admin = user_fixture()
 
       conn =
@@ -74,7 +74,7 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
         |> log_in_user(admin)
         |> get(~p"/login")
 
-      assert redirected_to(conn) == ~p"/onboarding"
+      assert redirected_to(conn) == ~p"/org/dashboard"
     end
   end
 
@@ -189,13 +189,13 @@ defmodule ThamaniDawaWeb.SessionControllerTest do
     end
 
     @tag :without_gs1_sso
-    test "resumes onboarding for an admin with incomplete setup", %{conn: conn} do
+    test "sends a returning admin with incomplete setup to their portal", %{conn: conn} do
       admin = user_fixture()
 
       conn =
         post(conn, ~p"/login", %{"email" => admin.email, "password" => valid_user_password()})
 
-      assert redirected_to(conn) == ~p"/onboarding"
+      assert redirected_to(conn) == ~p"/org/dashboard"
     end
 
     test "redirects a pharmacist to /pharmacy", %{conn: conn} do

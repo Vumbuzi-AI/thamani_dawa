@@ -141,8 +141,8 @@ defmodule ThamaniDawaWeb.SessionController do
   end
 
   # A fresh self-signup starts the full-screen checklist and then the product
-  # tour. Returning admins also resume the checklist while database-backed
-  # setup tasks remain; invited staff continue to their own portal tour.
+  # tour unless the checklist was dismissed. Returning admins go straight to
+  # their portal; invited staff continue to their own portal tour.
   # Demo logins skip that screen and land on their portal.
   @doc false
   def login_redirect_path(user, start_tour?, first_staff_login?) do
@@ -161,9 +161,6 @@ defmodule ThamaniDawaWeb.SessionController do
       start_tour? ->
         redirect_path_for(user) <> "?tour=1"
 
-      onboarding_pending?(user) ->
-        ~p"/onboarding"
-
       first_staff_login? ->
         redirect_path_for(user) <> "?tour=1"
 
@@ -176,6 +173,12 @@ defmodule ThamaniDawaWeb.SessionController do
 
   defp onboarding_incomplete?(user) do
     organization = Organizations.get_organization!(user.organization_id)
+
+    is_nil(organization.onboarding_checklist_dismissed_at) and
+      checklist_incomplete?(user, organization)
+  end
+
+  defp checklist_incomplete?(user, organization) do
     primary_site = user.organization_id |> Sites.list_sites() |> List.first()
 
     organization
