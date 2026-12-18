@@ -254,15 +254,6 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
                 </td>
                 <td class="td-row-actions">
                   <.td_button
-                    :if={row.user.id != @current_scope.user.id}
-                    id={"delete-user-#{row.user.id}"}
-                    variant="danger"
-                    label="Delete account"
-                    phx-click="prompt_delete"
-                    phx-value-id={row.user.id}
-                  />
-
-                  <.td_button
                     :if={@can_edit_type? && row.organization}
                     id={"edit-type-#{row.user.id}"}
                     phx-click="edit_type"

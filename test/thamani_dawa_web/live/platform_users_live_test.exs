@@ -6,15 +6,14 @@ defmodule ThamaniDawaWeb.PlatformUsersLiveTest do
 
   defp operator_fixture, do: user_fixture(%{email: "gs1@gs1kenya.org"})
 
-  test "operator confirms account deletion", %{conn: conn} do
+  test "account deletion is hidden from the user directory", %{conn: conn} do
     operator = operator_fixture()
     target = staff_fixture()
     {:ok, view, _} = live(log_in_user(conn, operator), ~p"/admin/users")
-    view |> element("#delete-user-#{target.id}") |> render_click()
-    assert has_element?(view, "#delete-account-confirm")
+    assert has_element?(view, "#platform-user-#{target.id}")
+    refute has_element?(view, "#delete-user-#{target.id}")
+    refute has_element?(view, "#delete-account-confirm")
     assert ThamaniDawa.Repo.get(ThamaniDawa.Accounts.User, target.id)
-    view |> element("#confirm-delete-account") |> render_click()
-    refute ThamaniDawa.Repo.get(ThamaniDawa.Accounts.User, target.id)
   end
 
   test "the GS1 operator sees every registered user", %{conn: conn} do
