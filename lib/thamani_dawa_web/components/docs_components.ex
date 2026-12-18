@@ -197,7 +197,13 @@ defmodule ThamaniDawaWeb.DocsComponents do
     ~H"""
     <header class="tb">
       <div class="tb-l">
-        <.link navigate={Nav.path("/", @docs_prefix)} class="wm">Thamani Dawa</.link>
+        <a
+          href={ThamaniDawaWeb.Hosts.url(:app, "/")}
+          class="docs-brand"
+          aria-label="Thamani Dawa home"
+        >
+          <img src="/images/logo-transparent.png" alt="Thamani Dawa" width="205" height="32" />
+        </a>
         <nav class="hn" aria-label="Site">
           <a
             :for={link <- @links}
@@ -296,7 +302,13 @@ defmodule ThamaniDawaWeb.DocsComponents do
       phx-key="Escape"
     >
       <div class="mm-h">
-        <.link navigate={Nav.path("/", @docs_prefix)} class="wm">Thamani Dawa</.link>
+        <a
+          href={ThamaniDawaWeb.Hosts.url(:app, "/")}
+          class="docs-brand"
+          aria-label="Thamani Dawa home"
+        >
+          <img src="/images/logo-transparent.png" alt="Thamani Dawa" width="205" height="32" />
+        </a>
         <button
           id="docs-menu-close"
           type="button"
