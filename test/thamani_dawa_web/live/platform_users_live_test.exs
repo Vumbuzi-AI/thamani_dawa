@@ -1,5 +1,5 @@
 defmodule ThamaniDawaWeb.PlatformUsersLiveTest do
-  use ThamaniDawaWeb.ConnCase, async: true
+  use ThamaniDawaWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
   import ThamaniDawa.AccountsFixtures
@@ -82,6 +82,79 @@ defmodule ThamaniDawaWeb.PlatformUsersLiveTest do
 
     conn = post(log_in_user(conn, operator), ~p"/admin/users/#{superadmin.id}/impersonate")
     assert redirected_to(conn) == "/admin/users"
+  end
+
+  test "the personal GS1 operator can edit their own organization and site here", %{conn: conn} do
+    operator = operator_fixture()
+    site = ThamaniDawa.ManufacturerFixtures.manufacturing_site_fixture(operator.organization_id)
+    {:ok, view, _html} = live(log_in_user(conn, operator), ~p"/admin/users")
+    assert has_element?(view, "#edit-type-#{operator.id}")
+    view |> element("#edit-type-#{operator.id}") |> render_click()
+    assert has_element?(view, "#operator-healthcare-role-form")
+
+    view
+    |> form("#operator-healthcare-role-form",
+      healthcare_role: %{site_id: site.id, role: "distributor"}
+    )
+    |> render_submit()
+
+    assert ThamaniDawa.Organizations.get_organization!(operator.organization_id).operating_models ==
+             [:distributor]
+
+    assert ThamaniDawa.Repo.get!(ThamaniDawa.Sites.Site, site.id).activities == [:distribution]
+  end
+
+  test "the personal GS1 operator can edit another organization's site", %{conn: conn} do
+    operator = operator_fixture()
+    target = user_fixture()
+    site = ThamaniDawa.ManufacturerFixtures.manufacturing_site_fixture(target.organization_id)
+    {:ok, view, _html} = live(log_in_user(conn, operator), ~p"/admin/users")
+    view |> element("#edit-type-#{target.id}") |> render_click()
+
+    view
+    |> form("#operator-healthcare-role-form",
+      healthcare_role: %{site_id: site.id, role: "distributor"}
+    )
+    |> render_submit()
+
+    assert ThamaniDawa.Repo.get!(ThamaniDawa.Sites.Site, site.id).activities == [:distribution]
+
+    audit =
+      ThamaniDawa.Repo.get_by!(ThamaniDawa.AuditLog,
+        table_name: "sites",
+        record_id: site.id,
+        action: "update"
+      )
+
+    assert audit.user_id == operator.id
+    assert audit.organization_id == target.organization_id
+  end
+
+  test "other configured operators cannot edit organization types", %{conn: conn} do
+    previous = Application.get_env(:thamani_dawa, :platform_operator_emails)
+
+    Application.put_env(:thamani_dawa, :platform_operator_emails, [
+      "other-operator@example.com" | previous
+    ])
+
+    on_exit(fn -> Application.put_env(:thamani_dawa, :platform_operator_emails, previous) end)
+    operator = user_fixture(%{email: "other-operator@example.com"})
+    target = user_fixture()
+    site = ThamaniDawa.ManufacturerFixtures.manufacturing_site_fixture(target.organization_id)
+    {:ok, view, _html} = live(log_in_user(conn, operator), ~p"/admin/users")
+    refute has_element?(view, "#edit-type-#{target.id}")
+    render_click(view, "edit_type", %{"id" => to_string(target.id)})
+    refute has_element?(view, "#operator-healthcare-role-form")
+
+    assert {:error, :unauthorized} =
+             ThamaniDawa.Organizations.set_healthcare_role(
+               ThamaniDawa.Accounts.Scope.for_user(operator),
+               target.organization_id,
+               site.id,
+               "distributor"
+             )
+
+    assert ThamaniDawa.Repo.get!(ThamaniDawa.Sites.Site, site.id).activities == [:manufacturing]
   end
 
   defp recycle_with_session(conn) do

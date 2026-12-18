@@ -26,10 +26,10 @@ defmodule ThamaniDawa.Organizations do
   def gs1_operating_model("Healthcare Distributor"), do: :distributor
   def gs1_operating_model(_sector), do: nil
 
-  @doc "Changes a healthcare organization and one of its sites; platform superadmins only."
+  @doc "Changes a healthcare organization and one of its sites; platform superadmins and the personal GS1 operator account only."
   def set_healthcare_role(scope, organization_id, site_id, role) do
     with true <-
-           ThamaniDawa.Accounts.Scope.superadmin?(scope) and
+           ThamaniDawa.Accounts.Scope.healthcare_type_editor?(scope) and
              role in ["manufacturer", "distributor"],
          {:ok, site_id} <- Ecto.Type.cast(:id, site_id),
          %Site{contract_manufacturer_id: nil} = site <-
@@ -37,7 +37,9 @@ defmodule ThamaniDawa.Organizations do
       organization = get_organization!(organization_id)
       model = if role == "manufacturer", do: :manufacturer, else: :distributor
 
-      Repo.with_audit_actor(scope.user, fn ->
+      actor = %{user_id: scope.user.id, organization_id: organization.id}
+
+      Repo.with_audit_actor(actor, fn ->
         persist_healthcare_role(organization, site, model)
       end)
     else

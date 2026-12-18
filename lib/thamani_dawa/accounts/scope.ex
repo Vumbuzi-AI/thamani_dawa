@@ -60,6 +60,17 @@ defmodule ThamaniDawa.Accounts.Scope do
 
   def platform_operator?(_scope), do: false
 
+  @doc "Whether this is a platform superadmin or the personal GS1 operator account allowed to correct healthcare types."
+  def healthcare_type_editor?(scope),
+    do: superadmin?(scope) or personal_gs1_operator?(scope)
+
+  defp personal_gs1_operator?(%__MODULE__{user: %User{email: email}} = scope)
+       when is_binary(email) do
+    platform_operator?(scope) and String.downcase(email) == "gs1@gs1kenya.org"
+  end
+
+  defp personal_gs1_operator?(_scope), do: false
+
   @doc """
   Whether the signed-in user may use the GS1 CRM (`/admin/crm`): a platform
   operator, or staff of an operator's organization. `crm_team?` is filled in

@@ -5,13 +5,20 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
   """
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.Accounts.Scope
+  alias ThamaniDawa.Organizations
   alias ThamaniDawa.PlatformUsers
+  alias ThamaniDawa.Sites
   alias ThamaniDawaWeb.TimeFormat
 
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
      socket
+     |> assign(:editing_organization, nil)
+     |> assign(:editing_sites, [])
+     |> assign(:can_edit_type?, Scope.healthcare_type_editor?(socket.assigns.current_scope))
+     |> assign(:type_form, to_form(%{}, as: :healthcare_role))
      |> assign(:page_title, "All users")
      |> assign(:overview, PlatformUsers.overview())
      |> assign(:organizations, PlatformUsers.list_organizations())}
@@ -49,6 +56,61 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
       when field in ["organization_id", "status"] do
     filters = Map.put(socket.assigns.filters, String.to_existing_atom(field), value)
     {:noreply, push_patch(socket, to: path(filters))}
+  end
+
+  def handle_event("edit_type", _params, %{assigns: %{can_edit_type?: false}} = socket),
+    do: {:noreply, socket}
+
+  def handle_event("edit_type", %{"id" => user_id}, socket) do
+    row = Enum.find(socket.assigns.rows, &(to_string(&1.user.id) == user_id))
+
+    if row && row.organization do
+      sites =
+        row.organization.id
+        |> Sites.list_sites()
+        |> Enum.filter(&is_nil(&1.contract_manufacturer_id))
+
+      site = List.first(sites)
+      role = if site && :manufacturing in site.activities, do: "manufacturer", else: "distributor"
+
+      {:noreply,
+       socket
+       |> assign(:editing_organization, row.organization)
+       |> assign(:editing_sites, sites)
+       |> assign(
+         :type_form,
+         to_form(%{"site_id" => site && site.id, "role" => role}, as: :healthcare_role)
+       )}
+    else
+      {:noreply, put_flash(socket, :error, "This user has no organization to edit.")}
+    end
+  end
+
+  def handle_event("cancel_edit_type", _params, socket),
+    do: {:noreply, assign(socket, :editing_organization, nil)}
+
+  def handle_event("save_type", %{"healthcare_role" => params}, socket) do
+    save_type(socket, socket.assigns.editing_organization, params)
+  end
+
+  defp save_type(socket, nil, _params), do: {:noreply, socket}
+
+  defp save_type(socket, organization, params) do
+    case Organizations.set_healthcare_role(
+           socket.assigns.current_scope,
+           organization.id,
+           params["site_id"],
+           params["role"]
+         ) do
+      {:ok, _updated} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Organization and site type updated.")
+         |> push_navigate(to: path(socket.assigns.filters))}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Choose a valid site and organization type.")}
+    end
   end
 
   defp path(filters) do
@@ -158,6 +220,13 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
                 </td>
                 <td class="td-row-actions">
                   <.td_button
+                    :if={@can_edit_type? && row.organization}
+                    id={"edit-type-#{row.user.id}"}
+                    phx-click="edit_type"
+                    phx-value-id={row.user.id}
+                    label="Edit type"
+                  />
+                  <.td_button
                     :if={can_log_in_as?(row.user, @current_scope)}
                     id={"log-in-as-#{row.user.id}"}
                     href={~p"/admin/users/#{row.user.id}/impersonate"}
@@ -176,6 +245,56 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
 
         <.pagination page={@page_info} path={path(@filters)} patch noun="users" />
       </.td_list_page>
+      <.td_modal
+        :if={@editing_organization}
+        id="edit-organization-type-modal"
+        show
+        title="Edit organization and site type"
+        subtitle={@editing_organization.name}
+        on_cancel={JS.push("cancel_edit_type")}
+      >
+        <:body>
+          <.form
+            for={@type_form}
+            id="operator-healthcare-role-form"
+            phx-submit="save_type"
+            class="td-stack"
+          >
+            <p class="td-note">
+              Choose the site to correct. Other sites keep their type. The next GS1 sign-in reapplies the healthcare sector registered with GS1 Kenya.
+            </p>
+            <.input
+              field={@type_form[:site_id]}
+              type="select"
+              label="Site"
+              required
+              prompt="Select site"
+              options={Enum.map(@editing_sites, &{&1.name, &1.id})}
+            />
+            <.input
+              field={@type_form[:role]}
+              type="select"
+              label="Type"
+              required
+              options={[{"Manufacturer", "manufacturer"}, {"Distributor", "distributor"}]}
+            />
+            <p :if={@editing_sites == []} class="td-note">
+              This organization has no owned sites to edit.
+            </p>
+          </.form>
+        </:body>
+        <:footer>
+          <.td_button id="operator-type-cancel" label="Cancel" phx-click="cancel_edit_type" />
+          <.td_button
+            id="operator-type-save"
+            variant="primary"
+            label="Save type"
+            type="submit"
+            form="operator-healthcare-role-form"
+            disabled={@editing_sites == []}
+          />
+        </:footer>
+      </.td_modal>
     </Layouts.operator_shell>
     """
   end
