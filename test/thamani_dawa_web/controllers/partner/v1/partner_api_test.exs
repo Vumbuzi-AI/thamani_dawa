@@ -86,7 +86,9 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     refute manufacturer_id == id
 
     other_site = site_fixture(%{organization_id: ctx.org.id, activities: [:distribution]})
-    assert error_code(submit(ctx.token, "order-2", order_params(other_site)), 422) == "validation_failed"
+
+    assert error_code(submit(ctx.token, "order-2", order_params(other_site)), 422) ==
+             "validation_failed"
 
     assert error_code(submit(ctx.token, "order-3", Map.put(params, "organization_id", 1)), 422) ==
              "validation_failed"

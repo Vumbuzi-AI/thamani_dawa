@@ -177,7 +177,6 @@ defmodule ThamaniDawa.GS1Decoder do
   end
 
   defp find_sscc(trimmed) do
-
     cond do
       Regex.match?(~r/^\d{18}$/, trimmed) ->
         {:ok, trimmed}

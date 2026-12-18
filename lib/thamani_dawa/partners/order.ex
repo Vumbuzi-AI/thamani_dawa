@@ -42,8 +42,7 @@ defmodule ThamaniDawa.Partners.Order do
   end
 
   def fetch_external(integration, reference, gln) do
-    with {:ok, gln} <- gln(gln, "ship_from_gln"),
-         {:ok, site} <- Partners.fetch_site(integration, gln) do
+    with {:ok, site} <- lookup_site(integration, gln) do
       result(
         Repo.get_by(__MODULE__,
           integration_id: integration.id,
@@ -204,6 +203,14 @@ defmodule ThamaniDawa.Partners.Order do
   end
 
   defp gln(_value, field), do: invalid(field, "Use a valid 13-digit GLN.")
+
+  defp lookup_site(integration, nil), do: ship_from_site(integration, nil)
+
+  defp lookup_site(integration, gln) do
+    with {:ok, gln} <- gln(gln, "ship_from_gln") do
+      Partners.fetch_site(integration, gln)
+    end
+  end
 
   defp optional_gln(nil, _field), do: {:ok, nil}
   defp optional_gln(value, field), do: gln(value, field)

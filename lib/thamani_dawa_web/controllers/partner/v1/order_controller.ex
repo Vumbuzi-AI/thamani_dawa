@@ -28,8 +28,12 @@ defmodule ThamaniDawaWeb.Partner.V1.OrderController do
     respond(conn, Order.fetch(conn.assigns.partner_integration, id))
   end
 
-  def index(conn, %{"external_order_id" => reference, "ship_from_gln" => gln})
-      when is_binary(reference) and byte_size(reference) in 1..128 do
+  def index(conn, %{"external_order_id" => reference} = params)
+      when is_binary(reference) and byte_size(reference) in 1..128 and
+             (not is_map_key(params, "ship_from_gln") or
+                is_binary(:erlang.map_get("ship_from_gln", params))) do
+    gln = params["ship_from_gln"]
+
     if String.contains?(reference, <<0>>) do
       ErrorJSON.send(
         conn,
@@ -54,7 +58,11 @@ defmodule ThamaniDawaWeb.Partner.V1.OrderController do
   end
 
   def index(conn, _params) do
-    ErrorJSON.send(conn, {:validation, "query", "Provide external_order_id and ship_from_gln."})
+    ErrorJSON.send(
+      conn,
+      {:validation, "query",
+       "Provide external_order_id, with ship_from_gln when you have more than one location."}
+    )
   end
 
   defp respond(conn, {:ok, order}), do: json(conn, %{data: Order.public(order)})
