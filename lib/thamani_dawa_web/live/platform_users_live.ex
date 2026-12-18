@@ -15,6 +15,7 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
   def mount(_params, _session, socket) do
     {:ok,
      socket
+     |> assign(:deleting_user, nil)
      |> assign(:editing_organization, nil)
      |> assign(:editing_sites, [])
      |> assign(:can_edit_type?, Scope.healthcare_type_editor?(socket.assigns.current_scope))
@@ -48,6 +49,36 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
   end
 
   @impl true
+  def handle_event("prompt_delete", %{"id" => id}, socket) do
+    user = ThamaniDawa.Repo.get!(ThamaniDawa.Accounts.User, id)
+    {:noreply, assign(socket, :deleting_user, user)}
+  end
+
+  def handle_event("cancel_delete", _params, socket),
+    do: {:noreply, assign(socket, :deleting_user, nil)}
+
+  def handle_event("delete_user", _params, socket) do
+    case socket.assigns.deleting_user do
+      nil ->
+        {:noreply, socket}
+
+      user ->
+        case ThamaniDawa.Accounts.delete_user(socket.assigns.current_scope, user.id) do
+          {:ok, _user} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "Account deleted.")
+             |> push_navigate(to: path(socket.assigns.filters))}
+
+          {:error, reason} ->
+            {:noreply,
+             socket
+             |> assign(:deleting_user, nil)
+             |> put_flash(:error, ThamaniDawa.Accounts.deletion_error(reason))}
+        end
+    end
+  end
+
   def handle_event("search", %{"search" => search}, socket) do
     {:noreply, push_patch(socket, to: path(%{socket.assigns.filters | search: search}))}
   end
@@ -220,6 +251,15 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
                 </td>
                 <td class="td-row-actions">
                   <.td_button
+                    :if={row.user.id != @current_scope.user.id}
+                    id={"delete-user-#{row.user.id}"}
+                    variant="danger"
+                    label="Delete account"
+                    phx-click="prompt_delete"
+                    phx-value-id={row.user.id}
+                  />
+
+                  <.td_button
                     :if={@can_edit_type? && row.organization}
                     id={"edit-type-#{row.user.id}"}
                     phx-click="edit_type"
@@ -295,6 +335,17 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
           />
         </:footer>
       </.td_modal>
+      <.td_confirm
+        :if={@deleting_user}
+        id="delete-account-confirm"
+        title="Delete this account permanently?"
+        subtitle={@deleting_user.email}
+        body="This cannot be undone. Accounts required by historical records must be deactivated instead."
+        confirm="Delete account"
+        confirm_click="delete_user"
+        confirm_id="confirm-delete-account"
+        on_cancel={JS.push("cancel_delete")}
+      />
     </Layouts.operator_shell>
     """
   end

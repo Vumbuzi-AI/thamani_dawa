@@ -23,6 +23,66 @@ defmodule ThamaniDawa.Accounts do
 
   ## Users
 
+  @doc "Permanently deletes an account when the acting administrator is authorized."
+  def delete_user(%Scope{user: actor}, user_id) do
+    Repo.transaction(fn ->
+      actor = Repo.get(User, actor.id)
+      scope = Scope.for_user(actor)
+      target = Repo.get(User, user_id)
+
+      cond do
+        is_nil(target) ->
+          Repo.rollback(:not_found)
+
+        not (Scope.superadmin?(scope) or Scope.platform_operator?(scope) or
+                 (Scope.admin?(scope) and actor.organization_id == target.organization_id)) ->
+          Repo.rollback(:unauthorized)
+
+        actor.id == target.id ->
+          Repo.rollback(:cannot_delete_self)
+
+        :superadmin in target.roles or User.platform_operator?(target) ->
+          Repo.rollback(:protected_account)
+
+        true ->
+          :ok
+      end
+
+      # Serialize changes to the organization's membership during deletion.
+      members =
+        Repo.all(
+          from u in User,
+            where: u.organization_id == ^target.organization_id,
+            order_by: u.id,
+            lock: "FOR UPDATE"
+        )
+
+      if target.is_active and :admin in target.roles and
+           not Enum.any?(members, &(&1.id != target.id and &1.is_active and :admin in &1.roles)) do
+        Repo.rollback(:last_active_admin)
+      end
+
+      Repo.delete!(target)
+    end)
+  rescue
+    Ecto.ConstraintError -> {:error, :referenced_account}
+  end
+
+  def delete_user(_scope, _user_id), do: {:error, :unauthorized}
+
+  def deletion_error(:cannot_delete_self), do: "You cannot delete your own account."
+
+  def deletion_error(:last_active_admin),
+    do: "Assign another active admin before deleting this account."
+
+  def deletion_error(:referenced_account),
+    do: "This account is required by historical records. Deactivate it instead."
+
+  def deletion_error(:protected_account),
+    do: "Platform administrator accounts cannot be deleted here."
+
+  def deletion_error(_reason), do: "You are not allowed to delete this account."
+
   @doc "True when this email is one of the configured one-click demo logins."
   def demo_login_account?(%User{email: email}) when is_binary(email) do
     normalized = email |> String.trim() |> String.downcase()

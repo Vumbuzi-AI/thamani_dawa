@@ -17,6 +17,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
 
     {:ok,
      socket
+     |> assign(:deleting_user, nil)
      |> assign(:org_roles, Authorization.list_roles(organization_id))
      |> assign(:selected_org_role_ids, [])
      |> assign(:search, "")
@@ -117,6 +118,34 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
      |> assign(:selected_roles, selected_roles)
      |> assign(:selected_org_role_ids, selected_org_role_ids)
      |> assign(:checked_site_ids, checked_site_ids)}
+  end
+
+  def handle_event("prompt_delete", %{"id" => id}, socket) do
+    user = Accounts.get_user!(socket.assigns.current_scope.organization_id, String.to_integer(id))
+    {:noreply, assign(socket, :deleting_user, user)}
+  end
+
+  def handle_event("cancel_delete", _params, socket),
+    do: {:noreply, assign(socket, :deleting_user, nil)}
+
+  def handle_event("delete_user", _params, socket) do
+    case socket.assigns.deleting_user do
+      nil ->
+        {:noreply, socket}
+
+      user ->
+        case ThamaniDawa.Accounts.delete_user(socket.assigns.current_scope, user.id) do
+          {:ok, _user} ->
+            {:noreply,
+             socket |> put_flash(:info, "Account deleted.") |> push_navigate(to: ~p"/org/team")}
+
+          {:error, reason} ->
+            {:noreply,
+             socket
+             |> assign(:deleting_user, nil)
+             |> put_flash(:error, ThamaniDawa.Accounts.deletion_error(reason))}
+        end
+    end
   end
 
   def handle_event("search", %{"search" => search}, socket) do
@@ -663,6 +692,14 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
                 <span>Admins automatically have organization-wide access across all sites.</span>
               </div>
 
+              <.td_button
+                :if={@editing_user.id != @current_scope.user.id}
+                id={"delete-user-#{@editing_user.id}"}
+                variant="danger"
+                label="Delete account"
+                phx-click="prompt_delete"
+                phx-value-id={@editing_user.id}
+              />
               <div class="td-access-row">
                 <%= if @editing_user.id == @current_scope.user.id do %>
                   <p>This is your account. You cannot deactivate your own account.</p>
@@ -806,6 +843,17 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           on_cancel={JS.push("cancel_deactivate")}
         />
       </.td_list_page>
+      <.td_confirm
+        :if={@deleting_user}
+        id="delete-account-confirm"
+        title="Delete this account permanently?"
+        subtitle={@deleting_user.email}
+        body="This cannot be undone. Accounts required by historical records must be deactivated instead."
+        confirm="Delete account"
+        confirm_click="delete_user"
+        confirm_id="confirm-delete-account"
+        on_cancel={JS.push("cancel_delete")}
+      />
     </Layouts.org_shell>
     """
   end
