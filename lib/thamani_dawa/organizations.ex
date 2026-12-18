@@ -21,6 +21,91 @@ defmodule ThamaniDawa.Organizations do
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
 
+  @doc "Maps only GS1's explicit healthcare sectors to portal operating models."
+  def gs1_operating_model("Healthcare Manufacturer"), do: :manufacturer
+  def gs1_operating_model("Healthcare Distributor"), do: :distributor
+  def gs1_operating_model(_sector), do: nil
+
+  @doc "Changes a healthcare organization and one of its sites; platform superadmins only."
+  def set_healthcare_role(scope, organization_id, site_id, role) do
+    with true <-
+           ThamaniDawa.Accounts.Scope.superadmin?(scope) and
+             role in ["manufacturer", "distributor"],
+         {:ok, site_id} <- Ecto.Type.cast(:id, site_id),
+         %Site{contract_manufacturer_id: nil} = site <-
+           Repo.get_by(Site, organization_id: organization_id, id: site_id) do
+      organization = get_organization!(organization_id)
+      model = if role == "manufacturer", do: :manufacturer, else: :distributor
+
+      Repo.with_audit_actor(scope.user, fn ->
+        persist_healthcare_role(organization, site, model)
+      end)
+    else
+      false -> {:error, :unauthorized}
+      _ -> {:error, :invalid_site}
+    end
+  end
+
+  defp persist_healthcare_role(organization, site, model) do
+    Repo.transaction(fn -> update_healthcare_role!(organization, site, model) end)
+  end
+
+  defp update_healthcare_role!(organization, site, model) do
+    activity = healthcare_activity(model)
+
+    site
+    |> Site.default_changeset(%{activities: [activity]}, licences: :optional)
+    |> Repo.audited_update!()
+
+    # Other owned locations keep their activities and must remain accessible.
+    models =
+      organization.id
+      |> Sites.list_sites()
+      |> Enum.filter(&is_nil(&1.contract_manufacturer_id))
+      |> Enum.flat_map(& &1.activities)
+      |> Enum.map(fn
+        :manufacturing -> :manufacturer
+        :distribution -> :distributor
+        other -> other
+      end)
+      |> Enum.uniq()
+
+    organization |> Ecto.Changeset.change(operating_models: models) |> Repo.audited_update!()
+  end
+
+  defp sync_gs1_role(organization, identity) do
+    case gs1_operating_model(Map.get(identity, :sector)) do
+      nil -> {:ok, organization}
+      model -> Repo.transaction(fn -> sync_healthcare_sites!(organization, model) end)
+    end
+  end
+
+  defp sync_healthcare_sites!(organization, model) do
+    updated = organization |> Ecto.Changeset.change(operating_models: [model]) |> Repo.update!()
+    # Also repair the primary site when an older signup assigned the wrong activity.
+    primary_gln = organization.gln || ""
+
+    from(site in Site,
+      where:
+        site.organization_id == ^organization.id and is_nil(site.contract_manufacturer_id) and
+          (:manufacturing in site.activities or :distribution in site.activities or
+             site.gln == ^primary_gln)
+    )
+    |> Repo.all()
+    |> Enum.each(&sync_healthcare_site!(&1, model))
+
+    updated
+  end
+
+  defp sync_healthcare_site!(site, model) do
+    site
+    |> Site.default_changeset(%{activities: [healthcare_activity(model)]}, licences: :optional)
+    |> Repo.update!()
+  end
+
+  defp healthcare_activity(:manufacturer), do: :manufacturing
+  defp healthcare_activity(:distributor), do: :distribution
+
   @doc "Gets a single organization. Raises if not found."
   def get_organization!(id), do: Repo.get!(Organization, id)
 
@@ -689,10 +774,7 @@ defmodule ThamaniDawa.Organizations do
 
       organization.gs1_member_id == identity.member_id or
           (is_nil(organization.gs1_member_id) and is_nil(gs1_api_key(organization))) ->
-        unless organization.gs1_member_id == identity.member_id and
-                 gs1_api_key(organization) == identity.api_key do
-          save_gs1_connection(organization, identity)
-        end
+        save_gs1_connection(organization, identity)
 
         :ok
 
@@ -708,7 +790,7 @@ defmodule ThamaniDawa.Organizations do
     |> case do
       {:ok, updated} ->
         invalidate_gs1_read_caches(updated.id)
-        {:ok, updated}
+        sync_gs1_role(updated, identity)
 
       {:error, _changeset} ->
         {:error, :member_taken}
@@ -771,6 +853,22 @@ defmodule ThamaniDawa.Organizations do
   connected to that member and the admin signs in with GS1, without a password.
   """
   def signup(org_attrs, site_attrs, admin_attrs, opts \\ []) do
+    sector =
+      (opts[:gs1_identity] && Map.get(opts[:gs1_identity], :sector)) ||
+        get_in(opts, [:gs1, :sector])
+
+    {org_attrs, site_attrs} =
+      case gs1_operating_model(sector) do
+        nil ->
+          {org_attrs, site_attrs}
+
+        model ->
+          activity = if model == :manufacturer, do: "manufacturing", else: "distribution"
+
+          {Map.put(org_attrs, "operating_models", [to_string(model)]),
+           Map.put(site_attrs, "activities", [activity])}
+      end
+
     Repo.transaction(fn ->
       with {:ok, organization} <- create_signup_organization(org_attrs),
            {:ok, organization} <- persist_gs1_details(organization, Keyword.get(opts, :gs1)),

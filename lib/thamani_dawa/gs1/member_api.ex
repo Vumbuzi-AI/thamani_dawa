@@ -40,6 +40,7 @@ defmodule ThamaniDawa.GS1.MemberApi do
   @callback post_list_pallet_ssccs(map()) :: {:ok, map()} | {:error, term()}
   @callback post_create_serials(map()) :: {:ok, map()} | {:error, term()}
   @callback post_list_products(map()) :: {:ok, [map()]} | {:error, term()}
+  @callback post_get_company_profile(map()) :: {:ok, map()} | {:error, term()}
   @callback post_get_company_prefixes(map()) :: {:ok, [String.t()]} | {:error, term()}
   @callback post_list_glns(map()) :: {:ok, [map()]} | {:error, term()}
   @callback post_search_glns(map()) :: {:ok, [map()]} | {:error, term()}
@@ -186,9 +187,15 @@ defmodule ThamaniDawa.GS1.MemberApi do
   end
 
   @doc """
-  Lists the company prefixes registered to the member account behind
-  `opts[:api_token]`, via `POST /get_company_prefixes`.
+  Reads the company prefixes, member ID, company name and registered sector
+  behind `opts[:api_token]`, via `POST /get_company_prefixes`. Older GS1
+  deployments may omit the member identity fields.
   """
+  def get_company_profile(opts \\ []) when is_list(opts) do
+    dispatch(:post_get_company_profile, [%{}], opts)
+  end
+
+  @doc "Lists the company prefixes registered to the member behind `opts[:api_token]`."
   def get_company_prefixes(opts \\ []) when is_list(opts) do
     dispatch(:post_get_company_prefixes, [%{}], opts)
   end
@@ -518,6 +525,20 @@ defmodule ThamaniDawa.GS1.MemberApi do
     opts
     |> get("/HBS/products")
     |> decode_products_response()
+  end
+
+  def post_get_company_profile(params, opts \\ []) do
+    case post(params, "/get_company_prefixes", opts) do
+      {:ok, status, %{"company_prefixes" => prefixes} = body}
+      when status in 200..299 and is_list(prefixes) ->
+        {:ok, body}
+
+      response ->
+        case decode_prefixes_response(response) do
+          {:error, reason} -> {:error, reason}
+          _ -> {:error, :unavailable}
+        end
+    end
   end
 
   def post_get_company_prefixes(params, opts \\ []) when is_map(params) and is_list(opts) do

@@ -953,6 +953,20 @@ defmodule ThamaniDawa.GS1.MemberApiTest do
     end
   end
 
+  test "company profile preserves the GS1 sector while prefix callers retain their list contract" do
+    profile = %{
+      "result" => "success",
+      "company_prefixes" => ["6160001"],
+      "member_id" => "123",
+      "company" => "Healthcare Member",
+      "sector" => "Healthcare Distributor"
+    }
+
+    stub_json(profile)
+    assert {:ok, ^profile} = MemberApi.get_company_profile(api_token: @token)
+    assert {:ok, ["6160001"]} = MemberApi.get_company_prefixes(api_token: @token)
+  end
+
   defp stub_json(body), do: stub_json(200, body)
 
   defp stub_json(status, body) do

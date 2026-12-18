@@ -1,7 +1,9 @@
 defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
   use ThamaniDawaWeb, :live_view
 
+  alias ThamaniDawa.Organizations
   alias ThamaniDawa.PlatformMonitoring
+  alias ThamaniDawa.Sites
 
   def mount(_params, _session, socket) do
     summaries = PlatformMonitoring.list_organization_summaries()
@@ -11,7 +13,9 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
      |> assign(:search, "")
      |> assign(:summaries, summaries)
      |> assign(:filtered, summaries)
-     |> assign(:selected, nil)}
+     |> assign(:selected, nil)
+     |> assign(:sites, [])
+     |> assign(:role_form, to_form(%{}, as: :healthcare_role))}
   end
 
   def handle_params(%{"id" => id}, _uri, socket) do
@@ -20,7 +24,8 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
         to_string(summary.organization.id) == id
       end)
 
-    {:noreply, assign(socket, :selected, selected)}
+    sites = if selected, do: Sites.list_sites(selected.organization.id), else: []
+    {:noreply, socket |> assign(:selected, selected) |> assign(:sites, sites)}
   end
 
   def handle_params(_params, _uri, socket) do
@@ -32,6 +37,31 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
      socket
      |> assign(:search, search)
      |> assign(:filtered, filter_by_search(socket.assigns.summaries, search))}
+  end
+
+  def handle_event("set_healthcare_role", %{"healthcare_role" => params}, socket) do
+    case socket.assigns.selected do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Choose an organization first.")}
+
+      selected ->
+        case Organizations.set_healthcare_role(
+               socket.assigns.current_scope,
+               selected.organization.id,
+               params["site_id"],
+               params["role"]
+             ) do
+          {:ok, _organization} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "Organization and site type updated.")
+             |> push_navigate(to: ~p"/platform/organizations/#{selected.organization.id}")}
+
+          {:error, _reason} ->
+            {:noreply,
+             put_flash(socket, :error, "The organization and site could not be updated.")}
+        end
+    end
   end
 
   defp filter_by_search(summaries, ""), do: summaries
@@ -70,9 +100,6 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
         title="Organizations"
         subtitle="Businesses registered on the platform, with their sites, users, and recent activity."
       >
-        <:actions>
-          <span class="td-badge">Read-only access</span>
-        </:actions>
         <:filters>
           <.td_table_search
             id="platform-org-table-search"
@@ -122,7 +149,7 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
         >
           <.td_page_header
             title={@selected.organization.name}
-            subtitle="Read-only organization record."
+            subtitle="Organization record and healthcare classification."
           />
           <dl class="td-kv-grid is-pad is-3">
             <div class="td-kv">
@@ -146,6 +173,41 @@ defmodule ThamaniDawaWeb.PlatformOrganizationsLive do
               <dd class="td-kv-value"><.status_badge status={status(@selected.organization)} /></dd>
             </div>
           </dl>
+          <.form
+            for={@role_form}
+            id="platform-healthcare-role-form"
+            phx-submit="set_healthcare_role"
+            class="td-stack"
+          >
+            <.td_card_header title="Healthcare classification" />
+            <p class="td-note">
+              Superadmin correction for this organization and the selected site. The next GS1 sign-in reapplies the sector registered with GS1 Kenya. Contract manufacturer sites keep their manufacturing type.
+            </p>
+            <.input
+              field={@role_form[:site_id]}
+              type="select"
+              label="Site"
+              required
+              prompt="Select site"
+              options={
+                for site <- @sites, is_nil(site.contract_manufacturer_id), do: {site.name, site.id}
+              }
+            />
+            <.input
+              field={@role_form[:role]}
+              type="select"
+              label="Organization and site type"
+              required
+              prompt="Select type"
+              options={[{"Manufacturer", "manufacturer"}, {"Distributor", "distributor"}]}
+            />
+            <.td_button
+              id="platform-healthcare-role-save"
+              type="submit"
+              variant="primary"
+              label="Save type"
+            />
+          </.form>
         </div>
         <div :if={@live_action == :show && is_nil(@selected)} class="td-empty-state">
           <p class="td-empty-state-title">Organization not found</p>

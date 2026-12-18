@@ -51,11 +51,17 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
       :serial_responses,
       :shipper_sscc_creates,
       :prefixes,
+      :company_sector,
       :glns,
       :mobile_users,
       :mobile_user_list_failure,
       :balance
     ])
+  end
+
+  def put_company_sector(sector) do
+    ensure_started()
+    owned_update(:company_sector, nil, fn _ -> sector end)
   end
 
   def put_prefixes(prefixes) when is_list(prefixes) do
@@ -623,6 +629,13 @@ defmodule ThamaniDawa.GS1.MemberApiStub do
     case consume_fail() do
       nil -> {:ok, owned_get(:products, [])}
       reason -> {:error, reason}
+    end
+  end
+
+  @impl true
+  def post_get_company_profile(_params) do
+    with {:ok, prefixes} <- post_get_company_prefixes(%{}) do
+      {:ok, %{"company_prefixes" => prefixes, "sector" => owned_get(:company_sector, nil)}}
     end
   end
 

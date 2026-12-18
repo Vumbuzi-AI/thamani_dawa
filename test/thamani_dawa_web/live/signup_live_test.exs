@@ -45,6 +45,38 @@ defmodule ThamaniDawaWeb.SignupLiveTest do
   describe "signup" do
     setup :without_gs1_sso
 
+    test "the API sector overrides an earlier manufacturer selection", %{conn: conn} do
+      ThamaniDawa.GS1.MemberApiStub.put_company_sector("Healthcare Distributor")
+      {:ok, view, _html} = live(conn, ~p"/signup")
+
+      view
+      |> form("#organization-setup-form", organization: %{operating_models: ["manufacturer"]})
+      |> render_submit()
+
+      view |> form("#gs1-key-form", gs1: %{api_key: "test-member-key"}) |> render_submit()
+      render_async(view, 5_000)
+      refute has_element?(view, "#organization-setup-form")
+      assert has_element?(view, "#site-setup-form")
+      complete_site_step(view, %{gln: @site_gln})
+
+      view
+      |> form("#signup-form",
+        user: %{
+          first_name: "Jane",
+          last_name: "Admin",
+          email: "sector@example.com",
+          password: "secretpass12",
+          password_confirmation: "secretpass12",
+          accepted_legal_terms: "true"
+        }
+      )
+      |> render_submit()
+
+      organization = Repo.get_by!(Organization, name: @org_name)
+      assert organization.operating_models == [:distributor]
+      assert [%{activities: [:distribution]}] = ThamaniDawa.Sites.list_sites(organization.id)
+    end
+
     test "creates an organization, admin, and selected first site from GS1 details",
          %{
            conn: conn

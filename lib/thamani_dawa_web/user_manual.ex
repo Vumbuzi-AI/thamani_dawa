@@ -171,7 +171,7 @@ defmodule ThamaniDawaWeb.UserManual do
         path: "/manufacturer/settings",
         image: "#{@shots}/manufacturer-settings.png",
         paragraphs: [
-          "Org settings holds your organisation details, your GS1 member API key and your TNT keys. Without the GS1 key, Thamani Dawa cannot issue serials or SSCCs. To activate Serialisation + Track & Trace on GS1 Kenya, link your organisation using Continue with GS1 Kenya and add your manufacturer TNT/PPB key here. Return to GS1 Kenya Billing and check the connection; activation requires a successful PPB verification, not just a saved key. Pricing shows your plan and token balance."
+          "Your manufacturer or distributor type comes from the Healthcare Manufacturer or Healthcare Distributor sector registered with GS1 Kenya. On registration, Thamani Dawa selects this type automatically and sets up your first site from your GS1 GLN when there is only one usable location; otherwise choose the correct GLN. Ask GS1 to correct the sector if it is wrong, then sign in with GS1 again. Only the platform superadmin can manually correct an organization and selected site under Platform > Organizations; the next GS1 sign-in reapplies the GS1 sector. Org settings holds your organisation details, your GS1 member API key and your TNT keys. Without the GS1 key, Thamani Dawa cannot issue serials or SSCCs. To activate Serialisation + Track & Trace on GS1 Kenya, link your organisation using Continue with GS1 Kenya and add your manufacturer TNT/PPB key here. Return to GS1 Kenya Billing and check the connection; activation requires a successful PPB verification, not just a saved key. Pricing shows your plan and token balance."
         ]
       }
     ] ++ connections(:manufacturer)
@@ -345,7 +345,7 @@ defmodule ThamaniDawaWeb.UserManual do
         path: "/distributor/settings",
         image: "#{@shots}/distributor-settings.png",
         paragraphs: [
-          "Org settings holds your organisation details, your GS1 member API key and your TNT keys. To activate Serialisation + Track & Trace on GS1 Kenya, link your organisation using Continue with GS1 Kenya and add your distributor TNT/PPB key here. Return to GS1 Kenya Billing and check the connection; activation requires a successful PPB verification, not just a saved key. Pricing shows your plan and token balance."
+          "Your manufacturer or distributor type comes from the Healthcare Manufacturer or Healthcare Distributor sector registered with GS1 Kenya. On registration, Thamani Dawa selects this type automatically and sets up your first site from your GS1 GLN when there is only one usable location; otherwise choose the correct GLN. Ask GS1 to correct the sector if it is wrong, then sign in with GS1 again. Only the platform superadmin can manually correct an organization and selected site under Platform > Organizations; the next GS1 sign-in reapplies the GS1 sector. Org settings holds your organisation details, your GS1 member API key and your TNT keys. To activate Serialisation + Track & Trace on GS1 Kenya, link your organisation using Continue with GS1 Kenya and add your distributor TNT/PPB key here. Return to GS1 Kenya Billing and check the connection; activation requires a successful PPB verification, not just a saved key. Pricing shows your plan and token balance."
         ]
       }
     ] ++ connections(:distributor)

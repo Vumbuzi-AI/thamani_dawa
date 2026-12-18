@@ -24,6 +24,7 @@ defmodule ThamaniDawa.Gs1Sso do
           family_name: String.t(),
           member_id: String.t() | nil,
           company: String.t() | nil,
+          sector: String.t() | nil,
           can_manage_api: boolean(),
           api_key: String.t() | nil
         }
@@ -114,6 +115,7 @@ defmodule ThamaniDawa.Gs1Sso do
            family_name: body["family_name"] || "",
            member_id: organization["id"],
            company: organization["name"],
+           sector: organization["sector"],
            can_manage_api: organization["can_manage_api"] == true,
            api_key: nil
          }}

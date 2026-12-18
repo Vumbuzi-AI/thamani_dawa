@@ -3,11 +3,11 @@ defmodule ThamaniDawaWeb.SignupLive do
 
   alias ThamaniDawa.Accounts
   alias ThamaniDawa.Accounts.User
-  alias ThamaniDawa.Gs1Sso
   alias ThamaniDawa.Grp
   alias ThamaniDawa.Grp.Licence
   alias ThamaniDawa.GS1.GlnLocation
   alias ThamaniDawa.GS1.MemberApi
+  alias ThamaniDawa.Gs1Sso
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
   alias ThamaniDawa.Organizations.OrganizationGs1Prefix
@@ -50,6 +50,7 @@ defmodule ThamaniDawaWeb.SignupLive do
       |> assign(:organization_params, nil)
       |> assign(:site_params, nil)
       |> assign(:gs1_key, nil)
+      |> assign(:gs1_sector, nil)
       |> assign(:gs1_prefixes, [])
       |> assign(:gs1_glns, [])
       |> assign(:gs1_company_name, "")
@@ -60,6 +61,11 @@ defmodule ThamaniDawaWeb.SignupLive do
       |> assign(:admin_first_name, if(identity, do: identity.given_name, else: ""))
       |> assign(:admin_last_name, if(identity, do: identity.family_name, else: ""))
       |> assign(:trigger_login, false)
+
+    socket =
+      if identity && Organizations.gs1_operating_model(Map.get(identity, :sector)),
+        do: assign(socket, :step, :gs1_key),
+        else: socket
 
     {:ok, if(identity && connected?(socket), do: check_gs1_key(socket), else: socket)}
   end
@@ -97,6 +103,11 @@ defmodule ThamaniDawaWeb.SignupLive do
      |> assign(:site_form, site_form)}
   end
 
+  def handle_event("restore_signup_draft", _draft, %{assigns: %{gs1_sector: sector}} = socket)
+      when sector in ["Healthcare Manufacturer", "Healthcare Distributor"] do
+    {:reply, %{restored: false}, socket}
+  end
+
   def handle_event("restore_signup_draft", draft, socket) do
     organization_params = restore_organization_params(Map.get(draft, "organization", %{}))
 
@@ -126,6 +137,12 @@ defmodule ThamaniDawaWeb.SignupLive do
 
   def handle_event("continue_operating_model", %{"organization" => org_params}, socket) do
     org_params = normalize_operating_models(org_params)
+
+    org_params =
+      case Organizations.gs1_operating_model(socket.assigns.gs1_sector) do
+        nil -> org_params
+        model -> Map.put(org_params, "operating_models", [to_string(model)])
+      end
 
     org_changeset =
       socket
@@ -368,14 +385,75 @@ defmodule ThamaniDawaWeb.SignupLive do
 
   defp start_gs1_key_check(socket, key) do
     start_async(socket, :gs1_key_check, fn ->
-      with {:ok, prefixes} <- MemberApi.get_company_prefixes(api_token: key),
+      with {:ok, profile} <- MemberApi.get_company_profile(api_token: key),
            {:ok, glns} <- MemberApi.list_glns(api_token: key) do
-        {:ok, key, prefixes, glns}
+        {:ok, key, profile, glns}
       end
     end)
   end
 
   # With GS1 Kenya the key step only shows while we wait, or if it failed.
+  defp apply_gs1_model(socket, nil), do: socket
+
+  defp apply_gs1_model(socket, model) do
+    params = %{"operating_models" => [to_string(model)]}
+
+    socket
+    |> assign(:organization_params, params)
+    |> assign(
+      :org_form,
+      to_form(Organization.signup_changeset(%Organization{}, params), as: :organization)
+    )
+    |> assign(
+      :site_form,
+      to_form(
+        Site.signup_changeset(%Site{}, %{"activities" => suggested_site_activities(params)}),
+        as: :site
+      )
+    )
+  end
+
+  defp advance_gs1_model(socket, nil), do: socket
+
+  defp advance_gs1_model(socket, _model) do
+    params = Map.put(socket.assigns.organization_params, "name", socket.assigns.gs1_company_name)
+
+    socket
+    |> assign(:organization_params, params)
+    |> assign(
+      :org_form,
+      to_form(Organization.signup_changeset(%Organization{}, params), as: :organization)
+    )
+    |> assign(:step, :main_location)
+    |> maybe_select_only_gs1_site()
+  end
+
+  defp maybe_select_only_gs1_site(socket) do
+    case socket.assigns.gs1_glns do
+      [row] ->
+        params = %{
+          "gln" => row["gln"],
+          "activities" => suggested_site_activities(socket.assigns.organization_params)
+        }
+
+        params = member_gln_site_params(socket, params)
+        changeset = Site.signup_changeset(%Site{}, params)
+        socket = verify_member_gln(socket, params)
+
+        if changeset.valid? and match?({:matched, _, _}, socket.assigns.gln_check) do
+          socket
+          |> assign(:site_params, params)
+          |> assign(:site_form, to_form(changeset, as: :site))
+          |> assign(:step, :administrator)
+        else
+          assign(socket, :site_form, to_form(changeset, as: :site))
+        end
+
+      _ ->
+        socket
+    end
+  end
+
   defp skip_gs1_key_step(%{assigns: %{gs1_identity: %{}, step: :gs1_key}} = socket) do
     case socket.assigns.gs1_key_check do
       {:verified, company, _prefixes, _glns} ->
@@ -402,6 +480,7 @@ defmodule ThamaniDawaWeb.SignupLive do
            socket.assigns.site_params,
            admin_params,
            gs1: %{
+             sector: socket.assigns.gs1_sector,
              api_key: socket.assigns.gs1_key,
              prefixes: socket.assigns.gs1_prefixes,
              primary_prefix: socket.assigns.primary_prefix
@@ -519,8 +598,15 @@ defmodule ThamaniDawaWeb.SignupLive do
     end
   end
 
-  def handle_async(:gs1_key_check, {:ok, {:ok, key, prefixes, glns}}, socket) do
-    company_name = company_name(socket.assigns.gs1_identity, glns)
+  def handle_async(:gs1_key_check, {:ok, {:ok, key, profile, glns}}, socket) do
+    sector =
+      (socket.assigns.gs1_identity && Map.get(socket.assigns.gs1_identity, :sector)) ||
+        profile["sector"]
+
+    model = Organizations.gs1_operating_model(sector)
+    socket = socket |> assign(:gs1_sector, sector) |> apply_gs1_model(model)
+    company_name = profile["company"] || company_name(socket.assigns.gs1_identity, glns)
+    prefixes = profile["company_prefixes"]
     prefixes = prefixes |> Enum.map(&to_string/1) |> Enum.reject(&blank?/1) |> Enum.uniq()
 
     {:noreply,
@@ -531,7 +617,8 @@ defmodule ThamaniDawaWeb.SignupLive do
      |> assign(:gs1_company_name, company_name)
      |> assign(:primary_prefix, List.first(prefixes))
      |> assign(:gs1_key_check, {:verified, company_name, prefixes, glns})
-     |> skip_gs1_key_step()}
+     |> skip_gs1_key_step()
+     |> advance_gs1_model(model)}
   end
 
   def handle_async(:gs1_key_check, {:ok, {:error, reason}}, socket)

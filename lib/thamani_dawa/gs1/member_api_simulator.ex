@@ -376,6 +376,11 @@ defmodule ThamaniDawa.GS1.MemberApiSimulator do
   def post_list_products(_params), do: {:ok, []}
 
   @impl true
+  def post_get_company_profile(_params) do
+    {:ok, %{"company_prefixes" => [@prefix], "sector" => "Healthcare Manufacturer"}}
+  end
+
+  @impl true
   def post_get_company_prefixes(_params), do: {:ok, [@prefix]}
 
   @impl true

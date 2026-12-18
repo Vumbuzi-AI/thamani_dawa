@@ -148,6 +148,46 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
       refute get_session(conn, "gs1_sso_pending")
     end
 
+    for {sector, model, activity} <- [
+          {"Healthcare Manufacturer", :manufacturer, :manufacturing},
+          {"Healthcare Distributor", :distributor, :distribution}
+        ] do
+      @sector sector
+      @model model
+      @activity activity
+      test "automatically creates the #{@model} site from GS1 without asking for type", %{
+        conn: conn
+      } do
+        ThamaniDawa.GS1.MemberApiStub.put_glns([
+          %{
+            "gln" => @site_gln,
+            "description" => "GS1 Main Site",
+            "address" => "Nairobi",
+            "status" => "active"
+          }
+        ])
+
+        stub_gs1(%{organization: %{"sector" => @sector}})
+        conn = sign_in(conn)
+        {:ok, view, _html} = live(conn, ~p"/signup")
+        render_async(view, 5_000)
+        refute has_element?(view, "#organization-setup-form")
+        refute has_element?(view, "#site-setup-form")
+        assert has_element?(view, "#signup-form")
+
+        view
+        |> form("#signup-form",
+          user: %{first_name: "Jane", last_name: "Admin", accepted_legal_terms: "true"}
+        )
+        |> render_submit()
+
+        user = Repo.get_by!(User, gs1_sso_sub: "gs1-42")
+        org = organization(user)
+        assert org.operating_models == [@model]
+        assert [%{gln: @site_gln, activities: [@activity]}] = ThamaniDawa.Sites.list_sites(org.id)
+      end
+    end
+
     test "complete does nothing without a GS1 identity", %{conn: conn} do
       conn = post(conn, ~p"/auth/gs1/complete", %{})
       assert redirected_to(conn) == ~p"/login"
@@ -182,6 +222,7 @@ defmodule ThamaniDawaWeb.Gs1SsoControllerTest do
 
   describe "existing accounts" do
     test "GS1 sign-in resumes OAuth consent and clears the return cookie", %{conn: conn} do
+      conn = %{conn | secret_key_base: @endpoint.config(:secret_key_base)}
       user = user_fixture()
       stub_gs1(%{"email" => user.email})
       cookie = ThamaniDawaWeb.OAuthController.return_cookie()
