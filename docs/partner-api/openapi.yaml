@@ -118,7 +118,7 @@ paths:
       x-status: live
       tags: [Orders]
       summary: "List orders, or look one up by your reference"
-      description: "With external_order_id and ship_from_gln, returns that order. With neither, returns a page of orders, newest first, with next_cursor."
+      description: "With external_order_id, returns that order; ship_from_gln may be omitted when the integration has exactly one active location (422 otherwise). With neither, returns a page of orders, newest first, with next_cursor."
       x-role: [distributor, manufacturer]
       x-grant: orders:read
       parameters:
