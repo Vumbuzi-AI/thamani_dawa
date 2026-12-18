@@ -202,6 +202,7 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.DistributorProductLive.Index, :index},
              {ThamaniDawaWeb.DistributorProductLive.Index, :new},
              {ThamaniDawaWeb.DistributorProductLive.Show, :show},
+             {ThamaniDawaWeb.DistributorProductLive.Show, :edit},
              {ThamaniDawaWeb.DistributorBatchLive, :show},
              {ThamaniDawaWeb.DistributorCaseLive, :show},
              {ThamaniDawaWeb.DistributorInventoryLive, :index},
@@ -968,6 +969,8 @@ defmodule ThamaniDawaWeb.Router do
       live "/distributor/products/new", DistributorProductLive.Index, :new
 
       live "/distributor/products/:id", DistributorProductLive.Show, :show
+
+      live "/distributor/products/:id/edit", DistributorProductLive.Show, :edit
 
       live "/distributor/batches/:id", DistributorBatchLive, :show
 

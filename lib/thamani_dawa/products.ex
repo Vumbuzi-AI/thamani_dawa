@@ -298,6 +298,14 @@ defmodule ThamaniDawa.Products do
     |> Repo.audited_insert()
   end
 
+  @doc false
+  def update_product(%Scope{} = scope, %Product{} = product, attrs)
+      when scope.organization_id == product.organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_receive) do
+      update_product(product, attrs)
+    end
+  end
+
   @doc "Updates a product."
   def update_product(%Product{} = product, attrs) do
     product

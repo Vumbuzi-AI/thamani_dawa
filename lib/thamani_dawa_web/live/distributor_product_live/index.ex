@@ -7,6 +7,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
   alias ThamaniDawaWeb.DistributorPagination
+  alias ThamaniDawaWeb.DistributorProductLive.Form
   alias ThamaniDawaWeb.LiveAuthorization
   alias ThamaniDawaWeb.SiteScoping
 
@@ -43,7 +44,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
 
   def handle_event("validate", %{"product" => attrs}, socket) do
     changeset =
-      Map.put(Product.changeset(%Product{}, stock_unit_attrs(attrs)), :action, :validate)
+      Map.put(Product.changeset(%Product{}, Form.normalize_attrs(attrs)), :action, :validate)
 
     {:noreply, assign(socket, :form, to_form(changeset, as: :product))}
   end
@@ -51,7 +52,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
   def handle_event("save", %{"product" => attrs}, socket) do
     scope = socket.assigns.current_scope
 
-    case Products.create_product(scope, scope.organization_id, stock_unit_attrs(attrs)) do
+    case Products.create_product(scope, scope.organization_id, Form.normalize_attrs(attrs)) do
       {:ok, _product} ->
         {:noreply,
          socket
@@ -69,10 +70,6 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
 
   def handle_event("search", %{"search" => search}, socket) do
     {:noreply, socket |> assign(:search, search) |> assign(:page_number, 1) |> reload_products()}
-  end
-
-  defp stock_unit_attrs(attrs) do
-    if attrs["uom"] in [nil, ""], do: Map.put(attrs, "uom", "C62"), else: attrs
   end
 
   defp reload_products(socket) do
@@ -184,35 +181,7 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Index do
             phx-submit="save"
             class="mt-4"
           >
-            <div class="grid gap-x-4 sm:grid-cols-2">
-              <input type="hidden" name="product[uom]" value="C62" />
-              <.input field={@form[:generic_name]} label="Generic name" />
-              <.input field={@form[:brand_name]} label="Brand name" />
-              <.input field={@form[:gtin]} label="GTIN" required />
-              <.input
-                field={@form[:net_content_quantity]}
-                type="number"
-                label="Each pack contains (optional)"
-                placeholder="e.g. 20"
-                min="1"
-              />
-              <.input
-                field={@form[:net_content_uom]}
-                type="select"
-                label="What's inside"
-                prompt="Tablets, capsules, ml"
-                options={[
-                  {"Tablets", "U2"},
-                  {"Capsules", "AV"},
-                  {"Millilitres", "MLT"},
-                  {"Pieces", "H87"}
-                ]}
-              />
-              <.input field={@form[:category]} label="Category" />
-              <.input field={@form[:manufacturer]} label="Manufacturer" />
-              <.input field={@form[:price]} type="number" label="Price (KSh)" min="0" required />
-              <.input field={@form[:reorder_level]} type="number" label="Reorder level" min="0" />
-            </div>
+            <Form.fields form={@form} />
             <.button class="mt-2" variant="primary">Add product</.button>
           </.form>
         </.modal>

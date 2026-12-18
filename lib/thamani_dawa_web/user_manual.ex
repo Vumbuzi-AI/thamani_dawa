@@ -237,7 +237,9 @@ defmodule ThamaniDawaWeb.UserManual do
         path: "/distributor/products",
         image: "#{@shots}/distributor-products.png",
         paragraphs: [
-          "Your catalogue of products by name and GTIN. Open a product to see its warehouse batches."
+          "Your catalogue of products by name and GTIN. Open a product to see its warehouse batches.",
+          "Choose Add product to add one by GTIN. A generic or brand name and the GTIN are required; price is optional and shows as KES 0 until you set it.",
+          "To change a product's name, GTIN, pack contents, category, manufacturer, price or reorder level, open it and choose Edit product."
         ]
       },
       %{

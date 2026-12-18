@@ -3,9 +3,12 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Show do
 
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Products
+  alias ThamaniDawa.Products.Product
   alias ThamaniDawa.Sites
   alias ThamaniDawa.Sites.Site
   alias ThamaniDawaWeb.DistributorPagination
+  alias ThamaniDawaWeb.DistributorProductLive.Form
+  alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(%{"id" => id}, _session, socket) do
     organization_id = socket.assigns.current_scope.organization_id
@@ -36,10 +39,45 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Show do
         DistributorPagination.page_number(params)
       )
 
+    form =
+      if socket.assigns.live_action == :edit do
+        to_form(Product.changeset(socket.assigns.product, %{}), as: :product)
+      end
+
     {:noreply,
      socket
+     |> assign(:form, form)
      |> assign(:page_info, page_info)
      |> stream(:batches, page_info.entries, reset: true)}
+  end
+
+  def handle_event("validate", %{"product" => attrs}, socket) do
+    changeset =
+      socket.assigns.product
+      |> Product.changeset(Form.normalize_attrs(attrs))
+      |> Map.put(:action, :validate)
+
+    {:noreply, assign(socket, :form, to_form(changeset, as: :product))}
+  end
+
+  def handle_event("save", %{"product" => attrs}, socket) do
+    scope = socket.assigns.current_scope
+    product = socket.assigns.product
+
+    case Products.update_product(scope, product, Form.normalize_attrs(attrs)) do
+      {:ok, product} ->
+        {:noreply,
+         socket
+         |> assign(:product, product)
+         |> put_flash(:info, "Product updated.")
+         |> push_patch(to: ~p"/distributor/products/#{product.id}")}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :form, to_form(changeset, as: :product))}
+    end
   end
 
   defp product_name(product), do: product.generic_name || product.brand_name || "(unnamed)"
@@ -69,11 +107,36 @@ defmodule ThamaniDawaWeb.DistributorProductLive.Show do
           >
             <.icon name="hero-arrow-left" class="size-4" /> Products
           </.button>
+          <.button
+            id="edit-distributor-product"
+            variant="secondary"
+            patch={~p"/distributor/products/#{@product.id}/edit"}
+          >
+            <.icon name="hero-pencil-square" class="size-4" /> Edit product
+          </.button>
           <.button variant="primary" navigate={~p"/distributor/receiving/new"}>
             <.icon name="hero-plus" class="size-4" /> Receive stock
           </.button>
         </:actions>
         <:body>
+          <.modal
+            :if={@live_action == :edit}
+            id="distributor-product-edit-modal"
+            show
+            on_cancel={JS.patch(~p"/distributor/products/#{@product.id}")}
+          >
+            <h2 class="text-2xl font-medium tracking-tight text-thamani-forest">Edit product</h2>
+            <.form
+              for={@form}
+              id="distributor-product-edit-form"
+              phx-change="validate"
+              phx-submit="save"
+              class="mt-4"
+            >
+              <Form.fields form={@form} />
+              <.button class="mt-2" variant="primary">Save changes</.button>
+            </.form>
+          </.modal>
           <div class="mt-5 grid gap-4 sm:grid-cols-3">
             <.stat_tile
               icon="hero-archive-box"
