@@ -881,9 +881,9 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
                 description: "Add sites and keep their address, services, and operating details up to date."
               },
               {
-                selector: '[data-tour-target="/org/products"]',
-                title: "Build the shared catalog",
-                description: "Create the medicines and supplies used across your organization before receiving stock."
+                selector: '#site-switch-trigger',
+                title: "Open a site's products",
+                description: "Choose an individual site to view Products and manage its inventory. Products is not shown in All sites."
               },
               {
                 selector: '[data-tour-target="/org/team"]',

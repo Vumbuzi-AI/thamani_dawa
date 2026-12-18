@@ -23,6 +23,48 @@ defmodule ThamaniDawa.Accounts do
 
   ## Users
 
+  @doc "Permanently deletes an organization and its data from the platform user directory."
+  def delete_organization_account(%Scope{user: %User{id: actor_id}}, user_id) do
+    Repo.transaction(fn ->
+      actor = Repo.get(User, actor_id)
+      scope = Scope.for_user(actor)
+
+      unless platform_account_deleter?(scope), do: Repo.rollback(:unauthorized)
+
+      target = Repo.get(User, user_id) || Repo.rollback(:not_found)
+      if actor.id == target.id, do: Repo.rollback(:cannot_delete_own_organization)
+
+      if :superadmin in target.roles or User.platform_operator?(target),
+        do: Repo.rollback(:protected_account)
+
+      organization =
+        Repo.one!(
+          from o in ThamaniDawa.Organizations.Organization,
+            where: o.id == ^target.organization_id,
+            lock: "FOR UPDATE"
+        )
+
+      members =
+        Repo.all(from u in User, where: u.organization_id == ^organization.id, lock: "FOR UPDATE")
+
+      if actor.organization_id == organization.id,
+        do: Repo.rollback(:cannot_delete_own_organization)
+
+      if Enum.any?(members, &(:superadmin in &1.roles or User.platform_operator?(&1))),
+        do: Repo.rollback(:protected_account)
+
+      Repo.delete!(organization)
+      target
+    end)
+  rescue
+    Ecto.ConstraintError -> {:error, :referenced_organization}
+  end
+
+  def delete_organization_account(_scope, _user_id), do: {:error, :unauthorized}
+
+  defp platform_account_deleter?(scope),
+    do: Scope.superadmin?(scope) or Scope.platform_operator?(scope)
+
   @doc "Permanently deletes an account when the acting administrator is authorized."
   def delete_user(%Scope{user: %User{} = actor}, user_id) do
     Repo.transaction(fn ->
@@ -79,6 +121,13 @@ defmodule ThamaniDawa.Accounts do
   end
 
   def deletion_error(:cannot_delete_self), do: "You cannot delete your own account."
+
+  def deletion_error(:cannot_delete_own_organization),
+    do: "You cannot delete the organization containing your own account."
+
+  def deletion_error(:referenced_organization),
+    do:
+      "This organization is referenced by another organization's records and could not be deleted."
 
   def deletion_error(:last_active_admin),
     do: "Assign another active admin before deleting this account."

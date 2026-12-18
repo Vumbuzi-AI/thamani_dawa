@@ -63,11 +63,14 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
         {:noreply, socket}
 
       user ->
-        case ThamaniDawa.Accounts.delete_user(socket.assigns.current_scope, user.id) do
+        case ThamaniDawa.Accounts.delete_organization_account(
+               socket.assigns.current_scope,
+               user.id
+             ) do
           {:ok, _user} ->
             {:noreply,
              socket
-             |> put_flash(:info, "Account deleted.")
+             |> put_flash(:info, "Organization, all its accounts and related data deleted.")
              |> push_navigate(to: path(socket.assigns.filters))}
 
           {:error, reason} ->
@@ -338,9 +341,9 @@ defmodule ThamaniDawaWeb.PlatformUsersLive do
       <.td_confirm
         :if={@deleting_user}
         id="delete-account-confirm"
-        title="Delete this account permanently?"
+        title="Delete this organization and all its accounts permanently?"
         subtitle={@deleting_user.email}
-        body="This cannot be undone. Accounts required by historical records must be deactivated instead."
+        body="This permanently deletes the entire organization, all its users, products, batches, inventory, shipments and related records. Other users in this organization will also lose access. This cannot be undone."
         confirm="Delete account"
         confirm_click="delete_user"
         confirm_id="confirm-delete-account"

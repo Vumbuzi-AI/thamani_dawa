@@ -30,6 +30,26 @@ defmodule ThamaniDawaWeb.Router do
     end
   end
 
+  # The setup wizard creates the shared catalog before entering a site's operations.
+  def on_mount(
+        :require_product_site,
+        %{"return_to" => "onboarding"},
+        _session,
+        %{assigns: %{live_action: :new}} = socket
+      ),
+      do: {:cont, socket}
+
+  def on_mount(:require_product_site, _params, _session, socket) do
+    if socket.assigns.current_scope.current_site_id do
+      {:cont, socket}
+    else
+      {:halt,
+       socket
+       |> Phoenix.LiveView.put_flash(:info, "Choose an individual site to view products.")
+       |> Phoenix.LiveView.redirect(to: "/org/sites")}
+    end
+  end
+
   def on_mount(:operations_access, params, session, socket) do
     case run_operations_hooks(socket, params, session) do
       {:cont, allowed} ->
@@ -59,6 +79,18 @@ defmodule ThamaniDawaWeb.Router do
     )
   end
 
+  def operations_hooks(view, _action)
+      when view in [
+             ThamaniDawaWeb.ProductLive.Index,
+             ThamaniDawaWeb.ProductLive.Show,
+             ThamaniDawaWeb.ProductLive.Import
+           ],
+      do: [
+        {ThamaniDawaWeb.UserAuth, :require_admin},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
+        {ThamaniDawaWeb.Router, :require_product_site}
+      ]
+
   def operations_hooks(view, action)
       when {view, action} in [
              {ThamaniDawaWeb.SupplierLive.Index, :index},
@@ -85,13 +117,6 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.SiteLive.Index, :new},
              {ThamaniDawaWeb.SiteLive.Show, :show},
              {ThamaniDawaWeb.SiteLive.Index, :edit},
-             {ThamaniDawaWeb.ProductLive.Index, :index},
-             {ThamaniDawaWeb.ProductLive.Index, :new},
-             {ThamaniDawaWeb.ProductLive.Import, :new},
-             {ThamaniDawaWeb.ProductLive.Show, :show},
-             {ThamaniDawaWeb.ProductLive.Show, :new_batch},
-             {ThamaniDawaWeb.ProductLive.Show, :dispatch_batch},
-             {ThamaniDawaWeb.ProductLive.Index, :edit},
              {ThamaniDawaWeb.BatchLive.Show, :show}
            ],
       do: [

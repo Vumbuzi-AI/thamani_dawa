@@ -83,7 +83,7 @@ defmodule ThamaniDawaWeb.Layouts do
               <.link navigate={~p"/org/sites"} class="btn btn-ghost btn-sm">Sites</.link>
             </li>
 
-            <li :if={Scope.admin?(@current_scope)}>
+            <li :if={Scope.admin?(@current_scope) and @current_scope.current_site_id}>
               <.link navigate={~p"/org/products"} class="btn btn-ghost btn-sm">Products</.link>
             </li>
 
@@ -1199,6 +1199,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Inventory",
        [
          {"Stock", "package", ~p"/pharmacy/stock"},
+         {"Products", "hero-cube", ~p"/org/products"},
          {"Receive stock", "tray-arrow-down", ~p"/pharmacy/receive-stock"},
          {"Requisitions", "clipboard-text", ~p"/pharmacy/requisitions"},
          {"Scan", "barcode", ~p"/pharmacy/scan"}
@@ -1224,6 +1225,7 @@ defmodule ThamaniDawaWeb.Layouts do
       {"Inventory",
        [
          {"Stock", "package", ~p"/lab/stock"},
+         {"Products", "hero-cube", ~p"/org/products"},
          {"Receive stock", "tray-arrow-down", ~p"/lab/receive-stock"},
          {"Requisitions", "clipboard-text", ~p"/lab/requisitions"},
          {"Scan", "barcode", ~p"/lab/scan"}
@@ -1417,7 +1419,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
   defp distributor_admin_groups, do: manufacturer_admin_groups()
 
-  defp org_management_groups(_scope) do
+  defp org_management_groups(scope) do
     [
       {"Organization",
        [
@@ -1436,6 +1438,12 @@ defmodule ThamaniDawaWeb.Layouts do
          {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
        ]}
     ]
+    |> Enum.map(fn {label, items} ->
+      {label,
+       Enum.reject(items, fn {_name, _icon, path} ->
+         path == "/org/products" and is_nil(scope.current_site_id)
+       end)}
+    end)
   end
 
   defp unified_nav_badges(%Scope{} = scope, nav_groups) do

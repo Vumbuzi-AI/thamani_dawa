@@ -15,6 +15,7 @@ defmodule ThamaniDawaWeb.ProductLiveTest do
   setup do
     admin = user_fixture()
     site = site_fixture(%{organization_id: admin.organization_id})
+    admin = admin |> Ecto.Changeset.change(current_site_id: site.id) |> ThamaniDawa.Repo.update!()
     {:ok, admin: admin, site: site}
   end
 

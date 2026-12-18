@@ -240,6 +240,14 @@ health_check() {
       break
     fi
     if curl --silent --fail --max-time 3 "$url" >/dev/null; then
+      local asset
+      for asset in /favicon.ico /favicon-32x32.png /apple-touch-icon.png \
+        /landing/canonical/favicon.ico /landing/canonical/favicon-32x32.png; do
+        if ! curl --silent --fail --max-time 3 "http://127.0.0.1:${PORT}${asset}" >/dev/null; then
+          info "Favicon asset is unavailable: $asset"
+          return 1
+        fi
+      done
       ok "Deployment is healthy"
       return 0
     fi

@@ -17,8 +17,26 @@ defmodule ThamaniDawaWeb.PageController do
       _scope ->
         conn
         |> put_resp_content_type("text/html")
-        |> send_resp(200, String.replace(@landing_html, "__LANDING_ORIGIN__", public_url("")))
+        |> send_resp(200, landing_html())
     end
+  end
+
+  defp landing_html do
+    html = String.replace(@landing_html, "__LANDING_ORIGIN__", public_url(""))
+
+    Enum.reduce(
+      ~w(favicon.ico favicon-32x32.png favicon.svg apple-touch-icon.png site.webmanifest),
+      html,
+      fn filename, html ->
+        path = "/landing/canonical/" <> filename
+
+        String.replace(
+          html,
+          ~s(href="#{path}"),
+          ~s(href="#{ThamaniDawaWeb.Endpoint.static_path(path)}")
+        )
+      end
+    )
   end
 
   plug :put_layout, [html: {ThamaniDawaWeb.Layouts, :landing}] when action in [:download_app]
