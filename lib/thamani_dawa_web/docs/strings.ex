@@ -139,6 +139,7 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "webhooks_section_delivery_log" => "Delivery log",
     "webhooks_col_type" => "type",
     "webhooks_col_status" => "status",
+    "webhooks_col_sent_when" => "sent when",
     "webhooks_retry_backoff" => "backoff",
     "webhooks_retry_total" => "total",
     "webhooks_verify_label" => "verify signature",

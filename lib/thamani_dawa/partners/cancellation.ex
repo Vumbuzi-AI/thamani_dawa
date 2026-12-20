@@ -56,6 +56,7 @@ defmodule ThamaniDawa.Partners.Cancellation do
 
     data = public(cancelled, integration)
     {:ok, _} = Webhooks.emit(integration, "shipment.cancelled", data)
+    Webhooks.Publisher.order_changed(cancelled.order_id)
     {:ok, 200, %{"data" => data}, nil}
   end
 

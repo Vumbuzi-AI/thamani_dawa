@@ -115,7 +115,7 @@ defmodule ThamaniDawaWeb.PartnerApiLiveTest do
     assert Repo.preload(foreign, :credentials).credentials == []
   end
 
-  test "manages webhook endpoints for an integration", ctx do
+  test "the Webhooks button opens the integration's webhooks page", ctx do
     {:ok, integration} =
       Partners.create_integration(ctx.org.id, %{
         namespace: "erp",
@@ -125,19 +125,11 @@ defmodule ThamaniDawaWeb.PartnerApiLiveTest do
       })
 
     {:ok, view, _html} = live(ctx.conn, ~p"/org/partner-api")
-    view |> element("#webhooks-#{integration.id}") |> render_click()
-    assert_patch(view, ~p"/org/partner-api/#{integration.id}/webhooks")
 
-    view
-    |> form("#webhook-form", webhook: %{url: "https://erp.example.com/hooks"})
-    |> render_submit()
+    assert {:error, {:live_redirect, %{to: to}}} =
+             view |> element("#webhooks-#{integration.id}") |> render_click()
 
-    assert view |> element("#webhook-secret") |> render() =~ "whsec_"
-    [endpoint] = ThamaniDawa.Partners.Webhooks.list_endpoints(integration)
-    assert endpoint.event_types == ThamaniDawa.Partners.Webhooks.event_types()
-
-    view |> element("#delete-endpoint-#{endpoint.id}") |> render_click()
-    refute has_element?(view, "#endpoint-#{endpoint.id}")
+    assert to == ~p"/org/partner-api/#{integration.id}/webhooks"
   end
 
   defp extract_token(html) do

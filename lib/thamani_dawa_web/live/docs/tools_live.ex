@@ -17,7 +17,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
   alias ThamaniDawa.PartnerDocs.{Changelog, Samples, Spec}
   alias ThamaniDawa.PartnerDocs.Spec.Operation
   alias ThamaniDawa.Partners.Webhooks
-  alias ThamaniDawa.Partners.Webhooks.Worker
+  alias ThamaniDawa.Partners.Webhooks.{Catalog, Worker}
   alias ThamaniDawaWeb.Docs.{Highlight, Nav, Reference, Strings}
   alias ThamaniDawaWeb.Hosts
   alias ThamaniDawaWeb.MCP.{ApiTools, DocsTools}
@@ -319,10 +319,12 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
       <table class="tb2">
         <tr>
           <th>{Strings.t("webhooks_col_type")}</th>
+          <th>{Strings.t("webhooks_col_sent_when")}</th>
           <th>{Strings.t("webhooks_col_status")}</th>
         </tr>
-        <tr :for={type <- @events}>
+        <tr :for={type <- @events} id={"event-" <> String.replace(type, ".", "-")}>
           <td class="k">{type}</td>
+          <td>{Catalog.description(type)}</td>
           <td><.status_badge status={:live} /></td>
         </tr>
       </table>

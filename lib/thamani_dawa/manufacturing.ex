@@ -50,6 +50,7 @@ defmodule ThamaniDawa.Manufacturing do
   alias ThamaniDawa.NumberFormat
   alias ThamaniDawa.Organizations
   alias ThamaniDawa.Organizations.Organization
+  alias ThamaniDawa.Partners.Webhooks.Publisher
 
   require Logger
   alias ThamaniDawa.RegistryCache
@@ -1249,7 +1250,9 @@ defmodule ThamaniDawa.Manufacturing do
         updated
       end)
 
-    unwrap_transaction(result)
+    result
+    |> unwrap_transaction()
+    |> Publisher.batch_result("batch.packing_confirmed")
   end
 
   def confirm_packing(_scope, _organization_id, _batch_id), do: {:error, :unauthorized}
@@ -1413,7 +1416,9 @@ defmodule ThamaniDawa.Manufacturing do
             complete_batch_in_transaction(scope, organization_id, batch_id)
           end)
 
-        unwrap_transaction(result)
+        result
+        |> unwrap_transaction()
+        |> Publisher.batch_result("batch.completed")
 
       error ->
         error
@@ -1744,6 +1749,8 @@ defmodule ThamaniDawa.Manufacturing do
 
   @doc "Runs automatic commissioning once a generation operation has finished; failures are left for batch completion."
   def commission_after_generation(%GenerationOperation{} = operation) do
+    Publisher.serials_generated(operation)
+
     case commission_generated_serials(operation.organization_id, operation.manufacturer_batch_id) do
       {:ok, _result} ->
         :ok
@@ -1931,6 +1938,7 @@ defmodule ThamaniDawa.Manufacturing do
     %Batch{organization_id: organization_id, manufacturer_product_id: product_id}
     |> Batch.changeset(attrs)
     |> Repo.insert()
+    |> Publisher.batch_result("batch.created")
   end
 
   @doc """
@@ -4900,7 +4908,10 @@ defmodule ThamaniDawa.Manufacturing do
     else
       pallet = get_pallet!(organization_id, pallet_id)
       shippers = pallet_shippers(pallet)
-      create_shipment_for_pallet(organization_id, user, pallet, shippers, order_number)
+
+      organization_id
+      |> create_shipment_for_pallet(user, pallet, shippers, order_number)
+      |> Publisher.manufacturer_shipment("outbound_shipment.created")
     end
   end
 
@@ -5650,7 +5661,9 @@ defmodule ThamaniDawa.Manufacturing do
   def create_shipment(organization_id, user, attrs, selections) when is_list(selections) do
     with {:ok, units} <- resolve_dispatch_units(organization_id, selections, nil),
          :ok <- verify_full_pallets(organization_id, units) do
-      create_shipment_with_units(organization_id, user, attrs, units)
+      organization_id
+      |> create_shipment_with_units(user, attrs, units)
+      |> Publisher.manufacturer_shipment("outbound_shipment.created")
     end
   end
 
@@ -5893,29 +5906,34 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   def cancel_shipment(organization_id, user, id) do
-    Repo.transaction(fn ->
-      shipment =
-        Repo.one!(
-          from s in Shipment,
-            where: s.id == ^id and s.organization_id == ^organization_id,
-            lock: "FOR UPDATE"
+    result =
+      Repo.transaction(fn ->
+        shipment =
+          Repo.one!(
+            from s in Shipment,
+              where: s.id == ^id and s.organization_id == ^organization_id,
+              lock: "FOR UPDATE"
+          )
+
+        if shipment.status not in ["draft", "submitted"],
+          do: Repo.rollback({:invalid_state, shipment.status})
+
+        items =
+          Repo.all(from i in ShipmentItem, where: i.manufacturer_shipment_id == ^shipment.id)
+
+        Enum.each(items, &Repo.audited_delete/1)
+
+        shipment
+        |> Ecto.Changeset.change(
+          status: "cancelled",
+          cancelled_at: DateTime.utc_now() |> DateTime.truncate(:second),
+          cancelled_by_id: user.id
         )
+        |> Repo.audited_update!()
+        |> then(&get_shipment!(organization_id, &1.id))
+      end)
 
-      if shipment.status not in ["draft", "submitted"],
-        do: Repo.rollback({:invalid_state, shipment.status})
-
-      items = Repo.all(from i in ShipmentItem, where: i.manufacturer_shipment_id == ^shipment.id)
-      Enum.each(items, &Repo.audited_delete/1)
-
-      shipment
-      |> Ecto.Changeset.change(
-        status: "cancelled",
-        cancelled_at: DateTime.utc_now() |> DateTime.truncate(:second),
-        cancelled_by_id: user.id
-      )
-      |> Repo.audited_update!()
-      |> then(&get_shipment!(organization_id, &1.id))
-    end)
+    Publisher.manufacturer_shipment(result, "outbound_shipment.cancelled")
   end
 
   defp shipment_changeset(organization_id, user, attrs) do
@@ -6349,8 +6367,11 @@ defmodule ThamaniDawa.Manufacturing do
   defp put_present(map, key, value),
     do: if(present?(value), do: Map.put(map, key, value), else: map)
 
-  def submit_shipment(organization_id, id),
-    do: transition_shipment(organization_id, id, "draft", status: "submitted")
+  def submit_shipment(organization_id, id) do
+    organization_id
+    |> transition_shipment(id, "draft", status: "submitted")
+    |> Publisher.manufacturer_shipment("outbound_shipment.submitted")
+  end
 
   def approve_shipment(organization_id, user, id) do
     result =
@@ -6576,7 +6597,9 @@ defmodule ThamaniDawa.Manufacturing do
     get_shipment!(organization_id, shipment.id)
   end
 
-  defp broadcast_shipment_result({:ok, shipment}) do
+  defp broadcast_shipment_result({:ok, shipment} = result) do
+    Publisher.manufacturer_shipment(result, "outbound_shipment.dispatched")
+
     Phoenix.PubSub.broadcast(
       ThamaniDawa.PubSub,
       topic(shipment.organization_id),

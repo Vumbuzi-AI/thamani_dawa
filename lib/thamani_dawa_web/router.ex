@@ -189,7 +189,11 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.PartnerApiLive, :index},
              {ThamaniDawaWeb.PartnerApiLive, :new},
              {ThamaniDawaWeb.PartnerApiLive, :docs},
-             {ThamaniDawaWeb.PartnerApiLive, :webhooks}
+             {ThamaniDawaWeb.PartnerWebhooksLive, :endpoints},
+             {ThamaniDawaWeb.PartnerWebhooksLive, :new},
+             {ThamaniDawaWeb.PartnerWebhooksLive, :edit},
+             {ThamaniDawaWeb.PartnerWebhooksLive, :deliveries},
+             {ThamaniDawaWeb.PartnerWebhooksLive, :events}
            ],
       do: [
         {ThamaniDawaWeb.UserAuth, :require_authenticated},
@@ -954,7 +958,15 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/org/partner-api/docs", PartnerApiLive, :docs
 
-      live "/org/partner-api/:id/webhooks", PartnerApiLive, :webhooks
+      live "/org/partner-api/:id/webhooks", PartnerWebhooksLive, :endpoints
+
+      live "/org/partner-api/:id/webhooks/new", PartnerWebhooksLive, :new
+
+      live "/org/partner-api/:id/webhooks/deliveries", PartnerWebhooksLive, :deliveries
+
+      live "/org/partner-api/:id/webhooks/events", PartnerWebhooksLive, :events
+
+      live "/org/partner-api/:id/webhooks/:endpoint_id/edit", PartnerWebhooksLive, :edit
 
       live "/org/roles", RolesLive.Index, :index
 

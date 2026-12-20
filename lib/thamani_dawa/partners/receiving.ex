@@ -240,7 +240,7 @@ defmodule ThamaniDawa.Partners.Receiving do
                preload: [:items, :discrepancies]
            ),
          true <- Enum.any?(receipt.items, &(&1.site_id in integration.site_ids)) do
-      {:ok, show(receipt)}
+      {:ok, public_receipt(receipt)}
     else
       _ -> {:error, :not_found}
     end
@@ -248,7 +248,8 @@ defmodule ThamaniDawa.Partners.Receiving do
 
   def fetch(_integration, _id), do: {:error, :forbidden}
 
-  defp show(receipt) do
+  @doc "A receipt as the API and webhooks show it. Needs `:items` and `:discrepancies` loaded."
+  def public_receipt(receipt) do
     lines =
       receipt.items
       |> Enum.group_by(&{&1.gtin, &1.batch_no, &1.expiry_date, &1.sscc})

@@ -291,8 +291,17 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
                  shipment.id,
                  selections
                ) do
-            {:ok, _domain} -> shipment_response(shipment, integration, 201)
-            {:error, reason} -> domain_error(reason)
+            {:ok, _domain} ->
+              {:ok, _} =
+                ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.created", fn ->
+                  public(shipment, integration)
+                end)
+
+              ThamaniDawa.Partners.Webhooks.Publisher.order_changed(order.id)
+              shipment_response(shipment, integration, 201)
+
+            {:error, reason} ->
+              domain_error(reason)
           end
         end
     end
@@ -336,6 +345,7 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
           {:ok, _} =
             ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
 
+          ThamaniDawa.Partners.Webhooks.Publisher.order_changed(updated.order_id)
           {:ok, 200, %{"data" => data}, nil}
         else
           {:error, {:validation, _field, _message}} = error -> error

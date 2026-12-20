@@ -15,36 +15,54 @@ defmodule ThamaniDawa.Partners.Webhooks do
   import Ecto.Query
 
   alias ThamaniDawa.Partners.Integration
-  alias ThamaniDawa.Partners.Webhooks.{Delivery, Endpoint, Worker}
+  alias ThamaniDawa.Partners.Webhooks.{Catalog, Delivery, Endpoint, Worker}
   alias ThamaniDawa.Repo
 
-  @event_types ~w(
-    job.completed job.failed
-    shipment.dispatched shipment.cancelled
-    event.confirmed event.rejected event.unknown
-  )
+  @event_types Catalog.types()
+  @all_events Catalog.all()
+  @test_event "webhook.test"
 
   @max_endpoints 10
   @page 100
 
+  @doc "Every event type an endpoint can subscribe to. `\"*\"` subscribes to all of them."
   def event_types, do: @event_types
+
+  def all_events, do: @all_events
+
+  def test_event, do: @test_event
 
   ## Emitting
 
-  @doc "Queues `type` with `data` for every active endpoint of `integration` subscribed to it."
+  @doc """
+  Queues `type` for every active endpoint of `integration` subscribed to it.
+  `data` may be a zero-arity function; it then runs only when an endpoint listens.
+  """
   def emit(%Integration{id: id}, type, data), do: emit_to(where_integration(id), type, data)
 
   def emit(integration_id, type, data) when is_binary(integration_id),
     do: emit_to(where_integration(integration_id), type, data)
 
-  @doc "Fans out to every active integration of the organization acting as `role`."
-  def emit_for_role(organization_id, role, type, data) do
+  @doc """
+  Fans out to every active integration of the organization acting as `role`.
+  With `sites: ids`, only integrations allowed to act from one of those sites
+  receive it; `sites: nil` (the default) reaches every one.
+  """
+  def emit_for_role(organization_id, role, type, data, opts \\ []) do
     integrations =
       from i in Integration,
         where: i.organization_id == ^organization_id and i.role == ^role and i.active,
+        where: ^site_filter(Keyword.get(opts, :sites)),
         select: i.id
 
     emit_to(dynamic([e], e.integration_id in subquery(integrations)), type, data)
+  end
+
+  defp site_filter(nil), do: dynamic(true)
+
+  defp site_filter(site_ids) when is_list(site_ids) do
+    site_ids = site_ids |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    dynamic([i], fragment("? && ?", i.site_ids, type(^site_ids, {:array, :integer})))
   end
 
   defp where_integration(id), do: dynamic([e], e.integration_id == ^id)
@@ -54,10 +72,35 @@ defmodule ThamaniDawa.Partners.Webhooks do
       Repo.all(
         from e in Endpoint,
           where: ^condition,
-          where: e.active and ^type in e.event_types,
+          where: e.active and (^type in e.event_types or ^@all_events in e.event_types),
           select: e.id
       )
 
+    if endpoints == [],
+      do: {:ok, 0},
+      else: queue(endpoints, type, resolve_data(data))
+  end
+
+  defp resolve_data(data) when is_function(data, 0), do: data.()
+  defp resolve_data(data), do: data
+
+  @doc "Queues a `webhook.test` delivery to one active endpoint."
+  def send_test(%Endpoint{active: false}), do: {:error, :endpoint_paused}
+
+  def send_test(%Endpoint{} = endpoint) do
+    {:ok, 1} = queue([endpoint.id], @test_event, Catalog.test_data(endpoint.id))
+
+    {:ok,
+     Repo.one!(
+       from d in Delivery,
+         where: d.endpoint_id == ^endpoint.id and d.event_type == ^@test_event,
+         order_by: [desc: d.inserted_at, desc: d.id],
+         limit: 1,
+         preload: :endpoint
+     )}
+  end
+
+  defp queue(endpoints, type, data) do
     if endpoints == [] do
       {:ok, 0}
     else
@@ -230,6 +273,77 @@ defmodule ThamaniDawa.Partners.Webhooks do
       {:ok, %{data: Enum.map(page, &public_delivery/1), next_cursor: next}}
     end
   end
+
+  @doc """
+  A Scrivener page of the integration's deliveries for the portal, newest
+  first. Filters: `"state"`, `"event_type"` and `"endpoint_id"`.
+  """
+  def page_deliveries(%Integration{id: id}, filters, page, page_size \\ 25) do
+    from(d in Delivery,
+      join: e in assoc(d, :endpoint),
+      where: e.integration_id == ^id,
+      where: ^state_filter(filters["state"]),
+      where: ^event_type_filter(filters["event_type"]),
+      where: ^endpoint_filter(filters["endpoint_id"]),
+      order_by: [desc: d.inserted_at, desc: d.id],
+      preload: [endpoint: e]
+    )
+    |> Repo.paginate(page: page, page_size: page_size)
+  end
+
+  @doc "One delivery of the integration, with its endpoint."
+  def fetch_delivery(%Integration{id: id}, raw_id) do
+    with {:ok, uuid} <- Ecto.UUID.cast(raw_id),
+         %Delivery{} = delivery <-
+           Repo.one(
+             from d in Delivery,
+               join: e in assoc(d, :endpoint),
+               where: d.id == ^uuid and e.integration_id == ^id,
+               preload: [endpoint: e]
+           ) do
+      {:ok, delivery}
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc "Event types that have at least one delivery for the integration."
+  def delivered_event_types(%Integration{id: id}) do
+    Repo.all(
+      from d in Delivery,
+        join: e in assoc(d, :endpoint),
+        where: e.integration_id == ^id,
+        distinct: true,
+        order_by: d.event_type,
+        select: d.event_type
+    )
+  end
+
+  @doc "The latest delivery per endpoint, keyed by endpoint id."
+  def last_deliveries(%Integration{id: id}) do
+    query =
+      from d in Delivery,
+        join: e in assoc(d, :endpoint),
+        where: e.integration_id == ^id,
+        distinct: d.endpoint_id,
+        order_by: [asc: d.endpoint_id, desc: d.inserted_at, desc: d.id]
+
+    query |> Repo.all() |> Map.new(&{&1.endpoint_id, &1})
+  end
+
+  defp event_type_filter(type) when is_binary(type) and type != "",
+    do: dynamic([d], d.event_type == ^type)
+
+  defp event_type_filter(_type), do: dynamic(true)
+
+  defp endpoint_filter(raw) when is_binary(raw) and raw != "" do
+    case Ecto.UUID.cast(raw) do
+      {:ok, uuid} -> dynamic([d], d.endpoint_id == ^uuid)
+      :error -> dynamic(false)
+    end
+  end
+
+  defp endpoint_filter(_raw), do: dynamic(true)
 
   def recent_deliveries(%Integration{} = integration, limit) do
     {:ok, %{data: data}} = list_deliveries(integration)
