@@ -152,6 +152,59 @@ defmodule ThamaniDawa.Partners.Admin do
     end
   end
 
+  def get_webhook(%Scope{} = scope, %Integration{} = integration, endpoint_id) do
+    with {:ok, integration} <- own(scope, integration),
+         do: Webhooks.fetch_endpoint(integration, endpoint_id)
+  end
+
+  def update_webhook(%Scope{} = scope, %Integration{} = integration, endpoint_id, attrs) do
+    with {:ok, integration} <- own(scope, integration),
+         {:ok, endpoint} <- Webhooks.fetch_endpoint(integration, endpoint_id),
+         {:ok, updated} <- Webhooks.update_endpoint(endpoint, attrs) do
+      audit(
+        scope,
+        "partner_webhook_updated",
+        webhook_snapshot(endpoint),
+        webhook_snapshot(updated)
+      )
+
+      {:ok, updated}
+    end
+  end
+
+  @doc "Pauses or resumes an endpoint. A paused endpoint gets no new deliveries."
+  def set_webhook_active(%Scope{} = scope, %Integration{} = integration, endpoint_id, active?)
+      when is_boolean(active?) do
+    with {:ok, integration} <- own(scope, integration),
+         {:ok, endpoint} <- Webhooks.fetch_endpoint(integration, endpoint_id),
+         {:ok, updated} <- Webhooks.set_endpoint_active(endpoint, active?) do
+      audit(
+        scope,
+        "partner_webhook_updated",
+        webhook_snapshot(endpoint),
+        webhook_snapshot(updated)
+      )
+
+      {:ok, updated}
+    end
+  end
+
+  @doc "Replaces the signing secret; the old one keeps working for `overlap_hours`."
+  def rotate_webhook_secret(%Scope{} = scope, %Integration{} = integration, endpoint_id, hours) do
+    with {:ok, integration} <- own(scope, integration),
+         {:ok, endpoint} <- Webhooks.fetch_endpoint(integration, endpoint_id),
+         {:ok, updated, secret} <- Webhooks.rotate_secret(endpoint, hours) do
+      audit(scope, "partner_webhook_secret_rotated", nil, webhook_snapshot(updated))
+      {:ok, updated, secret}
+    end
+  end
+
+  def test_webhook(%Scope{} = scope, %Integration{} = integration, endpoint_id) do
+    with {:ok, integration} <- own(scope, integration),
+         {:ok, endpoint} <- Webhooks.fetch_endpoint(integration, endpoint_id),
+         do: Webhooks.send_test(endpoint)
+  end
+
   def redeliver_webhook(%Scope{} = scope, %Integration{} = integration, delivery_id) do
     with {:ok, integration} <- own(scope, integration),
          do: Webhooks.redeliver(integration, delivery_id)
@@ -162,7 +215,8 @@ defmodule ThamaniDawa.Partners.Admin do
       endpoint_id: endpoint.id,
       integration_id: endpoint.integration_id,
       url: endpoint.url,
-      event_types: endpoint.event_types
+      event_types: endpoint.event_types,
+      active: endpoint.active
     }
   end
 

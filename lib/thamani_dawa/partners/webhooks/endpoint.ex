@@ -3,6 +3,7 @@ defmodule ThamaniDawa.Partners.Webhooks.Endpoint do
   import Ecto.Changeset
 
   alias ThamaniDawa.Partners.Webhooks
+  alias ThamaniDawa.Partners.Webhooks.Catalog
 
   @primary_key {:id, :binary_id, autogenerate: true}
 
@@ -35,14 +36,23 @@ defmodule ThamaniDawa.Partners.Webhooks.Endpoint do
     validate_endpoint(changeset)
   end
 
+  # "*" already covers every event, so nothing is stored beside it.
+  defp normalize_event_types(types) do
+    types = Enum.uniq(types)
+    if Catalog.all() in types, do: [Catalog.all()], else: types
+  end
+
+  @doc "True when the endpoint receives every event, including ones added later."
+  def all_events?(%__MODULE__{event_types: types}), do: Catalog.all() in (types || [])
+
   defp validate_endpoint(changeset) do
     changeset
     |> update_change(:url, &String.trim/1)
-    |> update_change(:event_types, &Enum.uniq/1)
+    |> update_change(:event_types, &normalize_event_types/1)
     |> validate_required([:url, :event_types])
     |> validate_length(:url, max: 2048)
     |> validate_length(:event_types, min: 1)
-    |> validate_subset(:event_types, Webhooks.event_types())
+    |> validate_subset(:event_types, Catalog.subscribable())
     |> validate_change(:url, fn :url, url ->
       case Webhooks.validate_url(url) do
         :ok -> []

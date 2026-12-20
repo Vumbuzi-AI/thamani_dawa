@@ -173,6 +173,7 @@ defmodule ThamaniDawa.Partners.Order do
         if Map.take(existing, [:ship_from_gln, :destination_gln, :lines]) ==
              Map.take(attrs, [:ship_from_gln, :destination_gln, :lines]) do
           status = if inserted.id == existing.id, do: 201, else: 200
+          notify_created(status, existing)
           {:ok, status, %{"data" => public(existing)}, "/partner/v1/orders/" <> existing.id}
         else
           {:error, :reference_conflict}
@@ -182,6 +183,12 @@ defmodule ThamaniDawa.Partners.Order do
         {:error, :reference_conflict}
     end
   end
+
+  # Only a newly inserted order is announced; a replay of the same reference is not.
+  defp notify_created(201, order),
+    do: ThamaniDawa.Partners.Webhooks.Publisher.order(order, "order.created")
+
+  defp notify_created(_status, _order), do: :ok
 
   defp reference(value) when is_binary(value) and byte_size(value) in 1..128 do
     if String.trim(value) == value and not String.contains?(value, <<0>>) do

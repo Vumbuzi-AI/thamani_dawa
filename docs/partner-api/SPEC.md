@@ -138,7 +138,7 @@ flowchart LR
 
 ### Webhooks
 
-**Status: Live** (`/partner/v1/webhooks`, `/webhook-deliveries`, portal: Partner API → Webhooks). Shipped event types: `job.completed`, `job.failed`, `shipment.dispatched`, `shipment.cancelled`, `event.confirmed`, `event.rejected`, `event.unknown`. The rest of the table below is planned.
+**Status: Live** (`/partner/v1/webhooks`, `/webhook-deliveries`, portal: Partner API → Webhooks → Endpoints, Deliveries and Event catalogue). The live event types are listed in `ThamaniDawa.Partners.Webhooks.Catalog` and the webhooks guide: `order.*`, `shipment.created|dispatched|cancelled`, `outbound_shipment.*` (portal and mobile shipments), `receipt.created|reviewed`, `batch.*`, `job.*` and `event.*`. An endpoint may subscribe to `*` for every event, including ones added later. The portal can send a `webhook.test` delivery. The rest of the table below is planned.
 
 - Endpoints are registered in the portal or through `POST /webhooks` (`webhooks:manage`), each with its own event types and secret.
 - Delivery is `POST` JSON `{id, type, created_at, data}`. The `Thamani-Signature: t=<ts>,v1=<hmac-sha256>` header covers the timestamp and body.

@@ -2145,6 +2145,7 @@ paths:
                 event_types:
                   type: array
                   minItems: 1
+                  description: Event types from the webhooks guide, or ["*"] for every event the integration can receive, including types added later.
                   items:
                     type: string
                 active:
@@ -2273,6 +2274,7 @@ paths:
                 event_types:
                   type: array
                   minItems: 1
+                  description: Replaces the subscribed event types. Send ["*"] for every event.
                   items:
                     type: string
                 active:

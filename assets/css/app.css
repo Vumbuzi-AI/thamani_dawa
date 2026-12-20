@@ -6867,3 +6867,9 @@ body:has(#pricing) {
 #sim-cost .td-list-table { max-width: 560px; }
 #sim-rates th:nth-child(1) { width: 60%; }
 .td-sim-note { margin: var(--spacing-td-3) 0 0; }
+
+/* Partner webhooks: event catalogue cards. Event names get a fixed share,
+   the description takes the rest, the sample button sizes to content. */
+#event-catalogue { gap: var(--spacing-td-4); }
+#event-catalogue .td-rows th:nth-child(1) { width: 32%; }
+#event-catalogue .td-rows th:nth-child(3) { width: 1%; }

@@ -205,6 +205,8 @@ defmodule ThamaniDawa.Distributor do
     do: Phoenix.PubSub.subscribe(ThamaniDawa.PubSub, topic(organization_id))
 
   defp broadcast(%Shipment{} = shipment, event) do
+    ThamaniDawa.Partners.Webhooks.Publisher.distributor_shipment(shipment, event)
+
     Phoenix.PubSub.broadcast(
       ThamaniDawa.PubSub,
       topic(shipment.organization_id),

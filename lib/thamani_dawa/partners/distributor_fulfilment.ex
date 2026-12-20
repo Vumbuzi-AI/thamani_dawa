@@ -156,6 +156,13 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
       })
 
     %{job_id: job.id} |> ParcelAllocationWorker.new() |> Oban.insert!()
+
+    {:ok, _} =
+      ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.created", fn ->
+        public(shipment, integration)
+      end)
+
+    ThamaniDawa.Partners.Webhooks.Publisher.order_changed(order.id)
     accepted(shipment, job)
   end
 
@@ -342,6 +349,7 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
 
     data = public(dispatched, integration)
     {:ok, _} = ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
+    ThamaniDawa.Partners.Webhooks.Publisher.order_changed(dispatched.order_id)
     {:ok, 200, %{"data" => data}, nil}
   end
 

@@ -6,7 +6,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
   use ThamaniDawaWeb, :live_view
 
-  alias ThamaniDawa.Partners.{Admin, Integration, Webhooks}
+  alias ThamaniDawa.Partners.{Admin, Integration}
   alias ThamaniDawaWeb.PartnerApiDocs
 
   def mount(_params, _session, socket) do
@@ -21,7 +21,6 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
      |> assign(:sections, PartnerApiDocs.sections(roles))
      |> assign(:issued, nil)
      |> assign(:revoking, nil)
-     |> assign(:webhook_secret, nil)
      |> load_integrations()}
   end
 
@@ -30,65 +29,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
     {:noreply, put_form(socket, %{"role" => role && Atom.to_string(role)}, true)}
   end
 
-  def handle_params(%{"id" => id}, _url, %{assigns: %{live_action: :webhooks}} = socket) do
-    case Admin.get_integration(socket.assigns.current_scope, id) do
-      {:ok, integration} ->
-        {:noreply,
-         socket
-         |> assign(:webhook_integration, integration)
-         |> assign(:webhook_form, to_form(Webhooks.change_endpoint(), as: :webhook))
-         |> load_webhooks()}
-
-      {:error, _} ->
-        {:noreply,
-         socket
-         |> put_flash(:error, "Integration not found.")
-         |> push_patch(to: ~p"/org/partner-api")}
-    end
-  end
-
   def handle_params(_params, _url, socket), do: {:noreply, socket}
-
-  def handle_event("save_webhook", %{"webhook" => attrs}, socket) do
-    attrs = Map.update(attrs, "event_types", [], &clean_list/1)
-    integration = socket.assigns.webhook_integration
-
-    case Admin.create_webhook(socket.assigns.current_scope, integration, attrs) do
-      {:ok, _endpoint, secret} ->
-        {:noreply,
-         socket
-         |> assign(:webhook_secret, secret)
-         |> assign(:webhook_form, to_form(Webhooks.change_endpoint(), as: :webhook))
-         |> load_webhooks()}
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, :webhook_form, to_form(changeset, as: :webhook))}
-
-      {:error, {:validation, _field, message}} ->
-        {:noreply, put_flash(socket, :error, message)}
-    end
-  end
-
-  def handle_event("delete_webhook", %{"id" => id}, socket) do
-    scope = socket.assigns.current_scope
-
-    case Admin.delete_webhook(scope, socket.assigns.webhook_integration, id) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Endpoint removed.") |> load_webhooks()}
-      {:error, _} -> {:noreply, put_flash(socket, :error, "Endpoint not found.")}
-    end
-  end
-
-  def handle_event("redeliver", %{"id" => id}, socket) do
-    scope = socket.assigns.current_scope
-
-    case Admin.redeliver_webhook(scope, socket.assigns.webhook_integration, id) do
-      {:ok, _} -> {:noreply, socket |> put_flash(:info, "Redelivery queued.") |> load_webhooks()}
-      {:error, _} -> {:noreply, put_flash(socket, :error, "Delivery not found.")}
-    end
-  end
-
-  def handle_event("dismiss_webhook_secret", _params, socket),
-    do: {:noreply, assign(socket, :webhook_secret, nil)}
 
   def handle_event("validate", %{"integration" => attrs}, socket) do
     previous_role = socket.assigns.form[:role].value |> to_string()
@@ -159,19 +100,6 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         put_flash(socket, :error, "A key cannot be issued for a disabled integration.")
     end
   end
-
-  defp load_webhooks(socket) do
-    integration = socket.assigns.webhook_integration
-    {:ok, endpoints} = Admin.list_webhooks(socket.assigns.current_scope, integration)
-
-    socket
-    |> assign(:webhook_endpoints, endpoints)
-    |> assign(:webhook_deliveries, Webhooks.recent_deliveries(integration, 20))
-  end
-
-  defp delivery_tone("delivered"), do: "success"
-  defp delivery_tone("failed"), do: "danger"
-  defp delivery_tone(_state), do: "neutral"
 
   defp load_integrations(socket) do
     scope = socket.assigns.current_scope
@@ -414,170 +342,6 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         </:footer>
       </.td_modal>
 
-      <.td_modal
-        :if={@live_action == :webhooks}
-        id="webhooks-modal"
-        class="is-tall"
-        width={720}
-        show
-        title={"Webhooks for #{@webhook_integration.namespace}"}
-        subtitle="We POST signed JSON to these URLs when things happen. Retries run for about 16 hours."
-        on_cancel={JS.patch(~p"/org/partner-api")}
-      >
-        <:body>
-          <div class="flex flex-col gap-6">
-            <div
-              :if={@webhook_secret}
-              id="webhook-secret-panel"
-              class="flex flex-col gap-2 rounded-lg bg-td-warning-tint p-4 ring-1 ring-td-warning-line"
-            >
-              <p class="text-sm text-td-ink">
-                Signing secret, shown once. Verify the
-                <code class="font-mono">Thamani-Signature</code>
-                header with it.
-              </p>
-
-              <div class="flex items-stretch gap-2">
-                <code
-                  id="webhook-secret"
-                  class="flex-1 select-all break-all rounded-md bg-zinc-950 px-3 py-2 font-mono text-[12px] text-emerald-300"
-                >
-                  {@webhook_secret}
-                </code>
-
-                <button
-                  id="copy-webhook-secret"
-                  type="button"
-                  phx-hook=".CopyText"
-                  data-target="webhook-secret"
-                  class="rounded-md bg-td-surface px-3 text-sm font-medium text-td-ink ring-1 ring-td-hairline transition hover:bg-td-hover active:scale-95"
-                >
-                  Copy
-                </button>
-
-                <button
-                  id="dismiss-webhook-secret"
-                  type="button"
-                  phx-click="dismiss_webhook_secret"
-                  class="px-2 text-sm text-td-ink-2 transition hover:text-td-ink"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-
-            <section class="flex flex-col gap-2">
-              <h3 class="text-sm font-semibold">Endpoints</h3>
-
-              <p :if={@webhook_endpoints == []} class="td-note">No endpoints yet.</p>
-
-              <div
-                :for={endpoint <- @webhook_endpoints}
-                id={"endpoint-#{endpoint.id}"}
-                class="flex items-start justify-between gap-3 rounded-lg p-3 ring-1 ring-td-hairline"
-              >
-                <div class="min-w-0">
-                  <p class="truncate font-mono text-[13px]">{endpoint.url}</p>
-
-                  <p class="td-note mt-1 font-mono text-[11px]">
-                    {Enum.join(endpoint.event_types, " · ")}
-                  </p>
-                </div>
-
-                <button
-                  id={"delete-endpoint-#{endpoint.id}"}
-                  type="button"
-                  phx-click="delete_webhook"
-                  phx-value-id={endpoint.id}
-                  data-confirm="Remove this endpoint? Pending deliveries to it are dropped."
-                  class="shrink-0 text-[13px] font-medium text-td-danger transition hover:text-td-danger"
-                >
-                  Remove
-                </button>
-              </div>
-            </section>
-
-            <.form
-              for={@webhook_form}
-              id="webhook-form"
-              phx-submit="save_webhook"
-              class="flex flex-col gap-3 rounded-lg bg-td-wash p-4"
-            >
-              <.td_input
-                field={@webhook_form[:url]}
-                label="URL"
-                placeholder="https://erp.example.com/hooks/thamani"
-              /> <input type="hidden" name="webhook[event_types][]" value="" />
-              <fieldset class="td-fieldset">
-                <legend class="td-field-label">Events</legend>
-
-                <div class="td-check-list sm:grid! sm:grid-cols-2">
-                  <label :for={type <- Webhooks.event_types()} class="td-check">
-                    <input type="checkbox" name="webhook[event_types][]" value={type} checked />
-                    <span class="font-mono text-[12px]">{type}</span>
-                  </label>
-                </div>
-
-                <p :for={{msg, _} <- @webhook_form[:event_types].errors} class="td-field-error">
-                  {msg}
-                </p>
-              </fieldset>
-
-              <div>
-                <.td_button id="add-webhook" type="submit" variant="primary" label="Add endpoint" />
-              </div>
-            </.form>
-
-            <section class="flex flex-col gap-2">
-              <h3 class="text-sm font-semibold">Recent deliveries</h3>
-
-              <p :if={@webhook_deliveries == []} class="td-note">Nothing sent yet.</p>
-
-              <div :if={@webhook_deliveries != []} class="td-table">
-                <table class="td-rows" id="webhook-deliveries">
-                  <thead>
-                    <tr>
-                      <th>Event</th><th>Status</th><th>Attempts</th><th></th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    <tr :for={delivery <- @webhook_deliveries} id={"delivery-#{delivery["id"]}"}>
-                      <td>
-                        <span class="font-mono text-[12px]">{delivery["event_type"]}</span>
-                        <p class="td-note text-[11px]">{delivery["created_at"]}</p>
-                      </td>
-
-                      <td class="is-wrap">
-                        <.td_badge tone={delivery_tone(delivery["state"])} label={delivery["state"]} />
-                        <p :if={delivery["last_error"]} class="td-note text-[11px]">
-                          {delivery["last_error"]}
-                        </p>
-                      </td>
-
-                      <td>{delivery["attempts"]}</td>
-
-                      <td class="td-row-actions">
-                        <button
-                          :if={delivery["state"] != "pending"}
-                          id={"redeliver-#{delivery["id"]}"}
-                          type="button"
-                          phx-click="redeliver"
-                          phx-value-id={delivery["id"]}
-                          class="text-[13px] font-medium text-td-ink-2 transition hover:text-td-ink"
-                        >
-                          Redeliver
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </div>
-        </:body>
-      </.td_modal>
-
       <.td_confirm
         :if={@revoking}
         id="revoke-key-modal"
@@ -729,7 +493,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 id={"webhooks-#{integration.id}"}
                 variant="secondary"
                 label="Webhooks"
-                patch={~p"/org/partner-api/#{integration.id}/webhooks"}
+                navigate={~p"/org/partner-api/#{integration.id}/webhooks"}
               />
               <.td_button
                 :if={integration.active}
@@ -946,6 +710,12 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               <li>
                 Order is not guaranteed: use <code class="font-mono">created_at</code>
                 and re-read the resource when it matters.
+              </li>
+
+              <li>
+                Every event, with a sample payload, is listed on an integration's Webhooks page under Event catalogue. Subscribe to
+                <code class="font-mono">*</code>
+                to get all of them, including ones added later.
               </li>
             </ul>
 
