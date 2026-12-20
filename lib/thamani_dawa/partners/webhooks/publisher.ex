@@ -14,7 +14,7 @@ defmodule ThamaniDawa.Partners.Webhooks.Publisher do
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.GoodsReceipts.GoodsReceipt
   alias ThamaniDawa.Manufacturing
-  alias ThamaniDawa.Partners.{Order, Receiving, Webhooks}
+  alias ThamaniDawa.Partners.{Order, OutboundShipments, Receiving, Webhooks}
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
 
@@ -152,125 +152,80 @@ defmodule ThamaniDawa.Partners.Webhooks.Publisher do
     end
   end
 
+  ## Logistic units
+
+  @doc """
+  Sends `logistic_unit.packed` when a manufacturer shipper or pallet SSCC is
+  packed and its packing event is queued for the PPB Hub. `contents` is
+  `{:lots, batches}`, `{:serials, serials}` or `{:shippers, shippers}`.
+  """
+  def logistic_unit_packed(organization_id, unit, contents) do
+    {:ok, _} =
+      Webhooks.emit_for_role(organization_id, :manufacturer, "logistic_unit.packed", fn ->
+        logistic_unit_payload(unit, contents)
+      end)
+
+    :ok
+  end
+
   ## Payloads
+
+  defp logistic_unit_payload(%Manufacturing.Pallet{} = pallet, {:shippers, shippers}) do
+    %{
+      "id" => pallet.id,
+      "sscc" => pallet.code,
+      "kind" => "pallet",
+      "children" => Enum.map(shippers, & &1.code),
+      "lines" => [],
+      "serials" => [],
+      "packed_at" => DateTime.to_iso8601(DateTime.utc_now(:second))
+    }
+  end
+
+  defp logistic_unit_payload(%Manufacturing.ShipperSscc{} = shipper, contents) do
+    serials =
+      case contents do
+        {:serials, serials} -> Enum.map(serials, &serial_value/1)
+        _ -> []
+      end
+
+    quantity =
+      case contents do
+        {:serials, serials} -> length(serials)
+        _ -> shipper.count_of_trade_items
+      end
+
+    %{
+      "id" => shipper.id,
+      "sscc" => shipper.code,
+      "kind" => "shipper",
+      "children" => [],
+      "lines" => [
+        %{
+          "gtin" => shipper.gtin,
+          "lot" => shipper.batch,
+          "expiry_date" => shipper.expiry_date && Date.to_iso8601(shipper.expiry_date),
+          "quantity" => quantity
+        }
+      ],
+      "serials" => serials,
+      "packed_at" => DateTime.to_iso8601(DateTime.utc_now(:second))
+    }
+  end
+
+  defp serial_value(%{serial: serial}), do: serial
+  defp serial_value(%{"serial" => serial}), do: serial
+  defp serial_value(serial) when is_binary(serial), do: serial
 
   defp distributor_payload(shipment) do
     # A deleted draft is gone from the table; describe it as it was.
-    {shipment, status} =
-      case Repo.reload(shipment) do
-        nil -> {shipment, "deleted"}
-        fresh -> {fresh, fresh.status}
-      end
-
-    lines =
-      Repo.all(
-        from i in Distributor.ShipmentItem,
-          where: i.shipment_id == ^shipment.id,
-          group_by: [i.gtin, i.batch, i.expiry_date],
-          order_by: [i.gtin, i.batch],
-          select: {i.gtin, i.batch, i.expiry_date, count(i.id)}
-      )
-
-    ssccs =
-      Repo.all(
-        from s in Distributor.Shipper,
-          where: s.shipment_id == ^shipment.id and not is_nil(s.sscc),
-          order_by: s.sequence,
-          select: s.sscc
-      )
-
-    %{
-      "id" => shipment.id,
-      "source" => "distributor",
-      "kind" => if(shipment.is_return, do: "return", else: "shipment"),
-      "reference" => shipment.reference,
-      "order_number" => shipment.order_number,
-      "status" => status,
-      "origin" => %{
-        "gln" => shipment.origin_gln,
-        "company" => shipment.origin_company,
-        "site_id" => shipment.origin_site_id
-      },
-      "destination" => destination(shipment),
-      "rejection_reason" => shipment.rejection_reason,
-      "ssccs" => ssccs,
-      "lines" => Enum.map(lines, &line/1),
-      "submitted_at" => iso8601(shipment.submitted_at),
-      "approved_at" => iso8601(shipment.approved_at),
-      "shipped_at" => iso8601(shipment.shipped_at),
-      "cancelled_at" => nil,
-      "created_at" => iso8601(shipment.inserted_at),
-      "updated_at" => iso8601(shipment.updated_at)
-    }
+    case Repo.reload(shipment) do
+      nil -> shipment |> OutboundShipments.public() |> Map.put("status", "deleted")
+      fresh -> OutboundShipments.public(fresh)
+    end
   end
 
-  defp manufacturer_payload(shipment) do
-    shippers =
-      Repo.all(
-        from i in Manufacturing.ShipmentItem,
-          join: s in Manufacturing.ShipperSscc,
-          on: s.id == i.manufacturer_shipper_sscc_id,
-          where: i.manufacturer_shipment_id == ^shipment.id,
-          order_by: s.code,
-          select: s
-      )
-
-    pallets =
-      Repo.all(
-        from p in Manufacturing.Pallet,
-          where: p.manufacturer_shipment_id == ^shipment.id,
-          order_by: p.code,
-          select: p.code
-      )
-
-    lines =
-      shippers
-      |> Enum.group_by(&{&1.gtin, &1.batch, &1.expiry_date})
-      |> Enum.map(fn {{gtin, lot, expiry}, group} ->
-        {gtin, lot, expiry, group |> Enum.map(&(&1.count_of_trade_items || 0)) |> Enum.sum()}
-      end)
-      |> Enum.sort()
-
-    %{
-      "id" => shipment.id,
-      "source" => "manufacturer",
-      "kind" => "shipment",
-      "transfer_kind" => shipment.transfer_kind,
-      "reference" => shipment.reference,
-      "order_number" => shipment.order_number,
-      "status" => shipment.status,
-      "origin" => %{"gln" => shipment.origin_gln, "company" => shipment.origin_company},
-      "destination" => destination(shipment),
-      "rejection_reason" => nil,
-      "ssccs" => Enum.map(shippers, & &1.code),
-      "pallet_ssccs" => pallets,
-      "lines" => Enum.map(lines, &line/1),
-      "submitted_at" => nil,
-      "approved_at" => nil,
-      "shipped_at" => iso8601(shipment.shipped_at),
-      "cancelled_at" => iso8601(shipment.cancelled_at),
-      "created_at" => iso8601(shipment.inserted_at),
-      "updated_at" => iso8601(shipment.updated_at)
-    }
-  end
-
-  defp destination(shipment) do
-    %{
-      "gln" => shipment.destination_gln,
-      "company" => shipment.destination_company,
-      "city" => shipment.destination_city,
-      "country" => shipment.destination_country
-    }
-  end
-
-  defp line({gtin, lot, expiry, quantity}) do
-    %{
-      "gtin" => gtin,
-      "lot" => lot,
-      "expiry_date" => expiry && Date.to_iso8601(expiry),
-      "quantity" => quantity
-    }
-  end
+  defp manufacturer_payload(shipment), do: OutboundShipments.public(shipment)
 
   defp receipt_payload(receipt, site_ids) do
     receipt

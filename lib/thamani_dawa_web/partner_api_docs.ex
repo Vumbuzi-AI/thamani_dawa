@@ -275,6 +275,20 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "Shipment with allocation_state, physical_state and epcis_state."
           ),
           ep(
+            "GET",
+            "/outbound-shipments",
+            "shipments:read",
+            @both,
+            "Shipments prepared in the portal or mobile app at your sites, newest first. Filter with ?status=shipped."
+          ),
+          ep(
+            "GET",
+            "/outbound-shipments/{id}",
+            "shipments:read",
+            @both,
+            "One portal or mobile shipment, by an id such as distributor-4182."
+          ),
+          ep(
             "POST",
             "/shipments/{id}/dispatch",
             "shipments:dispatch",
@@ -461,6 +475,13 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
           ep("GET", "/webhooks", "webhooks:manage", @both, "List your endpoints."),
           ep("PATCH", "/webhooks/{id}", "webhooks:manage", @both, "Pause or resume an endpoint.",
             request: ~s|{"active": false}|
+          ),
+          ep(
+            "POST",
+            "/webhooks/{id}/test",
+            "webhooks:manage",
+            @both,
+            "Queue a signed webhook.test delivery to an active endpoint."
           ),
           ep("DELETE", "/webhooks/{id}", "webhooks:manage", @both, "Remove an endpoint."),
           ep(

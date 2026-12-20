@@ -25,7 +25,7 @@ Events about the portal and the mobile app reach only integrations allowed to ac
 
 ### Portal and mobile shipments
 
-Shipments your team prepares in the portal or the mobile app. `data` has the shipment's `source` (`manufacturer` or `distributor`), `kind` (`shipment` or `return`), `status`, origin and destination, its `ssccs` and its `lines` (`gtin`, `lot`, `expiry_date`, `quantity`).
+Shipments your team prepares in the portal or the mobile app. `data` has the same shape as `getOutboundShipment`: an `id` such as `distributor-4182`, the `source` (`manufacturer` or `distributor`), `kind` (`shipment` or `return`), `status`, origin and destination, its `ssccs`, `pallet_ssccs` and `lines` (`gtin`, `lot`, `expiry_date`, `quantity`). Fetch the current state again at any time with `getOutboundShipment`, or list them with `listOutboundShipments`.
 
 | Type | Sent when |
 | --- | --- |
@@ -43,7 +43,7 @@ Shipments your team prepares in the portal or the mobile app. `data` has the shi
 | `receipt.created` | Stock is received and posted from the portal, the mobile app or `createReceipt`. `data` matches `getReceipt` plus `site_ids` |
 | `receipt.reviewed` | A receipt flagged for review is marked reviewed |
 
-### Serial batches (manufacturers)
+### Serial batches and SSCCs (manufacturers)
 
 | Type | Sent when |
 | --- | --- |
@@ -51,6 +51,7 @@ Shipments your team prepares in the portal or the mobile app. `data` has the shi
 | `batch.serials_generated` | A serial generation run finishes. `data.generation` has the counts |
 | `batch.packing_confirmed` | Packing is confirmed for a print-now batch |
 | `batch.completed` | Manufacturing is completed for the batch |
+| `logistic_unit.packed` | A shipper case or pallet is packed with an SSCC. `data` has the `sscc`, `kind` (`shipper` or `pallet`), its `children` SSCCs, `lines` and `serials` |
 
 ### Jobs and PPB reporting
 
@@ -61,7 +62,7 @@ Shipments your team prepares in the portal or the mobile app. `data` has the shi
 
 ### Test deliveries
 
-A test sent from the portal arrives as `webhook.test`, with `data.message` and `data.endpoint_id`. It is signed like any other delivery and needs no action. You cannot subscribe to it.
+A test sent from the portal, or with `sendWebhookTest` (`POST /webhooks/{id}/test`), arrives as `webhook.test`, with `data.message` and `data.endpoint_id`. It is signed like any other delivery and needs no action. You cannot subscribe to it.
 
 ## What a delivery looks like
 

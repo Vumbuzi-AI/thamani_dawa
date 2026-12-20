@@ -499,6 +499,121 @@ paths:
           $ref: '#/components/responses/Error'
         '429':
           $ref: '#/components/responses/Limited'
+  /outbound-shipments:
+    get:
+      operationId: listOutboundShipments
+      x-status: live
+      tags: [Shipments]
+      summary: "List portal and mobile shipments"
+      description: "Shipments your team prepares in the portal or the mobile app that leave from the sites this integration may act from, newest first. Partner API shipments are not included: use lookupShipment. Each one has the same shape as the outbound_shipment.* webhooks. Ids carry their source, for example manufacturer-4182 or distributor-17."
+      x-role: [distributor, manufacturer]
+      x-grant: shipments:read
+      parameters:
+        - name: status
+          in: query
+          required: false
+          example: "shipped"
+          x-sample: true
+          description: "Only shipments in this status, for example draft, submitted, approved, shipped or cancelled."
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1 to 100 (default 50).
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          description: The next_cursor from the previous page.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "A page of shipments"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data", "next_cursor"], "properties": {"data": {"type": "array", "items": {"type": "object"}}, "next_cursor": {"type": ["string", "null"]}}}
+              example:
+                data:
+                  - id: "distributor-4182"
+                    source: "distributor"
+                    kind: "shipment"
+                    transfer_kind: null
+                    reference: "SHP-2026-004182"
+                    order_number: "SO-7781"
+                    status: "shipped"
+                    origin: {gln: "0614141000012", company: "Mombasa Road Warehouse", site_id: 12}
+                    destination: {gln: "0614141000029", company: "Westlands Pharmacy", city: "Nairobi", country: "KE"}
+                    rejection_reason: null
+                    ssccs: ["061600000000000050"]
+                    pallet_ssccs: []
+                    lines:
+                      - {gtin: "06160000000031", lot: "L2412", expiry_date: "2028-06-30", quantity: 120}
+                    submitted_at: "2026-12-20T08:10:00Z"
+                    approved_at: "2026-12-20T08:40:00Z"
+                    shipped_at: "2026-12-20T09:30:00Z"
+                    cancelled_at: null
+                    created_at: "2026-12-19T16:02:00Z"
+                    updated_at: "2026-12-20T09:30:00Z"
+                next_cursor: null
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '422':
+          $ref: '#/components/responses/Error'
+  /outbound-shipments/{id}:
+    get:
+      operationId: getOutboundShipment
+      x-status: live
+      tags: [Shipments]
+      summary: "Get a portal or mobile shipment"
+      description: "Returns one shipment from listOutboundShipments by its id, such as the id in an outbound_shipment.* webhook."
+      x-role: [distributor, manufacturer]
+      x-grant: shipments:read
+      parameters:
+        - name: id
+          in: path
+          example: "distributor-4182"
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: "The shipment"
+          content:
+            application/json:
+              schema: {"type": "object", "required": ["data"], "properties": {"data": {"type": "object"}}}
+              example:
+                data:
+                  id: "distributor-4182"
+                  source: "distributor"
+                  kind: "shipment"
+                  transfer_kind: null
+                  reference: "SHP-2026-004182"
+                  order_number: "SO-7781"
+                  status: "shipped"
+                  origin: {gln: "0614141000012", company: "Mombasa Road Warehouse", site_id: 12}
+                  destination: {gln: "0614141000029", company: "Westlands Pharmacy", city: "Nairobi", country: "KE"}
+                  rejection_reason: null
+                  ssccs: ["061600000000000050"]
+                  pallet_ssccs: []
+                  lines:
+                    - {gtin: "06160000000031", lot: "L2412", expiry_date: "2028-06-30", quantity: 120}
+                  submitted_at: "2026-12-20T08:10:00Z"
+                  approved_at: "2026-12-20T08:40:00Z"
+                  shipped_at: "2026-12-20T09:30:00Z"
+                  cancelled_at: null
+                  created_at: "2026-12-19T16:02:00Z"
+                  updated_at: "2026-12-20T09:30:00Z"
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /serial-batches:
     post:
       operationId: createSerialBatch
@@ -2401,6 +2516,58 @@ paths:
         "404":
           "$ref": "#/components/responses/Error"
         "422":
+          "$ref": "#/components/responses/Error"
+  /webhooks/{id}/test:
+    post:
+      operationId: sendWebhookTest
+      x-status: live
+      tags:
+      - Webhooks
+      summary: Send a test delivery
+      description: "Queues a signed webhook.test delivery to the endpoint, with data.message and data.endpoint_id, so you can check your receiver and signature verification. The endpoint must be active. Does not take an Idempotency-Key."
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "webhooks:manage"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Endpoint ID.
+        example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+        schema:
+          type: string
+      responses:
+        "202":
+          description: Test delivery queued
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                data:
+                  id: "0b8e3f1a-52d4-4f0e-9c1d-3a6f6d1b2c44"
+                  event_id: "5d2e7a10-8b4f-4c3e-a1d2-6e7f8a9b0c1d"
+                  event_type: webhook.test
+                  endpoint_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+                  url: "https://erp.example.com/hooks/thamani"
+                  state: pending
+                  attempts: 0
+                  last_status: null
+                  last_error: null
+                  delivered_at: null
+                  created_at: "2026-12-20T09:30:00Z"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "409":
           "$ref": "#/components/responses/Error"
   /webhook-deliveries:
     get:

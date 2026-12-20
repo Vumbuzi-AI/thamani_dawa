@@ -226,6 +226,45 @@ defmodule ThamaniDawaWeb.Partner.V1.WebhookApiTest do
              |> json_response(422)
   end
 
+  test "sends a test delivery to an active endpoint and refuses a paused one", ctx do
+    %{"data" => %{"id" => id}} =
+      ctx.token
+      |> json_conn(:post, "/partner/v1/webhooks", %{
+        "url" => "https://erp.example.com/hooks",
+        "event_types" => ["*"]
+      })
+      |> json_response(201)
+
+    assert %{
+             "data" => %{
+               "event_type" => "webhook.test",
+               "state" => "pending",
+               "endpoint_id" => ^id
+             }
+           } =
+             ctx.token
+             |> json_conn(:post, "/partner/v1/webhooks/#{id}/test")
+             |> json_response(202)
+
+    ctx.token
+    |> json_conn(:patch, "/partner/v1/webhooks/#{id}", %{"active" => false})
+    |> json_response(200)
+
+    assert %{
+             "error" => %{
+               "code" => "state_conflict",
+               "details" => %{"reason" => "endpoint_paused"}
+             }
+           } =
+             ctx.token
+             |> json_conn(:post, "/partner/v1/webhooks/#{id}/test")
+             |> json_response(409)
+
+    assert ctx.token
+           |> json_conn(:post, "/partner/v1/webhooks/#{Ecto.UUID.generate()}/test")
+           |> json_response(404)
+  end
+
   defp provision(org, site, grants, namespace \\ "erp") do
     {:ok, integration} =
       Partners.create_integration(org.id, %{
