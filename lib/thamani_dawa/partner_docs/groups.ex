@@ -38,7 +38,7 @@ defmodule ThamaniDawa.PartnerDocs.Groups do
       summary:
         "Create orders with expected quantities, attach a shipment manifest, record dispatch, cancel a shipment before dispatch, or import many distributor orders and shipments from CSV or JSON.",
       operation_ids:
-        ~w(createOrder lookupOrder getOrder createShipment lookupShipment getShipment dispatchShipment cancelShipment createImport)
+        ~w(createOrder lookupOrder getOrder createShipment lookupShipment getShipment dispatchShipment cancelShipment listOutboundShipments getOutboundShipment createImport)
     },
     %{
       id: "receiving",
@@ -69,7 +69,7 @@ defmodule ThamaniDawa.PartnerDocs.Groups do
       summary:
         "Register and manage webhook endpoints, see the delivery log and redeliver a failed delivery.",
       operation_ids:
-        ~w(listWebhooks createWebhook getWebhook updateWebhook rotateWebhookSecret deleteWebhook listWebhookDeliveries redeliverWebhook)
+        ~w(listWebhooks createWebhook getWebhook updateWebhook rotateWebhookSecret sendWebhookTest deleteWebhook listWebhookDeliveries redeliverWebhook)
     }
   ]
 

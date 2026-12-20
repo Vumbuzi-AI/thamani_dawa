@@ -876,15 +876,18 @@ defmodule ThamaniDawa.Epcis do
         sscc_children: Enum.map(shippers, & &1.code)
       }
 
-      build_and_enqueue(Event.sscc_packing(args), %{
-        organization_id: organization_id,
-        event_type: "pallet_packing",
-        participant_tier: @manufacturer,
-        occurred_at: args.event_time,
-        source_type: "manufacturer_pallet",
-        source_id: pallet.id,
-        manufacturer_batch_ids: Outbox.batch_ids_for_shippers(Enum.map(shippers, & &1.id))
-      })
+      result =
+        build_and_enqueue(Event.sscc_packing(args), %{
+          organization_id: organization_id,
+          event_type: "pallet_packing",
+          participant_tier: @manufacturer,
+          occurred_at: args.event_time,
+          source_type: "manufacturer_pallet",
+          source_id: pallet.id,
+          manufacturer_batch_ids: Outbox.batch_ids_for_shippers(Enum.map(shippers, & &1.id))
+        })
+
+      tap_packed(result, organization_id, pallet, {:shippers, shippers})
     end
   end
 
@@ -911,19 +914,22 @@ defmodule ThamaniDawa.Epcis do
           end)
       }
 
-      build_and_enqueue(Event.packing(args), %{
-        organization_id: organization_id,
-        event_type: "packing",
-        participant_tier: @manufacturer,
-        occurred_at: args.event_time,
-        source_type: "manufacturer_shipper_sscc",
-        source_id: shipper_sscc.id,
-        manufacturer_batch_ids:
-          Enum.reject(
-            Outbox.batch_ids_for_shippers([shipper_sscc.id]) ++ Enum.map(batches, &batch_id/1),
-            &is_nil/1
-          )
-      })
+      result =
+        build_and_enqueue(Event.packing(args), %{
+          organization_id: organization_id,
+          event_type: "packing",
+          participant_tier: @manufacturer,
+          occurred_at: args.event_time,
+          source_type: "manufacturer_shipper_sscc",
+          source_id: shipper_sscc.id,
+          manufacturer_batch_ids:
+            Enum.reject(
+              Outbox.batch_ids_for_shippers([shipper_sscc.id]) ++ Enum.map(batches, &batch_id/1),
+              &is_nil/1
+            )
+        })
+
+      tap_packed(result, organization_id, shipper_sscc, {:lots, batches})
     end
   end
 
@@ -953,15 +959,18 @@ defmodule ThamaniDawa.Epcis do
         quantities: []
       }
 
-      build_and_enqueue(Event.packing(args), %{
-        organization_id: organization_id,
-        event_type: "packing",
-        participant_tier: @manufacturer,
-        occurred_at: args.event_time,
-        source_type: "manufacturer_shipper_sscc",
-        source_id: shipper_sscc.id,
-        manufacturer_batch_ids: Outbox.batch_ids_for_shippers([shipper_sscc.id])
-      })
+      result =
+        build_and_enqueue(Event.packing(args), %{
+          organization_id: organization_id,
+          event_type: "packing",
+          participant_tier: @manufacturer,
+          occurred_at: args.event_time,
+          source_type: "manufacturer_shipper_sscc",
+          source_id: shipper_sscc.id,
+          manufacturer_batch_ids: Outbox.batch_ids_for_shippers([shipper_sscc.id])
+        })
+
+      tap_packed(result, organization_id, shipper_sscc, {:serials, serials})
     end
   end
 
@@ -1350,6 +1359,15 @@ defmodule ThamaniDawa.Epcis do
     do: {:error, {:biz_location_gln, :missing}}
 
   defp required_gln(gln, _field), do: {:ok, gln}
+
+  # Every manufacturer pack, whatever path packed it, is announced to partner
+  # webhooks once its packing event is queued.
+  defp tap_packed({:ok, _event} = result, organization_id, unit, contents) do
+    ThamaniDawa.Partners.Webhooks.Publisher.logistic_unit_packed(organization_id, unit, contents)
+    result
+  end
+
+  defp tap_packed(result, _organization_id, _unit, _contents), do: result
 
   defp serial_value(%{serial: serial}), do: serial
   defp serial_value(%{"serial" => serial}), do: serial

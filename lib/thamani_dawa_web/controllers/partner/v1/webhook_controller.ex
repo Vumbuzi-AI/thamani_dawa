@@ -92,6 +92,23 @@ defmodule ThamaniDawaWeb.Partner.V1.WebhookController do
 
   defp overlap_hours(_params), do: {:ok, 24}
 
+  @doc "Queues a signed `webhook.test` delivery to one active endpoint."
+  def test(conn, %{"id" => id}) do
+    with {:ok, endpoint} <- Webhooks.fetch_endpoint(conn.assigns.partner_integration, id),
+         {:ok, delivery} <- send_test(endpoint) do
+      conn |> put_status(202) |> json(%{data: Webhooks.public_delivery(delivery)})
+    else
+      {:error, reason} -> ErrorJSON.send(conn, reason)
+    end
+  end
+
+  defp send_test(endpoint) do
+    case Webhooks.send_test(endpoint) do
+      {:error, :endpoint_paused} -> {:error, {:state_conflict, :endpoint_paused}}
+      result -> result
+    end
+  end
+
   def delete(conn, %{"id" => id}) do
     case Webhooks.delete_endpoint(conn.assigns.partner_integration, id) do
       {:ok, _endpoint} -> send_resp(conn, 204, "")

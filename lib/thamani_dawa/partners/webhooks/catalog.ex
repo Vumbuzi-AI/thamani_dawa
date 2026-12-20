@@ -123,8 +123,9 @@ defmodule ThamaniDawa.Partners.Webhooks.Catalog do
     },
     %{
       key: "batches",
-      title: "Serial batches",
-      description: "Manufacturing batches and their serial numbers.",
+      title: "Serial batches and SSCCs",
+      description:
+        "Manufacturing batches, their serial numbers, and the shippers and pallets packed from them.",
       events: [
         %{
           type: "batch.created",
@@ -149,6 +150,13 @@ defmodule ThamaniDawa.Partners.Webhooks.Catalog do
           roles: [:manufacturer],
           description: "Manufacturing was completed for a batch.",
           sample: :batch
+        },
+        %{
+          type: "logistic_unit.packed",
+          roles: [:manufacturer],
+          description:
+            "A shipper or pallet SSCC was packed and its packing event queued for the PPB Hub, from the portal, the mobile app or the API.",
+          sample: :logistic_unit
         }
       ]
     },
@@ -296,13 +304,18 @@ defmodule ThamaniDawa.Partners.Webhooks.Catalog do
 
   defp sample(:outbound_shipment) do
     %{
-      "id" => 4182,
+      "id" => "distributor-4182",
       "source" => "distributor",
       "kind" => "shipment",
+      "transfer_kind" => nil,
       "reference" => "SHP-2026-004182",
       "order_number" => "SO-7781",
       "status" => "shipped",
-      "origin" => %{"gln" => "6160000000017", "company" => "Mombasa Road Warehouse"},
+      "origin" => %{
+        "gln" => "6160000000017",
+        "company" => "Mombasa Road Warehouse",
+        "site_id" => 12
+      },
       "destination" => %{
         "gln" => "6160000000024",
         "company" => "Westlands Pharmacy",
@@ -311,6 +324,7 @@ defmodule ThamaniDawa.Partners.Webhooks.Catalog do
       },
       "rejection_reason" => nil,
       "ssccs" => ["161600000000000018"],
+      "pallet_ssccs" => [],
       "lines" => [
         %{
           "gtin" => "06160000000031",
@@ -322,6 +336,7 @@ defmodule ThamaniDawa.Partners.Webhooks.Catalog do
       "submitted_at" => "2026-12-20T08:10:00Z",
       "approved_at" => "2026-12-20T08:40:00Z",
       "shipped_at" => "2026-12-20T09:30:00Z",
+      "cancelled_at" => nil,
       "created_at" => "2026-12-19T16:02:00Z",
       "updated_at" => "2026-12-20T09:30:00Z"
     }
@@ -375,6 +390,25 @@ defmodule ThamaniDawa.Partners.Webhooks.Catalog do
       "shippers_confirmed" => 10,
       "completed_at" => "2026-12-20T09:30:00Z"
     })
+  end
+
+  defp sample(:logistic_unit) do
+    %{
+      "id" => 5520,
+      "sscc" => "161600000000000018",
+      "kind" => "shipper",
+      "children" => [],
+      "lines" => [
+        %{
+          "gtin" => "06160000000031",
+          "lot" => "L2412",
+          "expiry_date" => "2028-06-30",
+          "quantity" => 120
+        }
+      ],
+      "serials" => ["A1B2C3D4E5", "A1B2C3D4E6"],
+      "packed_at" => "2026-12-20T09:30:00Z"
+    }
   end
 
   defp sample(:job) do

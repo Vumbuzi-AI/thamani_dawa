@@ -489,6 +489,8 @@ defmodule ThamaniDawaWeb.Router do
     get "/shipments", ShipmentController, :index
     get "/shipments/:id", ShipmentController, :show
     post "/shipments/:id/dispatch", ShipmentController, :dispatch
+    get "/outbound-shipments", OutboundShipmentController, :index
+    get "/outbound-shipments/:id", OutboundShipmentController, :show
     get "/jobs/:id", JobController, :show
     get "/jobs/:id/results", JobController, :results
     post "/imports", ImportController, :create
@@ -525,6 +527,7 @@ defmodule ThamaniDawaWeb.Router do
     patch "/webhooks/:id", WebhookController, :update
     delete "/webhooks/:id", WebhookController, :delete
     post "/webhooks/:id/rotate-secret", WebhookController, :rotate_secret
+    post "/webhooks/:id/test", WebhookController, :test
     get "/webhook-deliveries", WebhookController, :deliveries
     post "/webhook-deliveries/:id/redeliver", WebhookController, :redeliver
     match :*, "/*path", FallbackController, :unmatched

@@ -83,7 +83,7 @@ defmodule ThamaniDawa.Partners.Webhooks.PublisherTest do
                "origin" => %{"gln" => gln}
              } = payload["data"]
 
-      assert id == shipment.id
+      assert id == "distributor-#{shipment.id}"
       assert gln == ctx.warehouse.gln
     end
 
@@ -153,6 +153,36 @@ defmodule ThamaniDawa.Partners.Webhooks.PublisherTest do
       assert data["id"] == batch.id
       assert data["lot"] == batch.batch_no
       assert data["gtin"] == product.gtin
+    end
+  end
+
+  describe "logistic units" do
+    test "a packed shipper sends logistic_unit.packed once its packing event is queued" do
+      org =
+        manufacturer_organization_fixture()
+        |> Ecto.Changeset.change(gln: ThamaniDawa.Gln.generate!())
+        |> Repo.update!()
+
+      site = manufacturing_site_fixture(org.id)
+      product = manufacturer_product_fixture(org.id)
+      integration = integration_fixture(org.id, :manufacturer, [site.id])
+      endpoint_fixture(integration, ["logistic_unit.packed"])
+
+      shipper = pallet_ready_shipper_fixture(org.id, batch: "LOTHOOK")
+
+      batch =
+        Repo.get_by!(ThamaniDawa.Manufacturing.Batch,
+          organization_id: org.id,
+          batch_no: "LOTHOOK"
+        )
+
+      assert {:ok, _event} =
+               ThamaniDawa.Epcis.record_manufacturer_pack(org.id, product, shipper, [batch])
+
+      assert [%{"data" => data}] = payloads("logistic_unit.packed")
+      assert data["sscc"] == shipper.code
+      assert data["kind"] == "shipper"
+      assert [%{"lot" => "LOTHOOK"}] = data["lines"]
     end
   end
 

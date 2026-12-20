@@ -56,15 +56,15 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     assert counts == [
              "7 operations",
              "10 operations",
-             "9 operations",
+             "11 operations",
              "7 operations",
              "8 operations",
              "2 operations",
-             "8 operations"
+             "9 operations"
            ]
 
-    assert Enum.map(Groups.all(), &length(&1.operations)) == [7, 10, 9, 7, 8, 2, 8]
-    assert Enum.sum_by(Groups.all(), &length(&1.operations)) == 51
+    assert Enum.map(Groups.all(), &length(&1.operations)) == [7, 10, 11, 7, 8, 2, 9]
+    assert Enum.sum_by(Groups.all(), &length(&1.operations)) == 54
 
     refute html =~ "live ·"
     refute html =~ ~r/\d+ live/
