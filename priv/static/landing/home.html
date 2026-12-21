@@ -384,6 +384,10 @@
         var c = document.cookie;
         var i = c.indexOf("theme=");
         var theme = i >= 0 ? c.slice(i + 6).split(";")[0] : null;
+        // The app and other public pages keep the choice in localStorage.
+        if (theme !== "dark" && theme !== "light") {
+          try { theme = localStorage.getItem("phx:theme"); } catch (_e) {}
+        }
         if (theme === "dark" || theme === "light")
           document.documentElement.classList.add(theme);
       })();
@@ -707,6 +711,7 @@
             </button>
           </div>
           <a class="nav-link" href="/simulator" data-cta="nav-simulator">Simulator</a
+          ><a class="nav-link" href="/contact">Contact</a
           ><a class="nav-link nav-login" href="/login">Log in</a
           ><span class="nav-sep"></span
           ><a class="btn btn-secondary btn-sm nav-cta" href="/signup"
@@ -2521,7 +2526,16 @@
         ));
       var n = document.querySelectorAll(`.theme-switch button`),
         r = location.protocol === `https:` ? `; Secure` : ``,
-        i = document.cookie.match(/(?:^|; )theme=([^;]+)/)?.[1] ?? `system`,
+        i =
+          document.cookie.match(/(?:^|; )theme=([^;]+)/)?.[1] ??
+          (() => {
+            try {
+              return localStorage.getItem(`phx:theme`);
+            } catch (_e) {
+              return null;
+            }
+          })() ??
+          `system`,
         a = (e) => {
           (document.documentElement.classList.remove(`light`, `dark`),
             (e === `light` || e === `dark`) &&
@@ -2529,6 +2543,14 @@
             e === `system`
               ? (document.cookie = `theme=; path=/; max-age=0; SameSite=Lax${r}`)
               : (document.cookie = `theme=${e}; path=/; max-age=31536000; SameSite=Lax${r}`),
+            (() => {
+              // Same preference key as the app and the other public pages.
+              try {
+                e === `light` || e === `dark`
+                  ? localStorage.setItem(`phx:theme`, e)
+                  : localStorage.removeItem(`phx:theme`);
+              } catch (_e) {}
+            })(),
             n.forEach((t) => {
               t.setAttribute(`aria-pressed`, String(t.dataset.theme === e));
             }));

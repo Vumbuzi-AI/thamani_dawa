@@ -7,7 +7,8 @@ defmodule ThamaniDawaWeb.PageComponents do
 
   ## Components
 
-  - `site_footer/1`    — Shared marketing site footer (landing + contact pages)
+  - `site_header/1`    — Shared marketing navbar (matches the static home page)
+  - `site_footer/1`    — Shared marketing footer (matches the static home page)
   - `page_footer/1`    — Shared site footer with active-link pattern matching
   - `legal_hero/1`     — Header band used by Privacy and Terms pages
   - `legal_toc/1`      — Numbered table of contents
@@ -24,15 +25,134 @@ defmodule ThamaniDawaWeb.PageComponents do
   alias ThamaniDawa.Accounts.Scope
 
   # ============================================================
-  # site_footer
+  # site_header / site_footer
   # ============================================================
 
-  @doc """
-  Renders the shared marketing site footer.
+  @arrow_path "m221.66 133.66l-72 72a8 8 0 0 1-11.32-11.32L196.69 136H40a8 8 0 0 1 0-16h156.69l-58.35-58.34a8 8 0 0 1 11.32-11.32l72 72a8 8 0 0 1 0 11.32"
 
-  Used by the landing page and the contact page so both render the exact
-  same footer. Styles come from the marketing stylesheet (`.site-footer`
-  and friends in `assets/css/landing.css`).
+  @doc """
+  Renders the shared marketing header: the same navbar as the static home
+  page (`priv/static/landing/home.html`), so every public page matches it.
+
+  Styles live in `priv/static/landing/site-chrome.css`. The theme buttons
+  (`data-site-theme`) and the menu toggle (`data-site-nav-toggle`) are wired
+  by the theme script in the root and site layouts.
+
+  ## Examples
+
+      <.site_header current="simulator" />
+  """
+  attr :current, :string, default: nil, doc: "the nav link to mark as the current page"
+
+  def site_header(assigns) do
+    assigns = assign(assigns, :arrow, @arrow_path)
+
+    ~H"""
+    <header class="tds-nav" id="site-header">
+      <div class="tds-wrap">
+        <a class="tds-brand" href="/" aria-label="Thamani Dawa home">
+          <img src="/images/logo-transparent.png" alt="Thamani Dawa" width="205" height="32" />
+        </a>
+        <div class="tds-actions">
+          <a class="tds-btn" href="/signup">
+            Get compliant<svg viewBox="0 0 256 256" aria-hidden="true"><path
+              fill="currentColor"
+              d={@arrow}
+            /></svg>
+          </a>
+          <button
+            class="tds-toggle"
+            type="button"
+            data-site-nav-toggle
+            aria-expanded="false"
+            aria-controls="site-nav"
+            aria-label="Menu"
+          >
+            <svg width="16" height="16" viewBox="0 0 256 256" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M224 128a8 8 0 0 1-8 8H40a8 8 0 0 1 0-16h176a8 8 0 0 1 8 8M40 72h176a8 8 0 0 0 0-16H40a8 8 0 0 0 0 16m176 112H40a8 8 0 0 0 0 16h176a8 8 0 0 0 0-16"
+              />
+            </svg>
+          </button>
+        </div>
+        <nav class="tds-nav-r" id="site-nav" aria-label="Primary">
+          <a class="tds-link" href="/#manufacturers">Manufacturers</a>
+          <a class="tds-link" href="/#distributors">Distributors</a>
+          <a class="tds-link" href="/#compliance">Compliance</a>
+          <a class="tds-link" href="/docs" aria-current={@current == "docs" && "page"}>
+            <svg width="14" height="14" viewBox="0 0 256 256" aria-hidden="true"><path
+                fill="currentColor"
+                d="M69.12 94.15L28.5 128l40.62 33.85a8 8 0 1 1-10.24 12.29l-48-40a8 8 0 0 1 0-12.29l48-40a8 8 0 0 1 10.24 12.3m176 27.7l-48-40a8 8 0 1 0-10.24 12.3L227.5 128l-40.62 33.85a8 8 0 1 0 10.24 12.29l48-40a8 8 0 0 0 0-12.29m-82.39-89.37a8 8 0 0 0-10.25 4.79l-64 176a8 8 0 0 0 4.79 10.26A8.1 8.1 0 0 0 96 224a8 8 0 0 0 7.52-5.27l64-176a8 8 0 0 0-4.79-10.25"
+              /></svg>Developers<span class="tds-new">New</span>
+          </a>
+          <div class="tds-thm" role="group" aria-label="Theme">
+            <button
+              type="button"
+              data-site-theme="system"
+              aria-label="Use system theme"
+              title="System"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><rect x="3" y="4" width="18" height="12" rx="1" /><path d="M8 20h8M12 16v4" /></svg>
+            </button>
+            <button type="button" data-site-theme="light" aria-label="Use light theme" title="Light">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+            </button>
+            <button type="button" data-site-theme="dark" aria-label="Use dark theme" title="Dark">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+            </button>
+          </div>
+          <a class="tds-link" href="/simulator" aria-current={@current == "simulator" && "page"}>
+            Simulator
+          </a>
+          <a class="tds-link" href="/contact" aria-current={@current == "contact" && "page"}>
+            Contact
+          </a>
+          <a class="tds-link tds-login" href="/login">Log in</a>
+          <a class="tds-btn tds-cta" href="/signup">
+            Get compliant<svg viewBox="0 0 256 256" aria-hidden="true"><path
+              fill="currentColor"
+              d={@arrow}
+            /></svg>
+          </a>
+        </nav>
+      </div>
+    </header>
+    """
+  end
+
+  @doc """
+  Renders the shared marketing footer, the same as the static home page's.
 
   ## Examples
 
@@ -40,24 +160,40 @@ defmodule ThamaniDawaWeb.PageComponents do
   """
   def site_footer(assigns) do
     ~H"""
-    <footer class="site-footer">
-      <div class="container footer-lead">
-        <a class="footer-logo" href="/" aria-label="Thamani Dawa home"><img
-          src="/images/logo-transparent.png"
-          alt=""
-          width="156"
-          height="112"
-        /></a><p>Pharmacy, lab, distribution, and warehouse, finally in one place.</p>
-      </div><div class="container footer-grid">
-        <div>
-          <p class="footer-label">Product</p><a href="/#platform">Platform</a><a href="/#features">Features</a><a href="/login">Log in</a><a href="/signup">Create account</a>
-        </div><div>
-          <p class="footer-label">Company</p><a href="/#results">Why Thamani</a><a href="/docs">Developers</a><a href="/contact">Contact</a>
-        </div><div>
-          <p class="footer-label">Legal</p><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a>
+    <footer class="tds-footer">
+      <div class="tds-wrap">
+        <div class="tds-fcols">
+          <div class="tds-fbrand">
+            <a class="tds-fname" href="/">Thamani Dawa</a>
+            <p>GS1-based traceability for the medicine supply chain.</p>
+          </div>
+          <div class="tds-fcol">
+            <h3>Platform</h3>
+            <a href="/#manufacturers">Manufacturers</a>
+            <a href="/#distributors">Distributors</a>
+            <a href="/docs">Developers</a>
+            <a href="/login">Log in</a>
+            <a href="/signup">Create account</a>
+            <a href="/simulator">Simulator</a>
+          </div>
+          <div class="tds-fcol">
+            <h3>Company</h3>
+            <a href="/contact">Contact</a>
+          </div>
+          <div class="tds-fcol">
+            <h3>Legal</h3>
+            <a href="/privacy">Privacy policy</a>
+            <a href="/terms">Terms of service</a>
+          </div>
         </div>
-      </div><div class="container footer-bottom">
-        <p>© 2026 Thamani Dawa</p><p>Healthcare software for Kenya</p>
+        <div class="tds-fbottom">
+          <div>&copy; 2026 Thamani Dawa</div>
+          <div class="tds-fthm" role="group" aria-label="Theme">
+            <button type="button" data-site-theme="light">Light</button>
+            <button type="button" data-site-theme="dark">Dark</button>
+            <button type="button" data-site-theme="system">System</button>
+          </div>
+        </div>
       </div>
     </footer>
     """

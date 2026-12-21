@@ -102,6 +102,7 @@
     </script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js">
     </script>
+    <link rel="stylesheet" href="/landing/site-chrome.css" />
     <script defer phx-track-static type="text/javascript" src={~p"/assets/js/app.js"}>
     </script>
     <%!-- Body font and background are set in app.css (Open Sans everywhere). --%>
@@ -121,6 +122,9 @@
           let pref = null;
           try { pref = localStorage.getItem(KEY); } catch (_e) {}
           if (PREFS.includes(pref)) return pref;
+          // Set on the static home page, which stores its choice in a cookie.
+          const cookie = document.cookie.match(/(?:^|; )theme=(light|dark)(?:;|$)/);
+          if (pref === null && cookie) return cookie[1];
           // Drop anything else, e.g. the literal "toggle" an older switch stored.
           if (pref !== null) { try { localStorage.removeItem(KEY); } catch (_e) {} }
           return "system";
@@ -132,6 +136,9 @@
           document.querySelectorAll("[data-theme-switch]").forEach((el) => {
             el.setAttribute("aria-checked", String(dark));
             el.classList.toggle("is-on", dark);
+          });
+          document.querySelectorAll("[data-site-theme]").forEach((el) => {
+            el.setAttribute("aria-pressed", String(el.dataset.siteTheme === pref));
           });
           document.querySelectorAll("[data-phx-theme]:not([data-theme-switch])").forEach((el) => {
             const on = String(el.dataset.phxTheme === pref);
@@ -156,12 +163,27 @@
             if (pref === "system") localStorage.removeItem(KEY);
             else localStorage.setItem(KEY, pref);
           } catch (_e) {}
+          // The static home page reads the "theme" cookie; keep it in step.
+          const secure = location.protocol === "https:" ? "; Secure" : "";
+          document.cookie = pref === "system"
+            ? `theme=; path=/; max-age=0; SameSite=Lax${secure}`
+            : `theme=${pref}; path=/; max-age=31536000; SameSite=Lax${secure}`;
           apply(pref);
         };
 
         apply(readPref());
 
         window.addEventListener("phx:set-theme", (e) => setTheme(e.target.dataset.phxTheme));
+        // Marketing header and footer (PageComponents.site_header/site_footer).
+        document.addEventListener("click", (e) => {
+          const themeBtn = e.target.closest("[data-site-theme]");
+          if (themeBtn) return setTheme(themeBtn.dataset.siteTheme);
+          const toggle = e.target.closest("[data-site-nav-toggle]");
+          if (toggle) {
+            const open = toggle.closest(".tds-nav").classList.toggle("is-open");
+            toggle.setAttribute("aria-expanded", String(open));
+          }
+        });
         window.addEventListener("storage", (e) => e.key === KEY && apply(readPref()));
         media.addEventListener("change", () => readPref() === "system" && apply("system"));
         // Re-sync controls after LiveView renders or navigates.

@@ -137,6 +137,7 @@ defmodule ThamaniDawaWeb.PageController do
       canonical_url: public_url("/contact"),
       meta_robots: "index, follow",
       social_image_url: public_url("/images/hero-pharmacy-scan.webp"),
+      current_nav: "contact",
       form: Phoenix.Component.to_form(changeset, as: :contact),
       sent?: sent?
     )

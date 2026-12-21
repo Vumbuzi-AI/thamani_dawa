@@ -30,7 +30,7 @@ defmodule ThamaniDawa.Simulator do
 
   @limits %{units_per_case: 1..1_000, cases_per_pallet: 1..120, pallets: 1..10}
 
-  @demo_product %{name: "Amoxicillin 500 mg capsules, 20s", gtin: "06160000000017"}
+  @demo_product %{name: "Amoxicillin 500 mg capsules, 20s", gtin: "06160000000012"}
 
   defstruct [
     :product_name,

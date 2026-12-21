@@ -15590,12 +15590,14 @@ body:has(#pricing) {
   user-select: all;
 }
 
-/* Public simulator (/simulator): the in-app page inside the marketing layout. */
+/* Public simulator (/simulator): the in-app page inside the marketing layout.
+   It sits on the marketing ground (site-chrome.css) with no band of its own,
+   and its content lines up with the header's 1344px content width. */
 .td-sim-public {
-  max-width: 1320px;
+  max-width: calc(1344px + 2 * var(--spacing-td-4, 16px));
   margin: 0 auto;
   padding: var(--spacing-td-6, 24px) var(--spacing-td-4, 16px);
-  background: var(--color-td-surface);
+  background: transparent;
   color: var(--color-td-ink);
 }
 .td-sim-cta {

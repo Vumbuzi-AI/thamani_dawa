@@ -1,0 +1,378 @@
+/* Shared marketing header and footer for every public page outside the
+   static home page (simulator, contact, privacy, terms, download app).
+   Ported from the home page (priv/static/landing/home.html, "merged"
+   variant) so all public pages share one navbar, footer and theme switch.
+   Scoped to .tds-nav / .tds-footer so it never touches app styles.
+   Theme follows <html data-theme>, set by the root and site layouts. */
+
+@font-face {
+  font-family: "TDS Inter";
+  src: url("/landing/canonical/_astro/fonts/94f659c6f67458e4.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 100 900;
+  font-style: normal;
+}
+
+.tds-nav,
+.tds-footer {
+  color-scheme: light;
+  --s-ground: light-dark(#f9f9fa, #08090a);
+  --s-ink: light-dark(#1c3a13, #f7f8f8);
+  --s-on: light-dark(#f9f9fa, #08090a);
+  --s-muted: light-dark(#6b6e6a, #8a8f98);
+  --s-faint: light-dark(#a2a5a1, #62666d);
+  --s-line: light-dark(#e3e3e6, #222326);
+  --s-hover: light-dark(#1c3a130d, #ffffff0f);
+  font-family: "TDS Inter", "Inter", system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  letter-spacing: -0.35px;
+  color: var(--s-ink);
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-theme="dark"] .tds-nav,
+:root[data-theme="dark"] .tds-footer {
+  color-scheme: dark;
+}
+.tds-nav *,
+.tds-footer * {
+  box-sizing: border-box;
+}
+.tds-nav a,
+.tds-footer a {
+  text-decoration: none;
+}
+
+/* ---------- Header ---------- */
+.tds-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 64px;
+  background: var(--s-ground);
+  border-bottom: 1px solid var(--s-line);
+}
+.tds-nav .tds-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(1344px, calc(100% - 32px));
+  height: 64px;
+  margin-inline: auto;
+}
+.tds-brand {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-right: 20px;
+}
+.tds-brand img {
+  display: block;
+  height: 30px;
+  width: auto;
+}
+.tds-nav-r {
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
+.tds-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  color: var(--s-muted);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  transition: background-color 0.18s ease-out, color 0.18s ease-out;
+}
+.tds-link:hover,
+.tds-link[aria-current="page"] {
+  color: var(--s-ink);
+  background: var(--s-hover);
+}
+.tds-new {
+  border: 1px solid var(--s-line);
+  border-radius: 9999px;
+  padding: 0 5px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0;
+}
+.tds-thm {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 2px;
+  margin-left: auto;
+  margin-right: 12px;
+  border: 1px solid var(--s-line);
+  background: light-dark(#efeff0, #1a1c1b);
+}
+.tds-thm button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--s-muted);
+  cursor: pointer;
+}
+.tds-thm button:hover {
+  color: var(--s-ink);
+}
+.tds-thm button[aria-pressed="true"] {
+  background: light-dark(#fff, #2b2d2c);
+  color: var(--s-ink);
+  box-shadow: inset 0 0 0 1px var(--s-line);
+}
+.tds-login {
+  height: 32px;
+  margin-right: 8px;
+  padding: 0 14px;
+  color: var(--s-ink);
+  background: light-dark(#ececee, #262827);
+}
+.tds-login:hover {
+  background: light-dark(#e2e2e5, #303231);
+}
+.tds-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--s-ink);
+  color: var(--s-on);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.tds-btn:hover {
+  background: light-dark(#2a4d1f, #d4d4d6);
+}
+.tds-btn svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.tds-actions {
+  display: none;
+  align-items: center;
+  gap: 12px;
+}
+.tds-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--s-ink);
+  cursor: pointer;
+}
+
+@media (width <= 900px) {
+  .tds-nav,
+  .tds-nav .tds-wrap {
+    height: 48px;
+  }
+  .tds-nav .tds-wrap {
+    width: 100%;
+    padding-inline: 24px 16px;
+  }
+  .tds-brand img {
+    height: 24px;
+  }
+  .tds-actions,
+  .tds-toggle {
+    display: inline-flex;
+  }
+  .tds-nav-r {
+    display: none;
+  }
+  .tds-nav.is-open .tds-nav-r {
+    position: absolute;
+    top: 48px;
+    right: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 220px;
+    padding: 0;
+    border: 1px solid var(--s-line);
+    background: light-dark(#fff, #121413);
+  }
+  .tds-nav-r .tds-link {
+    height: 44px;
+    padding: 0 16px;
+    color: var(--s-ink);
+  }
+  .tds-nav-r .tds-link + .tds-link {
+    border-top: 1px solid var(--s-line);
+  }
+  .tds-nav-r .tds-thm {
+    display: flex;
+    height: 40px;
+    margin: 8px 16px;
+  }
+  .tds-nav-r .tds-thm button {
+    flex: 1;
+    height: 34px;
+  }
+  .tds-nav-r .tds-login {
+    margin: 0;
+    background: transparent;
+    color: var(--s-muted);
+  }
+  .tds-nav-r .tds-cta {
+    display: none;
+  }
+}
+
+/* ---------- Footer ---------- */
+.tds-footer {
+  --s-ink: light-dark(#1c3a13, #f9f9fa);
+  --s-muted: light-dark(#6b6e6a, #a3a094);
+  --s-line: light-dark(#e3e3e6, #2e2e29);
+  background: var(--s-ground);
+  border-top: 1px solid var(--s-line);
+  padding: 32px 0;
+}
+.tds-footer .tds-wrap {
+  width: min(1344px, 100%);
+  margin-inline: auto;
+}
+.tds-fcols {
+  display: grid;
+  grid-template-columns: 253px 252px 252px 1fr;
+}
+.tds-fbrand {
+  min-width: 0;
+  padding: 0 32px;
+}
+.tds-fbrand .tds-fname {
+  color: var(--s-ink);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  letter-spacing: -0.3px;
+}
+.tds-fbrand p {
+  max-width: 200px;
+  margin: 22px 0 0;
+  color: var(--s-muted);
+  font-size: 14px;
+  line-height: 20px;
+}
+.tds-fcol {
+  min-width: 0;
+}
+.tds-fcol h3 {
+  margin: 0 0 26px;
+  color: var(--s-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: -0.35px;
+}
+.tds-fcol a {
+  display: block;
+  width: fit-content;
+  padding: 6px 0;
+  color: var(--s-muted);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.tds-fcol a:hover {
+  color: var(--s-ink);
+}
+.tds-fbottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 64px;
+  padding: 0 32px;
+  color: var(--s-faint);
+  font-size: 13px;
+  line-height: 20px;
+}
+.tds-fthm {
+  display: inline-flex;
+  gap: 2px;
+}
+.tds-fthm button {
+  appearance: none;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--s-faint);
+  font: inherit;
+  cursor: pointer;
+}
+.tds-fthm button[aria-pressed="true"] {
+  color: var(--s-ink);
+  background: var(--s-hover);
+}
+
+@media (width <= 1000px) {
+  .tds-fcols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 40px 24px;
+    padding: 0 32px;
+  }
+  .tds-fbrand {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
+}
+@media (width <= 900px) {
+  .tds-footer {
+    padding: 48px 0 32px;
+  }
+  .tds-fcols {
+    padding: 0 24px;
+  }
+  .tds-fbrand p {
+    margin-top: 12px;
+  }
+  .tds-fbottom {
+    flex-direction: column;
+    align-items: flex-start;
+    margin-top: 48px;
+    padding: 0 24px;
+  }
+}
+
+/* ---------- Page ground ----------
+   The simulator page (Layouts.contact) paints the same ground as the home
+   page so the header, body and footer read as one surface. */
+body:has(.tds-nav) .contact-page {
+  color-scheme: light;
+  background: light-dark(#f9f9fa, #08090a);
+}
+:root[data-theme="dark"] body:has(.tds-nav) .contact-page {
+  color-scheme: dark;
+}
+body:has(.tds-nav) {
+  color-scheme: light;
+  background: light-dark(#f9f9fa, #08090a);
+}
+:root[data-theme="dark"] body:has(.tds-nav) {
+  color-scheme: dark;
+}
