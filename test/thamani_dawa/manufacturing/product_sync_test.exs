@@ -39,6 +39,25 @@ defmodule ThamaniDawa.Manufacturing.ProductSyncTest do
     assert skipped |> Enum.map(& &1.gtin) |> Enum.sort() == ["06141410000021", "123"]
   end
 
+  test "list_gs1_products stores GS1 products with text longer than 255 characters", %{
+    organization: organization
+  } do
+    long = String.duplicate("Long GS1 description. ", 20)
+
+    MemberApiStub.put_products([
+      %{
+        "gtin" => "06141410000052",
+        "name" => String.slice(long, 0, 300),
+        "description" => long,
+        "brand_owner_address" => long,
+        "status" => "active"
+      }
+    ])
+
+    assert {:ok, [entry], []} = Manufacturing.list_gs1_products(organization.id)
+    assert entry.product.description == long
+  end
+
   test "reading the catalogue mirrors GS1 status but leaves other local fields alone", %{
     organization: organization
   } do

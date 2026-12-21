@@ -40,6 +40,10 @@ defmodule ThamaniDawa.Manufacturing.Product do
     |> trim_change(:name)
     |> validate_required([:gtin, :name])
     |> validate_change(:gtin, &gtin_error/2)
+    # varchar(255) columns; name, description and brand owner fields are text
+    |> validate_length(:licence_key, max: 255)
+    |> validate_length(:licence_type, max: 255)
+    |> validate_length(:status, max: 255)
     |> unique_constraint([:organization_id, :gtin])
   end
 
