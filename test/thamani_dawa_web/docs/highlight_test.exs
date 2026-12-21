@@ -12,7 +12,7 @@ defmodule ThamaniDawaWeb.Docs.HighlightTest do
     |> LazyHTML.text()
   end
 
-  defp joined(code, lang), do: Highlight.tokens(code, lang) |> Enum.map_join("", &elem(&1, 1))
+  defp joined(code, lang), do: code |> Highlight.tokens(lang) |> Enum.map_join("", &elem(&1, 1))
 
   describe "escaping" do
     for {lang, code} <- [
@@ -37,7 +37,7 @@ defmodule ThamaniDawaWeb.Docs.HighlightTest do
     end
 
     test "ampersands are escaped once" do
-      assert html(~S|{"a&b": "c&d"}|, :json) |> String.contains?("&amp;amp;") == false
+      assert ~S|{"a&b": "c&d"}| |> html(:json) |> String.contains?("&amp;amp;") == false
       assert html(~S|{"a&b": "c&d"}|, :json) =~ "&amp;"
     end
   end
@@ -236,7 +236,7 @@ defmodule ThamaniDawaWeb.Docs.CurlShapeTest do
 
   test "the quoted URL on its own continuation line keeps the URL colours" do
     out =
-      Highlight.to_html(@sample, :bash) |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+      @sample |> Highlight.to_html(:bash) |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
 
     assert out =~
              ~s|\n  <span class="pu">&quot;</span>https<span class="pu">://sandbox-api.example.com/partner/v1/orders/{id}/shipments&quot;</span>|
@@ -244,7 +244,7 @@ defmodule ThamaniDawaWeb.Docs.CurlShapeTest do
 
   test "highlighting does not change the rendered text, which is what Copy returns" do
     text =
-      Highlight.to_html(@sample, :bash)
+      @sample |> Highlight.to_html(:bash)
       |> Phoenix.HTML.Safe.to_iodata()
       |> IO.iodata_to_binary()
       |> String.replace(~r/<[^>]*>/, "")

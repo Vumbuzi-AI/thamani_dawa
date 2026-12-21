@@ -97,7 +97,7 @@ defmodule ThamaniDawa.Notifications.DeliveryTest do
       assert email.html_body =~ ctx.product.name
     end)
 
-    delivery = Repo.one!(Delivery) |> Repo.preload(:files)
+    delivery = Delivery |> Repo.one!() |> Repo.preload(:files)
     assert delivery.status == "sent"
     [file] = delivery.files
 
@@ -151,7 +151,7 @@ defmodule ThamaniDawa.Notifications.DeliveryTest do
     run_event!()
     {:ok, token} = run_send!()
 
-    delivery = Repo.one!(Delivery) |> Repo.preload(:files)
+    delivery = Delivery |> Repo.one!() |> Repo.preload(:files)
 
     delivery
     |> Ecto.Changeset.change(link_expires_at: DateTime.add(DateTime.utc_now(:second), -1, :day))
@@ -191,7 +191,7 @@ defmodule ThamaniDawa.Notifications.DeliveryTest do
     assert length(sends) == 2
     Enum.each(sends, &perform_job(SendWorker, &1.args))
 
-    deliveries = Repo.all(Delivery) |> Repo.preload([:files, :rule])
+    deliveries = Delivery |> Repo.all() |> Repo.preload([:files, :rule])
     assert Enum.all?(deliveries, &(&1.status == "sent"))
 
     names = deliveries |> Enum.flat_map(& &1.files) |> Enum.map(& &1.name) |> Enum.sort()

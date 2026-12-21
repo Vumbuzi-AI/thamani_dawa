@@ -6,14 +6,13 @@ defmodule ThamaniDawa.Partners.Reporting do
   def shipment_state(organization_id, tier, shipment_id) do
     source = if tier == "manufacturer", do: "manufacturer_shipment", else: "shipment"
 
-    Repo.one(
-      from e in OutboxEvent,
-        where: e.organization_id == ^organization_id and e.participant_tier == ^tier,
-        where:
-          e.source_type == ^source and e.source_id == ^shipment_id and e.event_type == "shipping",
-        order_by: [desc: e.id],
-        limit: 1
-    )
+    from(e in OutboxEvent,
+  where: e.organization_id == ^organization_id and e.participant_tier == ^tier,
+  where: e.source_type == ^source and e.source_id == ^shipment_id and e.event_type == "shipping",
+  order_by: [desc: e.id],
+  limit: 1
+)
+|> Repo.one()
     |> state()
   end
 

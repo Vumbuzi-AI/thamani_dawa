@@ -41,7 +41,7 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
 
     for path <- [@orders <> "/" <> id, @orders <> "?" <> lookup] do
       assert %{"data" => %{"id" => ^id}} =
-               authorized(ctx.token) |> get(path) |> json_response(200)
+               ctx.token |> authorized() |> get(path) |> json_response(200)
     end
   end
 
@@ -67,7 +67,7 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     {_manufacturer, manufacturer_token} =
       provision(ctx.org, manufacturer_site, :manufacturer, "erp")
 
-    assert error_code(authorized(manufacturer_token) |> get(@orders <> "/" <> id), 404) ==
+    assert error_code(manufacturer_token |> authorized() |> get(@orders <> "/" <> id), 404) ==
              "not_found"
 
     assert %{"error" => %{"details" => %{"fields" => %{"lines.0.gtin" => _}}}} =
@@ -96,17 +96,17 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
 
   test "returns the error envelope for invalid auth, scope, JSON and keys", ctx do
     assert error_code(get(build_conn(), @orders <> "/guess"), 401) == "unauthorized"
-    assert error_code(authorized(ctx.token) |> get(@orders <> "/guess"), 404) == "not_found"
+    assert error_code(ctx.token |> authorized() |> get(@orders <> "/guess"), 404) == "not_found"
 
     malformed =
-      authorized(ctx.token)
+      ctx.token |> authorized()
       |> put_req_header("content-type", "application/json")
       |> post(@orders, "{bad")
 
     assert error_code(malformed, 400) == "malformed_input"
 
     assert error_code(
-             authorized(ctx.token)
+             ctx.token |> authorized()
              |> put_req_header("content-type", "application/json")
              |> post(@orders, Jason.encode!(order_params(ctx.site))),
              400
@@ -121,7 +121,7 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
   test "names every unknown field, query parameter and enum value, and answers unknown routes in JSON",
        ctx do
     params =
-      order_params(ctx.site)
+      ctx.site |> order_params()
       |> Map.put("note", "x")
       |> update_in(["lines"], fn [line] -> [Map.put(line, "price", 9)] end)
 
@@ -130,20 +130,20 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     assert %{"error" => %{"details" => %{"fields" => fields}}} = json_response(response, 422)
     assert fields == %{"note" => "Unknown field.", "lines.0.price" => "Unknown field."}
 
-    lookup = authorized(ctx.token) |> get(@orders, %{"external_order_id" => "a", "page" => "2"})
+    lookup = ctx.token |> authorized() |> get(@orders, %{"external_order_id" => "a", "page" => "2"})
 
     assert %{"error" => %{"details" => %{"fields" => %{"page" => "Unknown query parameter."}}}} =
              json_response(lookup, 422)
 
     {_integration, reader} = provision(ctx.org, ctx.site, :distributor, "events", ["events:read"])
-    events = authorized(reader) |> get("/partner/v1/events", %{"state" => "weird"})
+    events = reader |> authorized() |> get("/partner/v1/events", %{"state" => "weird"})
 
     assert %{"error" => %{"details" => %{"fields" => %{"state" => _message}}}} =
              json_response(events, 422)
 
-    assert error_code(authorized(ctx.token) |> get("/partner/v1/nope"), 404) == "not_found"
+    assert error_code(ctx.token |> authorized() |> get("/partner/v1/nope"), 404) == "not_found"
 
-    wrong_method = authorized(ctx.token) |> delete(@orders)
+    wrong_method = ctx.token |> authorized() |> delete(@orders)
     assert error_code(wrong_method, 405) == "method_not_allowed"
     assert get_resp_header(wrong_method, "allow") == ["GET, POST"]
   end
@@ -186,7 +186,7 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
 
     for path <- ["/serial-batches", "/logistic-units", "/imports"] do
       response =
-        authorized(ctx.token)
+        ctx.token |> authorized()
         |> put_req_header("content-type", "application/json")
         |> put_req_header("idempotency-key", "out-of-scope")
         |> post("/partner/v1" <> path, "{}")
@@ -197,14 +197,14 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     max = Application.fetch_env!(:thamani_dawa, :partner_request_bytes)
 
     oversized =
-      authorized(ctx.token)
+      ctx.token |> authorized()
       |> put_req_header("content-type", "application/json")
       |> post(@orders, ~s({"padding":") <> String.duplicate("a", max) <> ~s("}))
 
     assert error_code(oversized, 413) == "request_too_large"
 
     form_upload =
-      authorized(ctx.token)
+      ctx.token |> authorized()
       |> put_req_header("content-type", "multipart/form-data; boundary=x")
       |> put_req_header("idempotency-key", "form-upload")
       |> post("/partner/v1/imports", "--x--\r\n")
@@ -233,21 +233,21 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
 
     assert get_resp_header(first, "ratelimit-limit") == [Integer.to_string(limit)]
     assert get_resp_header(first, "ratelimit-remaining") == [Integer.to_string(limit - 1)]
-    assert get_resp_header(authorized(ctx.token) |> get(@orders), "ratelimit-limit") == []
+    assert get_resp_header(ctx.token |> authorized() |> get(@orders), "ratelimit-limit") == []
   end
 
   test "an order names the bad ship-from GLN instead of answering not found", ctx do
     params = %{order_params(ctx.site) | "ship_from_gln" => "6160001000059"}
 
     assert %{"ship_from_gln" => _} =
-             submit(ctx.token, "foreign-site", params)
+             ctx.token |> submit("foreign-site", params)
              |> json_response(422)
              |> get_in(["error", "details", "fields"])
 
     lookup = %{"external_order_id" => "ERP-1", "ship_from_gln" => "6160001000058"}
 
     assert %{"ship_from_gln" => _} =
-             authorized(ctx.token)
+             ctx.token |> authorized()
              |> get(@orders, lookup)
              |> json_response(422)
              |> get_in(["error", "details", "fields"])
@@ -259,12 +259,12 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
       json_response(submit(ctx.token, "list-#{n}", params), 201)
     end
 
-    first = authorized(ctx.token) |> get(@orders, %{"limit" => "2"}) |> json_response(200)
+    first = ctx.token |> authorized() |> get(@orders, %{"limit" => "2"}) |> json_response(200)
     assert %{"data" => [_, _], "next_cursor" => cursor} = first
     assert is_binary(cursor)
 
     second =
-      authorized(ctx.token)
+      ctx.token |> authorized()
       |> get(@orders, %{"limit" => "2", "cursor" => cursor})
       |> json_response(200)
 
@@ -274,13 +274,13 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     assert Enum.sort(references) == ["ERP-1", "ERP-2", "ERP-3"]
 
     assert %{"error" => %{"details" => %{"fields" => %{"limit" => _}}}} =
-             authorized(ctx.token) |> get(@orders, %{"limit" => "500"}) |> json_response(422)
+             ctx.token |> authorized() |> get(@orders, %{"limit" => "500"}) |> json_response(422)
 
     {_integration, reader} =
       provision(ctx.org, ctx.site, :distributor, "shipments", ["shipments:read"])
 
     assert %{"data" => [], "next_cursor" => nil} =
-             authorized(reader) |> get("/partner/v1/shipments") |> json_response(200)
+             reader |> authorized() |> get("/partner/v1/shipments") |> json_response(200)
   end
 
   defp order_params(site) do
@@ -293,7 +293,7 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
   end
 
   defp submit(token, key, params) do
-    authorized(token)
+    token |> authorized()
     |> put_req_header("content-type", "application/json")
     |> put_req_header("idempotency-key", key)
     |> post(@orders, Jason.encode!(params))

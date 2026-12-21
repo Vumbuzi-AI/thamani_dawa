@@ -181,7 +181,7 @@ defmodule ThamaniDawaWeb.Partner.V1.WebhookApiTest do
     for host <-
           ~w(192.0.2.10 198.18.0.1 198.51.100.7 203.0.113.9 224.0.0.1 255.255.255.255
                    192.0.0.8 [2001:db8::1] [ff02::1] [64:ff9b::a00:1] [2002:a00:1::1] [::ffff:10.0.0.1]) do
-      assert Webhooks.private_host?(String.trim(host, "[") |> String.trim("]")), host
+      assert Webhooks.private_host?(host |> String.trim("[") |> String.trim("]")), host
     end
 
     refute Webhooks.private_host?("8.8.8.8")

@@ -221,7 +221,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepack do
           select: s.serial
       )
 
-    Enum.uniq((source.packed_serials || []) ++ rows) |> Enum.sort()
+    ((source.packed_serials || []) ++ rows) |> Enum.uniq() |> Enum.sort()
   end
 
   defp contents!(source, selected) do

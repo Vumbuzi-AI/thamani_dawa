@@ -93,11 +93,11 @@ defmodule ThamaniDawaWeb.Docs.ToolsLiveTest do
 
       # The frame jQIw6oF-gF rail has three config tabs, in this order.
       html = view |> element("#client-config") |> render()
-      tabs = Regex.scan(~r/id="client-config-tab-(\w+)"/, html) |> Enum.map(&Enum.at(&1, 1))
+      tabs = ~r/id="client-config-tab-(\w+)"/ |> Regex.scan(html) |> Enum.map(&Enum.at(&1, 1))
       assert tabs == ~w(cursor claude_code codex)
 
       clients =
-        Regex.scan(~r/id="client-([\w-]+)" class="tl-client"/, render(view))
+        ~r/id="client-([\w-]+)" class="tl-client"/ |> Regex.scan(render(view))
         |> Enum.map(&Enum.at(&1, 1))
 
       assert clients == ~w(cursor claude claude-code codex chatgpt gemini grok)

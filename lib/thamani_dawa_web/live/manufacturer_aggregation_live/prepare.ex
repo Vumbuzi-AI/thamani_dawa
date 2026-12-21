@@ -1113,7 +1113,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       ~p"/manufacturer/aggregations/prepare?#{[gtin: assigns.product.gtin, batch: assigns.batch.batch_no, return_to: assigns.return_to]}"
 
   defp shipper_sort_key(shipper),
-    do: {Map.get(shipper, :inserted_at) |> sort_time(), Map.get(shipper, :id) || 0}
+    do: {shipper |> Map.get(:inserted_at) |> sort_time(), Map.get(shipper, :id) || 0}
 
   defp sort_time(%DateTime{} = at), do: DateTime.to_unix(at)
   defp sort_time(%NaiveDateTime{} = at), do: at |> DateTime.from_naive!("Etc/UTC") |> sort_time()

@@ -36,7 +36,7 @@ defmodule ThamaniDawaWeb.ManufacturerAwaitingDispatchLiveTest do
   end
 
   defp complete_batch(organization_id, batch_no) do
-    Repo.get_by!(Batch, organization_id: organization_id, batch_no: batch_no)
+    Batch |> Repo.get_by!(organization_id: organization_id, batch_no: batch_no)
     |> Ecto.Changeset.change(status: "completed")
     |> Repo.update!()
   end

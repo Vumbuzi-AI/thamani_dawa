@@ -45,7 +45,7 @@ defmodule ThamaniDawa.Manufacturing.ShipperRepackTest do
              Manufacturing.repack_shipper(ctx.scope, ctx.shipper.id, [ctx.move], "Wrong shipper")
 
     source = Repo.get!(ShipperSscc, ctx.shipper.id)
-    destination = Repo.get!(ShipperSscc, destination.id) |> Repo.preload(:serials)
+    destination = ShipperSscc |> Repo.get!(destination.id) |> Repo.preload(:serials)
 
     source_serials =
       Repo.all(from s in Serial, where: s.manufacturer_shipper_sscc_id == ^source.id)

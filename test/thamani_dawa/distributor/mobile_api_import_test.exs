@@ -204,7 +204,7 @@ defmodule ThamaniDawa.Distributor.MobileApiImportTest do
   defp unique_sscc do
     base =
       "0614141" <>
-        (System.unique_integer([:positive])
+        ([:positive] |> System.unique_integer()
          |> rem(10_000_000_000)
          |> Integer.to_string()
          |> String.pad_leading(10, "0"))

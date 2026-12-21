@@ -73,7 +73,7 @@ defmodule ThamaniDawaWeb.Docs.Search do
     else
       body_scores = body_scores(query)
 
-      entries(query)
+      query |> entries()
       |> Enum.filter(&in_filter?(&1, filter))
       |> Enum.map(&Map.put(&1, :score, score(&1, terms, body_scores)))
       |> Enum.filter(&(&1.score > 0))
@@ -116,7 +116,7 @@ defmodule ThamaniDawaWeb.Docs.Search do
       terms
       |> Enum.sort_by(&(-String.length(&1)))
       |> Enum.flat_map(fn term ->
-        :binary.matches(lower, term) |> Enum.map(fn {start, len} -> {start, start + len} end)
+        lower |> :binary.matches(term) |> Enum.map(fn {start, len} -> {start, start + len} end)
       end)
       |> Enum.sort()
       |> Enum.reduce([], fn

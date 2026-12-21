@@ -31,13 +31,13 @@ defmodule ThamaniDawa.Partners.Webhooks.JobSweep do
   def sweep do
     since = DateTime.add(DateTime.utc_now(), -@window_days, :day)
 
-    Repo.all(
-      from j in Job,
-        where: j.inserted_at >= ^since,
-        where: is_nil(j.notified_state) or j.notified_state == "needs_review",
-        order_by: [asc: j.inserted_at],
-        limit: @batch
+    from(j in Job,
+      where: j.inserted_at >= ^since,
+      where: is_nil(j.notified_state) or j.notified_state == "needs_review",
+      order_by: [asc: j.inserted_at],
+      limit: @batch
     )
+    |> Repo.all()
     |> Enum.count(&announce/1)
   end
 

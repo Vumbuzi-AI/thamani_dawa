@@ -724,14 +724,14 @@ defmodule ThamaniDawa.Manufacturing.Mobile do
   defp written_off_counts(_organization_id, []), do: %{}
 
   defp written_off_counts(organization_id, batch_ids) do
-    Repo.all(
-      from s in Serial,
-        where:
-          s.organization_id == ^organization_id and s.manufacturer_batch_id in ^batch_ids and
-            is_nil(s.manufacturer_shipper_sscc_id) and s.status in ["damaged", "unused"],
-        group_by: s.manufacturer_batch_id,
-        select: {s.manufacturer_batch_id, count(s.id)}
-    )
+    from(s in Serial,
+  where:
+    s.organization_id == ^organization_id and s.manufacturer_batch_id in ^batch_ids and
+      is_nil(s.manufacturer_shipper_sscc_id) and s.status in ["damaged", "unused"],
+  group_by: s.manufacturer_batch_id,
+  select: {s.manufacturer_batch_id, count(s.id)}
+)
+|> Repo.all()
     |> Map.new()
   end
 

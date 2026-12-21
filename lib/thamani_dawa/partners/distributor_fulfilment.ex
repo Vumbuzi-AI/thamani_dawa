@@ -172,11 +172,11 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
 
   defp check_order_quantities(order, parcels) do
     existing =
-      Repo.all(
-        from s in Shipment,
-          where: s.order_id == ^order.id and s.physical_state != "cancelled",
-          select: s.manifest
-      )
+      from(s in Shipment,
+  where: s.order_id == ^order.id and s.physical_state != "cancelled",
+  select: s.manifest
+)
+|> Repo.all()
       |> Enum.flat_map(& &1["parcels"])
 
     requested =

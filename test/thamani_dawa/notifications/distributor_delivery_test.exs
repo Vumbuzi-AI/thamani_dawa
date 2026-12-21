@@ -82,7 +82,7 @@ defmodule ThamaniDawa.Notifications.DistributorDeliveryTest do
     assert :ok = perform_job(EventWorker, job.args)
     [send] = all_enqueued(worker: SendWorker)
     assert :ok = perform_job(SendWorker, send.args)
-    Repo.one!(Delivery) |> Repo.preload(:files)
+    Delivery |> Repo.one!() |> Repo.preload(:files)
   end
 
   test "receipt posts one notification with the distributor's products and serials", ctx do

@@ -16,7 +16,7 @@ defmodule ThamaniDawa.Distributor.MobileReceipts do
          {:ok, site} <- site(user) do
       {:ok,
        Repo.all(
-         site_receipts(user.organization_id, site.id)
+         user.organization_id |> site_receipts(site.id)
          |> order_by([r], desc: r.id)
          |> limit(100)
        )
@@ -51,7 +51,7 @@ defmodule ThamaniDawa.Distributor.MobileReceipts do
          {:ok, site} <- site(user),
          %GoodsReceipt{} = receipt <-
            Repo.one(
-             site_receipts(user.organization_id, site.id)
+             user.organization_id |> site_receipts(site.id)
              |> where([r], r.id == ^to_id(id))
            ) do
       {:ok, json(receipt, site.id)}
@@ -121,7 +121,7 @@ defmodule ThamaniDawa.Distributor.MobileReceipts do
         select: u.goods_receipt_id
 
     Repo.one(
-      site_receipts(org, site_id)
+      org |> site_receipts(site_id)
       |> where([r], r.sscc == ^sscc or r.id in subquery(unit_ids))
       |> order_by([r], desc: r.id)
       |> limit(1)

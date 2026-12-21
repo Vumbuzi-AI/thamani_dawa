@@ -601,23 +601,24 @@ defmodule ThamaniDawaWeb.OAuthTest do
       serve_doc(metadata_doc())
       {verifier, challenge} = pkce()
 
-      html = consent_page(ctx, @doc_url, challenge) |> html_response(200)
+      html = ctx |> consent_page(@doc_url, challenge) |> html_response(200)
       assert html =~ "Metadata agent"
       assert html =~ ~s(id="oauth-client-host")
       assert html =~ "203.0.113.10"
       assert_received {:fetched, "/agents/thamani-client.json"}
 
       %{"code" => code} = authorize(ctx, @doc_url, challenge)
-      body = exchange(@doc_url, code, verifier) |> json_response(200)
+      body = @doc_url |> exchange(code, verifier) |> json_response(200)
       assert "tda_" <> _ = body["access_token"]
 
       refreshed =
-        token(%{
+        %{
           "grant_type" => "refresh_token",
           "client_id" => @doc_url,
           "refresh_token" => body["refresh_token"],
           "resource" => resource()
-        })
+        }
+        |> token()
         |> json_response(200)
 
       assert "tda_" <> _ = refreshed["access_token"]
@@ -627,9 +628,9 @@ defmodule ThamaniDawaWeb.OAuthTest do
       serve_doc(metadata_doc())
       {_verifier, challenge} = pkce()
 
-      assert consent_page(ctx, @doc_url, challenge) |> html_response(200)
+      assert ctx |> consent_page(@doc_url, challenge) |> html_response(200)
       assert_received {:fetched, _}
-      assert consent_page(ctx, @doc_url, challenge) |> html_response(200)
+      assert ctx |> consent_page(@doc_url, challenge) |> html_response(200)
       refute_received {:fetched, _}
 
       Application.put_env(
@@ -655,7 +656,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
 
       # A changed document is picked up on the next fetch.
       serve_doc(metadata_doc(%{"redirect_uris" => ["https://agent.example/cb"]}))
-      assert consent_page(ctx, @doc_url, challenge) |> html_response(400) =~ "redirect_uri"
+      assert ctx |> consent_page(@doc_url, challenge) |> html_response(400) =~ "redirect_uri"
       assert_received {:fetched, _}
     end
 
@@ -775,7 +776,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
       client_id = client!()
       {_verifier, challenge} = pkce()
 
-      html = as_member(ctx, :get, auth_params(client_id, challenge)) |> html_response(200)
+      html = ctx |> as_member(:get, auth_params(client_id, challenge)) |> html_response(200)
       assert html =~ ~s(id="oauth-admin-only")
       assert html =~ Strings.t("oauth_consent_admin_only")
       assert html =~ "where any member of your organisation can approve it."
@@ -788,7 +789,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
           "integration_id" => ctx.integration.id
         })
 
-      assert as_member(ctx, :post, params) |> html_response(403)
+      assert ctx |> as_member(:post, params) |> html_response(403)
     end
 
     test "in a sandbox any member can approve an agent", ctx do
@@ -796,7 +797,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
       client_id = client!()
       {_verifier, challenge} = pkce()
 
-      html = as_member(ctx, :get, auth_params(client_id, challenge)) |> html_response(200)
+      html = ctx |> as_member(:get, auth_params(client_id, challenge)) |> html_response(200)
       refute html =~ ~s(id="oauth-admin-only")
       assert html =~ ctx.integration.id
 
@@ -806,7 +807,7 @@ defmodule ThamaniDawaWeb.OAuthTest do
           "integration_id" => ctx.integration.id
         })
 
-      location = as_member(ctx, :post, params) |> redirected_to(302)
+      location = ctx |> as_member(:post, params) |> redirected_to(302)
       assert %{"code" => _} = URI.decode_query(URI.parse(location).query)
     end
 
@@ -853,8 +854,8 @@ defmodule ThamaniDawaWeb.OAuthTest do
       assert note =~ "In production, only organisation admins can approve a connection."
       assert note =~ "In the sandbox, any member of your organisation can."
 
-      note_at = :binary.match(html, ~s(id="oauth-consent-note")) |> elem(0)
-      allow_at = :binary.match(html, ~s(value="allow")) |> elem(0)
+      note_at = :binaryhtml |> :binary.match(~s(id="oauth-consent-note")) |> elem(0)
+      allow_at = :binaryhtml |> :binary.match(~s(value="allow")) |> elem(0)
       assert note_at < allow_at
     end
 

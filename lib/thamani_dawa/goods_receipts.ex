@@ -268,11 +268,11 @@ defmodule ThamaniDawa.GoodsReceipts do
       )
 
     batches =
-      Repo.all(
-        from b in Batch,
-          where: b.id in ^(serials |> Enum.map(&elem(&1, 1)) |> Enum.uniq()),
-          preload: [:site, :supplier, :product]
-      )
+      from(b in Batch,
+  where: b.id in ^(serials |> Enum.map(&elem(&1, 1)) |> Enum.uniq()),
+  preload: [:site, :supplier, :product]
+)
+|> Repo.all()
       |> Map.new(&{&1.id, &1})
 
     items =
@@ -816,17 +816,15 @@ defmodule ThamaniDawa.GoodsReceipts do
         {:error, :duplicate_scan}
       else
         fingerprint =
-          :crypto.hash(
-            :sha256,
-            :erlang.term_to_binary(
-              {site.id, origin.gln,
-               lines
-               |> Enum.map(
-                 &Map.take(&1, [:gtin, :serial, :batch_no, :expiry_date, :production_date])
-               )
-               |> Enum.sort_by(&{&1.gtin, &1.serial})}
-            )
-          )
+          :sha256
+|> :crypto.hash(
+  :erlang.term_to_binary(
+    {site.id, origin.gln,
+     lines
+     |> Enum.map(&Map.take(&1, [:gtin, :serial, :batch_no, :expiry_date, :production_date]))
+     |> Enum.sort_by(&{&1.gtin, &1.serial})}
+  )
+)
           |> Base.encode16(case: :lower)
 
         Repo.with_audit_actor(operator, fn ->

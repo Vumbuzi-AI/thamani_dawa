@@ -121,11 +121,11 @@ defmodule ThamaniDawa.Distributor.MobileReceivePlatformPalletTest do
     assert damaged == [["A1"]]
 
     active =
-      Repo.all(
-        from b in Batch,
-          where: b.organization_id == ^ctx.organization.id and b.status == :active,
-          select: b.serials
-      )
+      from(b in Batch,
+  where: b.organization_id == ^ctx.organization.id and b.status == :active,
+  select: b.serials
+)
+|> Repo.all()
       |> List.flatten()
       |> Enum.sort()
 

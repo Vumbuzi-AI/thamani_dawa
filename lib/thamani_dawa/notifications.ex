@@ -191,7 +191,7 @@ defmodule ThamaniDawa.Notifications do
   @doc "Sends a failed or cancelled email again with a fresh download link."
   def resend(%Scope{} = scope, %Delivery{} = delivery) do
     with :ok <- authorize_delivery(scope, delivery) do
-      token = :crypto.strong_rand_bytes(24) |> Base.url_encode64(padding: false)
+      token = 24 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
       now = DateTime.utc_now(:second)
 
       Repo.transaction(fn ->
@@ -365,7 +365,7 @@ defmodule ThamaniDawa.Notifications do
   defp create_delivery(rule, trigger, ref, key, lines, shipment) do
     summary = Content.summary(lines)
     ctx = Email.subject_context(summary, shipment)
-    token = :crypto.strong_rand_bytes(24) |> Base.url_encode64(padding: false)
+    token = 24 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
     now = DateTime.utc_now(:second)
 
     Repo.transaction(fn ->
@@ -440,7 +440,7 @@ defmodule ThamaniDawa.Notifications do
 
   @doc false
   def send_delivery(id, token, last_attempt?) do
-    delivery = Repo.get(Delivery, id) |> Repo.preload([:rule, :files])
+    delivery = Delivery |> Repo.get(id) |> Repo.preload([:rule, :files])
 
     cond do
       is_nil(delivery) or delivery.status in ["sent", "cancelled"] ->
@@ -511,13 +511,13 @@ defmodule ThamaniDawa.Notifications do
 
     with {id, ""} <- Integer.parse(to_string(file_id)),
          %NotificationFile{} = file <-
-           Repo.one(
-             from f in NotificationFile,
-               join: d in Delivery,
-               on: d.id == f.delivery_id,
-               where: f.id == ^id and d.token_hash == ^hash(token),
-               select: {f, d}
-           )
+           from(f in NotificationFile,
+  join: d in Delivery,
+  on: d.id == f.delivery_id,
+  where: f.id == ^id and d.token_hash == ^hash(token),
+  select: {f, d}
+)
+|> Repo.one()
            |> check_link(now) do
       Repo.update_all(from(f in NotificationFile, where: f.id == ^file.id),
         set: [downloaded_at: now]

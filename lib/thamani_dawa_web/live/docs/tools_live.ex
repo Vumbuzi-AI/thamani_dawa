@@ -67,7 +67,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
   end
 
   @doc "The webhook worker's attempt limit."
-  def max_attempts, do: Worker.new(%{}) |> Ecto.Changeset.get_field(:max_attempts)
+  def max_attempts, do: %{} |> Worker.new() |> Ecto.Changeset.get_field(:max_attempts)
 
   @doc "API MCP tools for an example manufacturer integration that holds every grant."
   def example_api_tools do
@@ -284,7 +284,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
   @doc "A duration in the frame's style: `30 s`, `2 min`, `4 h`."
   def duration(seconds) when seconds < 60, do: "#{seconds} s"
   def duration(seconds) when seconds < 3600 * 4, do: "#{div(seconds, 60)} min"
-  def duration(seconds), do: "#{Float.round(seconds / 3600, 1) |> trim_float()} h"
+  def duration(seconds), do: "#{(seconds / 3600) |> Float.round(1) |> trim_float()} h"
 
   defp trim_float(f), do: if(f == trunc(f), do: trunc(f), else: f)
 

@@ -241,7 +241,7 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilmentTest do
                  "production_date" => tomorrow
              })
 
-    assert Map.keys(fields) |> Enum.sort() == ~w(gtin lot production_date quantity)
+    assert fields |> Map.keys() |> Enum.sort() == ~w(gtin lot production_date quantity)
 
     assert {:error, {:validation, %{"expiry_date" => _}}} =
              ManufacturerFulfilment.create_serial_batch(ctx.integration, "order", %{

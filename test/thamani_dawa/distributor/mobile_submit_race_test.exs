@@ -52,7 +52,8 @@ defmodule ThamaniDawa.Distributor.MobileSubmitRaceTest do
     assert Enum.count(conflict, &match?({:ok, _}, &1)) == 1
     assert {:error, :idempotency_conflict} in conflict
 
-    Sandbox.unboxed_run(Repo, fn ->
+    Repo
+    |> Sandbox.unboxed_run(fn ->
       assert Repo.aggregate(
                from(r in CustomerReturn, where: r.organization_id == ^ctx.org.id),
                :count

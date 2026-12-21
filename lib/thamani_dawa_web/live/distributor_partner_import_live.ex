@@ -82,7 +82,7 @@ defmodule ThamaniDawaWeb.DistributorPartnerImportLive do
     scope = socket.assigns.current_scope
     integration = Import.browser_integration(scope.organization_id, site.id)
     params = %{"mode" => "submit", "csv" => csv, "ship_from_gln" => site.gln}
-    key = "browser-" <> (:crypto.hash(:sha256, csv) |> Base.url_encode64(padding: false))
+    key = "browser-" <> (:sha256 |> :crypto.hash(csv) |> Base.url_encode64(padding: false))
 
     case integration && Import.create(integration, key, params) do
       {:ok, {202, %{"data" => %{"id" => id}}, _location}} ->

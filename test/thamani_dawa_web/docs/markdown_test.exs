@@ -75,7 +75,7 @@ defmodule ThamaniDawaWeb.Docs.MarkdownTest do
 
       assert inner =~ "<span"
       refute inner =~ "<script"
-      assert plain(inner) |> String.trim_trailing("\n") == ~S|{"a": "<script>&'"}|
+      assert inner |> plain() |> String.trim_trailing("\n") == ~S|{"a": "<script>&'"}|
     end
 
     test "guide JSON blocks are standalone (.k keys)" do
@@ -118,7 +118,7 @@ defmodule ThamaniDawaWeb.Docs.MarkdownTest do
 
       for {file, langs} <- expected do
         opened =
-          File.read!(Path.join(guides, file))
+          Path.join(guides, file) |> File.read!()
           |> String.split("\n")
           |> Enum.filter(&String.starts_with?(&1, "```"))
           |> Enum.take_every(2)

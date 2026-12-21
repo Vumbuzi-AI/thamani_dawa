@@ -118,7 +118,7 @@ defmodule ThamaniDawa.OAuth.MetadataDocument do
           do: {:error, "client metadata document is larger than #{@max_bytes} bytes."},
           else:
             {:ok,
-             IO.iodata_to_binary(Req.Response.get_private(resp, :chunks, []) |> Enum.reverse())}
+             IO.iodata_to_binary(resp |> Req.Response.get_private(:chunks, []) |> Enum.reverse())}
 
       {:ok, %Req.Response{status: status}} ->
         {:error, "client metadata document returned HTTP #{status}."}
@@ -182,5 +182,5 @@ defmodule ThamaniDawa.OAuth.MetadataDocument do
   end
 
   defp config(key, default),
-    do: Application.get_env(:thamani_dawa, __MODULE__, []) |> Keyword.get(key, default)
+    do: :thamani_dawa |> Application.get_env(__MODULE__, []) |> Keyword.get(key, default)
 end

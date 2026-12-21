@@ -153,7 +153,22 @@ config :tailwind,
 # Configure Elixir's Logger
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
-  metadata: [:request_id]
+  metadata: [
+    :request_id,
+    :gs1_sub,
+    :email_verified,
+    :organization_id_present,
+    :organization_name_present,
+    :can_manage_api,
+    :organization_id,
+    :expected_organization_id,
+    :returned_organization_id,
+    :api_key_present,
+    :status,
+    :reason,
+    :gcp,
+    :response
+  ]
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason

@@ -709,11 +709,11 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
     expected = Map.new(order.lines, &{&1["gtin"], &1["quantity"]})
 
     accumulated =
-      Repo.all(
-        from s in Shipment,
-          where: s.order_id == ^order.id and s.physical_state != "cancelled",
-          select: s.manifest
-      )
+      from(s in Shipment,
+  where: s.order_id == ^order.id and s.physical_state != "cancelled",
+  select: s.manifest
+)
+|> Repo.all()
       |> Enum.reduce(quantities, fn manifest, acc ->
         Map.merge(acc, manifest["quantities"] || %{}, fn _gtin, a, b -> a + b end)
       end)

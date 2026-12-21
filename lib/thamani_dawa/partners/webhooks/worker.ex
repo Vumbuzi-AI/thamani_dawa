@@ -22,7 +22,7 @@ defmodule ThamaniDawa.Partners.Webhooks.Worker do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"delivery_id" => id}, attempt: attempt, max_attempts: max}) do
-    case Repo.get(Delivery, id) |> Repo.preload(:endpoint) do
+    case Delivery |> Repo.get(id) |> Repo.preload(:endpoint) do
       nil ->
         :ok
 

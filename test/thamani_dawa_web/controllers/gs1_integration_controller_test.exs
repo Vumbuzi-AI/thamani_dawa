@@ -24,7 +24,8 @@ defmodule ThamaniDawaWeb.Gs1IntegrationControllerTest do
   end
 
   defp linked_organization(attrs) do
-    organization_fixture(%{operating_models: [:manufacturer, :distributor]})
+    %{operating_models: [:manufacturer, :distributor]}
+    |> organization_fixture()
     |> Ecto.Changeset.change(Map.merge(%{gs1_member_id: "123"}, attrs))
     |> Repo.update!()
   end

@@ -70,13 +70,13 @@ defmodule ThamaniDawaWeb.MCP.PlugTest do
   describe "main-domain alias" do
     test "main host initializes the public docs server without credentials" do
       body =
-        request("initialize", %{"protocolVersion" => "2025-03-26"})
+        "initialize" |> request(%{"protocolVersion" => "2025-03-26"})
         |> rpc(host: "localhost")
         |> json_response(200)
 
       assert body["result"]["serverInfo"]["name"] == "thamani-dawa-docs"
 
-      tools = request("tools/list") |> rpc(host: "localhost") |> json_response(200)
+      tools = "tools/list" |> request() |> rpc(host: "localhost") |> json_response(200)
       assert tools["result"]["tools"] |> Enum.map(& &1["name"]) |> Enum.sort() == @tools
     end
 

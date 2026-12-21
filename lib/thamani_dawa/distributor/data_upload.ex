@@ -42,15 +42,15 @@ defmodule ThamaniDawa.Distributor.DataUpload do
       )
 
     serials =
-      Repo.all(
-        from s in StockSerial,
-          join: b in Batch,
-          on: b.id == s.batch_id,
-          where:
-            s.organization_id == ^organization_id and
-              s.status in [:in_stock, :reserved] and not is_nil(s.batch_id),
-          select: %{batch_id: b.id, serial: s.serial}
-      )
+      from(s in StockSerial,
+  join: b in Batch,
+  on: b.id == s.batch_id,
+  where:
+    s.organization_id == ^organization_id and
+      s.status in [:in_stock, :reserved] and not is_nil(s.batch_id),
+  select: %{batch_id: b.id, serial: s.serial}
+)
+|> Repo.all()
       |> Enum.group_by(& &1.batch_id, & &1.serial)
 
     all_rows = Enum.map(batches, &Map.put(&1, :serials, Map.get(serials, &1.batch_id, [])))

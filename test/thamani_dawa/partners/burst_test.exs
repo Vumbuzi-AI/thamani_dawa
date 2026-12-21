@@ -95,7 +95,7 @@ defmodule ThamaniDawa.Partners.BurstTest do
 
     for {reference, id, sscc, _latency} <- labels do
       body = %{
-        "event_time" => DateTime.utc_now(:second) |> DateTime.to_iso8601(),
+        "event_time" => :second |> DateTime.utc_now() |> DateTime.to_iso8601(),
         "ssccs" => [sscc]
       }
 

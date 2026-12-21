@@ -20,12 +20,13 @@ defmodule ThamaniDawaWeb.ManufacturerBatchPackLiveTest do
     product = manufacturer_product_fixture(organization.id, %{name: "Amoxicillin 500mg"})
 
     batch =
-      manufacturer_batch_fixture(organization.id, product.id, %{
-        batch_no: "BATCH1",
-        from_gln: site.gln,
-        pack_quantity: 4,
-        packs_per_shipper: 2
-      })
+      organization.id
+|> manufacturer_batch_fixture(product.id, %{
+  batch_no: "BATCH1",
+  from_gln: site.gln,
+  pack_quantity: 4,
+  packs_per_shipper: 2
+})
       |> Ecto.Changeset.change(shipper_labels_requested: true, expected_shipper_count: 2)
       |> Repo.update!()
 

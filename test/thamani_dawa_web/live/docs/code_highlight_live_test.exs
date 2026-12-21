@@ -91,7 +91,7 @@ defmodule ThamaniDawaWeb.Docs.CodeHighlightLiveTest do
 
   test "the webhooks verify panel treats its curl tab as an HTTP sample", %{conn: conn} do
     {:ok, _view, html} = live(conn, "/webhooks")
-    curl = doc(html) |> LazyHTML.query("#verify-signature-curl code")
+    curl = html |> doc() |> LazyHTML.query("#verify-signature-curl code")
 
     assert curl |> LazyHTML.query(".c") |> LazyHTML.text() =~ "# Request your endpoint receives"
     assert curl |> LazyHTML.query(".pu") |> LazyHTML.text() =~ ":"

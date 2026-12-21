@@ -58,7 +58,7 @@ defmodule ThamaniDawaWeb.Partner.V1.TestModeTest do
     %{"data" => %{"id" => id}} =
       json_response(submit(ctx.live, "order-1", order_params(ctx.site)), 201)
 
-    conn = authorized(ctx.test_key) |> get(@orders <> "/" <> id)
+    conn = ctx.test_key |> authorized() |> get(@orders <> "/" <> id)
 
     assert %{"data" => %{"id" => ^id}} = json_response(conn, 200)
     assert get_resp_header(conn, "thamani-mode") == ["test"]
@@ -66,7 +66,7 @@ defmodule ThamaniDawaWeb.Partner.V1.TestModeTest do
 
   test "every call is logged against the key that made it", ctx do
     submit(ctx.test_key, "order-1", order_params(ctx.site))
-    authorized(ctx.live) |> get(@orders <> "?external_order_id=x&ship_from_gln=#{ctx.site.gln}")
+    ctx.live |> authorized() |> get(@orders <> "?external_order_id=x&ship_from_gln=#{ctx.site.gln}")
 
     "td_test_" <> rest = ctx.test_key
     [test_id, _] = String.split(rest, ".")
@@ -88,7 +88,7 @@ defmodule ThamaniDawaWeb.Partner.V1.TestModeTest do
   end
 
   test "GLN search through GS1 needs at least two characters", ctx do
-    conn = authorized(ctx.test_key) |> get("/partner/v1/gs1/glns?q=a")
+    conn = ctx.test_key |> authorized() |> get("/partner/v1/gs1/glns?q=a")
 
     assert %{"error" => %{"code" => "validation_failed", "details" => %{"fields" => %{"q" => _}}}} =
              json_response(conn, 422)
@@ -104,7 +104,7 @@ defmodule ThamaniDawaWeb.Partner.V1.TestModeTest do
   end
 
   defp submit(token, key, params) do
-    authorized(token)
+    token |> authorized()
     |> put_req_header("content-type", "application/json")
     |> put_req_header("idempotency-key", key)
     |> post(@orders, Jason.encode!(params))

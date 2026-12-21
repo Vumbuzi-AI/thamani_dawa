@@ -77,24 +77,24 @@ defmodule ThamaniDawa.Notifications.Content do
   end
 
   def lines(organization_id, "stock_received", %{"goods_receipt_id" => id}) do
-    Repo.all(
-      from b in ThamaniDawa.Batches.Batch,
-        join: p in ThamaniDawa.Products.Product,
-        on: p.id == b.product_id and p.organization_id == b.organization_id,
-        where: b.organization_id == ^organization_id and b.goods_receipt_id == ^id,
-        order_by: [asc: b.gtin, asc: b.batch_no, asc: b.id],
-        select: %{
-          product_id: p.id,
-          product: coalesce(p.brand_name, p.generic_name),
-          gtin: b.gtin,
-          batch: b.batch_no,
-          expiry: b.expiry_date,
-          serials: b.serials,
-          quantity: b.quantity,
-          shipper: b.sscc,
-          pallet: nil
-        }
-    )
+    from(b in ThamaniDawa.Batches.Batch,
+  join: p in ThamaniDawa.Products.Product,
+  on: p.id == b.product_id and p.organization_id == b.organization_id,
+  where: b.organization_id == ^organization_id and b.goods_receipt_id == ^id,
+  order_by: [asc: b.gtin, asc: b.batch_no, asc: b.id],
+  select: %{
+    product_id: p.id,
+    product: coalesce(p.brand_name, p.generic_name),
+    gtin: b.gtin,
+    batch: b.batch_no,
+    expiry: b.expiry_date,
+    serials: b.serials,
+    quantity: b.quantity,
+    shipper: b.sscc,
+    pallet: nil
+  }
+)
+|> Repo.all()
     |> Enum.flat_map(fn line ->
       {serials, line} = Map.pop(line, :serials)
 

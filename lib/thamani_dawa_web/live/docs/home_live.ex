@@ -68,7 +68,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
          %{
            title: Strings.t(key <> "_title"),
            body: Strings.t(key <> "_body"),
-           operations: Enum.map(ids, &(Spec.operation(&1) |> elem(1)))
+           operations: Enum.map(ids, &(&1 |> Spec.operation() |> elem(1)))
          }
        end)}
     end

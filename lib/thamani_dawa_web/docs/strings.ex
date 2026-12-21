@@ -92,7 +92,8 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "search_group_webhooks" => "Webhooks",
     "search_group_mcp" => "AI and MCP",
     "search_meta_event_type" => "event type",
-    # Docs pages: quickstarts, concepts, guides and reference (Direction 3 full scope; Docs UI strings review sections 1, 3, 6, 7 and 8, approved)
+    # Docs pages: quickstarts, concepts, guides and reference (Direction 3 full scope;
+    # Docs UI strings review sections 1, 3, 6, 7 and 8, approved)
     "manufacturer_quickstart_title" => "Quickstart · Manufacturer",
     "manufacturer_quickstart_intro" =>
       "This quickstart takes a manufacturer integration from a production lot to dispatch. You create a serial batch and read the issued serials, pack serials into a shipper and shippers into a pallet, then create an order and shipment and record dispatch. Serial issuance and packing run as jobs, so each step shows how to check the job result.",
@@ -130,7 +131,9 @@ defmodule ThamaniDawaWeb.Docs.Strings do
       "The API reference lists all 61 Partner API operations in 7 groups, grouped by the work they do: 52 are live and 9 are planned. Planned operations are designed and not available yet.",
     "try_sandbox_get_key" => "Get a sandbox key",
     "crumb_get_started" => "Get started",
-    # Tools, AI and sandbox pages: headings and labels as shown on the Merged frames (Webhooks 8a6x4xt1Oo, MCP jQIw6oF-gF, Sandbox D_3F9KOZ6O, Changelog 6Jw7DuKBPJ), which match R2's final copy
+    # Tools, AI and sandbox pages: headings and labels as shown on the Merged frames
+    # (Webhooks 8a6x4xt1Oo, MCP jQIw6oF-gF, Sandbox D_3F9KOZ6O, Changelog 6Jw7DuKBPJ),
+    # which match R2's final copy
     "webhooks_page_lead" =>
       "Register an HTTPS endpoint to receive a signed POST when a job finishes, a shipment is dispatched or cancelled, or an EPCIS event's reporting state is confirmed, rejected or unknown. Each request carries a `Thamani-Signature` header with a timestamp and an HMAC-SHA256 signature of the timestamp and body, made with the endpoint's secret. Check the signature before you trust the body. After you rotate the secret, the header carries two `v1` signatures until the overlap ends; accept the request when either matches. Delivery is at least once, and failed deliveries are retried with exponential backoff for about 16 hours before they are marked failed. You can redeliver a failed delivery from the delivery log.",
     "webhooks_section_events" => "Events",

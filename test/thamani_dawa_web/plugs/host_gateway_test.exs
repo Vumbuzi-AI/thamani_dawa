@@ -211,7 +211,7 @@ defmodule ThamaniDawaWeb.Plugs.HostGatewayTest do
 
   describe "/developers redirect" do
     test "uses local docs by default" do
-      assert request("localhost", "/developers") |> redirected_to(302) == "/docs"
+      assert "localhost" |> request("/developers") |> redirected_to(302) == "/docs"
       assert request("localhost", "/developers/openapi.yaml").status == 200
     end
 

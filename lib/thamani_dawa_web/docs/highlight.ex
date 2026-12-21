@@ -185,7 +185,7 @@ defmodule ThamaniDawaWeb.Docs.Highlight do
 
   defp bash(code), do: bash_scan(code, nil, true, [])
 
-  defp bash_scan(<<>>, _prev, _bol, acc), do: Enum.reverse(acc) |> merge()
+  defp bash_scan(<<>>, _prev, _bol, acc), do: acc |> Enum.reverse() |> merge()
 
   # full-line comments
   defp bash_scan(rest, prev, true, acc) do
@@ -284,7 +284,7 @@ defmodule ThamaniDawaWeb.Docs.Highlight do
 
   defp clike(code, lang, kw), do: clike(code, lang, kw, nil, [])
 
-  defp clike(<<>>, _lang, _kw, _prev, acc), do: Enum.reverse(acc) |> merge()
+  defp clike(<<>>, _lang, _kw, _prev, acc), do: acc |> Enum.reverse() |> merge()
 
   # comments
   defp clike(<<?#, rest::binary>> = all, :python = lang, kw, _prev, acc) do
@@ -385,10 +385,10 @@ defmodule ThamaniDawaWeb.Docs.Highlight do
   # Template literal body after the opening backtick. `${` and `}` are .pu.
   defp template(rest, acc), do: do_template(rest, acc)
 
-  defp do_template(<<>>, acc), do: {Enum.reverse(acc) |> merge(), ""}
+  defp do_template(<<>>, acc), do: {acc |> Enum.reverse() |> merge(), ""}
 
   defp do_template(<<?`, tail::binary>>, acc),
-    do: {Enum.reverse([{nil, "`"} | acc]) |> merge(), tail}
+    do: {[{nil, "`"} | acc] |> Enum.reverse() |> merge(), tail}
 
   defp do_template(<<?$, ?{, tail::binary>>, acc) do
     {inner, tail} = template_expr(tail, 1, [])
@@ -398,10 +398,10 @@ defmodule ThamaniDawaWeb.Docs.Highlight do
   defp do_template(<<c::utf8, tail::binary>>, acc),
     do: do_template(tail, push_plain(acc, <<c::utf8>>))
 
-  defp template_expr(<<>>, _depth, acc), do: {Enum.reverse(acc) |> merge(), ""}
+  defp template_expr(<<>>, _depth, acc), do: {acc |> Enum.reverse() |> merge(), ""}
 
   defp template_expr(<<?}, tail::binary>>, 1, acc),
-    do: {Enum.reverse([{"pu", "}"} | acc]) |> merge(), tail}
+    do: {[{"pu", "}"} | acc] |> Enum.reverse() |> merge(), tail}
 
   defp template_expr(<<?}, tail::binary>>, depth, acc),
     do: template_expr(tail, depth - 1, [{"pu", "}"} | acc])
@@ -475,7 +475,8 @@ defmodule ThamaniDawaWeb.Docs.Highlight do
   end
 
   defp punctuate(line) do
-    Regex.split(~r/([:,=])|((?<![\w.])\d+(?![\w]))/, line, include_captures: true, trim: true)
+    ~r/([:,=])|((?<![\w.])\d+(?![\w]))/
+    |> Regex.split(line, include_captures: true, trim: true)
     |> Enum.map(fn part ->
       cond do
         part in [":", ",", "="] -> {"pu", part}
@@ -501,7 +502,8 @@ defmodule ThamaniDawaWeb.Docs.Highlight do
   end
 
   defp toml_line(line) do
-    Regex.split(~r/("[^"]*"|[\[\]=])/, line, include_captures: true, trim: true)
+    ~r/("[^"]*"|[\[\]=])/
+    |> Regex.split(line, include_captures: true, trim: true)
     |> Enum.map(fn part ->
       cond do
         String.starts_with?(part, "\"") -> {"s", part}

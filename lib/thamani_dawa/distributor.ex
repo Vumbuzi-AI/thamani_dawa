@@ -742,16 +742,16 @@ defmodule ThamaniDawa.Distributor do
          :ok <- mobile_return_receipt_site(mobile_user, attrs["goods_receipt_id"]),
          {:ok, key} <- mobile_return_key(attrs) do
       fingerprint =
-        :crypto.hash(
-          :sha256,
-          :erlang.term_to_binary({
-            mobile_user.site_id,
-            to_id(attrs["goods_receipt_id"]),
-            attrs["destination_gln"],
-            attrs["reason"],
-            attrs["order_number"]
-          })
-        )
+        :sha256
+|> :crypto.hash(
+  :erlang.term_to_binary({
+    mobile_user.site_id,
+    to_id(attrs["goods_receipt_id"]),
+    attrs["destination_gln"],
+    attrs["reason"],
+    attrs["order_number"]
+  })
+)
         |> Base.encode16(case: :lower)
 
       Repo.with_audit_actor(mobile_user, fn ->
@@ -1548,11 +1548,7 @@ defmodule ThamaniDawa.Distributor do
   def prepare_planned_shippers(%MobileUser{} = mobile_user, shipment_id) do
     edit_draft(mobile_user, shipment_id, fn shipment ->
       existing =
-        Repo.all(
-          from s in Shipper,
-            where: s.shipment_id == ^shipment.id,
-            select: s.sequence
-        )
+        from(s in Shipper, where: s.shipment_id == ^shipment.id, select: s.sequence) |> Repo.all()
         |> MapSet.new()
 
       (shipment.pick_list || [])
@@ -2732,11 +2728,8 @@ defmodule ThamaniDawa.Distributor do
   end
 
   defp line_packed_count(shipper, line) do
-    Repo.all(
-      from i in ShipmentItem,
-        where: i.shipper_id == ^shipper.id,
-        select: {i.gtin, i.batch}
-    )
+    from(i in ShipmentItem, where: i.shipper_id == ^shipper.id, select: {i.gtin, i.batch})
+|> Repo.all()
     |> Enum.count(fn {gtin, batch} ->
       same_gtin?(gtin, line.gtin) and (is_nil(line.batch) or batch == line.batch)
     end)
@@ -3788,31 +3781,32 @@ defmodule ThamaniDawa.Distributor do
   error from `ThamaniDawa.Epcis`.
   """
   def ship_shipment(organization_id, user, id) do
-    Repo.transaction(fn ->
-      shipment = lock_shipment!(organization_id, id)
+    fn ->
+  shipment = lock_shipment!(organization_id, id)
 
-      cond do
-        shipment.status != "approved" -> Repo.rollback(:not_approved)
-        shipment.shipped_at -> Repo.rollback(:already_shipped)
-        true -> :ok
-      end
+  cond do
+    shipment.status != "approved" -> Repo.rollback(:not_approved)
+    shipment.shipped_at -> Repo.rollback(:already_shipped)
+    true -> :ok
+  end
 
-      opened = opened_from_pending(shipment.pending_unpack)
+  opened = opened_from_pending(shipment.pending_unpack)
 
-      shipment =
-        shipment
-        |> Ecto.Changeset.change(shipped_at: now(), shipped_by_id: user.id, pending_unpack: [])
-        |> Repo.audited_update!()
+  shipment =
+    shipment
+    |> Ecto.Changeset.change(shipped_at: now(), shipped_by_id: user.id, pending_unpack: [])
+    |> Repo.audited_update!()
 
-      shipment = finish_shipment_approval(shipment, opened)
-      log_event!(shipment, "shipped", user: user)
+  shipment = finish_shipment_approval(shipment, opened)
+  log_event!(shipment, "shipped", user: user)
 
-      ThamaniDawa.Notifications.event(organization_id, "shipment_dispatched", %{
-        "distributor_shipment_id" => shipment.id
-      })
+  ThamaniDawa.Notifications.event(organization_id, "shipment_dispatched", %{
+    "distributor_shipment_id" => shipment.id
+  })
 
-      preload_shipment(shipment)
-    end)
+  preload_shipment(shipment)
+end
+|> Repo.transaction()
     |> case do
       {:ok, shipment} ->
         broadcast(shipment, "shipped")
@@ -4018,13 +4012,13 @@ defmodule ThamaniDawa.Distributor do
   @doc false
   def dispatch_partner_shipment!(integration, partner_id, event_time) do
     shipment =
-      Repo.one!(
-        from s in Shipment,
-          where:
-            s.organization_id == ^integration.organization_id and
-              s.partner_shipment_id == ^partner_id,
-          lock: "FOR UPDATE"
-      )
+      from(s in Shipment,
+  where:
+    s.organization_id == ^integration.organization_id and
+      s.partner_shipment_id == ^partner_id,
+  lock: "FOR UPDATE"
+)
+|> Repo.one!()
       |> preload_shipment()
 
     ensure_approvable!(shipment)

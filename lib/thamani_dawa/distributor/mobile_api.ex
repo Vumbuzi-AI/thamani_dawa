@@ -723,7 +723,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp shared_value(items, key) do
     values = items |> Enum.map(&Map.get(&1, key)) |> Enum.uniq()
-    if length(items) > 0 and length(values) == 1, do: hd(values), else: nil
+    if items != [] and length(values) == 1, do: hd(values), else: nil
   end
 
   defp normalize_serials(serials) do
@@ -902,7 +902,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp batch_item_lines(batches) do
     Enum.flat_map(batches, fn batch ->
-      batch_serials(batch)
+      batch |> batch_serials()
       |> Enum.map(fn serial ->
         %{
           gtin: batch.gtin,
@@ -938,13 +938,13 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   end
 
   defp unit_items_json(organization_id, unit_id, site_id) do
-    Repo.all(
-      from b in Batch,
-        where:
-          b.organization_id == ^organization_id and b.logistic_unit_id == ^unit_id and
-            b.site_id == ^site_id and b.remaining_quantity > 0,
-        preload: [:product]
-    )
+    from(b in Batch,
+  where:
+    b.organization_id == ^organization_id and b.logistic_unit_id == ^unit_id and
+      b.site_id == ^site_id and b.remaining_quantity > 0,
+  preload: [:product]
+)
+|> Repo.all()
     |> batch_item_lines()
   end
 

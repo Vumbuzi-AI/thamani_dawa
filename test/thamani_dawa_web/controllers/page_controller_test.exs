@@ -205,7 +205,7 @@ defmodule ThamaniDawaWeb.PageControllerTest do
     conn = get(conn, ~p"/developers/openapi.yaml")
     body = response(conn, 200)
 
-    assert get_resp_header(conn, "content-type") |> hd() =~ "application/yaml"
+    assert conn |> get_resp_header("content-type") |> hd() =~ "application/yaml"
     assert body =~ "openapi: 3.1.0"
     assert body =~ "/serial-batches:"
     assert body =~ "securitySchemes"

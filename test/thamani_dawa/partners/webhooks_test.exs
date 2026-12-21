@@ -138,7 +138,7 @@ defmodule ThamaniDawa.Partners.WebhooksTest do
         signature |> String.split(",") |> Map.new(&List.to_tuple(String.split(&1, "=", parts: 2)))
 
       expected =
-        :crypto.mac(:hmac, :sha256, ctx.secret, t <> "." <> body) |> Base.encode16(case: :lower)
+        :hmac |> :crypto.mac(:sha256, ctx.secret, t <> "." <> body) |> Base.encode16(case: :lower)
 
       assert v1 == expected
       assert %{"id" => id} = Jason.decode!(body)

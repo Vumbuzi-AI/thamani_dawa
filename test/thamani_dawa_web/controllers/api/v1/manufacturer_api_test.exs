@@ -735,7 +735,7 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerApiTest do
     pallet_id = String.to_integer(verified["data"]["pallet_id"])
     shipped_at = DateTime.utc_now() |> DateTime.truncate(:second)
 
-    Repo.get!(ThamaniDawa.Manufacturing.Pallet, pallet_id)
+    ThamaniDawa.Manufacturing.Pallet |> Repo.get!(pallet_id)
     |> Ecto.Changeset.change(status: "in_transit", shipped_at: shipped_at)
     |> Repo.update!()
 

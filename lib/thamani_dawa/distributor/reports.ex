@@ -312,27 +312,27 @@ defmodule ThamaniDawa.Distributor.Reports do
     since = DateTime.new!(first, ~T[00:00:00], "Etc/UTC")
 
     shipped =
-      Repo.all(
-        from s in Shipment,
-          as: :shipment,
-          where: s.organization_id == ^organization_id and s.status == "approved",
-          where: s.approved_at >= ^since,
-          where: ^site_filter(site_id),
-          group_by: fragment("?::date", s.approved_at),
-          select: {fragment("?::date", s.approved_at), count(s.id)}
-      )
+      from(s in Shipment,
+  as: :shipment,
+  where: s.organization_id == ^organization_id and s.status == "approved",
+  where: s.approved_at >= ^since,
+  where: ^site_filter(site_id),
+  group_by: fragment("?::date", s.approved_at),
+  select: {fragment("?::date", s.approved_at), count(s.id)}
+)
+|> Repo.all()
       |> Map.new()
 
     received =
-      Repo.all(
-        from b in ThamaniDawa.Batches.Batch,
-          join: r in ThamaniDawa.GoodsReceipts.GoodsReceipt,
-          on: r.id == b.goods_receipt_id,
-          where: r.organization_id == ^organization_id and r.received_at >= ^since,
-          where: ^receipt_site_filter(site_id),
-          group_by: fragment("?::date", r.received_at),
-          select: {fragment("?::date", r.received_at), sum(b.quantity)}
-      )
+      from(b in ThamaniDawa.Batches.Batch,
+  join: r in ThamaniDawa.GoodsReceipts.GoodsReceipt,
+  on: r.id == b.goods_receipt_id,
+  where: r.organization_id == ^organization_id and r.received_at >= ^since,
+  where: ^receipt_site_filter(site_id),
+  group_by: fragment("?::date", r.received_at),
+  select: {fragment("?::date", r.received_at), sum(b.quantity)}
+)
+|> Repo.all()
       |> Map.new()
 
     for date <- Date.range(first, today) do

@@ -24,7 +24,8 @@ defmodule ThamaniDawa.Distributor.ShipmentJson do
   def shipment(%Shipment{} = shipment) do
     check = pick_list(shipment)
 
-    shipment_summary(shipment)
+    shipment
+    |> shipment_summary()
     |> Map.merge(%{
       origin_gln: shipment.origin_gln,
       origin_address: shipment.origin_address,
