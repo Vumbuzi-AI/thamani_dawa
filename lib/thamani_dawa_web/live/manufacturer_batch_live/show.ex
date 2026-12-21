@@ -37,6 +37,7 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
      |> assign(:product, product)
      |> assign(:tab, "overview")
      |> assign(:label_sscc, nil)
+     |> assign(:all_shipper_labels, nil)
      |> assign(:admin?, Scope.admin?(socket.assigns.current_scope))
      |> assign(:return_to, ~p"/manufacturer/inventory?tab=batches")
      |> assign(:serial_filter, "all")
@@ -597,6 +598,24 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
 
   def handle_event("close_shipper_label", _params, socket),
     do: {:noreply, assign(socket, :label_sscc, nil)}
+
+  def handle_event("open_all_shipper_labels", _params, socket) do
+    org_id = socket.assigns.organization_id
+
+    labels =
+      socket.assigns.shippers
+      |> Enum.sort_by(& &1.code)
+      |> Enum.map(fn shipper ->
+        org_id
+        |> Manufacturing.get_sscc_group!(shipper.id)
+        |> then(&Manufacturing.ensure_shipper_parties(org_id, &1))
+      end)
+
+    {:noreply, assign(socket, :all_shipper_labels, labels)}
+  end
+
+  def handle_event("close_all_shipper_labels", _params, socket),
+    do: {:noreply, assign(socket, :all_shipper_labels, nil)}
 
   defp invalid_additional_quantity(socket, value) do
     assign(
@@ -1898,6 +1917,42 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
         batch_count={length(@shippers)}
         on_cancel={JS.push("close_shipper_label")}
       />
+
+      <.td_modal
+        :if={@all_shipper_labels}
+        id="batch-all-shipper-labels-modal"
+        show
+        width={480}
+        title="All shipper labels"
+        subtitle={"#{plural(length(@all_shipper_labels), "label")} · batch #{@batch.batch_no}"}
+        on_cancel={JS.push("close_all_shipper_labels")}
+      >
+        <:body>
+          <div id="batch-all-shipper-labels" class="flex flex-col items-center gap-td-4">
+            <ThamaniDawaWeb.ManufacturerSsccLive.Label.sheet
+              :for={sscc <- @all_shipper_labels}
+              sscc={sscc}
+              product_name={@product.name}
+              id_prefix="batch-all-sscc-label"
+            />
+          </div>
+        </:body>
+        <:footer>
+          <.td_button type="button" label="Cancel" phx-click="close_all_shipper_labels" />
+          <.td_button
+            id="batch-print-all-shipper-labels"
+            type="button"
+            variant="primary"
+            glyph="printer"
+            label={"Print #{plural(length(@all_shipper_labels), "label")}"}
+            phx-hook="PrintAllLabels"
+            data-print-container="#batch-all-shipper-labels"
+            data-print-target=".printable-sscc-label"
+            data-label-size="100mm auto"
+            data-print-title={"#{@product.gtin}-#{@batch.batch_no}-shipper-labels"}
+          />
+        </:footer>
+      </.td_modal>
     </Layouts.manufacturer_shell>
     """
   end
@@ -2338,13 +2393,33 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLive.Show do
             Enum.count(@shippers, & &1.manufacturer_pallet_id)
           )} on a pallet
         </p>
-        <.td_button
-          :if={@status.lifecycle != :completed and @left > 0}
-          id="batch-shippers-create"
-          variant="primary"
-          label="Create shippers"
-          navigate={batch_aggregation_path(@batch.id, @return_to)}
-        />
+        <div class="flex flex-wrap gap-td-2">
+          <.td_button
+            :if={@shippers != []}
+            id="batch-shippers-print-all"
+            glyph="printer"
+            label="Print all shipper labels"
+            phx-click="open_all_shipper_labels"
+          />
+          <.td_button
+            :if={@shippers != []}
+            id="batch-shippers-download-xlsx"
+            glyph="download-simple"
+            label="Shippers and serials"
+            tip="Download every shipper SSCC with its serials as Excel"
+            href={
+              ~p"/manufacturer/products/#{@product.gtin}/batches/#{@batch.batch_no}/shippers/export"
+            }
+            download
+          />
+          <.td_button
+            :if={@status.lifecycle != :completed and @left > 0}
+            id="batch-shippers-create"
+            variant="primary"
+            label="Create shippers"
+            navigate={batch_aggregation_path(@batch.id, @return_to)}
+          />
+        </div>
       </div>
 
       <.td_empty

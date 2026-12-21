@@ -58,6 +58,7 @@ defmodule ThamaniDawa.Distributor.MobileUser do
     end)
     |> validate_required([:name, :username, :email])
     |> validate_capabilities()
+    |> validate_home_site()
     |> validate_length(:username, min: 3, max: 40)
     |> validate_format(:phone, ~r/^(?=.*\d)\+?[0-9 ()-]+$/,
       message:
@@ -71,6 +72,16 @@ defmodule ThamaniDawa.Distributor.MobileUser do
     )
     |> unique_constraint(:username, message: "is already taken")
     |> foreign_key_constraint(:site_id)
+  end
+
+  defp validate_home_site(changeset) do
+    capabilities = get_field(changeset, :capabilities) || []
+
+    if Catalog.mobile_user_matches_module?(capabilities, :distributor) do
+      validate_required(changeset, [:site_id])
+    else
+      changeset
+    end
   end
 
   defp validate_capabilities(changeset) do

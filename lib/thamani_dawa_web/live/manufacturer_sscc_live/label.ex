@@ -36,6 +36,7 @@ defmodule ThamaniDawaWeb.ManufacturerSsccLive.Label do
           label="Print label"
           phx-hook="LabelPrint"
           data-print-target={"#sscc-label-content-#{@sscc.id}"}
+          data-print-title={"Shipper-SSCC-#{@sscc.code}"}
           data-label-size="100mm auto"
         />
       </:footer>

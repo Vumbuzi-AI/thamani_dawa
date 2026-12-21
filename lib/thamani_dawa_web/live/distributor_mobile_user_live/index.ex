@@ -345,9 +345,10 @@ defmodule ThamaniDawaWeb.DistributorMobileUserLive.Index do
             <.input
               field={@form[:site_id]}
               type="select"
-              label="Home site (optional)"
+              label="Home site"
               options={Enum.map(@sites, &{&1.name, &1.id, &1.gln})}
-              prompt="Leave blank to allow this account to see shipments from any of your warehouses."
+              prompt="Choose the warehouse where this user receives and handles stock."
+              required
             />
             <fieldset
               id="distributor-mobile-user-permissions"

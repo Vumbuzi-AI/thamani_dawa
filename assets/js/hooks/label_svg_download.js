@@ -190,7 +190,7 @@ export function downloadLabelSvg(d, bw) {
       filename = `serial-label-${d.serial}.svg`
     } else {
       svg = buildLabelSvg(labelFromDataset(d), `SSCC ${d.sscc}`, bw)
-      filename = `sscc-label-${d.sscc}.svg`
+      filename = `${d.kind === "pallet" ? "pallet" : "shipper"}-sscc-${d.sscc}.svg`
     }
   } catch (error) {
     console.error("GS1 DataMatrix SVG generation failed:", error)

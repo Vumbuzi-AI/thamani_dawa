@@ -26,6 +26,36 @@ defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
     end
   end
 
+  @doc """
+  Every shipper of the batch with the serials packed in it: one row per serial,
+  carrying its shipper SSCC and, when palletised, the pallet SSCC.
+  """
+  def shippers(conn, %{"gtin" => gtin, "batch_id" => batch_no}) do
+    organization_id = conn.assigns.current_scope.organization_id
+    product = Manufacturing.get_product_by_gtin!(organization_id, gtin)
+
+    case Manufacturing.get_batch_by_product_and_no(organization_id, product.id, batch_no) do
+      %{} = batch ->
+        Authorization.audit_export(conn.assigns.current_scope, "export_shippers", batch.id)
+        body = ThamaniDawaWeb.Export.Xlsx.dump(shipper_rows(organization_id, product, batch))
+
+        conn
+        |> put_resp_content_type(
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+        |> put_resp_header(
+          "content-disposition",
+          ~s(attachment; filename="#{safe_filename(product.gtin)}-#{safe_filename(batch.batch_no)}-shippers-serials.xlsx")
+        )
+        |> send_resp(200, body)
+
+      _ ->
+        conn
+        |> put_flash(:error, "This batch was not found.")
+        |> redirect(to: ~p"/manufacturer/batches")
+    end
+  end
+
   def labels(conn, %{"gtin" => gtin, "batch_id" => batch_no}) do
     organization_id = conn.assigns.current_scope.organization_id
     product = Manufacturing.get_product_by_gtin!(organization_id, gtin)
@@ -77,6 +107,35 @@ defmodule ThamaniDawaWeb.ManufacturerSerialExportController do
       ~s(attachment; filename="#{filename(product, batch, "xlsx")}")
     )
     |> send_resp(200, body)
+  end
+
+  defp shipper_rows(organization_id, product, batch) do
+    {shippers, by_serial} =
+      Manufacturing.list_batch_shippers(organization_id, product.gtin, batch.batch_no)
+
+    pallet_codes =
+      shippers
+      |> Enum.map(& &1.manufacturer_pallet_id)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+      |> then(&Manufacturing.list_pallets_by_ids(organization_id, &1))
+      |> Map.new(&{&1.id, &1.code})
+
+    serials_by_shipper =
+      Enum.group_by(by_serial, fn {_serial, shipper} -> shipper.id end, &elem(&1, 0))
+
+    rows =
+      for shipper <- Enum.sort_by(shippers, & &1.code),
+          serial <- Enum.sort(Map.get(serials_by_shipper, shipper.id, [nil])) do
+        [
+          shipper.code,
+          Map.get(pallet_codes, shipper.manufacturer_pallet_id, ""),
+          serial || "",
+          if(serial, do: data_matrix(product, batch, serial), else: "")
+        ]
+      end
+
+    [["Shipper SSCC", "Pallet SSCC", "Serial", "GS1 element string"] | rows]
   end
 
   defp csv_rows(organization_id, product, batch) do

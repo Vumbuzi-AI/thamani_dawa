@@ -16,6 +16,7 @@ defmodule ThamaniDawa.DistributorMobileUserPhoneTest do
             username: "packer",
             email: "packer@example.com",
             phone: unquote(phone),
+            site_id: 1,
             capabilities: packer_capabilities()
           })
 
@@ -45,6 +46,7 @@ defmodule ThamaniDawa.DistributorMobileUserPhoneTest do
           username: "packer",
           email: "packer@example.com",
           phone: "",
+          site_id: 1,
           capabilities: packer_capabilities()
         })
 

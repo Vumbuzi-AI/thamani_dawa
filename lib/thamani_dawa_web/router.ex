@@ -1355,6 +1355,10 @@ defmodule ThamaniDawaWeb.Router do
     get "/manufacturer/products/:gtin/batches/:batch_id/serials/labels",
         ManufacturerSerialExportController,
         :labels
+
+    get "/manufacturer/products/:gtin/batches/:batch_id/shippers/export",
+        ManufacturerSerialExportController,
+        :shippers
   end
 
   scope "/", ThamaniDawaWeb do

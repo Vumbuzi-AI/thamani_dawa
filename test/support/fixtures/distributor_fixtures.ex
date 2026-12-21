@@ -118,6 +118,13 @@ defmodule ThamaniDawa.DistributorFixtures do
         )
       end
 
+    attrs =
+      if Catalog.mobile_user_matches_module?(attrs["capabilities"], :distributor) do
+        Map.put_new_lazy(attrs, "site_id", fn -> warehouse_fixture(organization_id).id end)
+      else
+        attrs
+      end
+
     {:ok, mobile_user} = Distributor.create_mobile_user(organization_id, attrs)
     mobile_user
   end

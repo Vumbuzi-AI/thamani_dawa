@@ -2054,6 +2054,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 label="Print all shipper labels"
                 phx-hook="PrintAllLabels"
                 data-print-container="#prepare-printable-shipper-labels"
+                data-print-title={"#{@product.gtin}-#{@batch.batch_no}-shipper-labels"}
                 data-print-target=".printable-sscc-label"
                 data-label-size="100mm auto"
                 tip="Print a label for every shipper created for this batch."
@@ -2167,6 +2168,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                                   glyph="printer"
                                   label="Print serial labels"
                                   phx-hook="PrintAllLabels"
+                                  data-print-title={"Shipper-SSCC-#{shipper.code}-serials"}
                                   data-print-target=".printable-serial-label"
                                   data-label-size="50mm 25mm"
                                   data-print-mode="clone"
@@ -2545,6 +2547,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           label="Print with browser"
           phx-hook="LabelPrint"
           data-print-target={"#scan-print-label-content-#{@label.shipper.id}"}
+          data-print-title={"Shipper-SSCC-#{@label.shipper.code}"}
           data-label-size="100mm auto"
         />
         <.td_button
@@ -2726,6 +2729,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
               label="Reprint label"
               phx-hook="LabelPrint"
               data-print-target={scan_label_selector(@scan_last_shipper)}
+              data-print-title={"Shipper-SSCC-#{@scan_last_shipper.code}"}
               data-label-size="100mm auto"
             />
             <.td_button

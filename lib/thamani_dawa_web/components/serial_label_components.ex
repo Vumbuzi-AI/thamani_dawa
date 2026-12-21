@@ -72,6 +72,7 @@ defmodule ThamaniDawaWeb.SerialLabelComponents do
           label={"Print #{length(@serials)} labels"}
           phx-hook="PrintAllLabels"
           data-print-target=".printable-serial-label"
+          data-print-title={"#{@product.gtin}-#{@batch.batch_no}-serial-labels"}
           data-label-size="50mm 25mm"
           data-print-mode="clone"
           disabled={@serials == []}

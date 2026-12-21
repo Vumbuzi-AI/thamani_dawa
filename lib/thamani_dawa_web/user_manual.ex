@@ -62,6 +62,10 @@ defmodule ThamaniDawaWeb.UserManual do
           "Enter the batch number, expiry date and how many serials you need. Thamani Dawa requests them from GS1 Kenya and uses your serialisation balance.",
           "Print the labels (one per serial) and apply them on the line.",
           "Open the batch to follow its serials, shippers, packing progress and reporting."
+        ],
+        paragraphs: [
+          "On the batch's Shippers tab, Print all shipper labels prints a label for every shipper in one go, and Shippers and serials downloads an Excel file listing each shipper SSCC with its serials and pallet SSCC.",
+          "Printed and saved labels are named after their SSCC, for example Shipper-SSCC-<code> or Pallet-SSCC-<code>, so each saved PDF or SVG is easy to find."
         ]
       },
       %{
@@ -305,7 +309,7 @@ defmodule ThamaniDawaWeb.UserManual do
         path: "/distributor/mobile-users",
         image: "#{@shots}/distributor-mobile-users.png",
         paragraphs: [
-          "Add a mobile user with their name and email. We email them a 4-digit PIN, and they sign in to the app with their username and PIN. Click a PIN to reveal it if someone forgets theirs."
+          "Add a mobile user with their name and email, and select their required Home site: the warehouse where they receive and handle stock. Existing accounts without a home site must be edited to assign one before receiving goods. We email new users a 4-digit PIN, and they sign in to the app with their username and PIN. Click a PIN to reveal it if someone forgets theirs."
         ]
       },
       %{

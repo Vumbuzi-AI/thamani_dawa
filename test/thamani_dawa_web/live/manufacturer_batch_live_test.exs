@@ -458,6 +458,60 @@ defmodule ThamaniDawaWeb.ManufacturerBatchLiveTest do
     end
   end
 
+  test "the shippers tab prints every shipper label and exports shippers with serials", %{
+    conn: conn,
+    organization: organization,
+    product: product,
+    batch: batch
+  } do
+    conn = log_in_operator(conn, organization, nil)
+
+    for {code, serials} <- [
+          {"100000000000000077", ["EXT1", "EXT2"]},
+          {"100000000000000084", ["EXT3", "EXT4"]}
+        ] do
+      Repo.insert!(%ThamaniDawa.Manufacturing.ShipperSscc{
+        organization_id: organization.id,
+        code: code,
+        gtin: product.gtin,
+        batch: batch.batch_no,
+        count_of_trade_items: 2,
+        packed_serials: serials,
+        status: "completed"
+      })
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/batches/#{batch.id}?tab=shippers")
+
+    view |> element("#batch-shippers-print-all") |> render_click()
+
+    assert has_element?(
+             view,
+             "#batch-print-all-shipper-labels[data-print-title='#{product.gtin}-BATCH1-shipper-labels']"
+           )
+
+    assert has_element?(
+             view,
+             "#batch-all-shipper-labels .printable-sscc-label",
+             "100000000000000077"
+           )
+
+    assert has_element?(
+             view,
+             "#batch-all-shipper-labels .printable-sscc-label",
+             "100000000000000084"
+           )
+
+    conn =
+      get(conn, ~p"/manufacturer/products/#{product.gtin}/batches/BATCH1/shippers/export")
+
+    assert response(conn, 200)
+
+    assert get_resp_header(conn, "content-disposition") == [
+             ~s(attachment; filename="#{product.gtin}-BATCH1-shippers-serials.xlsx")
+           ]
+  end
+
   test "a completed batch offers no serial selection", %{
     conn: conn,
     organization: organization,

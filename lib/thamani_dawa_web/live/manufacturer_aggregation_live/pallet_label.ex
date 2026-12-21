@@ -35,6 +35,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel do
           label="Print label"
           phx-hook="LabelPrint"
           data-print-target={"#pallet-label-content-#{@pallet.id}"}
+          data-print-title={"Pallet-SSCC-#{@pallet.code}"}
           data-label-size="100mm auto"
         />
       </:footer>

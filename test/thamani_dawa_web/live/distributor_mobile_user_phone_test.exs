@@ -63,6 +63,7 @@ defmodule ThamaniDawaWeb.DistributorMobileUserPhoneTest do
     {:ok, view, _html} = live(conn, ~p"/distributor/mobile-users/new")
 
     assert has_element?(view, "#mobile_user_phone[type='tel']")
+    assert has_element?(view, "#mobile_user_site_id-input[required]")
 
     html =
       view

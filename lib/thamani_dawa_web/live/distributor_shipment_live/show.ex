@@ -1067,6 +1067,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     meta = label |> pallet_sheet() |> PalletLabel.label()
 
     %{
+      kind: "pallet",
       sscc: label.sscc,
       gs1: pallet_gs1_text(label.sscc, meta),
       quantity: meta.shipper_count,
@@ -1234,6 +1235,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
       phx-hook="LabelSvgDownload"
       data-role="download-label-svg"
       data-sscc={@fields.sscc}
+      data-kind={@fields[:kind]}
       data-gs1-text={@fields.gs1}
       data-quantity={@fields.quantity}
       data-gtin={@fields.gtin}
@@ -2023,6 +2025,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                       label="Print labels"
                       phx-hook="PrintAllLabels"
                       data-print-container="#distributor-sscc-labels"
+                      data-print-title={"Shipment-#{@shipment.order_number || @shipment.reference || @shipment.id}-labels"}
                       data-print-target=".printable-sscc-label"
                     />
                     <.td_button
@@ -2058,6 +2061,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                             label="Print"
                             phx-hook="LabelPrint"
                             data-print-target={pallet_print_target(label)}
+                            data-print-title={"Pallet-SSCC-#{label.sscc}"}
                             data-label-size={label.shippers != [] && "100mm auto"}
                           />
                           <.svg_download
@@ -2146,6 +2150,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                             label="Print"
                             phx-hook="LabelPrint"
                             data-print-target={"#sscc-label-content-#{label.id}"}
+                            data-print-title={"Shipper-SSCC-#{label.sscc}"}
                           />
                           <.svg_download
                             id={"download-svg-distributor-label-#{label.id}"}
@@ -2216,6 +2221,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                 else: "#view-sscc-label-content-#{label.id}"
             }
             data-label-size={(kind == :pallet and label.shippers != []) && "100mm auto"}
+            data-print-title={"#{if kind == :pallet, do: "Pallet", else: "Shipper"}-SSCC-#{label.sscc}"}
           />
         </div>
       </.modal>
