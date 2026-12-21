@@ -128,8 +128,8 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "col_status" => "Status",
     "reference_index_title" => "API reference",
     "reference_index_lead" =>
-      "The API reference lists all 61 Partner API operations in 7 groups, grouped by the work they do: 52 are live and 9 are planned. Planned operations are designed and not available yet.",
-    "try_sandbox_get_key" => "Get a sandbox key",
+      "The API reference lists all 61 Partner API operations in 13 groups, grouped by the work they do: 52 are live and 9 are planned. Planned operations are designed and not available yet.",
+    "try_sandbox_get_key" => "Get a test key",
     "crumb_get_started" => "Get started",
     # Tools, AI and sandbox pages: headings and labels as shown on the Merged frames
     # (Webhooks 8a6x4xt1Oo, MCP jQIw6oF-gF, Sandbox D_3F9KOZ6O, Changelog 6Jw7DuKBPJ),
@@ -174,21 +174,23 @@ defmodule ThamaniDawaWeb.Docs.Strings do
       "Build the request to create a serial batch of 1,200 units for GTIN 06164004500011, lot KTG24A118, as Kitengela Pharmaceuticals Ltd.",
     "mcp_prompt_4" =>
       "Show the delivery log for our webhook endpoint and redeliver any failed delivery.",
-    "sandbox_page_title" => "Sandbox and keys",
+    "sandbox_page_title" => "Test and live keys",
     "sandbox_page_lead" =>
-      "Use the sandbox to build and test your integration with its own base URL and keys, separate from production. The sandbox uses a simulated GS1, so you can try serial batches, packing, shipments and receipts while you build.",
-    "sandbox_section_base_urls" => "Base URLs",
+      "Every call goes to one base URL. Your key decides what it does: a test key checks and simulates every change, a live key acts for real. Build with a test key, then switch to a live key when your integration works end to end.",
+    "sandbox_section_base_urls" => "Base URL and modes",
     "sandbox_section_keys" => "Keys",
     "sandbox_col_gs1" => "GS1",
     "sandbox_gs1_simulated" => "simulated",
     "sandbox_gs1_live" => "live",
     "sandbox_contacts_caption" => "Use the hosts your Thamani Dawa contact gives you.",
+    "sandbox_mode_caption" =>
+      "Every response carries a thamani-mode header, live or test, and getMe returns mode and test_mode.",
     "sandbox_new_key" => "New key",
     "sandbox_revoke" => "Revoke",
     "sandbox_col_name" => "Name",
     "sandbox_col_prefix" => "Prefix",
     "sandbox_col_credential" => "Credential",
-    "sandbox_col_env" => "Env",
+    "sandbox_col_env" => "Mode",
     "sandbox_col_grants" => "Grants",
     "sandbox_col_last_used" => "Last used",
     "changelog_title" => "Changelog",
@@ -335,17 +337,16 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "versioning_notice_body" =>
       "[The channel and lead time for deprecation notices are not set in the repo.]",
     # R2, Merged docs strings: 3. Sandbox table captions
-    "sandbox_envs_caption" =>
-      "The sandbox and production use separate base URLs and separate keys.",
-    "sandbox_envs_col_environment" => "Environment",
-    "sandbox_envs_col_base_url" => "Base URL",
+    "sandbox_envs_caption" => "Live and test keys share the base URL.",
+    "sandbox_envs_col_environment" => "Key",
+    "sandbox_envs_col_base_url" => "What a change does",
     "sandbox_envs_col_keys" => "Keys",
     "sandbox_envs_row_sandbox_url" =>
-      "The sandbox base URL ends in `/partner/v1`. Use the hosts your Thamani Dawa contact gives you.",
+      "Test and live keys use the same base URL, ending in `/partner/v1`.",
     "sandbox_envs_row_production_url" =>
-      "The production base URL ends in `/partner/v1`. Use the hosts your Thamani Dawa contact gives you.",
-    "sandbox_envs_row_sandbox_keys" => "Sandbox keys work on the sandbox only.",
-    "sandbox_envs_row_production_keys" => "Production keys work on production only.",
+      "Test and live keys use the same base URL, ending in `/partner/v1`.",
+    "sandbox_envs_row_sandbox_keys" => "Test keys start with td_test_.",
+    "sandbox_envs_row_production_keys" => "Live keys start with td_live_.",
     "sandbox_keys_label" => "Sample data",
     "sandbox_keys_caption" =>
       "Sample data. The keys in this table are examples for this page and do not work.",
@@ -356,13 +357,13 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "sandbox_keys_note" =>
       "A key is shown in full once, when it is created. Revoking a key stops it working from that moment.",
     "sandbox_data_caption" =>
-      "The sandbox simulates GS1. The SSCCs and serials it issues use the made-up company prefix 6160000 and are not real GS1 numbers.",
+      "Test calls read your real products, sites and shipments. A change is validated like a live one and returns the real response, but nothing is saved, nothing is sent to GS1 Kenya and nothing is charged. SSCCs and serials in test responses use the made-up company prefix 6160000 and are not real GS1 numbers.",
     "sandbox_reset_note" =>
-      "The sandbox keeps its simulator state in memory. When the sandbox restarts, that state is cleared, and serials and SSCCs issued earlier can stop resolving.",
+      "An organisation admin can also turn on Test mode on the Partner API page in the portal. While it is on, every call for that account is a test call, live keys and AI agents included, and no live key can be generated. Other accounts are not affected.",
     "sandbox_webhooks_caption" =>
       "Deliveries to this endpoint and their state: pending, delivered or failed.",
     "sandbox_sample_request_caption" =>
-      "Sample request. It uses the sandbox host. Set `TD_API_KEY` to a sandbox key before you run it.",
+      "Sample request. Set `TD_API_KEY` to a test key before you run it: it checks and simulates every change without saving anything.",
     # R2, Merged docs strings: 4. Response captions
     "response_example_caption" => "Example response. The values are sample data.",
     "response_headers_caption" => "Response headers",
@@ -412,10 +413,9 @@ defmodule ThamaniDawaWeb.Docs.Strings do
       "It is designed and not available yet. A call to it returns 404 until it is released. The request and response below show the intended shape and can change before release.",
     "planned_notice_short" => "Planned. Not available yet.",
     "planned_group_note" => "Operations marked Planned are not available yet.",
-    "try_sandbox_label" => "Try in sandbox",
-    "try_sandbox_tooltip" => "Copy this sample request with the sandbox host filled in.",
-    "try_sandbox_toast_success" =>
-      "Request copied. Set TD_API_KEY to a sandbox key, then run it.",
+    "try_sandbox_label" => "Copy request",
+    "try_sandbox_tooltip" => "Copy this sample request with the API host filled in.",
+    "try_sandbox_toast_success" => "Request copied. Set TD_API_KEY to a test key, then run it.",
     "try_sandbox_toast_error" =>
       "The request could not be copied. Select it and copy it by hand.",
     "try_sandbox_disabled_tooltip" => "Planned operations cannot be tried yet.",

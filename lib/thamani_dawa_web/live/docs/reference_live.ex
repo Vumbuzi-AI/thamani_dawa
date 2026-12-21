@@ -4,7 +4,7 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
   and one page per operation (Doop frame Ru52NpOn2F) built by
   `ThamaniDawaWeb.Docs.Reference` from the OpenAPI spec.
 
-  Live operations show request samples on the sandbox host and a Try in
+  Live operations show request samples on the API base URL and a Try in
   sandbox button that copies the visible sample. Planned operations show the
   planned notice, no samples, and a disabled button.
   """
@@ -47,7 +47,7 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
       page_title: ref.title,
       canonical_url: Hosts.url(:docs, Nav.operation_path(op.id)),
       ref: ref,
-      sandbox_host: host_path(:sandbox_api, ""),
+      api_host: host_path(:app, ""),
       key_url: Hosts.url(:app, "/onboarding/api-keys")
     )
   end
@@ -123,7 +123,7 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLive do
         <div class="codegrp">
           <div class="rail-eh">
             <span class="eyebrow">{Strings.t("label_request")}</span>
-            <span class="chip"><span class="dot dot-sandbox"></span>{@sandbox_host}</span>
+            <span class="chip"><span class="dot"></span>{@api_host}</span>
           </div>
           <%= if @ref.samples == [] do %>
             <p class="ref-cap">{Strings.t("planned_notice_short")}</p>

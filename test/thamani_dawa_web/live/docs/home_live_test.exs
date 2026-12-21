@@ -27,8 +27,8 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     {:ok, _view, html} = live(conn, "/")
 
     assert html =~ "Build your integration with the Thamani Dawa Partner API"
-    assert html =~ bare(:api, "/partner/v1")
-    assert html =~ bare(:sandbox_api, "/partner/v1")
+    assert html =~ bare(:app, "/partner/v1")
+    refute html =~ bare(:sandbox_api, "")
     assert html =~ bare(:docs, "/mcp")
 
     assert html =~
@@ -38,7 +38,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     assert html =~ "Connect your ERP to Thamani Dawa"
   end
 
-  test "shows all seven groups with one operation total each, planned included, and the OpenAPI card",
+  test "shows all groups with one operation total each, planned included, and the OpenAPI card",
        %{conn: conn} do
     {:ok, view, html} = live(conn, "/")
 
@@ -53,17 +53,25 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
       |> LazyHTML.query(".cards .icard .ops")
       |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
-    assert counts == [
-             "14 operations",
-             "10 operations",
-             "11 operations",
-             "7 operations",
-             "8 operations",
-             "2 operations",
-             "9 operations"
+    assert counts ==
+             Enum.map(Groups.all(), &"#{length(&1.operations)} operations")
+
+    assert Enum.map(Groups.all(), &length(&1.operations)) == [
+             2,
+             2,
+             8,
+             4,
+             5,
+             5,
+             4,
+             7,
+             3,
+             4,
+             6,
+             2,
+             9
            ]
 
-    assert Enum.map(Groups.all(), &length(&1.operations)) == [14, 10, 11, 7, 8, 2, 9]
     assert Enum.sum_by(Groups.all(), &length(&1.operations)) == 61
 
     refute html =~ "live ·"
@@ -76,7 +84,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
 
     doc = LazyHTML.from_document(html)
     cards = LazyHTML.query(doc, "a.icard")
-    assert Enum.count(cards) == 7
+    assert Enum.count(cards) == length(Groups.all())
 
     for card <- cards do
       assert card |> LazyHTML.query(".ops") |> Enum.count() == 1

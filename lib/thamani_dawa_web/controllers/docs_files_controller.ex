@@ -51,8 +51,7 @@ defmodule ThamaniDawaWeb.DocsFilesController do
           "",
           "- OpenAPI: #{Hosts.url(:docs, "/openapi.yaml")}",
           "- Docs MCP server: #{Hosts.url(:docs, "/mcp")}",
-          "- API base URL: #{Hosts.url(:api, "/partner/v1")}",
-          "- Sandbox base URL: #{Hosts.url(:sandbox_api, "/partner/v1")}",
+          "- API base URL: #{Hosts.url(:app, "/partner/v1")} (live and test keys share it)",
           "",
           "## Pages",
           "" | pages

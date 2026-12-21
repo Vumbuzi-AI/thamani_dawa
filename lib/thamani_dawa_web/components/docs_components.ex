@@ -435,9 +435,10 @@ defmodule ThamaniDawaWeb.DocsComponents do
               navigate={Nav.path(Nav.operation_path(op.id), @docs_prefix)}
               class={["it", @current == {:operation, op.id} && "on"]}
               aria-current={@current == {:operation, op.id} && "page"}
+              title={op.method |> to_string() |> String.upcase() |> Kernel.<>(" " <> op.path)}
             >
               <.method_tag method={op.method} size={:side} />
-              <span class="t mono">{op.path}</span>
+              <span class="t">{op.summary}</span>
               <.status_badge status={op.status} />
             </.link>
           </details>

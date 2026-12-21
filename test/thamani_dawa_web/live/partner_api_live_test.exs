@@ -113,14 +113,12 @@ defmodule ThamaniDawaWeb.PartnerApiLiveTest do
     assert has_element?(view, "#integration-form")
   end
 
-  test "documentation lists only endpoints for the organization's roles", ctx do
-    {:ok, view, _html} = live(ctx.conn, ~p"/org/partner-api/docs")
+  test "the documentation tab opens the shared API reference", ctx do
+    {:ok, view, _html} = live(ctx.conn, ~p"/org/partner-api")
+    assert has_element?(view, ~s(#tab-docs[href="/docs/reference"]))
 
-    assert has_element?(view, "#partner-api-docs")
-    assert has_element?(view, "#base-url", "https://thamanidawa.com/partner/v1")
-    assert has_element?(view, "#post-serial-batches")
-    assert has_element?(view, "#get-events")
-    refute has_element?(view, "#post-imports")
+    assert {:error, {:redirect, %{to: "/docs/reference"}}} =
+             live(ctx.conn, ~p"/org/partner-api/docs")
   end
 
   test "another organization's integrations are not visible", ctx do

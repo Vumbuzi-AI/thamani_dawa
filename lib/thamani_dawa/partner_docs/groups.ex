@@ -1,15 +1,14 @@
 defmodule ThamaniDawa.PartnerDocs.Groups do
   @moduledoc """
-  The seven resource groups the public docs present the Partner API in: the
-  home page cards, the sidebar and the reference breadcrumbs.
+  The resource groups the docs present the Partner API in: the home page
+  cards, the sidebar and the reference breadcrumbs. Groups are small and named
+  after what a developer is looking for, so an endpoint such as GLN search is
+  findable from the sidebar alone.
 
   Each group lists its operations by `operationId` in reading order, live ones
   first. Every operation in `ThamaniDawa.PartnerDocs.Spec` belongs to exactly
   one group, and a test holds the two together, so adding an operation to the
   yaml without placing it here fails the build's tests.
-
-  Group names and summaries are the copy deck's ("Resource group summaries",
-  8 December 2026).
   """
 
   alias ThamaniDawa.PartnerDocs.Spec
@@ -18,52 +17,87 @@ defmodule ThamaniDawa.PartnerDocs.Groups do
   @groups [
     %{
       id: "account",
-      title: "Account and master data",
-      summary:
-        "Read your integration's organisation, role, grants and sites, check GTINs and GLNs against GS1, search GS1 Kenya for GLNs and company prefixes, and turn a raw scanner read into its GTIN, serial, lot, expiry and SSCC. Manufacturers can also look up products by GTIN and manage contract manufacturers and their factory sites.",
-      operation_ids:
-        ~w(getMe listLocations listProducts getProduct lookupGtin lookupGln parseScan searchGlns
-           listMemberGlns lookupGcp listContractManufacturers getContractManufacturer
-           createContractManufacturer createContractSite)
+      title: "Your account",
+      summary: "Read your integration's organisation, role, grants and sites.",
+      operation_ids: ~w(getMe listLocations)
     },
     %{
-      id: "serialisation",
-      title: "Serialisation and packing",
-      summary:
-        "Manufacturers request serials for a production lot, then pack those serials into shippers and shippers into pallets.",
-      operation_ids:
-        ~w(createSerialBatch getSerialBatch listSerials packLogisticUnit getLogisticUnit pushSerials decommissionSerials unpackLogisticUnit pushHierarchy getLogisticUnitLabel)
-    },
-    %{
-      id: "orders",
-      title: "Orders, shipments and dispatch",
-      summary:
-        "Create orders with expected quantities, attach a shipment manifest, record dispatch, cancel a shipment before dispatch, or import many distributor orders and shipments from CSV or JSON.",
-      operation_ids:
-        ~w(createOrder lookupOrder getOrder createShipment lookupShipment getShipment dispatchShipment cancelShipment listOutboundShipments getOutboundShipment createImport)
-    },
-    %{
-      id: "receiving",
-      title: "Receiving, stock and write-offs",
-      summary:
-        "Distributors list incoming consignments, receive deliveries by SSCC, read stock on hand, look up what a scan is at a site, and request an expiry write-off or supplier return.",
-      operation_ids:
-        ~w(listIncomingReceipts createReceipt getReceipt listStock resolveStock createDisposal getDisposal)
-    },
-    %{
-      id: "events",
-      title: "Events and jobs",
-      summary:
-        "Read the EPCIS events recorded for your sites and their reporting state, and check the state and results of long-running jobs.",
-      operation_ids:
-        ~w(listEvents getEvent getJob listJobResults pushEvent retryEvent traceIdentifier listRecalls)
+      id: "products",
+      title: "Products",
+      summary: "List your products and look one up by GTIN.",
+      operation_ids: ~w(listProducts getProduct)
     },
     %{
       id: "gs1",
-      title: "GS1 Kenya account",
+      title: "GS1 lookups and GLN search",
       summary:
-        "Manufacturers and distributors read their GS1 Kenya serialisation balance. Manufacturers also read what GS1 holds inside an SSCC they minted.",
-      operation_ids: ~w(getSerialisationBalance getSsccContents)
+        "Verify GTINs and GLNs, search GS1 Kenya for GLNs, list your own GLNs, look up a company prefix, parse a raw scanner read, read your serialisation balance and read what GS1 holds inside an SSCC.",
+      operation_ids:
+        ~w(searchGlns lookupGln listMemberGlns lookupGtin lookupGcp parseScan getSerialisationBalance getSsccContents)
+    },
+    %{
+      id: "contract-manufacturers",
+      title: "Contract manufacturers",
+      summary: "Manufacturers add and read contract manufacturers and their factory sites.",
+      operation_ids:
+        ~w(listContractManufacturers getContractManufacturer createContractManufacturer createContractSite)
+    },
+    %{
+      id: "serialisation",
+      title: "Serials",
+      summary:
+        "Manufacturers request serials for a production lot, push their own, and decommission serials.",
+      operation_ids:
+        ~w(createSerialBatch getSerialBatch listSerials pushSerials decommissionSerials)
+    },
+    %{
+      id: "packing",
+      title: "Packing and logistic units",
+      summary:
+        "Pack serials into shippers and shippers into pallets, unpack them, push a hierarchy and print labels.",
+      operation_ids:
+        ~w(packLogisticUnit getLogisticUnit unpackLogisticUnit pushHierarchy getLogisticUnitLabel)
+    },
+    %{
+      id: "orders",
+      title: "Orders and bulk import",
+      summary:
+        "Create orders with expected quantities, look them up, or import many orders and shipments from CSV or JSON.",
+      operation_ids: ~w(createOrder lookupOrder getOrder createImport)
+    },
+    %{
+      id: "shipments",
+      title: "Shipments and dispatch",
+      summary:
+        "Attach a shipment manifest to an order, record dispatch, cancel before dispatch, and read portal and mobile shipments.",
+      operation_ids:
+        ~w(createShipment lookupShipment getShipment dispatchShipment cancelShipment listOutboundShipments getOutboundShipment)
+    },
+    %{
+      id: "receiving",
+      title: "Receiving",
+      summary: "Distributors list incoming consignments and receive deliveries by SSCC.",
+      operation_ids: ~w(listIncomingReceipts createReceipt getReceipt)
+    },
+    %{
+      id: "stock",
+      title: "Stock and write-offs",
+      summary:
+        "Read stock on hand, look up what a scan is at a site, and request an expiry write-off or supplier return.",
+      operation_ids: ~w(listStock resolveStock createDisposal getDisposal)
+    },
+    %{
+      id: "events",
+      title: "EPCIS events and tracing",
+      summary:
+        "Read and push the EPCIS events recorded for your sites, retry rejected ones, trace an identifier and list active recalls.",
+      operation_ids: ~w(listEvents getEvent pushEvent retryEvent traceIdentifier listRecalls)
+    },
+    %{
+      id: "jobs",
+      title: "Jobs",
+      summary: "Check the state and results of long-running jobs.",
+      operation_ids: ~w(getJob listJobResults)
     },
     %{
       id: "webhooks",

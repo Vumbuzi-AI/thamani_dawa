@@ -3,7 +3,7 @@ defmodule ThamaniDawaWeb.Docs.Reference do
   Turns one `ThamaniDawa.PartnerDocs.Spec` operation into what its reference
   page shows (Doop frame Ru52NpOn2F): headers, parameters, body and response
   fields, the documented statuses, and request samples from
-  `ThamaniDawa.PartnerDocs.Samples` with the sandbox host filled in.
+  `ThamaniDawa.PartnerDocs.Samples` with the API base URL filled in.
 
   Planned operations get no samples: the page shows the intended shape only.
   """
@@ -17,8 +17,11 @@ defmodule ThamaniDawaWeb.Docs.Reference do
 
   @type row :: %{name: String.t(), type: String.t(), constraint: String.t(), required?: boolean()}
 
-  @doc "The sandbox base URL used in every sample."
-  def sandbox_base, do: Hosts.url(:sandbox_api, "/partner/v1")
+  @doc """
+  The base URL used in every sample. Live and test share it: the key (and the
+  account's test mode) decides whether a call acts for real.
+  """
+  def api_base, do: Hosts.url(:app, "/partner/v1")
 
   @doc "Everything the reference page needs for `operation`."
   def build(%Operation{} = op) do
@@ -186,13 +189,13 @@ defmodule ThamaniDawaWeb.Docs.Reference do
 
   @doc """
   Samples as `[%{variant:, code: %{curl: ..., python: ..., node: ..., java: ...}}]`,
-  with the sandbox base URL. Empty for planned operations.
+  with the API base URL. Empty for planned operations.
   """
   def samples(%Operation{status: :planned}), do: []
 
   def samples(%Operation{} = op) do
     for {variant, opts} <- Samples.variants(op) do
-      opts = Keyword.put(opts, :base_url, sandbox_base())
+      opts = Keyword.put(opts, :base_url, api_base())
 
       code =
         for language <- Samples.languages(), into: %{} do

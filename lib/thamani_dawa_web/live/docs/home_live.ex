@@ -1,7 +1,7 @@
 defmodule ThamaniDawaWeb.Docs.HomeLive do
   @moduledoc """
   The docs home on the docs host (Doop frame I66ARiWGAi, mobile KXm73cRpX1):
-  the hero with the base URLs, the work sequence for each role, the seven
+  the hero with the base URLs, the work sequence for each role, the
   reference groups with their operation counts, and the MCP section.
 
   Hosts come from `ThamaniDawaWeb.Hosts`; counts come from the spec through
@@ -53,8 +53,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
        groups: Groups.all(),
        sequence: sequence(),
        clients: clients(),
-       api_base: host_path(:api, "/partner/v1"),
-       sandbox_base: host_path(:sandbox_api, "/partner/v1"),
+       api_base: host_path(:app, "/partner/v1"),
        docs_mcp: Hosts.url(:docs, "/mcp"),
        api_mcp: Hosts.url(:api, "/mcp")
      )}
@@ -124,7 +123,6 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
 
           <div class="hero-chips">
             <span class="chip"><span class="dot"></span><b>{@api_base}</b></span>
-            <span class="chip"><span class="dot dot-sandbox"></span>{@sandbox_base}</span>
             <span class="chip"><.d_icon name="plugs-connected" size={12} />{host_path(:docs, "/mcp")}</span>
           </div>
         </div>

@@ -21,7 +21,6 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
      |> assign(:page_title, "Partner API")
      |> assign(:roles, roles)
      |> assign(:base_url, PartnerApiDocs.base_url())
-     |> assign(:sections, PartnerApiDocs.sections(roles))
      |> assign(:issued, nil)
      |> assign(:revoking, nil)
      |> assign(:token_usage, nil)
@@ -34,6 +33,10 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
     role = List.first(socket.assigns.roles)
     {:noreply, put_form(socket, %{"role" => role && Atom.to_string(role)}, true)}
   end
+
+  # The reference lives in the shared docs site (search, one page per endpoint).
+  def handle_params(_params, _url, %{assigns: %{live_action: :docs}} = socket),
+    do: {:noreply, redirect(socket, to: "/docs/reference")}
 
   def handle_params(_params, _url, socket), do: {:noreply, socket}
 
@@ -223,12 +226,6 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
   defp role_label(:distributor), do: "Distributor"
   defp role_label(:manufacturer), do: "Manufacturer"
 
-  defp method_class("GET"), do: "bg-td-info-tint text-td-info ring-td-info-line"
-  defp method_class("POST"), do: "bg-td-success-tint text-td-success ring-td-success-line"
-  defp method_class("PATCH"), do: "bg-td-warning-tint text-td-warning ring-td-warning-line"
-  defp method_class("DELETE"), do: "bg-td-danger-tint text-td-danger ring-td-danger-line"
-  defp method_class(_), do: "bg-td-wash text-td-ink-2 ring-td-hairline"
-
   def render(assigns) do
     ~H"""
     <Layouts.org_shell
@@ -242,7 +239,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
       >
         <:actions>
           <.td_button
-            :if={@live_action != :docs and @roles != []}
+            :if={@roles != []}
             id="new-integration"
             variant="primary"
             label="New integration"
@@ -256,22 +253,17 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             id="tab-keys"
             label="Integrations and keys"
             count={length(@integrations)}
-            active={@live_action != :docs}
+            active
             phx-click={JS.patch(~p"/org/partner-api")}
           />
           <.td_tab
             id="tab-docs"
             label="Documentation"
-            active={@live_action == :docs}
-            phx-click={JS.patch(~p"/org/partner-api/docs")}
+            href="/docs/reference"
           />
         </nav>
 
-        <%= if @live_action == :docs do %>
-          {docs(assigns)}
-        <% else %>
-          {keys(assigns)}
-        <% end %>
+        {keys(assigns)}
       </.td_list_page>
 
       <.td_modal
@@ -647,249 +639,6 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         <p class="td-note mt-2">
           Only live keys use GS1 tokens. Test keys are never charged.
         </p>
-      </div>
-    </div>
-    """
-  end
-
-  defp docs(assigns) do
-    ~H"""
-    <div id="partner-api-docs" class="px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-      <div class="mx-auto grid max-w-[1480px] gap-8 lg:grid-cols-[240px_minmax(0,1fr)] xl:gap-10">
-        <aside class="hidden lg:block" aria-label="Documentation navigation">
-          <nav class="sticky top-6 rounded-xl border border-td-hairline bg-td-raised p-3 text-sm">
-            <p class="px-3 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-td-ink-3">
-              On this page
-            </p>
-
-            <a
-              href="#quickstart"
-              class="flex items-center gap-2 rounded-lg bg-td-accent-tint px-3 py-2 font-medium text-td-accent transition hover:bg-td-hover"
-            >
-              <.icon name="hero-rocket-launch" class="size-4" /> Quickstart
-            </a>
-
-            <a
-              :for={section <- @sections}
-              href={"#" <> section.id}
-              class="mt-0.5 block rounded-lg px-3 py-2 leading-snug text-td-ink-2 transition hover:bg-td-hover hover:text-td-ink"
-            >
-              {section.title}
-            </a>
-
-            <a
-              href="#errors"
-              class="mt-0.5 block rounded-lg px-3 py-2 text-td-ink-2 transition hover:bg-td-hover hover:text-td-ink"
-            >
-              Errors
-            </a>
-          </nav>
-        </aside>
-
-        <div class="flex min-w-0 flex-col gap-12">
-          <section
-            id="quickstart"
-            class="overflow-hidden rounded-2xl border border-td-hairline bg-td-raised"
-          >
-            <div class="border-b border-td-hairline bg-td-accent-tint px-5 py-5 sm:px-7">
-              <div class="flex items-center gap-3">
-                <span class="flex size-10 items-center justify-center rounded-xl bg-td-accent text-td-on-accent">
-                  <.icon name="hero-rocket-launch" class="size-5" />
-                </span>
-
-                <div>
-                  <h2 class="text-xl font-semibold tracking-tight text-td-ink">Quickstart</h2>
-
-                  <p class="mt-0.5 text-sm text-td-ink-2">
-                    Make your first authenticated request in three steps.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex flex-col gap-5 p-5 sm:p-7">
-              <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-td-hairline bg-td-wash px-4 py-3 text-sm">
-                <span class="text-td-ink-2">Shareable documentation for developers who do not have portal access.</span>
-                <a
-                  href="/docs"
-                  class="font-semibold text-td-accent underline"
-                >Open public documentation</a>
-              </div>
-
-              <ol class="grid gap-3 text-sm text-td-ink md:grid-cols-3">
-                <li>
-                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">1</span>
-                  Create an integration under
-                  <.link patch={~p"/org/partner-api"} class="font-medium underline">Integrations and keys</.link>
-                  and copy its key.
-                </li>
-
-                <li>
-                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">2</span>
-                  Send every request over HTTPS with the key as a bearer token.
-                </li>
-
-                <li>
-                  <span class="mb-2 flex size-6 items-center justify-center rounded-full bg-td-accent-tint text-xs font-semibold text-td-accent">3</span>
-                  Send an <code class="font-mono">Idempotency-Key</code>
-                  header on every POST, and reuse it when retrying the same request.
-                </li>
-              </ol>
-
-              <div class="flex flex-wrap items-center gap-2 rounded-xl border border-td-hairline bg-td-wash px-3 py-2.5">
-                <span class="text-xs font-semibold uppercase tracking-wide text-td-ink-2">Base URL</span>
-                <code
-                  id="base-url"
-                  class="min-w-0 flex-1 break-all font-mono text-[13px] font-medium text-td-ink"
-                >{@base_url}</code>
-                <button
-                  id="copy-base-url"
-                  type="button"
-                  phx-hook=".CopyText"
-                  data-target="base-url"
-                  class="rounded-md px-2 py-1 text-[13px] font-semibold text-td-accent transition hover:bg-td-accent-tint"
-                >
-                  Copy
-                </button>
-              </div>
-              <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[13px] leading-6 text-zinc-100 shadow-inner">{"curl #{@base_url}/me \\\n  -H \"Authorization: Bearer $TD_API_KEY\""}</pre>
-              <p class="rounded-xl bg-td-info-tint px-4 py-3 text-sm leading-6 text-td-ink ring-1 ring-inset ring-td-info-line">
-                Identifiers (GTIN, GLN, serial, SSCC) are always strings, so keep leading zeros. Times are ISO 8601 with an offset.
-                Lists are paged: pass <code class="font-mono">next_cursor</code>
-                back as <code class="font-mono">?cursor=</code>.
-                Slow operations return <code class="font-mono">202</code>
-                and a <code class="font-mono">Location</code>
-                to poll.
-              </p>
-            </div>
-          </section>
-
-          <section :for={section <- @sections} id={section.id} class="flex scroll-mt-6 flex-col gap-4">
-            <div class="border-b border-td-hairline pb-4">
-              <h2 class="text-xl font-semibold tracking-tight text-td-ink">{section.title}</h2>
-
-              <p class="mt-1 max-w-3xl text-sm leading-6 text-td-ink-2">{section.intro}</p>
-            </div>
-
-            <article
-              :for={endpoint <- section.endpoints}
-              id={PartnerApiDocs.anchor(endpoint)}
-              class="overflow-hidden rounded-xl border border-td-hairline bg-td-raised transition duration-200 hover:border-td-selected"
-            >
-              <div class="flex flex-wrap items-center gap-2 border-b border-td-hairline bg-td-wash px-4 py-3.5 sm:px-5">
-                <span class={[
-                  "inline-flex min-w-14 justify-center rounded-md px-2 py-1 font-mono text-[11px] font-bold tracking-wide ring-1 ring-inset",
-                  method_class(endpoint.method)
-                ]}>
-                  {endpoint.method}
-                </span>
-
-                <code class="break-all font-mono text-[14px] font-semibold text-td-ink">{endpoint.path}</code>
-                <span class="ml-auto flex flex-wrap justify-end gap-1.5">
-                  <span
-                    :if={endpoint.grant}
-                    class="rounded-full bg-td-surface px-2.5 py-1 font-mono text-[10px] text-td-ink-2 ring-1 ring-inset ring-td-hairline"
-                  >
-                    {endpoint.grant}
-                  </span>
-
-                  <span
-                    :if={endpoint.roles == [:manufacturer] or endpoint.roles == [:distributor]}
-                    class="rounded-full bg-td-info-tint px-2.5 py-1 text-[10px] font-medium text-td-info ring-1 ring-inset ring-td-info-line"
-                  >
-                    {endpoint.roles |> hd() |> role_label()} only
-                  </span>
-                </span>
-              </div>
-
-              <div class="flex flex-col gap-4 p-4 sm:p-5">
-                <p class="max-w-4xl text-sm leading-6 text-td-ink">{endpoint.summary}</p>
-
-                <div
-                  :if={endpoint.request || endpoint.response}
-                  class={["grid gap-3", endpoint.request && endpoint.response && "xl:grid-cols-2"]}
-                >
-                  <div :if={endpoint.request} class="min-w-0">
-                    <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-td-ink-2">
-                      Request body
-                    </p>
-                    <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100 shadow-inner">{endpoint.request}</pre>
-                  </div>
-
-                  <div :if={endpoint.response} class="min-w-0">
-                    <p class="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-td-ink-2">
-                      Response
-                    </p>
-                    <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100 shadow-inner">{endpoint.response}</pre>
-                  </div>
-                </div>
-              </div>
-            </article>
-          </section>
-
-          <section id="webhook-guide" class="td-card flex flex-col gap-4 p-6">
-            <h2 class="text-lg font-semibold">Receiving webhooks</h2>
-
-            <ul class="flex list-disc flex-col gap-1 pl-5 text-sm text-td-ink">
-              <li>Reply with any 2xx within 10 seconds; do slow work after replying.</li>
-
-              <li>
-                Anything else is retried with backoff for about 16 hours, then marked failed. You can redeliver it.
-              </li>
-
-              <li>
-                Delivery is at least once: deduplicate on the envelope <code class="font-mono">id</code>.
-              </li>
-
-              <li>
-                Order is not guaranteed: use <code class="font-mono">created_at</code>
-                and re-read the resource when it matters.
-              </li>
-
-              <li>
-                Every event, with a sample payload, is listed on an integration's Webhooks page under Event catalogue. Subscribe to
-                <code class="font-mono">*</code>
-                to get all of them, including ones added later.
-              </li>
-            </ul>
-
-            <div class="grid gap-3 xl:grid-cols-2">
-              <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100">{PartnerApiDocs.webhook_example()}</pre> <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100">{PartnerApiDocs.verify_example()}</pre>
-            </div>
-          </section>
-
-          <section id="errors" class="flex flex-col gap-4">
-            <div>
-              <h2 class="text-lg font-semibold">Errors</h2>
-
-              <p class="td-note">
-                Every error has the same shape; quote request_id when contacting support.
-              </p>
-            </div>
-            <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-zinc-950 p-4 font-mono text-[12px] leading-5 text-zinc-100">{~s({"error": {"code": "validation_failed", "message": "The request failed validation.",\n  "request_id": "F1x…", "details": {"fields": {"lines.0.gtin": "Use a valid GTIN."}}}})}</pre>
-            <div class="td-card">
-              <div class="td-table">
-                <table class="td-rows">
-                  <thead>
-                    <tr>
-                      <th>HTTP</th><th>Code</th><th>Meaning</th>
-                    </tr>
-                  </thead>
-
-                  <tbody>
-                    <tr :for={{status, code, meaning} <- PartnerApiDocs.errors()}>
-                      <td class="font-mono">{status}</td>
-
-                      <td class="font-mono text-[12px]">{code}</td>
-
-                      <td class="td-note">{meaning}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </section>
-        </div>
       </div>
     </div>
     """

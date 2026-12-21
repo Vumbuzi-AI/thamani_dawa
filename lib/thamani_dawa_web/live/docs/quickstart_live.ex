@@ -2,7 +2,7 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
   @moduledoc """
   The two quickstarts on the docs host (Doop frames pJXpEX_SHs and 6eDbsYwR-J):
   each step's call, its explainer and status, with the selected step's sample
-  request and response in the right rail. Samples use the sandbox host.
+  request and response in the right rail. Samples use the API base URL.
 
   The distributor quickstart has six steps and puts the bulk import note in its
   intro. A 202 step shows one chip, "202 · Location: /jobs/{id}", not a bare 202.
@@ -53,13 +53,13 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
        page_title: Strings.t("#{role}_quickstart_title"),
        canonical_url: Hosts.url(:docs, page.path),
        steps: build_steps(role),
-       sandbox_host: host_path(:sandbox_api, ""),
+       api_host: host_path(:app, ""),
        agent_marks: agent_marks()
      )}
   end
 
   defp build_steps(role) do
-    base_url = Reference.sandbox_base()
+    base_url = Reference.api_base()
 
     @steps
     |> Map.fetch!(role)
@@ -140,7 +140,7 @@ defmodule ThamaniDawaWeb.Docs.QuickstartLive do
           <span class="chip">
             <.d_icon name={if @role == :manufacturer, do: "factory", else: "truck"} size={12} />{@role}
           </span>
-          <span class="chip"><span class="dot dot-sandbox"></span>{@sandbox_host}</span>
+          <span class="chip"><span class="dot"></span>{@api_host}</span>
           <span class="chip">{Strings.t("#{@role}_quickstart_calls")}</span>
         </div>
         <ol class="qs-steps">

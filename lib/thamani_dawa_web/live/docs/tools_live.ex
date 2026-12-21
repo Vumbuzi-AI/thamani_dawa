@@ -43,11 +43,11 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
   # Illustrative keys for the Sandbox page (frame D_3F9KOZ6O). Shown under a
   # "Sample data" chip and caption; none of them is a real credential.
   @sample_keys [
-    {"Kitengela ERPNext sync", "tdp_9f2c41ab…", "sandbox",
+    {"Kitengela ERPNext sync", "td_test_9f2c41ab…", "test",
      "orders:write · shipments:write · shipments:dispatch", "2026-12-01", "2 min ago"},
-    {"Mombasa Road WMS bridge for SAP S/4HANA cold-chain warehouse, Embakasi", "tdp_51d0e7c3…",
-     "sandbox", "receipts:write · events:read", "2026-11-24", "Yesterday"},
-    {"Frappe nightly import", "tdp_c07b9a12…", "production", "imports:write · orders:write",
+    {"Mombasa Road WMS bridge for SAP S/4HANA cold-chain warehouse, Embakasi",
+     "td_test_51d0e7c3…", "test", "receipts:write · events:read", "2026-11-24", "Yesterday"},
+    {"Frappe nightly import", "td_live_c07b9a12…", "live", "imports:write · orders:write",
      "2026-11-17", "3 days ago"}
   ]
 
@@ -163,7 +163,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
 
   defp assigns_for(:sandbox) do
     me = op!("getMe")
-    base = Reference.sandbox_base()
+    base = Reference.api_base()
 
     code =
       for lang <- Samples.languages(), into: %{} do
@@ -174,6 +174,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
     %{
       keys: @sample_keys,
       keys_url: Hosts.url(:app, "/onboarding/api-keys"),
+      base_url: base,
       me: me,
       me_code: code,
       me_response: Reference.example(me, "200"),
@@ -479,6 +480,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
     {rail(assigns)}
     <section class="dsec" id="base-urls">
       <h2 class="h3">{Strings.t("sandbox_section_base_urls")}</h2>
+      <p class="mono tl-host" id="api-base">{@base_url}</p>
       <div class="tl-scroll">
         <table class="tb2 tl-base">
           <tr>
@@ -487,19 +489,19 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
             <th>{Strings.t("sandbox_col_gs1")}</th>
           </tr>
           <tr>
-            <td class="k">sandbox</td>
-            <td class="mono nw" id="sandbox-base">https://&lt;sandbox host&gt;/partner/v1</td>
+            <td class="k">td_test_</td>
+            <td id="test-mode-row">Checked, simulated and rolled back</td>
             <td>{Strings.t("sandbox_gs1_simulated")}</td>
           </tr>
           <tr>
-            <td class="k">production</td>
-            <td class="mono nw" id="production-base">https://&lt;production host&gt;/partner/v1</td>
+            <td class="k">td_live_</td>
+            <td id="live-mode-row">Saved, sent and charged</td>
             <td>{Strings.t("sandbox_gs1_live")}</td>
           </tr>
         </table>
       </div>
       <p class="ref-cap">
-        {Strings.t("sandbox_envs_caption")} {Strings.t("sandbox_contacts_caption")}
+        {Strings.t("sandbox_envs_caption")} {Strings.t("sandbox_mode_caption")}
       </p>
       <p class="p tl-p">{Strings.t("sandbox_data_caption")}</p>
       <p class="p tl-p">{Strings.t("sandbox_reset_note")}</p>
@@ -513,7 +515,7 @@ defmodule ThamaniDawaWeb.Docs.ToolsLive do
         </a>
       </div>
       <p class="mono tl-host">
-        Authorization: Bearer tdp_&lt;credential_id&gt;.&lt;secret&gt; · stored as a SHA-256 hash
+        Authorization: Bearer td_test_&lt;credential_id&gt;.&lt;secret&gt; or td_live_… · stored as a SHA-256 hash
       </p>
       <div class="tl-scroll">
         <table class="tb2 tl-keys">

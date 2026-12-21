@@ -10,14 +10,14 @@ defmodule ThamaniDawa.PartnerDocs.GroupsTest do
     assert grouped == Enum.uniq(grouped)
   end
 
-  test "there are seven numbered groups" do
-    assert Enum.map(Groups.all(), & &1.number) == ~w(01 02 03 04 05 06 07)
+  test "groups are numbered in order" do
+    assert Enum.map(Groups.all(), & &1.number) == ~w(01 02 03 04 05 06 07 08 09 10 11 12 13)
   end
 
   test "totals match the spec's live and planned counts" do
     totals = Groups.totals()
 
-    assert totals.groups == 7
+    assert totals.groups == 13
     assert totals.live == length(Spec.live_operations())
     assert totals.planned == length(Spec.planned_operations())
     assert {totals.live, totals.planned} == {52, 9}
@@ -30,7 +30,21 @@ defmodule ThamaniDawa.PartnerDocs.GroupsTest do
   end
 
   test "each group's operations include planned ones, giving the home card totals" do
-    assert Enum.map(Groups.all(), &length(&1.operations)) == [14, 10, 11, 7, 8, 2, 9]
+    assert Enum.map(Groups.all(), &length(&1.operations)) == [
+             2,
+             2,
+             8,
+             4,
+             5,
+             5,
+             4,
+             7,
+             3,
+             4,
+             6,
+             2,
+             9
+           ]
   end
 
   test "for_operation finds the owning group" do

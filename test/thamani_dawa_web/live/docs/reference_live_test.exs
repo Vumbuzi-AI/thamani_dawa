@@ -36,8 +36,8 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLiveTest do
 
     # The R2 lead states the counts; keep it true.
     totals = Groups.totals()
-    assert {totals.groups, totals.live, totals.planned} == {7, 52, 9}
-    assert has_element?(view, ".page-l", "all 61 Partner API operations in 7 groups")
+    assert {totals.groups, totals.live, totals.planned} == {13, 52, 9}
+    assert has_element?(view, ".page-l", "all 61 Partner API operations in 13 groups")
   end
 
   test "all 61 operations render; live ones have sample tabs, planned ones none", %{conn: conn} do
@@ -66,7 +66,7 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLiveTest do
         assert has_element?(
                  view,
                  ~s(a#sandbox-key-link[href="#{Hosts.url(:app, "/onboarding/api-keys")}"]),
-                 "Get a sandbox key"
+                 "Get a test key"
                )
       else
         refute has_element?(view, ".rail pre.code[data-lang]")
@@ -80,15 +80,16 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLiveTest do
     end
   end
 
-  test "samples use the sandbox host, never the production API host", %{conn: conn} do
+  test "samples use the one API base URL, never a separate sandbox or API host", %{conn: conn} do
     {:ok, view, html} = live(conn, "/reference/createShipment")
 
     assert has_element?(
              view,
              "#ref-sample-0-curl",
-             Hosts.url(:sandbox_api, "/partner/v1/orders/")
+             Hosts.url(:app, "/partner/v1/orders/")
            )
 
+    refute html =~ Hosts.url(:sandbox_api, "/partner/v1")
     refute html =~ Hosts.url(:api, "/partner/v1")
     assert has_element?(view, "#ref-body summary", "DistributorManifest")
     assert has_element?(view, "#ref-body td.k", "parcels[].sscc")
@@ -110,13 +111,13 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLiveTest do
     assert_error_sent 404, fn -> get(conn, "/reference/dropTables") end
   end
 
-  test "sample responses never claim production: every docs sample goes to the sandbox host" do
+  test "sample responses show test mode: docs samples are meant for a test key" do
     alias ThamaniDawaWeb.Docs.Reference
 
     for op <- Spec.operations(), {status, _} <- op.responses, status =~ ~r/^2/ do
       case Reference.example(op, status) do
         nil -> :ok
-        json -> refute json =~ ~s("environment": "production"), "#{op.id} #{status}"
+        json -> refute json =~ ~s("mode": "live"), "#{op.id} #{status}"
       end
     end
   end

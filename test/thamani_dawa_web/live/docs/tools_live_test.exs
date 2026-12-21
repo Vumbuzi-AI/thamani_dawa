@@ -106,33 +106,31 @@ defmodule ThamaniDawaWeb.Docs.ToolsLiveTest do
   end
 
   describe "sandbox" do
-    test "base URLs are placeholders and the keys table is marked as sample data", %{conn: conn} do
+    test "one base URL for test and live keys; the keys table is sample data", %{conn: conn} do
       {:ok, view, html} = live(conn, "/sandbox")
 
-      # Hosts are not confirmed, so the table shows placeholders, never a host.
-      assert has_element?(view, "#sandbox-base", "https://<sandbox host>/partner/v1")
-      assert has_element?(view, "#production-base", "https://<production host>/partner/v1")
-      refute has_element?(view, "#base-urls", Hosts.url(:api, "/partner/v1"))
+      assert has_element?(view, "#api-base", Hosts.url(:app, "/partner/v1"))
+      assert has_element?(view, "#test-mode-row")
+      assert has_element?(view, "#live-mode-row")
+      refute html =~ Hosts.host(:sandbox_api)
       assert has_element?(view, "#keys th", "Credential")
       refute has_element?(view, "#keys th", "Prefix")
       assert has_element?(view, "#keys", "stored as a SHA-256 hash")
-      assert html =~ Strings.t("sandbox_contacts_caption")
+      assert html =~ Strings.t("sandbox_mode_caption")
       assert has_element?(view, "#sample-data-chip")
       assert has_element?(view, "#sample-data-caption")
 
       keys_url = Hosts.url(:app, "/onboarding/api-keys")
       assert has_element?(view, ~s(a#new-key[href="#{keys_url}"]))
       assert has_element?(view, ~s(a.tl-revoke[href="#{keys_url}"]))
-      assert has_element?(view, "#sandbox-me-curl", Hosts.url(:sandbox_api, "/partner/v1/me"))
+      assert has_element?(view, "#sandbox-me-curl", Hosts.url(:app, "/partner/v1/me"))
 
-      # The sample goes to the sandbox host, so its response says sandbox.
-      assert has_element?(view, "#sandbox-me-response", ~s("environment": "sandbox"))
-      refute has_element?(view, "#sandbox-me-response", ~s("production"))
+      # The sample is meant for a test key, so its response says test mode.
+      assert has_element?(view, "#sandbox-me-response", ~s("mode": "test"))
 
       # Long names and grants stay on one line; the full text is in the title.
       assert has_element?(view, ~s(td.cut.tl-name[title]))
       assert has_element?(view, ~s(td.cut.tl-grants[title]))
-      assert has_element?(view, "td.nw#sandbox-base")
     end
   end
 

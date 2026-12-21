@@ -63,17 +63,18 @@ defmodule ThamaniDawaWeb.Docs.PagesLiveTest do
     refute has_element?(view, "#step-5 .qs-chips .chip:not([data-status]) b", "202")
   end
 
-  test "every step has its sample inline on the sandbox host, and no right rail", %{conn: conn} do
+  test "every step has its sample inline on the API base URL, and no right rail", %{conn: conn} do
     {:ok, view, html} = live(conn, "/quickstart/distributor")
 
-    assert html =~ bare(:sandbox_api, "")
+    assert html =~ Hosts.url(:app, "/partner/v1")
+    refute html =~ bare(:sandbox_api, "")
     refute has_element?(view, "aside.rail")
     assert has_element?(view, "#step-1 .codegrp #qs-sample-1 .fn", "GET /receipts/incoming")
 
     assert has_element?(
              view,
              "#qs-sample-1-curl",
-             Hosts.url(:sandbox_api, "/partner/v1/receipts/incoming")
+             Hosts.url(:app, "/partner/v1/receipts/incoming")
            )
 
     refute render(view) =~ Hosts.url(:api, "/partner/v1")
