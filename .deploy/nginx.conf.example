@@ -3,11 +3,11 @@
 # and the certificate paths, link it into sites-enabled, then:
 #   sudo nginx -t && sudo systemctl reload nginx
 #
-# While the app restarts (or crashes), Nginx serves .deploy/maintenance.html
+# While the app restarts (or crashes), Nginx serves .deploy/thamani_dawa_maintenance.html
 # straight from the app checkout instead of its stock "502 Bad Gateway" page.
 # Set the root below to your checkout (run `pwd` in it) plus /.deploy, and
 # check Nginx can read it:
-#   sudo -u www-data cat /home/YOUR_USER/thamani_dawa/.deploy/maintenance.html >/dev/null && echo readable
+#   sudo -u www-data cat /home/YOUR_USER/thamani_dawa/.deploy/thamani_dawa_maintenance.html >/dev/null && echo readable
 # If not: chmod o+x /home/YOUR_USER /home/YOUR_USER/thamani_dawa
 
 server {
@@ -50,8 +50,8 @@ server {
     }
 
     location @maintenance {
-        root /home/YOUR_USER/thamani_dawa/.deploy;   # only maintenance.html is served
-        try_files /maintenance.html =503;
+        root /home/YOUR_USER/thamani_dawa/.deploy;   # only thamani_dawa_maintenance.html is served
+        try_files /thamani_dawa_maintenance.html =503;
         add_header Retry-After 10 always;
         add_header Cache-Control "no-store" always;
     }
