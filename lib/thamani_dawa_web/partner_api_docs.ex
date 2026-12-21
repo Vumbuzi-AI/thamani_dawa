@@ -67,7 +67,8 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
         outcome: "Avoid duplicate orders, serial batches, labels and dispatch events.",
         steps: [
           "Generate one idempotency key per logical POST and store it with the ERP transaction.",
-          "Reuse the same key and byte-equivalent payload after a timeout.",
+          "Reuse the same key and byte-equivalent payload after a timeout. Keys are kept for 30 days.",
+          "A request that failed does not use up its key: fix the cause and retry with the same key.",
           "Follow Location for every 202 response instead of submitting the operation again.",
           "Deduplicate webhook deliveries by event id and re-read the referenced resource.",
           "Store request IDs and external references for support and reconciliation."
@@ -143,7 +144,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             [:manufacturer],
             "Your GTIN master, 100 per page. Filter with ?status=active.",
             response:
-              ~s|{"data": [{"gtin": "06164001000020", "name": "Amoxicillin 500mg", "status": "active"}],
+              ~s|{"data": [{"gtin": "06164001000026", "name": "Amoxicillin 500mg", "status": "active"}],
  "next_cursor": null}|
           ),
           ep("GET", "/products/{gtin}", "products:read", [:manufacturer], "One product by GTIN."),
@@ -160,7 +161,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "gs1:read",
             @both,
             "Resolve a trading partner's GLN, on the platform first, then GS1.",
-            response: ~s|{"data": {"gln": "6164001000037", "company": "Mediplus Distributors",
+            response: ~s|{"data": {"gln": "6164001000033", "company": "Mediplus Distributors",
   "address": "Mombasa Rd", "po_box": null, "on_platform": true}}|
           ),
           ep(
@@ -169,9 +170,9 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "gs1:read",
             @both,
             "Turn a raw scanner read into GTIN, serial, lot, expiry and SSCC. No idempotency key needed.",
-            request: ~s|{"scan": "(01)06164001000020(17)271231(10)LOT1(21)ABC123"}|,
+            request: ~s|{"scan": "(01)06164001000026(17)271231(10)LOT1(21)ABC123"}|,
             response:
-              ~s|{"data": {"gtin": "06164001000020", "serial": "ABC123", "batch_no": "LOT1",
+              ~s|{"data": {"gtin": "06164001000026", "serial": "ABC123", "batch_no": "LOT1",
   "expiry_date": "2027-12-31", "production_date": null, "sscc": null, "gln": null}}|
           )
         ]
@@ -189,7 +190,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             [:manufacturer],
             "Issue serials for a lot. Runs as a job: 202 with a Location to poll.",
             request: ~s|{"external_batch_id": "LOT-2026-114", "ship_from_gln": "6164001000013",
- "gtin": "06164001000020", "lot": "L114", "quantity": 5000,
+ "gtin": "06164001000026", "lot": "L114", "quantity": 5000,
  "production_date": "2026-12-01", "expiry_date": "2028-11-30"}|
           ),
           ep(
@@ -215,7 +216,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             [:manufacturer],
             "Pack serials into a shipper, or shipper SSCCs into a pallet. A parent SSCC is minted.",
             request: ~s|{"kind": "shipper", "external_unit_id": "CASE-0001",
- "ship_from_gln": "6164001000013", "destination_gln": "6164001000037",
+ "ship_from_gln": "6164001000013", "destination_gln": "6164001000033",
  "serial_batch_id": "5b1d…", "serials": ["A7K2P9", "A7K2Q1"]}|
           ),
           ep(
@@ -240,7 +241,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             @both,
             "Create a draft order with expected quantities.",
             request: ~s|{"external_order_id": "ERP-001", "ship_from_gln": "6164001000013",
- "destination_gln": "6164001000037", "lines": [{"gtin": "06164001000020", "quantity": 2}]}|
+ "destination_gln": "6164001000033", "lines": [{"gtin": "06164001000026", "quantity": 2}]}|
           ),
           ep(
             "GET",
@@ -257,7 +258,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             @both,
             "Attach a manifest: parcels of items (distributor) or units by SSCC (manufacturer).",
             request: ~s|{"external_shipment_id": "SHIP-001",
- "units": [{"kind": "pallet", "sscc": "061640010000000050"}]}|
+ "units": [{"kind": "pallet", "sscc": "061640010000000057"}]}|
           ),
           ep(
             "GET",
@@ -274,13 +275,27 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "Shipment with allocation_state, physical_state and epcis_state."
           ),
           ep(
+            "GET",
+            "/outbound-shipments",
+            "shipments:read",
+            @both,
+            "Shipments prepared in the portal or mobile app at your sites, newest first. Filter with ?status=shipped."
+          ),
+          ep(
+            "GET",
+            "/outbound-shipments/{id}",
+            "shipments:read",
+            @both,
+            "One portal or mobile shipment, by an id such as distributor-4182."
+          ),
+          ep(
             "POST",
             "/shipments/{id}/dispatch",
             "shipments:dispatch",
             @both,
             "Record physical dispatch. Moves stock and queues the PPB shipping event.",
             request:
-              ~s|{"event_time": "2026-12-02T09:35:00+03:00", "ssccs": ["061640010000000050"]}|
+              ~s|{"event_time": "2026-12-02T09:35:00+03:00", "ssccs": ["061640010000000057"]}|
           ),
           ep(
             "POST",
@@ -319,12 +334,20 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "receipts:write",
             [:distributor],
             "Receive a delivery: 1 to 100 SSCCs as one goods receipt, or a consignment_id from /receipts/incoming. " <>
-              "Stock is booked and PPB is told. Send from_gln when the supplier is not on the platform.",
-            request: ~s|{"ship_to_gln": "6164001000037", "ssccs": ["061640010000000050"],
- "from_gln": "6164001000013"}|,
+              "Stock is booked and PPB is told. Send from_gln when the supplier is not on the platform. " <>
+              "List serials that did not arrive in missing_serials: they stay out of stock and open a discrepancy.",
+            request: ~s|{"ship_to_gln": "6164001000033", "ssccs": ["061640010000000057"],
+ "from_gln": "6164001000013", "missing_serials": []}|,
             response:
               ~s|{"data": {"id": 812, "number": "GRN-2026-00812", "received_at": "2026-12-04T09:10:00Z",
-  "ssccs": ["061640010000000050"], "consignment_id": null}}|
+  "ssccs": ["061640010000000057"], "consignment_id": null, "missing_serials": []}}|
+          ),
+          ep(
+            "GET",
+            "/receipts/{id}",
+            "receipts:read",
+            [:distributor],
+            "A goods receipt: what was booked per SSCC, GTIN and lot, and units recorded as missing with their status."
           ),
           ep(
             "GET",
@@ -342,7 +365,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "stock:read",
             [:distributor],
             "What a scan (SSCC or unit code) is at a site. No idempotency key needed.",
-            request: ~s|{"site_gln": "6164001000037", "scan": "(00)061640010000000050"}|
+            request: ~s|{"site_gln": "6164001000033", "scan": "(00)061640010000000057"}|
           ),
           ep(
             "POST",
@@ -351,7 +374,7 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             [:distributor],
             "Request an expiry write-off or a supplier return. It waits for an admin to approve it in the portal.",
             request:
-              ~s|{"site_gln": "6164001000037", "kind": "supplier_return", "reason": "Damaged in transit",
+              ~s|{"site_gln": "6164001000033", "kind": "supplier_return", "reason": "Damaged in transit",
  "items": [{"batch_id": 3301, "quantity": 12}]}|,
             response:
               ~s|{"data": {"id": 57, "kind": "supplier_return", "status": "pending", "items": [...]}}|
@@ -424,8 +447,8 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
             "logistic_units:read",
             [:manufacturer],
             "What GS1 holds inside an SSCC you minted: every serial with GTIN, lot and dates.",
-            response: ~s|{"data": {"sscc": "061640010000000050", "count": 24,
-  "items": [{"gtin": "06164001000020", "serial": "A7K2P9", "lot": "L114",
+            response: ~s|{"data": {"sscc": "061640010000000057", "count": 24,
+  "items": [{"gtin": "06164001000026", "serial": "A7K2P9", "lot": "L114",
              "production_date": "2026-12-01", "expiry_date": "2028-11-30"}]}}|
           )
         ]
@@ -452,6 +475,13 @@ defmodule ThamaniDawaWeb.PartnerApiDocs do
           ep("GET", "/webhooks", "webhooks:manage", @both, "List your endpoints."),
           ep("PATCH", "/webhooks/{id}", "webhooks:manage", @both, "Pause or resume an endpoint.",
             request: ~s|{"active": false}|
+          ),
+          ep(
+            "POST",
+            "/webhooks/{id}/test",
+            "webhooks:manage",
+            @both,
+            "Queue a signed webhook.test delivery to an active endpoint."
           ),
           ep("DELETE", "/webhooks/{id}", "webhooks:manage", @both, "Remove an endpoint."),
           ep(

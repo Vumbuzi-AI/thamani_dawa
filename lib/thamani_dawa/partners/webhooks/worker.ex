@@ -55,7 +55,7 @@ defmodule ThamaniDawa.Partners.Webhooks.Worker do
             {"user-agent", "ThamaniDawa-Webhooks/1"},
             {"thamani-event-id", payload["id"]},
             {"thamani-event-type", payload["type"]},
-            {"thamani-signature", Webhooks.sign(endpoint.secret, timestamp, body)}
+            {"thamani-signature", Webhooks.sign_for(endpoint, timestamp, body)}
           ],
           receive_timeout: @timeout,
           connect_options: [timeout: @timeout],

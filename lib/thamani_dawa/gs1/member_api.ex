@@ -1258,6 +1258,25 @@ defmodule ThamaniDawa.GS1.MemberApi do
     min(base + jitter, 5_000)
   end
 
-  defp impl, do: Keyword.get(config(), :client, __MODULE__)
+  @doc """
+  Runs `fun` with every GS1 call in this process answered by
+  `MemberApiSimulator`, never the network. Partner API test keys use it.
+  """
+  def with_simulator(fun) when is_function(fun, 0) do
+    previous = Process.put(:thamani_gs1_simulated, true)
+
+    try do
+      fun.()
+    after
+      if previous, do: :ok, else: Process.delete(:thamani_gs1_simulated)
+    end
+  end
+
+  defp impl do
+    if Process.get(:thamani_gs1_simulated),
+      do: ThamaniDawa.GS1.MemberApiSimulator,
+      else: Keyword.get(config(), :client, __MODULE__)
+  end
+
   defp config, do: Application.get_env(:thamani_dawa, __MODULE__, [])
 end

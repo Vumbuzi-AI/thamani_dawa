@@ -78,7 +78,7 @@ defmodule ThamaniDawaWeb.Docs.Search do
       |> Enum.map(&Map.put(&1, :score, score(&1, terms, body_scores)))
       |> Enum.filter(&(&1.score > 0))
       |> dedupe_by_href()
-      |> Enum.sort_by(&{-&1.score, &1.title})
+      |> Enum.sort_by(&{-&1.score, String.length(&1.title), &1.title})
       |> Enum.map(&Map.put(&1, :segments, highlight(&1.title, terms)))
       |> Enum.group_by(& &1.group)
       |> then(fn groups ->

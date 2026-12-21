@@ -21,10 +21,24 @@ defmodule ThamaniDawaWeb.Plugs.PartnerApiAuth do
       conn
       |> put_resp_header("cache-control", "no-store")
       |> assign(:partner_integration, integration)
+      |> register_before_send(&rate_limit_headers(&1, integration.id))
       |> parse_body()
     else
       _ -> ErrorJSON.send(conn, :unauthorized)
     end
+  end
+
+  defp rate_limit_headers(%Plug.Conn{method: method} = conn, _integration_id)
+       when method in ["GET", "HEAD", "OPTIONS"],
+       do: conn
+
+  defp rate_limit_headers(conn, integration_id) do
+    {limit, remaining, reset} = Partners.write_allowance(integration_id)
+
+    conn
+    |> put_resp_header("ratelimit-limit", Integer.to_string(limit))
+    |> put_resp_header("ratelimit-remaining", Integer.to_string(remaining))
+    |> put_resp_header("ratelimit-reset", Integer.to_string(reset))
   end
 
   def require_grant(conn, grants) do
@@ -67,6 +81,9 @@ defmodule ThamaniDawaWeb.Plugs.PartnerApiAuth do
           {:error, _reason} ->
             ErrorJSON.send(conn, :malformed)
         end
+
+      ["multipart/form-data" <> _] ->
+        ErrorJSON.send(conn, :multipart_import)
 
       _ ->
         parse_json(conn)

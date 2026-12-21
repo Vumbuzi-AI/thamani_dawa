@@ -270,6 +270,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
         {:ok, sscc} = GS1Decoder.extract_sscc(code)
         {:sscc, sscc}
 
+      digits? and String.length(code) == 18 ->
+        :invalid_sscc
+
       digits? and String.length(code) in [8, 12, 13, 14] ->
         {:gtin, String.pad_leading(code, 14, "0")}
 
@@ -294,10 +297,21 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Pack do
 
   defp do_find(socket, code) do
     case classify(code) do
-      {:sscc, sscc} -> socket |> clear_find() |> do_add_unit(sscc)
-      {:gtin, gtin} -> find_by_gtin(socket, gtin)
-      {:pack, raw} -> add_scanned_pack(socket, raw)
-      {:name, _term} -> find_by_name(socket, code)
+      {:sscc, sscc} ->
+        socket |> clear_find() |> do_add_unit(sscc)
+
+      {:gtin, gtin} ->
+        find_by_gtin(socket, gtin)
+
+      {:pack, raw} ->
+        add_scanned_pack(socket, raw)
+
+      {:name, _term} ->
+        find_by_name(socket, code)
+
+      :invalid_sscc ->
+        {:noreply,
+         assign(socket, :find_error, "That SSCC's check digit is wrong. Scan it again.")}
     end
   end
 

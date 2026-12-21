@@ -1,5 +1,6 @@
 defmodule ThamaniDawaWeb.Partner.V1.EventController do
   use ThamaniDawaWeb, :controller
+  use ThamaniDawaWeb.Partner.V1.Mode
 
   import ThamaniDawaWeb.Plugs.PartnerApiAuth, only: [require_grant: 2]
 
@@ -7,6 +8,7 @@ defmodule ThamaniDawaWeb.Partner.V1.EventController do
   alias ThamaniDawaWeb.Partner.V1.ErrorJSON
 
   plug :require_grant, "events:read"
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def index(conn, params) do
     case Events.list(conn.assigns.partner_integration, params) do

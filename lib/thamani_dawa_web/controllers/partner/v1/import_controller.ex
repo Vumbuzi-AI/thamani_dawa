@@ -1,5 +1,6 @@
 defmodule ThamaniDawaWeb.Partner.V1.ImportController do
   use ThamaniDawaWeb, :controller
+  use ThamaniDawaWeb.Partner.V1.Mode
 
   import ThamaniDawaWeb.Plugs.PartnerApiAuth, only: [require_grant: 2, require_key: 2]
 
@@ -8,6 +9,7 @@ defmodule ThamaniDawaWeb.Partner.V1.ImportController do
 
   plug :require_grant, "imports:write"
   plug :require_key
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def create(conn, _params) do
     case Import.create(

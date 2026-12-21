@@ -376,8 +376,12 @@ defmodule ThamaniDawa.GoodsReceipts do
            site,
            Consignment.shipped_ssccs(shipment)
          ) do
-      {:ok, _event} -> receipt
-      {:error, reason} -> Repo.rollback({:epcis, reason})
+      {:ok, _event} ->
+        ThamaniDawa.Partners.Webhooks.Publisher.receipt(receipt, "receipt.created")
+        receipt
+
+      {:error, reason} ->
+        Repo.rollback({:epcis, reason})
     end
   end
 
@@ -955,6 +959,7 @@ defmodule ThamaniDawa.GoodsReceipts do
         reviewed_by_id: scope.user.id
       )
       |> Repo.audited_update()
+      |> ThamaniDawa.Partners.Webhooks.Publisher.receipt_result("receipt.reviewed")
       |> notify(scope.organization_id)
     end
   end
@@ -1226,6 +1231,8 @@ defmodule ThamaniDawa.GoodsReceipts do
   end
 
   defp notify_received(receipt) do
+    ThamaniDawa.Partners.Webhooks.Publisher.receipt(receipt, "receipt.created")
+
     ThamaniDawa.Notifications.event(receipt.organization_id, "stock_received", %{
       "goods_receipt_id" => receipt.id
     })
@@ -1290,6 +1297,13 @@ defmodule ThamaniDawa.GoodsReceipts do
   def already_received?(organization_id, %{sscc: sscc, cases: cases} = contents) do
     ssccs = [sscc | Enum.map(cases, & &1.sscc)]
     received?(organization_id, ssccs, SsccContents.all_lines(contents))
+  end
+
+  @doc "True when the organization already received this SSCC."
+  def sscc_received?(organization_id, sscc) do
+    Repo.exists?(
+      from u in LogisticUnit, where: u.organization_id == ^organization_id and u.sscc == ^sscc
+    )
   end
 
   defp ensure_not_received!(organization_id, ssccs, lines) do

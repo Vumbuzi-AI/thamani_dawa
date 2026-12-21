@@ -159,11 +159,12 @@ defmodule ThamaniDawa.PartnerDocs.Samples do
     end
   end
 
-  # Required query parameters always; for a non-JSON body (CSV import) every
-  # query parameter with an example, because the options travel in the query.
+  # Required query parameters always, and optional ones marked x-sample; for
+  # a non-JSON body (CSV import) every query parameter with an example,
+  # because the options travel in the query.
   defp query(op, media) do
     for %{"in" => "query", "example" => example} = param <- op.parameters,
-        param["required"] == true or media != @json,
+        param["required"] == true or param["x-sample"] == true or media != @json,
         do: {param["name"], to_string(example)}
   end
 

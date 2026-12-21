@@ -47,7 +47,7 @@ defmodule ThamaniDawaWeb.Docs.Reference do
     auth = %{
       name: "Authorization",
       type: "string",
-      constraint: "Bearer tdp_<credential_id>.<secret>",
+      constraint: "Bearer td_live_<credential_id>.<secret> or td_test_<credential_id>.<secret>",
       required?: true
     }
 

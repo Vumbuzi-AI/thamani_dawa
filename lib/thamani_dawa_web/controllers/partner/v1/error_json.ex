@@ -10,6 +10,9 @@ defmodule ThamaniDawaWeb.Partner.V1.ErrorJSON do
         {:rate_limited, seconds} ->
           put_resp_header(conn, "retry-after", Integer.to_string(seconds))
 
+        {:state_conflict, :active_session_exists} ->
+          put_resp_header(conn, "retry-after", "5")
+
         :unauthorized ->
           put_resp_header(conn, "www-authenticate", "Bearer")
 
@@ -27,6 +30,12 @@ defmodule ThamaniDawaWeb.Partner.V1.ErrorJSON do
   end
 
   defp describe(:malformed), do: {400, "malformed_input", "Send a valid JSON object.", %{}}
+
+  defp describe(:multipart_import),
+    do:
+      {415, "unsupported_media_type",
+       "Send the CSV file itself as the request body with Content-Type: text/csv, or JSON. Form uploads are not accepted.",
+       %{}}
 
   defp describe(:unauthorized),
     do: {401, "unauthorized", "A valid bearer credential is required.", %{}}
@@ -50,6 +59,12 @@ defmodule ThamaniDawaWeb.Partner.V1.ErrorJSON do
   defp describe(:too_large),
     do: {413, "request_too_large", "The request exceeds the size limit.", %{}}
 
+  defp describe({:validation, %{} = fields}),
+    do: {422, "validation_failed", "The request failed validation.", %{fields: fields}}
+
+  defp describe(:method_not_allowed),
+    do: {405, "method_not_allowed", "This path does not accept that method.", %{}}
+
   defp describe({:validation, field, message}),
     do:
       {422, "validation_failed", "The request failed validation.", %{fields: %{field => message}}}
@@ -59,6 +74,16 @@ defmodule ThamaniDawaWeb.Partner.V1.ErrorJSON do
 
   defp describe(:state_conflict),
     do: {409, "state_conflict", "The action conflicts with the current shipment state.", %{}}
+
+  defp describe({:state_conflict, reason, %{} = details}) when is_atom(reason),
+    do:
+      {409, "state_conflict", "The action conflicts with the current state of the resource.",
+       Map.put(details, :reason, Atom.to_string(reason))}
+
+  defp describe({:state_conflict, reason}) when is_atom(reason),
+    do:
+      {409, "state_conflict", "The action conflicts with the current state of the resource.",
+       %{reason: Atom.to_string(reason)}}
 
   defp describe(reason) when reason in [:insufficient_stock, :reservation_missing, :unknown_unit],
     do: {409, "stock_conflict", "Reserved stock is no longer available for this shipment.", %{}}

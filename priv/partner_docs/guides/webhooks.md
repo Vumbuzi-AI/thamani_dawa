@@ -2,14 +2,67 @@
 
 Webhooks tell your system when something changes, so you do not have to poll. Register an HTTPS endpoint with `createWebhook` and choose the event types it receives.
 
-## Event types available now
+## Choosing events
+
+Give each endpoint the event types it should receive, or `["*"]` for every event your integration can get, including event types added later. Manage endpoints with `createWebhook` and `updateWebhook`, or in the portal under **Partner API → Webhooks**, which also lists every event with a sample payload and can send a test delivery.
+
+Events about the portal and the mobile app reach only integrations allowed to act from the site involved. Orders and Partner API shipments reach only the integration that owns them.
+
+### Orders
+
+| Type | Sent when |
+| --- | --- |
+| `order.created` | A new order is accepted through the API, a CSV import or the MCP. A replay of the same order is not sent again |
+| `order.updated` | The order's `state` changes because a shipment against it was created, dispatched or cancelled |
+
+### Partner API shipments
+
+| Type | Sent when |
+| --- | --- |
+| `shipment.created` | A shipment is created against one of your orders |
+| `shipment.dispatched` | Dispatch is recorded |
+| `shipment.cancelled` | A shipment is cancelled |
+
+### Portal and mobile shipments
+
+Shipments your team prepares in the portal or the mobile app. `data` has the same shape as `getOutboundShipment`: an `id` such as `distributor-4182`, the `source` (`manufacturer` or `distributor`), `kind` (`shipment` or `return`), `status`, origin and destination, its `ssccs`, `pallet_ssccs` and `lines` (`gtin`, `lot`, `expiry_date`, `quantity`). Fetch the current state again at any time with `getOutboundShipment`, or list them with `listOutboundShipments`.
+
+| Type | Sent when |
+| --- | --- |
+| `outbound_shipment.created` | A shipment or supplier return is started |
+| `outbound_shipment.submitted` | It is submitted for approval |
+| `outbound_shipment.approved` | Distributors: it is approved and can be shipped |
+| `outbound_shipment.rejected` | Distributors: it is sent back, with `rejection_reason` |
+| `outbound_shipment.dispatched` | It is dispatched |
+| `outbound_shipment.cancelled` | It is cancelled, or a draft with nothing picked is deleted |
+
+### Goods receipts (distributors)
+
+| Type | Sent when |
+| --- | --- |
+| `receipt.created` | Stock is received and posted from the portal, the mobile app or `createReceipt`. `data` matches `getReceipt` plus `site_ids` |
+| `receipt.reviewed` | A receipt flagged for review is marked reviewed |
+
+### Serial batches and SSCCs (manufacturers)
+
+| Type | Sent when |
+| --- | --- |
+| `batch.created` | A batch is created for a product |
+| `batch.serials_generated` | A serial generation run finishes. `data.generation` has the counts |
+| `batch.packing_confirmed` | Packing is confirmed for a print-now batch |
+| `batch.completed` | Manufacturing is completed for the batch |
+| `logistic_unit.packed` | A shipper case or pallet is packed with an SSCC. `data` has the `sscc`, `kind` (`shipper` or `pallet`), its `children` SSCCs, `lines` and `serials` |
+
+### Jobs and PPB reporting
 
 | Type | Sent when |
 | --- | --- |
 | `job.completed`, `job.failed` | An asynchronous job finishes |
-| `shipment.dispatched` | Dispatch is recorded |
-| `shipment.cancelled` | A shipment is cancelled |
 | `event.confirmed`, `event.rejected`, `event.unknown` | The PPB result for an EPCIS event is known |
+
+### Test deliveries
+
+A test sent from the portal, or with `sendWebhookTest` (`POST /webhooks/{id}/test`), arrives as `webhook.test`, with `data.message` and `data.endpoint_id`. It is signed like any other delivery and needs no action. You cannot subscribe to it.
 
 ## What a delivery looks like
 

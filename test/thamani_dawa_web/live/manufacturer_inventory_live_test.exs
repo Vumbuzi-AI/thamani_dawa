@@ -18,7 +18,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     organization: organization
   } do
     product =
-      manufacturer_product_fixture(organization.id, %{name: "Amoxicillin", gtin: "12345678901234"})
+      manufacturer_product_fixture(organization.id, %{name: "Amoxicillin", gtin: "12345678901231"})
 
     batch = manufacturer_batch_fixture(organization.id, product.id, %{batch_no: "BATCH1"})
 
@@ -28,7 +28,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     assert has_element?(view, "#inventory-batches-tab.is-active")
     assert has_element?(view, "#inventory-batches-table")
     assert html =~ "Amoxicillin"
-    assert html =~ "12345678901234"
+    assert html =~ "12345678901231"
     assert html =~ "BATCH1"
 
     assert has_element?(
@@ -40,7 +40,7 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
     assert has_element?(
              view,
              "#inventory-batch-#{batch.id}.is-link td:first-child .td-sub",
-             "12345678901234"
+             "12345678901231"
            )
 
     assert has_element?(view, "#inventory-batch-lifecycle-#{batch.id}")
@@ -53,10 +53,10 @@ defmodule ThamaniDawaWeb.ManufacturerInventoryLiveTest do
 
   test "searches and filters batches", %{conn: conn, organization: organization} do
     p1 =
-      manufacturer_product_fixture(organization.id, %{name: "Paracetamol", gtin: "11111111111111"})
+      manufacturer_product_fixture(organization.id, %{name: "Paracetamol", gtin: "11111111111113"})
 
     p2 =
-      manufacturer_product_fixture(organization.id, %{name: "Ibuprofen", gtin: "22222222222222"})
+      manufacturer_product_fixture(organization.id, %{name: "Ibuprofen", gtin: "22222222222226"})
 
     b1 = manufacturer_batch_fixture(organization.id, p1.id, %{batch_no: "PARA1"})
     _b2 = manufacturer_batch_fixture(organization.id, p2.id, %{batch_no: "IBU1"})

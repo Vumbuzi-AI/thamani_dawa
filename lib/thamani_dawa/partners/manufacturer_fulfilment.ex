@@ -2,40 +2,57 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
   import Ecto.Query
 
   alias ThamaniDawa.{Gtin, Manufacturing, Partners, Repo}
-  alias ThamaniDawa.GS1.Sscc
+  alias ThamaniDawa.GS1.{BatchNumber, Sscc}
 
   alias ThamaniDawa.Manufacturing.{
     Generation,
     GenerationOperation,
+    GenerationRequest,
     Operations,
     Pallet,
     Product,
     Serial,
+    ShipmentItem,
     ShipperSscc
   }
 
-  alias ThamaniDawa.Partners.{Idempotency, Job, JobWorker, Order, Shipment}
+  alias ThamaniDawa.Partners.{EventTime, Idempotency, Job, JobWorker, Order, Shipment}
 
   @max_serials 75_000
   @max_units 100
 
   def create_serial_batch(integration, key, params) do
     with {:ok, attrs} <- serial_params(params),
-         {:ok, site} <- Partners.fetch_site(integration, attrs.gln),
-         %Product{} = product <-
-           Repo.get_by(Product,
-             organization_id: integration.organization_id,
-             gtin: attrs.gtin,
-             status: "active"
-           ) do
+         {:ok, site} <- own_site(integration, attrs.gln),
+         {:ok, product} <- active_product(integration, attrs.gtin) do
       Idempotency.execute(integration, site, "serial_batch.create", key, params, fn ->
         create_job(integration, site, "serial_batch", attrs.reference, params, fn ->
           prepare_generation(integration, site, product, attrs)
         end)
       end)
-    else
-      nil -> {:error, :not_found}
-      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp own_site(integration, gln) do
+    case Partners.fetch_site(integration, gln) do
+      {:ok, site} ->
+        {:ok, site}
+
+      {:error, :not_found} ->
+        invalid("ship_from_gln", "Use the GLN of a site this key may act for.")
+    end
+  end
+
+  defp active_product(integration, gtin14) do
+    forms = Gtin.stored_forms(gtin14)
+
+    case Repo.all(
+           from p in Product,
+             where: p.organization_id == ^integration.organization_id,
+             where: p.gtin in ^forms and p.status == "active"
+         ) do
+      [product] -> {:ok, product}
+      _ -> invalid("gtin", "No active product with this GTIN in your catalogue.")
     end
   end
 
@@ -83,12 +100,20 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
 
       serials =
         Repo.all(
-          from s in Serial,
-            where:
-              s.organization_id == ^operation.organization_id and
-                s.manufacturer_batch_id == ^operation.manufacturer_batch_id and s.id > ^after_id,
+          from s in operation_serials(operation),
+            left_join: sh in ShipperSscc,
+            on: sh.id == s.manufacturer_shipper_sscc_id,
+            where: s.id > ^after_id,
             order_by: s.id,
-            limit: 101
+            limit: 101,
+            select: %{
+              id: s.id,
+              serial: s.serial,
+              status: s.status,
+              commissioned_at: s.commissioned_at,
+              shipper_id: s.manufacturer_shipper_sscc_id,
+              shipped_at: sh.shipped_at
+            }
         )
 
       page = Enum.take(serials, 100)
@@ -99,16 +124,45 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
          data:
            Enum.map(
              page,
-             &%{
-               serial: &1.serial,
-               state: "issued",
-               packed: not is_nil(&1.manufacturer_shipper_sscc_id)
-             }
+             &%{serial: &1.serial, state: serial_state(&1), packed: not is_nil(&1.shipper_id)}
            ),
          next_cursor: next_cursor
        }}
     end
   end
+
+  defp operation_serials(operation) do
+    lot =
+      from s in Serial,
+        where:
+          s.organization_id == ^operation.organization_id and
+            s.manufacturer_batch_id == ^operation.manufacturer_batch_id
+
+    shared_lot? =
+      Repo.exists?(
+        from o in GenerationOperation,
+          where:
+            o.manufacturer_batch_id == ^operation.manufacturer_batch_id and
+              o.id != ^operation.id
+      )
+
+    if shared_lot? do
+      issued =
+        from r in GenerationRequest,
+          where: r.manufacturer_generation_operation_id == ^operation.id,
+          select: fragment("unnest(?)", r.allocated_serials)
+
+      where(lot, [s], s.serial in subquery(issued))
+    else
+      lot
+    end
+  end
+
+  defp serial_state(%{status: status}) when status in ["damaged", "unused"], do: status
+  defp serial_state(%{shipped_at: %{}}), do: "shipped"
+  defp serial_state(%{shipper_id: id}) when not is_nil(id), do: "packed"
+  defp serial_state(%{commissioned_at: %{}}), do: "commissioned"
+  defp serial_state(_serial), do: "issued"
 
   def job_data(%Job{kind: "serial_batch"} = job) do
     op = Repo.get!(GenerationOperation, job.generation_operation_id)
@@ -118,6 +172,7 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
         "completed" -> "confirmed"
         status when status in ["pending", "allocating"] -> "queued"
         "failed" -> "rejected"
+        "needs_attention" -> "needs_review"
         _ -> "unknown"
       end
 
@@ -129,9 +184,15 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
       "lot" => job.input["lot"],
       "gtin" => job.input["gtin"]
     })
+    |> put_reason(state, op.last_error)
   end
 
   def job_data(%Job{} = job), do: Map.merge(Job.public(job), job.result || %{})
+
+  defp put_reason(data, state, reason) when state in ["rejected", "needs_review"],
+    do: Map.put(data, "reason", reason)
+
+  defp put_reason(data, _state, _reason), do: data
 
   def create(integration, key, order_id, params) do
     with {:ok, order} <- Order.fetch(integration, order_id),
@@ -176,6 +237,7 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
           domain.id
         )
     }
+    |> Map.merge(Partners.stamps(shipment))
   end
 
   defp insert_shipment(integration, site, order, reference, inputs) do
@@ -197,6 +259,7 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
 
       nil ->
         with {:ok, units} <- resolve_units(integration, site, inputs),
+             :ok <- ensure_unallocated(units),
              quantities <-
                Enum.reduce(units, %{}, fn {_kind, unit}, acc ->
                  Map.merge(acc, unit_counts(unit), fn _gtin, a, b -> a + b end)
@@ -228,8 +291,17 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
                  shipment.id,
                  selections
                ) do
-            {:ok, _domain} -> shipment_response(shipment, integration, 201)
-            {:error, reason} -> domain_error(reason)
+            {:ok, _domain} ->
+              {:ok, _} =
+                ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.created", fn ->
+                  public(shipment, integration)
+                end)
+
+              ThamaniDawa.Partners.Webhooks.Publisher.order_changed(order.id)
+              shipment_response(shipment, integration, 201)
+
+            {:error, reason} ->
+              domain_error(reason)
           end
         end
     end
@@ -242,31 +314,42 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
 
   defp ship(shipment, integration, ssccs, timestamp) do
     cond do
+      shipment.physical_state == "cancelled" ->
+        {:error, {:state_conflict, :shipment_cancelled}}
+
       ssccs != shipment.manifest["ssccs"] ->
-        {:error, :state_conflict}
+        {:error, {:state_conflict, :ssccs_mismatch}}
 
       shipment.physical_state == "dispatched" ->
         if DateTime.compare(timestamp, shipment.event_time) == :eq,
           do: {:ok, 200, %{"data" => public(shipment, integration)}, nil},
-          else: {:error, :state_conflict}
+          else: {:error, {:state_conflict, :already_dispatched}}
 
       true ->
-        case Manufacturing.dispatch_partner_shipment(integration, shipment.id, timestamp) do
-          {:ok, _domain} ->
-            updated =
-              shipment
-              |> Ecto.Changeset.change(physical_state: "dispatched", event_time: timestamp)
-              |> Repo.update!()
+        packed_at =
+          EventTime.manufacturer_packed_at(
+            integration.organization_id,
+            shipment.manifest["ssccs"]
+          )
 
-            data = public(updated, integration)
+        with :ok <- EventTime.check(timestamp, packed_at),
+             {:ok, _domain} <-
+               Manufacturing.dispatch_partner_shipment(integration, shipment.id, timestamp) do
+          updated =
+            shipment
+            |> Ecto.Changeset.change(physical_state: "dispatched", event_time: timestamp)
+            |> Repo.update!()
 
-            {:ok, _} =
-              ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
+          data = public(updated, integration)
 
-            {:ok, 200, %{"data" => data}, nil}
+          {:ok, _} =
+            ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
 
-          {:error, reason} ->
-            domain_error(reason)
+          ThamaniDawa.Partners.Webhooks.Publisher.order_changed(updated.order_id)
+          {:ok, 200, %{"data" => data}, nil}
+        else
+          {:error, {:validation, _field, _message}} = error -> error
+          {:error, reason} -> domain_error(reason)
         end
     end
   end
@@ -282,33 +365,110 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
            "expiry_date" => expiry
          } = params
        )
-       when map_size(params) == 7 and is_integer(quantity) and quantity in 1..@max_serials and
-              is_binary(production) and is_binary(expiry) do
-    with true <- reference?(reference),
-         true <- reference?(lot),
-         {:ok, gtin} <- Gtin.normalize(gtin),
-         {:ok, production} <- Date.from_iso8601(production),
-         {:ok, expiry} <- Date.from_iso8601(expiry),
-         true <- Date.compare(expiry, production) == :gt do
+       when map_size(params) == 7 do
+    checks = [
+      {"external_batch_id", reference, &reference_value/1},
+      {"lot", lot, &lot_value/1},
+      {"gtin", gtin, &gtin_value/1},
+      {"quantity", quantity, &quantity_value/1},
+      {"production_date", production, &production_value/1},
+      {"expiry_date", expiry, &date_value/1}
+    ]
+
+    {values, errors} =
+      Enum.reduce(checks, {%{}, %{}}, fn {field, raw, check}, {values, errors} ->
+        case check.(raw) do
+          {:ok, value} -> {Map.put(values, field, value), errors}
+          {:error, message} -> {values, Map.put(errors, field, message)}
+        end
+      end)
+
+    errors = expiry_order(values, errors)
+
+    if errors == %{} do
       {:ok,
        %{
-         reference: reference,
+         reference: values["external_batch_id"],
          gln: gln,
-         gtin: gtin,
-         lot: lot,
-         quantity: quantity,
-         production_date: production,
-         expiry_date: expiry
+         gtin: values["gtin"],
+         lot: values["lot"],
+         quantity: values["quantity"],
+         production_date: values["production_date"],
+         expiry_date: values["expiry_date"]
        }}
     else
-      _ -> invalid("serial_batch", "Check the GTIN, lot, reference, quantity and dates.")
+      {:error, {:validation, errors}}
     end
   end
 
   defp serial_params(_params),
     do: invalid("serial_batch", "Provide a valid serial batch request.")
 
+  defp reference_value(value) do
+    if reference?(value),
+      do: {:ok, value},
+      else: {:error, "Use 1 to 128 characters with no leading or trailing spaces."}
+  end
+
+  defp lot_value(value) do
+    if BatchNumber.valid?(value),
+      do: {:ok, value},
+      else:
+        {:error,
+         "Use 1 to 20 letters and digits. GS1 Kenya will not issue SSCC labels for other characters."}
+  end
+
+  defp gtin_value(value) do
+    case Gtin.normalize(value) do
+      {:ok, gtin14} -> {:ok, gtin14}
+      {:error, _} -> {:error, "Use a GTIN-8, 12, 13 or 14 with a valid check digit."}
+    end
+  end
+
+  defp quantity_value(value) when is_integer(value) and value in 1..@max_serials,
+    do: {:ok, value}
+
+  defp quantity_value(_value), do: {:error, "Use a whole number from 1 to #{@max_serials}."}
+
+  defp production_value(value) do
+    with {:ok, date} <- date_value(value) do
+      if Date.compare(date, Date.utc_today()) == :gt,
+        do: {:error, "Use today or an earlier date."},
+        else: {:ok, date}
+    end
+  end
+
+  defp date_value(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> {:ok, date}
+      {:error, _} -> {:error, "Use a date in YYYY-MM-DD form."}
+    end
+  end
+
+  defp date_value(_value), do: {:error, "Use a date in YYYY-MM-DD form."}
+
+  defp expiry_order(%{"production_date" => production, "expiry_date" => expiry}, errors) do
+    if Date.compare(expiry, production) == :gt,
+      do: errors,
+      else: Map.put(errors, "expiry_date", "Use a date after production_date.")
+  end
+
+  defp expiry_order(_values, errors), do: errors
+
   defp prepare_generation(integration, site, product, attrs) do
+    if lot_exists?(product, attrs.lot),
+      do: {:error, {:state_conflict, :lot_exists}},
+      else: start_generation(integration, site, product, attrs)
+  end
+
+  defp lot_exists?(product, lot) do
+    Repo.exists?(
+      from b in ThamaniDawa.Manufacturing.Batch,
+        where: b.manufacturer_product_id == ^product.id and b.batch_no == ^lot
+    )
+  end
+
+  defp start_generation(integration, site, product, attrs) do
     params = %{
       batch_no: attrs.lot,
       production_date: attrs.production_date,
@@ -395,7 +555,7 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
       end
     else
       {:ok, %Job{}} -> {:error, :not_found}
-      %GenerationOperation{} -> {:error, :state_conflict}
+      %GenerationOperation{} -> {:error, {:state_conflict, :serial_batch_not_confirmed}}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -479,6 +639,42 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
     end)
   end
 
+  defp ensure_unallocated(units) do
+    case Enum.find(units, fn {_kind, unit} -> allocated?(unit) end) do
+      nil -> :ok
+      {_kind, unit} -> {:error, {:state_conflict, :unit_allocated, %{sscc: unit.code}}}
+    end
+  end
+
+  defp allocated?(%ShipperSscc{} = shipper) do
+    pallet_id = shipper.manufacturer_pallet_id
+
+    not is_nil(shipper.manufacturer_shipment_id) or
+      held?(where(ShipmentItem, [i], i.manufacturer_shipper_sscc_id == ^shipper.id)) or
+      (not is_nil(pallet_id) and
+         (held?(where(ShipmentItem, [i], i.manufacturer_pallet_id == ^pallet_id)) or
+            held?(
+              where(Pallet, [p], p.id == ^pallet_id and not is_nil(p.manufacturer_shipment_id))
+            )))
+  end
+
+  defp allocated?(%Pallet{} = pallet) do
+    children = from s in ShipperSscc, where: s.manufacturer_pallet_id == ^pallet.id, select: s.id
+
+    not is_nil(pallet.manufacturer_shipment_id) or
+      held?(where(ShipmentItem, [i], i.manufacturer_pallet_id == ^pallet.id)) or
+      held?(where(ShipmentItem, [i], i.manufacturer_shipper_sscc_id in subquery(children))) or
+      held?(
+        where(
+          ShipperSscc,
+          [s],
+          s.manufacturer_pallet_id == ^pallet.id and not is_nil(s.manufacturer_shipment_id)
+        )
+      )
+  end
+
+  defp held?(query), do: Repo.exists?(query)
+
   defp resolve_unit_code(_integration, _site, %{"sscc" => code}), do: code
 
   defp resolve_unit_code(integration, site, %{"kind" => kind, "id" => id}) do
@@ -535,14 +731,13 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
               length(ssccs) in 1..@max_units do
     with {:ok, timestamp, _offset} <- DateTime.from_iso8601(time),
          true <- elem(timestamp.microsecond, 0) == 0,
-         true <- DateTime.compare(timestamp, DateTime.utc_now()) != :gt,
          true <- Enum.all?(ssccs, &Sscc.valid?/1) and ssccs == Enum.uniq(ssccs) do
       {:ok, %{timestamp | microsecond: {0, 6}}, Enum.sort(ssccs)}
     else
       _ ->
         invalid(
           "event_time",
-          "Provide a past or current event time in whole seconds and distinct SSCCs."
+          "Provide an event time in whole seconds and distinct SSCCs."
         )
     end
   end
@@ -576,6 +771,12 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
 
   defp domain_error(%Ecto.Changeset{}),
     do: invalid("request", "The domain record failed validation.")
+
+  defp domain_error({:validation, _field, _message} = reason), do: {:error, reason}
+  defp domain_error(reason) when is_atom(reason), do: {:error, {:state_conflict, reason}}
+
+  defp domain_error({reason, _detail}) when is_atom(reason),
+    do: {:error, {:state_conflict, reason}}
 
   defp domain_error(_reason), do: {:error, :state_conflict}
   defp invalid(field, message), do: {:error, {:validation, field, message}}

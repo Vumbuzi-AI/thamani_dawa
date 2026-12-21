@@ -6,6 +6,7 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
   alias ThamaniDawa.GS1.Sscc
 
   alias ThamaniDawa.Partners.{
+    EventTime,
     Idempotency,
     Job,
     Order,
@@ -90,6 +91,7 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
       "epcis_state" => reporting_state(domain),
       "parcels" => Enum.map(parcels, &ParcelAllocation.public/1)
     }
+    |> Map.merge(ThamaniDawa.Partners.stamps(shipment))
   end
 
   defp prepare(integration, site, order, reference, parcels) do
@@ -154,6 +156,13 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
       })
 
     %{job_id: job.id} |> ParcelAllocationWorker.new() |> Oban.insert!()
+
+    {:ok, _} =
+      ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.created", fn ->
+        public(shipment, integration)
+      end)
+
+    ThamaniDawa.Partners.Webhooks.Publisher.order_changed(order.id)
     accepted(shipment, job)
   end
 
@@ -289,12 +298,11 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
        when map_size(params) == 2 and is_binary(value) and is_list(ssccs) and
               length(ssccs) in 1..@max_parcels do
     with {:ok, event_time, _offset} <- DateTime.from_iso8601(value),
-         true <- Enum.all?(ssccs, &Sscc.valid?/1) and ssccs == Enum.uniq(ssccs),
-         true <- DateTime.compare(event_time, DateTime.utc_now()) != :gt do
+         true <- Enum.all?(ssccs, &Sscc.valid?/1) and ssccs == Enum.uniq(ssccs) do
       {:ok, event_time, Enum.sort(ssccs)}
     else
       _ ->
-        invalid("dispatch", "Provide a past or current event time and distinct confirmed SSCCs.")
+        invalid("dispatch", "Provide an event time with an offset and distinct confirmed SSCCs.")
     end
   end
 
@@ -306,29 +314,43 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
       shipment.id |> ParcelAllocation.for_shipment() |> Enum.map(& &1.sscc) |> Enum.sort()
 
     cond do
-      shipment.allocation_state != "confirmed" or expected != ssccs ->
-        {:error, :state_conflict}
+      shipment.physical_state == "cancelled" ->
+        {:error, {:state_conflict, :shipment_cancelled}}
+
+      shipment.allocation_state != "confirmed" ->
+        {:error, {:state_conflict, :allocation_not_confirmed}}
+
+      expected != ssccs ->
+        {:error, {:state_conflict, :ssccs_mismatch}}
 
       shipment.physical_state == "dispatched" ->
         if DateTime.compare(shipment.event_time, timestamp) == :eq,
           do: {:ok, 200, %{"data" => public(shipment, integration)}, nil},
-          else: {:error, :state_conflict}
+          else: {:error, {:state_conflict, :already_dispatched}}
 
       true ->
-        Distributor.dispatch_partner_shipment!(integration, shipment.id, timestamp)
-
-        dispatched =
-          shipment
-          |> Ecto.Changeset.change(
-            physical_state: "dispatched",
-            event_time: %{timestamp | microsecond: {elem(timestamp.microsecond, 0), 6}}
-          )
-          |> Repo.update!()
-
-        data = public(dispatched, integration)
-        {:ok, _} = ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
-        {:ok, 200, %{"data" => data}, nil}
+        with :ok <-
+               EventTime.check(timestamp, EventTime.distributor_packed_at(shipment.id)) do
+          dispatch_now(shipment, integration, timestamp)
+        end
     end
+  end
+
+  defp dispatch_now(shipment, integration, timestamp) do
+    Distributor.dispatch_partner_shipment!(integration, shipment.id, timestamp)
+
+    dispatched =
+      shipment
+      |> Ecto.Changeset.change(
+        physical_state: "dispatched",
+        event_time: %{timestamp | microsecond: {elem(timestamp.microsecond, 0), 6}}
+      )
+      |> Repo.update!()
+
+    data = public(dispatched, integration)
+    {:ok, _} = ThamaniDawa.Partners.Webhooks.emit(integration, "shipment.dispatched", data)
+    ThamaniDawa.Partners.Webhooks.Publisher.order_changed(dispatched.order_id)
+    {:ok, 200, %{"data" => data}, nil}
   end
 
   defp reporting_state(nil), do: "not_started"
@@ -345,11 +367,7 @@ defmodule ThamaniDawa.Partners.DistributorFulfilment do
              order_by: [desc: e.id],
              limit: 1
          ) do
-      nil -> "not_started"
-      %{status: "pending"} -> "queued"
-      %{status: status} when status in ["blocked", "rejected"] -> "rejected"
-      %{status: status, http_status: 201} when status in ["accepted", "warning"] -> "confirmed"
-      _event -> "unknown"
+      event -> ThamaniDawa.Partners.Reporting.state(event)
     end
   end
 

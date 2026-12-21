@@ -1,5 +1,6 @@
 defmodule ThamaniDawaWeb.Partner.V1.SerialBatchController do
   use ThamaniDawaWeb, :controller
+  use ThamaniDawaWeb.Partner.V1.Mode
 
   import ThamaniDawaWeb.Plugs.PartnerApiAuth, only: [require_grant: 2, require_key: 2]
 
@@ -9,6 +10,7 @@ defmodule ThamaniDawaWeb.Partner.V1.SerialBatchController do
   plug :require_grant, "serial_batches:write" when action == :create
   plug :require_grant, "serial_batches:read" when action in [:show, :serials]
   plug :require_key when action == :create
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def create(conn, _params) do
     case ManufacturerFulfilment.create_serial_batch(

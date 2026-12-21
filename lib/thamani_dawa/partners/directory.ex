@@ -10,6 +10,7 @@ defmodule ThamaniDawa.Partners.Directory do
 
   alias ThamaniDawa.{
     GS1Decoder,
+    Gtin,
     GtinLookup,
     Manufacturing,
     Organizations,
@@ -25,6 +26,7 @@ defmodule ThamaniDawa.Partners.Directory do
 
   @page 100
   @max_scan 256
+  @gtin_message "Use a GTIN-8, 12, 13 or 14 with a valid check digit."
 
   def me(%Integration{} = integration) do
     %{
@@ -61,9 +63,29 @@ defmodule ThamaniDawa.Partners.Directory do
   end
 
   def fetch_product(%Integration{} = integration, gtin) do
-    case Repo.get_by(products(integration), gtin: gtin) do
-      nil -> {:error, :not_found}
-      product -> {:ok, product(product)}
+    with {:ok, gtin14} <- gtin_param(gtin) do
+      forms = Gtin.stored_forms(gtin14)
+
+      case Repo.all(from p in products(integration), where: p.gtin in ^forms, limit: 1) do
+        [] -> {:error, :not_found}
+        [product] -> {:ok, product(product)}
+      end
+    end
+  end
+
+  defp gtin_param(gtin) do
+    case Gtin.normalize(gtin) do
+      {:ok, gtin14} -> {:ok, gtin14}
+      {:error, _} -> {:error, {:validation, "gtin", @gtin_message}}
+    end
+  end
+
+  defp gtin14(nil), do: nil
+
+  defp gtin14(gtin) do
+    case Gtin.normalize(gtin) do
+      {:ok, gtin14} -> gtin14
+      {:error, _} -> gtin
     end
   end
 
@@ -112,6 +134,8 @@ defmodule ThamaniDawa.Partners.Directory do
   serial with GTIN, lot and dates. Read live from GS1, never from local state.
   """
   def sscc_contents(%Integration{organization_id: org_id}, sscc) do
+    sscc = strip_sscc_ai(sscc)
+
     if Sscc.valid?(sscc) do
       case Manufacturing.fetch_sscc_serials(org_id, sscc) do
         {:ok, serials} ->
@@ -122,7 +146,7 @@ defmodule ThamaniDawa.Partners.Directory do
              "items" =>
                Enum.map(serials, fn item ->
                  %{
-                   "gtin" => item.gtin,
+                   "gtin" => gtin14(item.gtin),
                    "serial" => item.serial,
                    "lot" => item.batch,
                    "production_date" =>
@@ -149,13 +173,17 @@ defmodule ThamaniDawa.Partners.Directory do
     end
   end
 
+  defp strip_sscc_ai("(00)" <> sscc), do: sscc
+  defp strip_sscc_ai(<<"00", sscc::binary-size(18)>>), do: sscc
+  defp strip_sscc_ai(sscc), do: sscc
+
   @doc """
   Resolves a trading-partner GLN: platform sites first, then GS1. Never
   exposes another tenant's internal ids.
   """
   def lookup_gln(gln) when is_binary(gln) do
-    if Regex.match?(~r/\A\d{13}\z/, gln) do
-      case GlnLookup.resolve_party(gln) do
+    if valid_gln?(gln) do
+      case GlnLookup.lookup_party(gln) do
         {:ok, party} ->
           {:ok,
            %{
@@ -166,11 +194,14 @@ defmodule ThamaniDawa.Partners.Directory do
              "on_platform" => not is_nil(party.site_id)
            }}
 
-        {:error, _} ->
+        {:error, :not_found} ->
           {:error, :not_found}
+
+        {:error, _} ->
+          {:error, :upstream_unavailable}
       end
     else
-      {:error, {:validation, "gln", "Use a 13-digit GLN."}}
+      {:error, {:validation, "gln", "Use a 13-digit GLN with a valid check digit."}}
     end
   end
 
@@ -187,32 +218,68 @@ defmodule ThamaniDawa.Partners.Directory do
     do: {:error, {:validation, "scan", "Send the raw scan as a string of up to 256 bytes."}}
 
   defp parse_element_string(scan) do
-    case GS1Decoder.parse(scan) do
+    case GS1Decoder.parse(scan, check_identifiers: false) do
       {:ok, result} ->
-        {:ok, Map.new(result, fn {key, value} -> {Atom.to_string(key), encode(value)} end)}
+        result = Map.new(result, fn {key, value} -> {Atom.to_string(key), encode(value)} end)
+
+        with :ok <- check_identifiers(result),
+             do: {:ok, Map.update(result, "gtin", nil, &gtin14/1)}
 
       {:error, _reason} ->
         sscc_only(scan)
     end
   end
 
+  defp check_identifiers(result) do
+    errors =
+      [
+        {"gtin", result["gtin"], &match?({:ok, _}, Gtin.normalize(&1)),
+         "The GTIN (01) fails its check digit."},
+        {"sscc", result["sscc"], &Sscc.valid?/1, "The SSCC (00) fails its check digit."},
+        {"gln", result["gln"], &valid_gln?/1, "The GLN fails its check digit."},
+        {"batch_no", result["batch_no"], &ai82?/1,
+         "The lot (10) must be 1 to 20 GS1 characters."},
+        {"serial", result["serial"], &ai82?/1, "The serial (21) must be 1 to 20 GS1 characters."}
+      ]
+      |> Enum.reject(fn {_field, value, valid?, _message} -> is_nil(value) or valid?.(value) end)
+      |> Map.new(fn {field, _value, _valid?, message} -> {"scan." <> field, message} end)
+
+    if errors == %{}, do: :ok, else: {:error, {:validation, errors}}
+  end
+
+  defp ai82?(value), do: Regex.match?(~r/\A[!"%-?A-Z_a-z]{1,20}\z/, value)
+
+  defp valid_gln?(gln) when is_binary(gln) do
+    Regex.match?(~r/\A\d{13}\z/, gln) and
+      Sscc.mod10_check_digit(binary_part(gln, 0, 12)) == String.to_integer(String.last(gln))
+  end
+
+  defp valid_gln?(_gln), do: false
+
   defp sscc_only(scan) do
-    case GS1Decoder.extract_sscc(scan) do
+    case GS1Decoder.extract_sscc(scan, check_identifiers: false) do
       {:ok, sscc} ->
-        {:ok,
-         %{
-           "sscc" => sscc,
-           "gtin" => nil,
-           "batch_no" => nil,
-           "production_date" => nil,
-           "expiry_date" => nil,
-           "serial" => nil,
-           "gln" => nil
-         }}
+        if Sscc.valid?(sscc), do: sscc_result(sscc), else: sscc_error()
 
       :error ->
         {:error, {:validation, "scan", "The scan is not a supported GS1 element string."}}
     end
+  end
+
+  defp sscc_error,
+    do: {:error, {:validation, %{"scan.sscc" => "The SSCC (00) fails its check digit."}}}
+
+  defp sscc_result(sscc) do
+    {:ok,
+     %{
+       "sscc" => sscc,
+       "gtin" => nil,
+       "batch_no" => nil,
+       "production_date" => nil,
+       "expiry_date" => nil,
+       "serial" => nil,
+       "gln" => nil
+     }}
   end
 
   defp products(integration),
@@ -240,7 +307,7 @@ defmodule ThamaniDawa.Partners.Directory do
 
   defp product(product) do
     %{
-      "gtin" => product.gtin,
+      "gtin" => gtin14(product.gtin),
       "name" => product.name,
       "description" => product.description,
       "brand_owner" => product.brand_owner,

@@ -93,7 +93,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     assert has_element?(pack, "#pack-find-error")
 
     pack
-    |> form("#pack-search-form", search: %{q: "010614141000001221NOTSTOCKED"})
+    |> form("#pack-search-form", search: %{q: "010614141000001421NOTSTOCKED"})
     |> render_submit()
 
     assert has_element?(pack, "#pack-find-error")
@@ -387,7 +387,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentPackLiveTest do
     assert has_element?(pack, "#pack-find-error")
 
     pack
-    |> form("#pack-search-form", search: %{q: "010614141000001221NOTSTOCKED"})
+    |> form("#pack-search-form", search: %{q: "010614141000001421NOTSTOCKED"})
     |> render_submit()
 
     assert has_element?(pack, "#pack-find-error")

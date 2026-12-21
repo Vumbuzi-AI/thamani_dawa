@@ -189,7 +189,11 @@ defmodule ThamaniDawaWeb.Router do
              {ThamaniDawaWeb.PartnerApiLive, :index},
              {ThamaniDawaWeb.PartnerApiLive, :new},
              {ThamaniDawaWeb.PartnerApiLive, :docs},
-             {ThamaniDawaWeb.PartnerApiLive, :webhooks}
+             {ThamaniDawaWeb.PartnerWebhooksLive, :endpoints},
+             {ThamaniDawaWeb.PartnerWebhooksLive, :new},
+             {ThamaniDawaWeb.PartnerWebhooksLive, :edit},
+             {ThamaniDawaWeb.PartnerWebhooksLive, :deliveries},
+             {ThamaniDawaWeb.PartnerWebhooksLive, :events}
            ],
       do: [
         {ThamaniDawaWeb.UserAuth, :require_authenticated},
@@ -485,6 +489,8 @@ defmodule ThamaniDawaWeb.Router do
     get "/shipments", ShipmentController, :index
     get "/shipments/:id", ShipmentController, :show
     post "/shipments/:id/dispatch", ShipmentController, :dispatch
+    get "/outbound-shipments", OutboundShipmentController, :index
+    get "/outbound-shipments/:id", OutboundShipmentController, :show
     get "/jobs/:id", JobController, :show
     get "/jobs/:id/results", JobController, :results
     post "/imports", ImportController, :create
@@ -504,11 +510,19 @@ defmodule ThamaniDawaWeb.Router do
     get "/events", EventController, :index
     get "/events/:id", EventController, :show
     get "/gs1/balance", DirectoryController, :balance
+    get "/gs1/glns", Gs1Controller, :search_glns
+    get "/gs1/member-glns", Gs1Controller, :member_glns
+    get "/gs1/gcp/:gcp", Gs1Controller, :gcp
+    get "/contract-manufacturers", Gs1Controller, :contract_manufacturers
+    post "/contract-manufacturers", Gs1Controller, :create_contract_manufacturer
+    get "/contract-manufacturers/:id", Gs1Controller, :contract_manufacturer
+    post "/contract-manufacturers/:id/sites", Gs1Controller, :create_contract_site
     get "/ssccs/:sscc", DirectoryController, :sscc
 
     post "/shipments/:id/cancel", ShipmentController, :cancel
     get "/receipts/incoming", WarehouseController, :incoming
     post "/receipts", WarehouseController, :receive
+    get "/receipts/:id", WarehouseController, :show_receipt
     get "/stock", WarehouseController, :stock
     post "/stock/resolve", WarehouseController, :resolve
     post "/disposals", WarehouseController, :create_disposal
@@ -519,8 +533,11 @@ defmodule ThamaniDawaWeb.Router do
     get "/webhooks/:id", WebhookController, :show
     patch "/webhooks/:id", WebhookController, :update
     delete "/webhooks/:id", WebhookController, :delete
+    post "/webhooks/:id/rotate-secret", WebhookController, :rotate_secret
+    post "/webhooks/:id/test", WebhookController, :test
     get "/webhook-deliveries", WebhookController, :deliveries
     post "/webhook-deliveries/:id/redeliver", WebhookController, :redeliver
+    match :*, "/*path", FallbackController, :unmatched
   end
 
   scope "/", ThamaniDawaWeb do
@@ -951,7 +968,15 @@ defmodule ThamaniDawaWeb.Router do
 
       live "/org/partner-api/docs", PartnerApiLive, :docs
 
-      live "/org/partner-api/:id/webhooks", PartnerApiLive, :webhooks
+      live "/org/partner-api/:id/webhooks", PartnerWebhooksLive, :endpoints
+
+      live "/org/partner-api/:id/webhooks/new", PartnerWebhooksLive, :new
+
+      live "/org/partner-api/:id/webhooks/deliveries", PartnerWebhooksLive, :deliveries
+
+      live "/org/partner-api/:id/webhooks/events", PartnerWebhooksLive, :events
+
+      live "/org/partner-api/:id/webhooks/:endpoint_id/edit", PartnerWebhooksLive, :edit
 
       live "/org/roles", RolesLive.Index, :index
 

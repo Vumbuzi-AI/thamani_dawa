@@ -54,6 +54,70 @@ defmodule ThamaniDawa.Partners.WebhooksTest do
     end
   end
 
+  describe "subscriptions" do
+    test "\"*\" receives every event and is stored alone", ctx do
+      {:ok, all, _} =
+        Webhooks.create_endpoint(ctx.integration, %{
+          "url" => "https://all.example.com/hooks",
+          "event_types" => ["job.failed", "*"]
+        })
+
+      assert all.event_types == ["*"]
+      assert {:ok, 1} = Webhooks.emit(ctx.integration, "batch.completed", %{})
+      assert [%Delivery{endpoint_id: endpoint_id}] = Repo.all(Delivery)
+      assert endpoint_id == all.id
+    end
+
+    test "only builds the payload when an endpoint listens", ctx do
+      assert {:ok, 0} =
+               Webhooks.emit(ctx.integration, "order.created", fn -> flunk("built") end)
+
+      assert {:ok, 1} =
+               Webhooks.emit(ctx.integration, "job.completed", fn -> %{"id" => "j1"} end)
+
+      assert [%Delivery{payload: %{"data" => %{"id" => "j1"}}}] = Repo.all(Delivery)
+    end
+
+    test "emit_for_role with sites reaches only integrations allowed at those sites", ctx do
+      other_site = site_fixture(%{organization_id: ctx.org.id, activities: [:manufacturing]})
+
+      {:ok, other} =
+        Partners.create_integration(ctx.org.id, %{
+          namespace: "wms",
+          role: :manufacturer,
+          site_ids: [other_site.id],
+          grants: ["webhooks:manage"]
+        })
+
+      {:ok, other_endpoint, _} =
+        Webhooks.create_endpoint(other, %{
+          "url" => "https://wms.example.com/hooks",
+          "event_types" => ["job.completed"]
+        })
+
+      assert {:ok, 1} =
+               Webhooks.emit_for_role(ctx.org.id, :manufacturer, "job.completed", %{},
+                 sites: [other_site.id]
+               )
+
+      assert [%Delivery{endpoint_id: endpoint_id}] = Repo.all(Delivery)
+      assert endpoint_id == other_endpoint.id
+
+      assert {:ok, 2} = Webhooks.emit_for_role(ctx.org.id, :manufacturer, "job.completed", %{})
+    end
+
+    test "send_test queues a webhook.test delivery for an active endpoint only", ctx do
+      assert {:ok, %Delivery{event_type: "webhook.test", payload: payload} = delivery} =
+               Webhooks.send_test(ctx.endpoint)
+
+      assert payload["data"]["endpoint_id"] == ctx.endpoint.id
+      assert_enqueued(worker: Worker, args: %{"delivery_id" => delivery.id})
+
+      {:ok, paused} = Webhooks.set_endpoint_active(ctx.endpoint, false)
+      assert {:error, :endpoint_paused} = Webhooks.send_test(paused)
+    end
+  end
+
   describe "Worker" do
     test "posts the envelope with a verifiable signature and marks it delivered", ctx do
       {:ok, 1} = Webhooks.emit(ctx.integration, "shipment.dispatched", %{"id" => "s1"})

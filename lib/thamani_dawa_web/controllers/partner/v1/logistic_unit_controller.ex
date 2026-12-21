@@ -1,5 +1,6 @@
 defmodule ThamaniDawaWeb.Partner.V1.LogisticUnitController do
   use ThamaniDawaWeb, :controller
+  use ThamaniDawaWeb.Partner.V1.Mode
 
   import ThamaniDawaWeb.Plugs.PartnerApiAuth, only: [require_grant: 2, require_key: 2]
 
@@ -9,6 +10,7 @@ defmodule ThamaniDawaWeb.Partner.V1.LogisticUnitController do
   plug :require_grant, "logistic_units:write" when action == :create
   plug :require_grant, "logistic_units:read" when action == :show
   plug :require_key when action == :create
+  plug ThamaniDawaWeb.Plugs.PartnerContract
 
   def create(conn, _params) do
     case ManufacturerFulfilment.create_logistic_unit(
