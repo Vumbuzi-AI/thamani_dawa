@@ -139,7 +139,7 @@ get production keys.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `TD_ENVIRONMENT` | required in a release; `sandbox` in local dev | `production` or `sandbox`. A release refuses to boot when it is unset, and anything else stops the app at boot. Local `mix phx.server` defaults to `sandbox`, so it never calls GS1 Kenya. `GET /partner/v1/me` returns it as `environment`. |
+| `TD_ENVIRONMENT` | `production` in a release; `sandbox` in local dev | `production` or `sandbox`. Anything else stops the app at boot. Local `mix phx.server` defaults to `sandbox`, so it never calls GS1 Kenya. `GET /partner/v1/me` returns it as `environment`. To let one account work with test calls only, do not change this: an admin turns on **Test mode** on that account's Partner API page (`organizations.partner_test_mode`). |
 | `GS1_GRP_API_KEY` | required for GS1 registry checks | The GS1 GRP key used to verify GTINs, company prefixes and GLNs. With no key, those checks fail as a configuration error (the Partner API answers 503) instead of calling GS1 with a shared key. |
 
 When `TD_ENVIRONMENT=sandbox`:

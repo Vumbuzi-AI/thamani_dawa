@@ -465,7 +465,11 @@ defmodule ThamaniDawa.OAuth do
          %Integration{active: true} = integration <- Repo.get(Integration, t.integration_id),
          %User{} = user <- Repo.get(User, t.user_id),
          true <- :admin in user.roles and user.organization_id == integration.organization_id do
-      {:ok, %{integration | grants: Enum.filter(integration.grants, &(&1 in t.grants))}}
+      mode =
+        if ThamaniDawa.Partners.test_mode?(integration.organization_id), do: :test, else: :live
+
+      {:ok,
+       %{integration | grants: Enum.filter(integration.grants, &(&1 in t.grants)), mode: mode}}
     else
       _ -> {:error, :invalid_token}
     end

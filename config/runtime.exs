@@ -335,17 +335,14 @@ config :thamani_dawa, ThamaniDawa.Epcis.Client,
   # never depends on live credentials.
   enabled: config_env() != :test
 
-# TD_ENVIRONMENT: "production" or "sandbox". A sandbox is a separate
-# deployment with its own database and keys; its GS1 member API calls go to the
-# in-memory simulator instead of GS1 Kenya. A release refuses to boot without
-# it; local development defaults to sandbox. See docs/ENVIRONMENT.md.
+# TD_ENVIRONMENT: optional, "production" (the default) or "sandbox". A sandbox
+# is a separate deployment whose GS1 member API calls all go to the in-memory
+# simulator. For one account, use Partner API test mode instead: it is set per
+# organization. Local development defaults to sandbox. See docs/ENVIRONMENT.md.
 td_environment =
   case ThamaniDawa.Environment.resolve(System.get_env("TD_ENVIRONMENT"), config_env()) do
     {:ok, environment} ->
       environment
-
-    {:error, :missing} ->
-      raise "TD_ENVIRONMENT must be set to production or sandbox"
 
     {:error, :invalid} ->
       raise "TD_ENVIRONMENT must be production or sandbox (got #{inspect(System.get_env("TD_ENVIRONMENT"))})"

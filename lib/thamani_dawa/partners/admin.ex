@@ -95,9 +95,40 @@ defmodule ThamaniDawa.Partners.Admin do
     end
   end
 
+  @doc "True when the scope's organization has Partner API test mode on."
+  def test_mode?(%Scope{organization_id: org_id}), do: Partners.test_mode?(org_id)
+
+  @doc """
+  Turns Partner API test mode on or off for the scope's organization. While
+  it is on, every call runs as a test call and live keys cannot be issued.
+  """
+  def set_test_mode(%Scope{organization_id: org_id} = scope, on?) when is_boolean(on?) do
+    case Repo.get(Organization, org_id) do
+      %Organization{} = organization ->
+        updated = organization |> Ecto.Changeset.change(partner_test_mode: on?) |> Repo.update!()
+
+        Authorization.audit_action(
+          scope,
+          "partner_test_mode_updated",
+          "organizations",
+          org_id,
+          %{partner_test_mode: organization.partner_test_mode},
+          %{partner_test_mode: on?}
+        )
+
+        {:ok, updated}
+
+      nil ->
+        {:error, :not_found}
+    end
+  end
+
   @doc "Issues a key. The returned token is shown once; only its hash is stored."
-  def issue_credential(%Scope{} = scope, %Integration{} = integration, mode \\ :live) do
-    with {:ok, integration} <- own(scope, integration),
+  def issue_credential(scope, integration, mode \\ :live)
+
+  def issue_credential(%Scope{} = scope, %Integration{} = integration, mode) do
+    with :ok <- live_allowed(scope, mode),
+         {:ok, integration} <- own(scope, integration),
          {:ok, token} <- Partners.issue_credential(integration.id, mode) do
       audit(scope, "partner_credential_issued", nil, %{
         integration_id: integration.id,
@@ -226,6 +257,9 @@ defmodule ThamaniDawa.Partners.Admin do
 
   defp credential_id("td_live_" <> rest), do: rest |> String.split(".") |> hd()
   defp credential_id("td_test_" <> rest), do: rest |> String.split(".") |> hd()
+
+  defp live_allowed(scope, :live), do: if(test_mode?(scope), do: {:error, :test_mode}, else: :ok)
+  defp live_allowed(_scope, _mode), do: :ok
 
   defp own(%Scope{organization_id: org_id}, %Integration{organization_id: org_id} = i),
     do: {:ok, i}

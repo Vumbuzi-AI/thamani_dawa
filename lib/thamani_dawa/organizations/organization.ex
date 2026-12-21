@@ -61,6 +61,8 @@ defmodule ThamaniDawa.Organizations.Organization do
     field :gs1_member_id, :string
 
     field :onboarding_checklist_dismissed_at, :utc_datetime
+    # Per-account Partner API test mode: every call runs as a test call.
+    field :partner_test_mode, :boolean, default: false
 
     has_many :gs1_prefixes, ThamaniDawa.Organizations.OrganizationGs1Prefix
     has_many :sites, ThamaniDawa.Sites.Site

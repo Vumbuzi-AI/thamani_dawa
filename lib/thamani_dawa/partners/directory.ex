@@ -32,6 +32,8 @@ defmodule ThamaniDawa.Partners.Directory do
     %{
       "integration_id" => integration.id,
       "environment" => Atom.to_string(ThamaniDawa.Environment.current()),
+      "mode" => Atom.to_string(integration.mode),
+      "test_mode" => Partners.test_mode?(integration.organization_id),
       "namespace" => integration.namespace,
       "role" => Atom.to_string(integration.role),
       "organization" => %{

@@ -25,15 +25,14 @@ defmodule ThamaniDawa.Environment do
   @doc """
   Chooses the environment at boot from `TD_ENVIRONMENT` and the Mix env.
 
-  An unset value is an error for a release (`:prod`), so a deployment can
-  never fall back to production by mistake. Local development defaults to
-  `:sandbox`, so it never reaches GS1 Kenya; tests default to `:production`.
+  Unset means `:production` for a release (`:prod`) and tests. Test mode for
+  one account is a per-organization setting (`partner_test_mode`), not this.
+  Local development defaults to `:sandbox`, so it never reaches GS1 Kenya.
   """
   @spec resolve(String.t() | nil, atom()) ::
-          {:ok, :production | :sandbox} | {:error, :missing | :invalid}
+          {:ok, :production | :sandbox} | {:error, :invalid}
   def resolve(value, mix_env) when value in [nil, ""] do
     case mix_env do
-      :prod -> {:error, :missing}
       :dev -> {:ok, :sandbox}
       _ -> {:ok, :production}
     end

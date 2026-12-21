@@ -106,6 +106,34 @@ defmodule ThamaniDawaWeb.Partner.V1.TestModeTest do
     }
   end
 
+  test "with account test mode on, a live key runs as a test call", ctx do
+    Repo.update_all(
+      from(o in ThamaniDawa.Organizations.Organization,
+        where: o.id == ^ctx.integration.organization_id
+      ),
+      set: [partner_test_mode: true]
+    )
+
+    response = submit(ctx.live, "order-1", order_params(ctx.site))
+
+    assert %{"data" => %{"state" => "open"}} = json_response(response, 201)
+    assert get_resp_header(response, "thamani-mode") == ["test"]
+    assert Repo.aggregate(Order, :count) == 0
+
+    me = ctx.live |> authorized() |> get("/partner/v1/me") |> json_response(200)
+    assert %{"data" => %{"mode" => "test", "test_mode" => true}} = me
+  end
+
+  test "account test mode affects only that account", ctx do
+    other = organization_fixture(%{operating_models: [:distributor]})
+
+    Repo.update_all(from(o in ThamaniDawa.Organizations.Organization, where: o.id == ^other.id),
+      set: [partner_test_mode: true]
+    )
+
+    assert {:ok, %{mode: :live}} = Partners.authenticate(ctx.live)
+  end
+
   defp submit(token, key, params) do
     token
     |> authorized()

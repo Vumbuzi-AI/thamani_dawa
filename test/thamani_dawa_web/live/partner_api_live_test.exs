@@ -75,6 +75,33 @@ defmodule ThamaniDawaWeb.PartnerApiLiveTest do
     refute Repo.reload!(integration).active
   end
 
+  test "an admin turns account test mode on and off; live keys are hidden while on", ctx do
+    {:ok, integration} =
+      Partners.create_integration(ctx.org.id, %{
+        namespace: "wms",
+        role: :manufacturer,
+        site_ids: [ctx.site.id],
+        grants: ["events:read"]
+      })
+
+    {:ok, live} = Partners.issue_credential(integration.id, :live)
+    {:ok, view, _html} = live(ctx.conn, ~p"/org/partner-api")
+    assert has_element?(view, "#issue-live-key-#{integration.id}")
+
+    view |> element("#toggle-test-mode") |> render_click()
+
+    assert Repo.get!(ThamaniDawa.Organizations.Organization, ctx.org.id).partner_test_mode
+    refute has_element?(view, "#issue-live-key-#{integration.id}")
+    assert has_element?(view, "#issue-test-key-#{integration.id}")
+    assert {:ok, %{mode: :test}} = Partners.authenticate(live)
+
+    view |> element("#toggle-test-mode") |> render_click()
+
+    refute Repo.get!(ThamaniDawa.Organizations.Organization, ctx.org.id).partner_test_mode
+    assert has_element?(view, "#issue-live-key-#{integration.id}")
+    assert {:ok, %{mode: :live}} = Partners.authenticate(live)
+  end
+
   test "rejects an invalid name without creating anything", ctx do
     {:ok, view, _html} = live(ctx.conn, ~p"/org/partner-api/new")
 

@@ -1113,7 +1113,7 @@ paths:
       tags:
       - Account
       summary: Describe this integration
-      description: "The integration behind the credential: the environment (production or sandbox), organization, role, grants and the locations it may use. Needs no grant."
+      description: "The integration behind the credential: the environment (production or sandbox), the mode this call runs in (live or test), whether the account has test mode on, organization, role, grants and the locations it may use. While test_mode is true every call is a test call, live keys included. Needs no grant."
       x-role:
       - distributor
       - manufacturer
@@ -1129,7 +1129,9 @@ paths:
                 properties:
                   data: {}
               example:
-                environment: sandbox
+                environment: production
+                mode: test
+                test_mode: false
                 integration_id: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
                 namespace: erp
                 role: manufacturer

@@ -25,6 +25,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
      |> assign(:issued, nil)
      |> assign(:revoking, nil)
      |> assign(:token_usage, nil)
+     |> assign(:test_mode, Admin.test_mode?(scope))
      |> load_integrations()
      |> load_token_usage()}
   end
@@ -86,6 +87,23 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
     end
   end
 
+  def handle_event("toggle_test_mode", _params, socket) do
+    on? = not socket.assigns.test_mode
+
+    case Admin.set_test_mode(socket.assigns.current_scope, on?) do
+      {:ok, _organization} ->
+        message =
+          if on?,
+            do: "Test mode is on. Every Partner API call is now a test call.",
+            else: "Test mode is off. Live keys act for real again."
+
+        {:noreply, socket |> assign(:test_mode, on?) |> put_flash(:info, message)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Could not change test mode.")}
+    end
+  end
+
   def handle_event("toggle_active", %{"id" => id}, socket) do
     scope = socket.assigns.current_scope
 
@@ -102,6 +120,9 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
     case Admin.issue_credential(socket.assigns.current_scope, integration, mode) do
       {:ok, token} ->
         assign(socket, :issued, %{namespace: integration.namespace, token: token, mode: mode})
+
+      {:error, :test_mode} ->
+        put_flash(socket, :error, "Turn off test mode to generate a live key.")
 
       {:error, _} ->
         put_flash(socket, :error, "A key cannot be issued for a disabled integration.")
@@ -430,6 +451,34 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
   defp keys(assigns) do
     ~H"""
     <div class="px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      <section
+        id="partner-test-mode"
+        class="mx-auto mb-5 flex max-w-[1480px] flex-wrap items-center justify-between gap-4 rounded-2xl border border-td-hairline bg-td-raised px-5 py-4 sm:px-6"
+      >
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-base font-medium text-td-ink">Test mode</h2>
+            <.td_badge
+              tone={if @test_mode, do: "info", else: "neutral"}
+              label={if @test_mode, do: "On", else: "Off"}
+            />
+          </div>
+          <p class="mt-1 text-sm text-td-ink-2">
+            <%= if @test_mode do %>
+              Every call for your account is a test call, live keys included. Changes are checked and simulated, nothing is saved, sent to GS1 Kenya or charged.
+            <% else %>
+              Turn on to make every call for your account a test call, whichever key it uses. Only your account is affected.
+            <% end %>
+          </p>
+        </div>
+        <.td_button
+          id="toggle-test-mode"
+          variant="secondary"
+          label={if @test_mode, do: "Turn off test mode", else: "Turn on test mode"}
+          phx-click="toggle_test_mode"
+        />
+      </section>
+
       <%= if @integrations == [] do %>
         <div class="mx-auto max-w-[1480px] overflow-hidden rounded-2xl border border-td-hairline bg-td-raised">
           <.td_empty
@@ -573,7 +622,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 phx-value-mode="test"
               />
               <.td_button
-                :if={integration.active}
+                :if={integration.active and not @test_mode}
                 id={"issue-live-key-#{integration.id}"}
                 variant="primary"
                 label="Generate live key"

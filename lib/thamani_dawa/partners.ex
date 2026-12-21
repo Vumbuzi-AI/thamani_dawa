@@ -85,13 +85,26 @@ defmodule ThamaniDawa.Partners do
          %Credential{mode: ^mode, secret_hash: secret_hash, integration: integration} <-
            active_credential(id),
          true <- Plug.Crypto.secure_compare(secret_hash, hash(secret)) do
-      {:ok, %{integration | credential_id: id, mode: mode}}
+      {:ok,
+       %{integration | credential_id: id, mode: effective_mode(integration.organization, mode)}}
     else
       _ -> {:error, :unauthorized}
     end
   end
 
   defp authenticate_key(_token, _mode), do: {:error, :unauthorized}
+
+  @doc """
+  The mode a call runs in. While the organization has Partner API test mode
+  on, every call is a test call, live keys and OAuth tokens included.
+  """
+  def effective_mode(%Organization{partner_test_mode: true}, _mode), do: :test
+  def effective_mode(_organization, mode), do: mode
+
+  @doc "True when the organization has Partner API test mode on."
+  def test_mode?(organization_id) do
+    Repo.exists?(from o in Organization, where: o.id == ^organization_id and o.partner_test_mode)
+  end
 
   @doc """
   Logs one authenticated call against the key that made it and stamps the
