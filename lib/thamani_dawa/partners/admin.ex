@@ -96,12 +96,13 @@ defmodule ThamaniDawa.Partners.Admin do
   end
 
   @doc "Issues a key. The returned token is shown once; only its hash is stored."
-  def issue_credential(%Scope{} = scope, %Integration{} = integration) do
+  def issue_credential(%Scope{} = scope, %Integration{} = integration, mode \\ :live) do
     with {:ok, integration} <- own(scope, integration),
-         {:ok, token} <- Partners.issue_credential(integration.id) do
+         {:ok, token} <- Partners.issue_credential(integration.id, mode) do
       audit(scope, "partner_credential_issued", nil, %{
         integration_id: integration.id,
-        credential_id: credential_id(token)
+        credential_id: credential_id(token),
+        mode: mode
       })
 
       {:ok, token}
@@ -220,10 +221,11 @@ defmodule ThamaniDawa.Partners.Admin do
     }
   end
 
-  @doc "The public part of a token, safe to display: `tdp_<credential id>`."
-  def key_prefix(%Credential{id: id}), do: "tdp_" <> id
+  @doc "The public part of a token, safe to display: `td_live_<credential id>` or `td_test_<credential id>`."
+  def key_prefix(%Credential{id: id, mode: mode}), do: Credential.prefix(mode) <> id
 
-  defp credential_id("tdp_" <> rest), do: rest |> String.split(".") |> hd()
+  defp credential_id("td_live_" <> rest), do: rest |> String.split(".") |> hd()
+  defp credential_id("td_test_" <> rest), do: rest |> String.split(".") |> hd()
 
   defp own(%Scope{organization_id: org_id}, %Integration{organization_id: org_id} = i),
     do: {:ok, i}

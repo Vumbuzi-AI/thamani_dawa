@@ -49,7 +49,7 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     params = order_params(ctx.site)
     created = json_response(submit(ctx.token, "order-1", params), 201)
     {:ok, replacement} = Partners.issue_credential(ctx.integration.id)
-    ["tdp_" <> id, _secret] = String.split(ctx.token, ".")
+    ["td_live_" <> id, _secret] = String.split(ctx.token, ".")
     {:ok, _credential} = Partners.revoke_credential(id)
 
     assert error_code(submit(ctx.token, "order-1", params), 401) == "unauthorized"

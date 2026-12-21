@@ -62,14 +62,18 @@ defmodule ThamaniDawaWeb.MCP.ApiServer do
     end
   end
 
-  defp verify("tdp_" <> _ = key, _conn) do
+  defp verify(key, conn) do
+    if Partners.partner_key?(key), do: verify_key(key), else: verify_oauth(key, conn)
+  end
+
+  defp verify_key(key) do
     case Partners.authenticate(key) do
       {:ok, integration} -> {:ok, integration, :key}
       {:error, _reason} -> :error
     end
   end
 
-  defp verify(token, conn) do
+  defp verify_oauth(token, conn) do
     case oauth_module().verify_access_token(token, resource_url(conn)) do
       {:ok, integration} -> {:ok, integration, :oauth}
       {:error, _reason} -> :error

@@ -6,8 +6,11 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
   use ThamaniDawaWeb, :live_view
 
+  import ThamaniDawaWeb.TokenUsageComponents, only: [token_usage_card: 1]
+
+  alias ThamaniDawa.Partners
   alias ThamaniDawa.Partners.{Admin, Integration}
-  alias ThamaniDawaWeb.PartnerApiDocs
+  alias ThamaniDawaWeb.{PartnerApiDocs, TokenUsageComponents}
 
   def mount(_params, _session, socket) do
     scope = socket.assigns.current_scope
@@ -21,7 +24,9 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
      |> assign(:sections, PartnerApiDocs.sections(roles))
      |> assign(:issued, nil)
      |> assign(:revoking, nil)
-     |> load_integrations()}
+     |> assign(:token_usage, nil)
+     |> load_integrations()
+     |> load_token_usage()}
   end
 
   def handle_params(_params, _url, %{assigns: %{live_action: :new}} = socket) do
@@ -42,7 +47,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         {:noreply,
          socket
          |> load_integrations()
-         |> issue(integration)
+         |> issue(integration, :test)
          |> push_patch(to: ~p"/org/partner-api")}
 
       {:error, changeset} ->
@@ -50,9 +55,11 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
     end
   end
 
-  def handle_event("issue_key", %{"id" => id}, socket) do
+  def handle_event("issue_key", %{"id" => id} = params, socket) do
+    mode = if params["mode"] == "live", do: :live, else: :test
+
     with {:ok, integration} <- Admin.get_integration(socket.assigns.current_scope, id) do
-      {:noreply, socket |> issue(integration) |> load_integrations()}
+      {:noreply, socket |> issue(integration, mode) |> load_integrations()}
     else
       _ -> {:noreply, put_flash(socket, :error, "Integration not found.")}
     end
@@ -91,10 +98,10 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
     end
   end
 
-  defp issue(socket, integration) do
-    case Admin.issue_credential(socket.assigns.current_scope, integration) do
+  defp issue(socket, integration, mode) do
+    case Admin.issue_credential(socket.assigns.current_scope, integration, mode) do
       {:ok, token} ->
-        assign(socket, :issued, %{namespace: integration.namespace, token: token})
+        assign(socket, :issued, %{namespace: integration.namespace, token: token, mode: mode})
 
       {:error, _} ->
         put_flash(socket, :error, "A key cannot be issued for a disabled integration.")
@@ -111,9 +118,47 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
           into: %{},
           do: {site.id, site.name}
 
+    credential_ids = for i <- integrations, c <- i.credentials, do: c.id
+    since = DateTime.add(DateTime.utc_now(:second), -30, :day)
+
     socket
     |> assign(:integrations, integrations)
     |> assign(:site_names, site_names)
+    |> assign(:usage, Partners.usage_by_credential(credential_ids, since))
+  end
+
+  defp load_token_usage(socket) do
+    if connected?(socket) do
+      organization_id = socket.assigns.current_scope.organization_id
+
+      socket
+      |> assign(:token_usage, :loading)
+      |> start_async(:token_usage, fn -> TokenUsageComponents.fetch(organization_id) end)
+    else
+      socket
+    end
+  end
+
+  def handle_async(:token_usage, {:ok, result}, socket),
+    do: {:noreply, assign(socket, :token_usage, result)}
+
+  def handle_async(:token_usage, {:exit, _reason}, socket),
+    do: {:noreply, assign(socket, :token_usage, {:error, :unavailable})}
+
+  defp mode_label(:test), do: "Test"
+  defp mode_label(_live), do: "Live"
+
+  defp mode_tone(:test), do: "info"
+  defp mode_tone(_live), do: "success"
+
+  defp usage_line(usage, credential) do
+    case Map.get(usage, credential.id) do
+      nil ->
+        "No calls in the last 30 days"
+
+      %{total: total, writes: writes, errors: errors} ->
+        "#{number(total)} #{if total == 1, do: "call", else: "calls"} in 30 days · #{number(writes)} #{if writes == 1, do: "change", else: "changes"} · #{number(errors)} failed"
+    end
   end
 
   # Picks sites and grants for the selected role; when the role changes, all
@@ -287,7 +332,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             id="save-integration"
             type="submit"
             variant="primary"
-            label="Create and generate key"
+            label="Create and generate test key"
             form="integration-form"
           />
         </:footer>
@@ -298,7 +343,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         id="issued-key-modal"
         width={600}
         show
-        title={"New key for #{@issued.namespace}"}
+        title={"New #{String.downcase(mode_label(@issued.mode))} key for #{@issued.namespace}"}
         on_cancel={JS.push("dismiss_issued")}
       >
         <:body>
@@ -327,7 +372,17 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             </div>
 
             <p class="td-note">
-              Send it as <code class="font-mono">Authorization: Bearer &lt;key&gt;</code> over HTTPS.
+              Send it as <code class="font-mono">Authorization: Bearer &lt;key&gt;</code>
+              over HTTPS to <code class="font-mono">{@base_url}</code>.
+            </p>
+
+            <p :if={@issued.mode == :test} class="td-note" id="issued-test-note">
+              This is a test key. It reads your real data, but anything it creates or changes is only
+              checked and simulated: nothing is saved, sent to GS1 Kenya or charged.
+            </p>
+
+            <p :if={@issued.mode == :live} class="td-note" id="issued-live-note">
+              This is a live key. Everything it does is real and uses your GS1 tokens.
             </p>
           </div>
         </:body>
@@ -465,12 +520,25 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-td-hairline bg-td-wash px-4 py-3"
                   >
                     <div class="min-w-0">
-                      <code class="block truncate font-mono text-[13px] font-medium text-td-ink">
-                        {String.slice(Admin.key_prefix(credential), 0, 16)}…
-                      </code>
+                      <div class="flex items-center gap-2">
+                        <.td_badge
+                          tone={mode_tone(credential.mode)}
+                          label={mode_label(credential.mode)}
+                        />
+                        <code class="block truncate font-mono text-[13px] font-medium text-td-ink">
+                          {String.slice(Admin.key_prefix(credential), 0, 20)}…
+                        </code>
+                      </div>
 
                       <p class="mt-1 text-xs text-td-ink-2">
-                        Created {Calendar.strftime(credential.inserted_at, "%d %b %Y")}
+                        Created {Calendar.strftime(credential.inserted_at, "%d %b %Y")} · {if credential.last_used_at,
+                          do:
+                            "last used #{Calendar.strftime(credential.last_used_at, "%d %b %Y %H:%M")}",
+                          else: "never used"}
+                      </p>
+
+                      <p id={"usage-#{credential.id}"} class="mt-0.5 text-xs text-td-ink-2">
+                        {usage_line(@usage, credential)}
                       </p>
                     </div>
 
@@ -497,11 +565,21 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               />
               <.td_button
                 :if={integration.active}
-                id={"issue-key-#{integration.id}"}
+                id={"issue-test-key-#{integration.id}"}
                 variant="secondary"
-                label="Generate key"
+                label="Generate test key"
                 phx-click="issue_key"
                 phx-value-id={integration.id}
+                phx-value-mode="test"
+              />
+              <.td_button
+                :if={integration.active}
+                id={"issue-live-key-#{integration.id}"}
+                variant="primary"
+                label="Generate live key"
+                phx-click="issue_key"
+                phx-value-id={integration.id}
+                phx-value-mode="live"
               />
               <.td_button
                 id={"toggle-#{integration.id}"}
@@ -514,6 +592,13 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
           </article>
         </div>
       <% end %>
+
+      <div class="mx-auto mt-5 max-w-[1480px]">
+        <.token_usage_card id="partner-token-usage" token_usage={@token_usage} />
+        <p class="td-note mt-2">
+          Only live keys use GS1 tokens. Test keys are never charged.
+        </p>
+      </div>
     </div>
     """
   end

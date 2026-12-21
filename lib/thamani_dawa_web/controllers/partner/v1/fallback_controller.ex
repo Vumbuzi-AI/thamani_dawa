@@ -1,5 +1,6 @@
 defmodule ThamaniDawaWeb.Partner.V1.FallbackController do
   use ThamaniDawaWeb, :controller
+  use ThamaniDawaWeb.Partner.V1.Mode
 
   alias ThamaniDawaWeb.Partner.V1.ErrorJSON
 

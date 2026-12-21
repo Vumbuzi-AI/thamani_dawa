@@ -20,6 +20,9 @@ defmodule ThamaniDawa.Partners.Integration do
     field :mcp_writes_enabled, :boolean, default: false
     field :write_window, :integer
     field :write_count, :integer, default: 0
+    # Set by Partners.authenticate/1 from the key used on this request.
+    field :credential_id, :binary_id, virtual: true
+    field :mode, Ecto.Enum, values: [:live, :test], virtual: true, default: :live
     timestamps(type: :utc_datetime)
   end
 
@@ -34,7 +37,7 @@ defmodule ThamaniDawa.Partners.Integration do
     do:
       @common_grants ++
         ~w(serial_batches:read serial_batches:write logistic_units:read logistic_units:write
-           products:read)
+           products:read contract_manufacturers:read contract_manufacturers:write)
 
   def changeset(integration, attrs) do
     integration
