@@ -24,5 +24,7 @@ for p in dst.rglob('*'):
  if p.suffix in ['.js','.css','.svg','.webmanifest']:
   try:p.write_text(remap(p.read_text(encoding='utf8')),encoding='utf8')
   except UnicodeDecodeError:pass
+sys.path.insert(0,str(r/'scripts'));from landing_header_patch import patch
+s=patch(s)
 (r/'priv/static/landing/home.html').write_text(s,encoding='utf8')
 print('Exported canonical landing with',len(urls),'rendered images')
