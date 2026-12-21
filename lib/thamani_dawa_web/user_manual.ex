@@ -251,11 +251,13 @@ defmodule ThamaniDawaWeb.UserManual do
           "The six steps are Serials, Pack cases, Build pallet, Ship, Receive and Dispatch. Each shows the real artifact (the label sheet, the case label beside its packs, the pallet label beside its cases, the shipment, the distributor's Receive scan, and Dispatch's two ways out. Because the goods now leave from a new location, the distributor's GLN, every outgoing shipment is scanned again and gets a new SSCC: ship a whole case still sealed under a new SSCC label, or break bulk into a new, smaller shipper with its own SSCC and label) and, on the right, the event sent to track and trace with its full data. Your steps are marked You.",
           "Every role sees the whole flow, so a manufacturer can try the distributor's Receive scan on their own pallet. On Receive, scan or type any pallet SSCC, case SSCC or pack DataMatrix from the shipment: a pallet or case lists its cases and every pack, and a pack shows its decoded data and where it sits.",
           "Cost estimates the tokens for the shipment at your organization's prices, on Flex and Prepay, with and without VAT, and shows the yearly rate bands.",
+          "Click Listen to hear each step read aloud. The voice uses your browser's built-in speech, so it sounds different on each device, and with voice on Play the whole flow waits longer on each step. Click Voice on to stop it.",
+          "You can also open the Simulator from Try the simulator on your dashboard. Anyone can try it without an account at thamanidawa.com/simulator, as a manufacturer or a distributor, with the demo product and list prices. Share that link with a colleague or partner who wants to see the flow first.",
           "Nothing in the Simulator is saved, sent to GS1 Kenya or PPB, or charged. Simulated SSCCs and GLNs use the company prefix 6160000, which belongs to no real company, and production receiving refuses them."
         ],
         steps: [
           "Open Simulator from the sidebar and set the product and packing plan.",
-          "Click Play the whole flow, or click through the six steps.",
+          "Click Play the whole flow, or click through the six steps. Click Listen first to hear each step.",
           "On Receive, scan a label to see everything inside it, then check Cost."
         ]
       },
@@ -415,11 +417,13 @@ defmodule ThamaniDawaWeb.UserManual do
           "The six steps are Serials, Pack cases, Build pallet, Ship, Receive and Dispatch. Each shows the real artifact (the label sheet, the case label beside its packs, the pallet label beside its cases, the shipment, the distributor's Receive scan, and Dispatch's two ways out. Because the goods now leave from a new location, the distributor's GLN, every outgoing shipment is scanned again and gets a new SSCC: ship a whole case still sealed under a new SSCC label, or break bulk into a new, smaller shipper with its own SSCC and label) and, on the right, the event sent to track and trace with its full data. Your steps are marked You.",
           "Every role sees the whole flow, so a manufacturer can try the distributor's Receive scan on their own pallet. On Receive, scan or type any pallet SSCC, case SSCC or pack DataMatrix from the shipment: a pallet or case lists its cases and every pack, and a pack shows its decoded data and where it sits.",
           "Cost estimates the tokens for the shipment at your organization's prices, on Flex and Prepay, with and without VAT, and shows the yearly rate bands.",
+          "Click Listen to hear each step read aloud. The voice uses your browser's built-in speech, so it sounds different on each device, and with voice on Play the whole flow waits longer on each step. Click Voice on to stop it.",
+          "You can also open the Simulator from Try the simulator on your dashboard. Anyone can try it without an account at thamanidawa.com/simulator, as a manufacturer or a distributor, with the demo product and list prices. Share that link with a colleague or partner who wants to see the flow first.",
           "Nothing in the Simulator is saved, sent to GS1 Kenya or PPB, or charged. Simulated SSCCs and GLNs use the company prefix 6160000, which belongs to no real company, and production receiving refuses them."
         ],
         steps: [
           "Open Simulator from the sidebar and set the product and packing plan.",
-          "Click Play the whole flow, or click through the six steps.",
+          "Click Play the whole flow, or click through the six steps. Click Listen first to hear each step.",
           "On Receive, scan a label to see everything inside it, then check Cost."
         ]
       },

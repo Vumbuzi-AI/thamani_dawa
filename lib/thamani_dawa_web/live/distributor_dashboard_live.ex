@@ -300,6 +300,15 @@ defmodule ThamaniDawaWeb.DistributorDashboardLive do
         title="Distributor dashboard"
         subtitle="Shipments awaiting review, SSCC issuance, and inventory health across your organization."
       >
+        <:actions>
+          <.td_button
+            id="distributor-dashboard-simulator"
+            glyph="play"
+            label="Try the simulator"
+            tip="Walk through a sample shipment, with voice. Nothing is saved or charged."
+            navigate={~p"/distributor/simulator"}
+          />
+        </:actions>
         <:strip id="distributor-attention">
           <.td_glance_cell
             id="stat-shipments-submitted"

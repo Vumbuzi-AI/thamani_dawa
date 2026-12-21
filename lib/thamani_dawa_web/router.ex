@@ -834,6 +834,13 @@ defmodule ThamaniDawaWeb.Router do
       live "/signup", SignupLive, :new
     end
 
+    # Public, login-free simulator for the marketing site. Stores and sends
+    # nothing; uses the demo product and list prices.
+    live_session :public_simulator,
+      on_mount: [{ThamaniDawaWeb.UserAuth, :mount_current_scope}] do
+      live "/simulator", SimulatorLive, :public
+    end
+
     # Not gated by :redirect_if_authenticated — accepting an invite must work
     # even when the browser already holds another user's session; the old
     # session is only ended once the invite is actually accepted (see

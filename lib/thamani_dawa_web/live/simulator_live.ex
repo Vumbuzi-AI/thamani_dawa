@@ -19,8 +19,23 @@ defmodule ThamaniDawaWeb.SimulatorLive do
 
   @steps ~w(serialise pack palletise ship receive dispatch)
   @step_beat 4_000
+  @voice_beat 9_000
 
   @impl true
+  def mount(_params, _session, %{assigns: %{live_action: :public}} = socket) do
+    {:ok,
+     socket
+     |> assign(:page_title, "Simulator")
+     |> assign(:role, :manufacturer)
+     |> assign(:public?, true)
+     |> assign(:organization, %{name: "Your company"})
+     |> assign(:service, :both)
+     |> assign(:products, [])
+     |> assign(:product_id, nil)
+     |> assign_defaults()
+     |> put_sim(Simulator.new())}
+  end
+
   def mount(_params, _session, socket) do
     org_id = socket.assigns.current_scope.organization_id
     organization = Organizations.get_organization!(org_id)
@@ -44,20 +59,45 @@ defmodule ThamaniDawaWeb.SimulatorLive do
      socket
      |> assign(:page_title, "Simulator")
      |> assign(:role, socket.assigns.live_action)
+     |> assign(:public?, false)
      |> assign(:organization, organization)
      |> assign(:service, TokenPricing.service(organization))
      |> assign(:products, products)
      |> assign(:product_id, products |> List.first() |> then(&(&1 && to_string(&1.id))))
-     |> assign(:step, "serialise")
-     |> assign(:playing?, false)
-     |> assign(:sheet, 1)
-     |> assign(:bulk_packs, 6)
-     |> assign(:pallet, 1)
-     |> assign(:case, 1)
-     |> assign(:scan, nil)
-     |> assign(:scan_form, to_form(%{"code" => ""}, as: :scan))
+     |> assign_defaults()
      |> put_sim(sim)}
   end
+
+  defp assign_defaults(socket) do
+    socket
+    |> assign(:step, "serialise")
+    |> assign(:playing?, false)
+    |> assign(:sheet, 1)
+    |> assign(:bulk_packs, 6)
+    |> assign(:pallet, 1)
+    |> assign(:case, 1)
+    |> assign(:scan, nil)
+    |> assign(:scan_form, to_form(%{"code" => ""}, as: :scan))
+    |> assign(:voice?, false)
+  end
+
+  @impl true
+  def handle_params(params, _uri, %{assigns: %{public?: true}} = socket) do
+    role = if params["as"] == "distributor", do: :distributor, else: :manufacturer
+
+    if role == socket.assigns.role and socket.assigns[:role_set?] do
+      {:noreply, socket}
+    else
+      {:noreply,
+       socket
+       |> assign(:role, role)
+       |> assign(:role_set?, true)
+       |> assign(:scan, nil)
+       |> put_sim(socket.assigns.sim)}
+    end
+  end
+
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
 
   defp put_sim(socket, sim) do
     socket
@@ -65,8 +105,8 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     |> assign(:form, to_form(Simulator.to_params(sim), as: :sim))
     |> assign(:totals, Simulator.totals(sim))
     |> assign(:pallets, Simulator.pallets(sim))
-    |> assign(:journey, Simulator.journey(sim, socket.assigns.live_action))
-    |> assign(:cost, Simulator.cost(sim, socket.assigns.live_action, socket.assigns.service))
+    |> assign(:journey, Simulator.journey(sim, socket.assigns.role))
+    |> assign(:cost, Simulator.cost(sim, socket.assigns.role, socket.assigns.service))
   end
 
   @impl true
@@ -94,11 +134,14 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   end
 
   def handle_event("play", _params, socket) do
-    Process.send_after(self(), :advance, @step_beat)
+    Process.send_after(self(), :advance, beat(socket))
     {:noreply, socket |> assign(:playing?, true) |> go("serialise")}
   end
 
   def handle_event("pause", _params, socket), do: {:noreply, assign(socket, :playing?, false)}
+
+  def handle_event("voice", _params, socket),
+    do: {:noreply, assign(socket, :voice?, !socket.assigns.voice?)}
 
   def handle_event("bulk", %{"bulk" => %{"packs" => packs}}, socket) do
     n =
@@ -145,7 +188,7 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   def handle_info(:advance, %{assigns: %{playing?: true, step: step}} = socket) do
     case Enum.drop_while(@steps, &(&1 != step)) do
       [_current, next | _] ->
-        Process.send_after(self(), :advance, @step_beat)
+        Process.send_after(self(), :advance, beat(socket))
         {:noreply, go(socket, next)}
 
       _last ->
@@ -154,6 +197,9 @@ defmodule ThamaniDawaWeb.SimulatorLive do
   end
 
   def handle_info(:advance, socket), do: {:noreply, socket}
+
+  # Narration needs longer on each step than the silent animation.
+  defp beat(socket), do: if(socket.assigns.voice?, do: @voice_beat, else: @step_beat)
 
   # Arriving at the receiving step shows the distributor's scan of pallet 1.
   defp go(socket, "receive") do
@@ -201,12 +247,33 @@ defmodule ThamaniDawaWeb.SimulatorLive do
     end
   end
 
+  # What the narrator reads for the current step.
+  defp narration("cost", _stage, _no, cost) do
+    "Cost. #{fmt(cost.units)} #{plural(cost.units, "pack")} come to #{money(cost.flex)} shillings in tokens, before VAT. Nothing is charged in the simulator."
+  end
+
+  defp narration(_step, nil, _no, _cost), do: ""
+
+  defp narration(_step, stage, no, _cost) do
+    "Step #{(no || 0) + 1} of 6. #{stage.actor}. #{stage.title}. #{stage.summary}"
+  end
+
   defp product_label(product), do: product.brand_name || product.generic_name || "Product"
 
   defp base_path(:manufacturer), do: ~p"/manufacturer/simulator"
   defp base_path(:distributor), do: ~p"/distributor/simulator"
 
   @impl true
+  def render(%{public?: true} = assigns) do
+    ~H"""
+    <Layouts.contact flash={@flash} current="simulator">
+      <div class="td-page td-sim-public">
+        <.page {assigns} />
+      </div>
+    </Layouts.contact>
+    """
+  end
+
   def render(assigns) do
     ~H"""
     <%= if @role == :manufacturer do %>
@@ -258,8 +325,80 @@ defmodule ThamaniDawaWeb.SimulatorLive do
             phx-click="play"
           />
           <.td_button :if={@playing?} id="sim-pause" glyph="pause" label="Pause" phx-click="pause" />
+          <.td_button
+            id="sim-voice-toggle"
+            glyph={if(@voice?, do: "speaker-high", else: "speaker-slash")}
+            label={if(@voice?, do: "Voice on", else: "Listen")}
+            tip="Read each step aloud"
+            aria-pressed={to_string(@voice?)}
+            phx-click="voice"
+          />
+          <.td_button
+            :if={@public?}
+            id="sim-signup"
+            variant="primary"
+            label="Create an account"
+            href={~p"/signup"}
+          />
         </:actions>
       </.td_page_header>
+
+      <span
+        id="sim-narrator"
+        hidden
+        phx-hook=".Narrator"
+        data-on={to_string(@voice?)}
+        data-say={narration(@step, @stage, @stage_no, @cost)}
+      ></span>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".Narrator">
+        export default {
+          mounted() {
+            this.said = null
+            this.speak()
+          },
+          updated() {
+            this.speak()
+          },
+          destroyed() {
+            if (window.speechSynthesis) window.speechSynthesis.cancel()
+          },
+          speak() {
+            const synth = window.speechSynthesis
+            if (!synth) return
+            const on = this.el.dataset.on === "true"
+            const say = this.el.dataset.say
+            if (!on) {
+              synth.cancel()
+              this.said = null
+              return
+            }
+            if (say === this.said) return
+            this.said = say
+            synth.cancel()
+            const utterance = new SpeechSynthesisUtterance(say)
+            const voice = synth.getVoices().find(v => /^en[-_](KE|GB|US)/i.test(v.lang))
+            if (voice) utterance.voice = voice
+            utterance.lang = voice ? voice.lang : "en-GB"
+            utterance.rate = 1
+            synth.speak(utterance)
+          }
+        }
+      </script>
+
+      <nav :if={@public?} id="sim-roles" class="td-tabs" aria-label="Who you are">
+        <.td_tab
+          id="sim-as-manufacturer"
+          label="I am a manufacturer"
+          active={@role == :manufacturer}
+          patch={~p"/simulator"}
+        />
+        <.td_tab
+          id="sim-as-distributor"
+          label="I am a distributor"
+          active={@role == :distributor}
+          patch={~p"/simulator?as=distributor"}
+        />
+      </nav>
 
       <.form for={@form} id="sim-form" phx-change="update" class="td-sim-setup">
         <div class="td-sim-setup-what">
@@ -385,7 +524,9 @@ defmodule ThamaniDawaWeb.SimulatorLive do
 
       <div :if={@step == "cost"} id="sim-cost" class="td-sim-panel">
         <p class="td-sim-lead">
-          {fmt(@cost.units)} {plural(@cost.units, "pack")} at your prices for {service_label(@service)}. Nothing is charged here.
+          {fmt(@cost.units)} {plural(@cost.units, "pack")} at {if(@public?, do: "list", else: "your")} prices for {service_label(
+            @service
+          )}. Nothing is charged here.
         </p>
         <div class="td-sim-cost">
           <.td_key_value label="Flex, ex-VAT" value={"KES " <> money(@cost.flex)} />
@@ -412,6 +553,24 @@ defmodule ThamaniDawaWeb.SimulatorLive do
         <p class="td-sim-note td-sub">
           Rates drop as your yearly volume grows, like tax bands. This estimate assumes these are your first packs this year. You are charged only when track and trace accepts the event.
         </p>
+      </div>
+
+      <div :if={@public?} id="sim-cta" class="td-sim-cta">
+        <div>
+          <h2>Ready to do this with your own products?</h2>
+          <p>
+            Create an account with your GS1 member key. Your simulator then uses your products and your prices.
+          </p>
+        </div>
+        <div class="td-sim-cta-actions">
+          <.td_button href={~p"/contact"} label="Book a walkthrough" />
+          <.td_button
+            id="sim-cta-signup"
+            variant="primary"
+            href={~p"/signup"}
+            label="Get compliant"
+          />
+        </div>
       </div>
     </section>
     """

@@ -1833,13 +1833,14 @@ defmodule ThamaniDawaWeb.Layouts do
   @doc false
   attr :flash, :map, required: true
   attr :current_scope, :map, default: nil
+  attr :current, :string, default: "contact", doc: "the nav link to mark as the current page"
   attr :inner_content, :any, default: nil
   slot :inner_block, required: false
 
   def contact(assigns) do
     ~H"""
     <div class="contact-page">
-      <.marketing_nav />
+      <.marketing_nav current={@current} />
       <main class="w-full">
         {@inner_content || render_slot(@inner_block)}
       </main>
@@ -1847,6 +1848,8 @@ defmodule ThamaniDawaWeb.Layouts do
     </div>
     """
   end
+
+  attr :current, :string, default: "contact"
 
   defp marketing_nav(assigns) do
     ~H"""
@@ -1858,7 +1861,8 @@ defmodule ThamaniDawaWeb.Layouts do
 
         <nav class="desktop-nav" aria-label="Primary navigation">
           <a href="/#features">Features</a> <a href="/#results">Why Thamani</a>
-          <a href="/contact" aria-current="page">Contact</a>
+          <a href="/simulator" aria-current={@current == "simulator" && "page"}>Simulator</a>
+          <a href="/contact" aria-current={@current == "contact" && "page"}>Contact</a>
         </nav>
 
         <div class="desktop-actions">
@@ -1889,7 +1893,7 @@ defmodule ThamaniDawaWeb.Layouts do
 
       <div class="menu-groups">
         <div>
-          <p>Product</p><a href="/#features">Features</a><a href="/login">Log in</a><a href="/signup">Create account</a>
+          <p>Product</p><a href="/#features">Features</a><a href="/simulator">Simulator</a><a href="/login">Log in</a><a href="/signup">Create account</a>
         </div>
 
         <div>

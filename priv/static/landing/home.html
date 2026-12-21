@@ -541,6 +541,12 @@
         box-shadow: inset 0 0 0 1px var(--m-line);
       }
       @media (width>900px) {
+        /* Line the header up with the page content: same width as .wrap,
+           no extra inner padding, so the logo and CTA sit on the content edges. */
+        body[data-landing="merged"] .nav .wrap {
+          width: min(var(--wrap), calc(100% - 32px));
+          padding-inline: 0;
+        }
         body[data-landing="merged"] .nav-r > .hdr-thm {
           margin-left: auto;
           margin-right: 12px;
@@ -700,7 +706,8 @@
               </svg>
             </button>
           </div>
-          <a class="nav-link nav-login" href="/login">Log in</a
+          <a class="nav-link" href="/simulator" data-cta="nav-simulator">Simulator</a
+          ><a class="nav-link nav-login" href="/login">Log in</a
           ><span class="nav-sep"></span
           ><a class="btn btn-secondary btn-sm nav-cta" href="/signup"
             >Get compliant<svg
@@ -733,6 +740,8 @@
                 data-icon="ph:arrow-right"
               >
                 <use href="#ai:ph:arrow-right"></use></svg></a
+            ><a class="btn btn-secondary" href="/simulator" data-cta="hero-simulator"
+              >Try the simulator</a
             ><a class="txtlink" href="/contact" data-cta="hero-walkthrough"
               >Book a walkthrough</a
             >
@@ -2438,6 +2447,8 @@
                 data-icon="ph:arrow-right"
               >
                 <use href="#ai:ph:arrow-right"></use></svg></a
+            ><a class="btn btn-secondary" href="/simulator" data-cta="footer-simulator"
+              >Try the simulator</a
             ><a class="txtlink" href="/contact" data-cta="footer-walkthrough"
               >Book a walkthrough</a
             >
@@ -2461,7 +2472,7 @@
             <a href="#manufacturers">Manufacturers</a
             ><a href="#distributors">Distributors</a
             ><a href="/docs">Developers</a><a href="/login">Log in</a
-            ><a href="/signup">Create account</a>
+            ><a href="/signup">Create account</a><a href="/simulator">Simulator</a>
           </div>
           <div class="fcol">
             <h3>Company</h3>

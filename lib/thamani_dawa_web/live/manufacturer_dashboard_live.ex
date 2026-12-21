@@ -51,6 +51,15 @@ defmodule ThamaniDawaWeb.ManufacturerDashboardLive do
         title="Manufacturer dashboard"
         subtitle="Products, serialisation activity, and SSCC issuance across your organization."
       >
+        <:actions>
+          <.td_button
+            id="manufacturer-dashboard-simulator"
+            glyph="play"
+            label="Try the simulator"
+            tip="Walk through a sample shipment, with voice. Nothing is saved or charged."
+            navigate={~p"/manufacturer/simulator"}
+          />
+        </:actions>
         <:strip id="manufacturer-glances">
           <.td_glance_cell
             id="stat-manufacturer-products"

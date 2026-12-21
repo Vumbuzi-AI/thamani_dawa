@@ -13,6 +13,49 @@ defmodule ThamaniDawaWeb.SimulatorLiveTest do
 
   defp go(view, step), do: view |> element("#sim-tab-#{step}") |> render_click()
 
+  describe "public" do
+    test "runs without logging in, with the demo product and sign-up CTAs", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/simulator")
+
+      assert has_element?(view, "#sim-scene")
+      assert has_element?(view, "#sim-stage-serialise .td-badge", "You")
+      assert has_element?(view, "#sim-signup[href='/signup']")
+      assert has_element?(view, "#sim-cta-signup[href='/signup']")
+      assert has_element?(view, "#sim-as-manufacturer.is-active")
+      refute has_element?(view, "#sim-product")
+    end
+
+    test "switches to the distributor's view", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/simulator?as=distributor")
+
+      assert has_element?(view, "#sim-as-distributor.is-active")
+      go(view, "receive")
+      assert has_element?(view, "#sim-stage-receive .td-badge", "You")
+    end
+
+    test "cost uses list prices", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/simulator")
+      go(view, "cost")
+      assert has_element?(view, "#sim-cost", "list prices")
+    end
+  end
+
+  describe "voice" do
+    test "toggles narration of the current step", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/simulator")
+
+      assert has_element?(view, "#sim-narrator[data-on='false']")
+      assert has_element?(view, "#sim-narrator[data-say^='Step 1 of 6']")
+
+      view |> element("#sim-voice-toggle") |> render_click()
+      assert has_element?(view, "#sim-narrator[data-on='true']")
+      assert has_element?(view, "#sim-voice-toggle[aria-pressed='true']")
+
+      go(view, "pack")
+      assert has_element?(view, "#sim-narrator[data-say^='Step 2 of 6']")
+    end
+  end
+
   describe "manufacturer" do
     setup %{conn: conn} do
       %{conn: log_in(conn, manufacturer_user_fixture())}
