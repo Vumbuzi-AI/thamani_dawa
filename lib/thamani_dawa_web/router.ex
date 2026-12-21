@@ -126,18 +126,6 @@ defmodule ThamaniDawaWeb.Router do
 
   def operations_hooks(view, action)
       when {view, action} in [
-             {ThamaniDawaWeb.DistributorReceivingLive, :org_index},
-             {ThamaniDawaWeb.DistributorReceivingLive, :org_new},
-             {ThamaniDawaWeb.DistributorGoodsReceiptLive, :org_show}
-           ],
-      do: [
-        {ThamaniDawaWeb.UserAuth, :require_authenticated},
-        {ThamaniDawaWeb.UserAuth, :require_confirmed_email},
-        {ThamaniDawaWeb.Router, {:require_admin_or_capability, :dist_view}}
-      ]
-
-  def operations_hooks(view, action)
-      when {view, action} in [
              {ThamaniDawaWeb.TeamLive.Index, :index}
            ],
       do: [
@@ -939,12 +927,6 @@ defmodule ThamaniDawaWeb.Router do
       live "/org/requisitions/:id/fulfill", RequisitionQueueLive.Index, :fulfill
 
       live "/org/requisitions/:id", RequisitionQueueLive.Show, :show
-
-      live "/org/receiving", DistributorReceivingLive, :org_index
-
-      live "/org/receiving/new", DistributorReceivingLive, :org_new
-
-      live "/org/receiving/:id", DistributorGoodsReceiptLive, :org_show
 
       live "/org/team", TeamLive.Index, :index
 

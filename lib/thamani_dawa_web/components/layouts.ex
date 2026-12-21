@@ -1310,7 +1310,6 @@ defmodule ThamaniDawaWeb.Layouts do
   defp org_items(scope, multi_site?) do
     [
       {"Dashboard", "squares-four", ~p"/org/dashboard"},
-      {"Receiving", "download-simple", ~p"/org/receiving"},
       {"Requisitions", "clipboard-text", ~p"/org/requisitions"},
       {"Transactions", "currency-circle-dollar", ~p"/org/earnings"}
     ]
@@ -1468,9 +1467,6 @@ defmodule ThamaniDawaWeb.Layouts do
       |> Map.get("submitted", 0)
     end)
     |> maybe_badge(paths, ~p"/distributor/receiving", fn ->
-      incoming_shipments_count(scope)
-    end)
-    |> maybe_badge(paths, ~p"/org/receiving", fn ->
       incoming_shipments_count(scope)
     end)
   end

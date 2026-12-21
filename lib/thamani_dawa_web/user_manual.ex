@@ -26,7 +26,7 @@ defmodule ThamaniDawaWeb.UserManual do
         summary: "The organisation-wide view for administrators.",
         paragraphs: [
           "Headquarters is the first entry in the site picker at the top of the sidebar. It is shown only to administrators. Choose it to manage things that belong to the whole organisation rather than one site: sites, the web team, roles, TNT reporting, billing, org settings and the Partner API.",
-          "Day-to-day work such as products, receiving, packing and shipping happens at an individual site. Pick a site in the same picker to open it. Products is not shown in Headquarters."
+          "Day-to-day work such as products, receiving, packing and shipping happens at an individual site. Pick a site in the same picker to open it. Products and Receiving are not shown in Headquarters: receive goods at the warehouse site that takes the delivery."
         ],
         steps: [
           "Add each warehouse or factory under Sites, with its GLN.",

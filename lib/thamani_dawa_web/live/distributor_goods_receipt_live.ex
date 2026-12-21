@@ -2,23 +2,18 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
   use ThamaniDawaWeb, :live_view
 
   alias ThamaniDawa.GoodsReceipts
-  alias ThamaniDawa.Products
   alias ThamaniDawaWeb.LiveAuthorization
 
   def mount(%{"id" => id} = params, _session, socket) do
     receipt = GoodsReceipts.get_receipt!(socket.assigns.current_scope.organization_id, id)
 
-    portal = if socket.assigns.live_action == :org_show, do: :organization, else: :distributor
-
-    index_path =
-      if portal == :organization, do: ~p"/org/receiving", else: ~p"/distributor/receiving"
+    index_path = ~p"/distributor/receiving"
 
     {:ok,
      socket
      |> assign(:receipt, receipt)
      |> assign(:consignment, GoodsReceipts.consignment_context(receipt))
      |> assign(:tab, "contents")
-     |> assign(:receiving_portal, portal)
      |> assign(:receiving_index_path, index_path)
      |> assign(:back_path, ThamaniDawaWeb.ReturnTo.path(params, index_path))
      |> assign(:resolving_id, nil)
@@ -324,17 +319,6 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
   defp condition_label(:destroyed), do: "Destroyed"
   defp condition_label(:returned), do: "Returned"
   defp condition_label(status), do: Phoenix.Naming.humanize(status)
-
-  defp condition_classes(:damaged), do: "bg-amber-900 text-amber-50"
-  defp condition_classes(:missing), do: "bg-thamani-error text-td-on-danger"
-  defp condition_classes(:found), do: "bg-emerald-100 text-emerald-800"
-  defp condition_classes(:lost), do: "bg-amber-100 text-amber-800"
-  defp condition_classes(:expired), do: "bg-amber-900 text-amber-50"
-
-  defp condition_classes(status) when status in [:stolen, :destroyed, :recalled],
-    do: "bg-thamani-error text-td-on-danger"
-
-  defp condition_classes(_status), do: "bg-thamani-stone text-thamani-forest"
 
   defp format_expiry(nil), do: "—"
   defp format_expiry(%Date{} = date), do: ThamaniDawaWeb.TimeFormat.date(date)
@@ -1022,451 +1006,272 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
 
     ~H"""
     <.receipt_shell
-      portal={@receiving_portal}
       flash={@flash}
       current_scope={@current_scope}
       current_path={@receiving_index_path}
     >
-      <%= if @receiving_portal == :organization do %>
-        <div class="td-recipe">
-          <.td_page_header title="Goods receipt" subtitle={receipt_received_at(@receipt.received_at)}>
-            <:actions>
-              <.td_badge tone="success" label="Received" />
+      <%= if @consignment do %>
+        <.consignment_receipt
+          receipt={@receipt}
+          consignment={@consignment}
+          groups={@receipt_groups}
+          open={@open}
+          tab={@tab}
+          back_path={@back_path}
+        />
+      <% else %>
+        <.td_back_link
+          id="receipt-back"
+          to={@back_path}
+          label={ThamaniDawaWeb.ReturnTo.label(@back_path, "Back to Receiving")}
+        />
+        <div class="td-recipe td-detail-page" id="distributor-receipt">
+          <header class="td-idh">
+            <div class="td-idh-text">
+              <h1 class="td-idh-title">
+                <span>{@receipt.number}</span>
+                <.td_badge
+                  :if={open_count(@receipt) > 0}
+                  tone="warning"
+                  label={"#{open_count(@receipt)} open #{if open_count(@receipt) == 1, do: "discrepancy", else: "discrepancies"}"}
+                />
+                <.td_badge :if={open_count(@receipt) == 0} tone="success" label="Received" />
+                <.td_badge :if={@receipt.needs_review} tone="warning" label="Needs review" />
+              </h1>
+              <p :if={@receipt.needs_review} class="td-idh-sub" id="receipt-review-note">
+                Entered by hand because GS1 Kenya didn't know the SSCC. Check it against the documents, then mark it reviewed.
+              </p>
+              <p class="td-idh-sub">
+                Accepted by {received_by_label(@receipt)} · {receipt_received_at(@receipt.received_at)}
+              </p>
+            </div>
+            <div class="td-actions">
               <.td_button
                 id="goods-receipt-print"
                 type="button"
-                variant="secondary"
-                label="Print"
+                label="Print GRN"
                 glyph="printer"
                 phx-click="open_print"
               />
-            </:actions>
-          </.td_page_header>
-          <div class="td-kv-grid">
-            <.td_key_value label="Receipt" value={@receipt.number} mono />
-            <.td_key_value label="Supplier" value={supplier_summary(@receipt)} />
-            <.td_key_value label="Warehouse" value={warehouse_summary(@receipt.items)} />
-            <.td_key_value label="Received by" value={received_by_label(@receipt)} />
-          </div>
-
-          <section class="mt-6">
-            <.td_card_header title="Items" subtitle="Batches checked in on this receipt." />
-            <table :if={@receipt_groups != []} id="goods-receipt-items" class="td-rows">
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Batch</th>
-                  <th>Expiry</th>
-                  <th>Location</th>
-                  <th class="is-num">Quantity</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr :for={batch <- Enum.flat_map(@receipt_groups, & &1.batches)}>
-                  <td>{batch.product_name}</td>
-                  <td class="is-num">{batch.batch_no || "—"}</td>
-                  <td>{format_expiry(batch.expiry)}</td>
-                  <td>{batch.location}</td>
-                  <td class="is-num">
-                    {number(batch.quantity)} {Products.unit_label(batch.uom)}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <.blank_state
-              :if={@receipt_groups == []}
-              icon="hero-archive-box"
-              title="Nothing on this receipt"
-            >
-              Received batches and missing lines will show here.
-            </.blank_state>
-
-            <div :if={@receipt_follow_up != []} class="mt-4">
-              <p class="td-muted">Not confirmed</p>
-              <ul class="mt-3 grid gap-3 sm:grid-cols-2">
-                <li
-                  :for={line <- @receipt_follow_up}
-                  id={"goods-receipt-line-#{line.id}"}
-                  class="rounded-xl border border-thamani-stone bg-td-surface p-3"
-                >
-                  <div class="flex items-start justify-between gap-3">
-                    <p class="min-w-0 text-sm font-medium">{line.product_name}</p>
-                    <span
-                      :if={line.condition}
-                      class={[
-                        "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                        condition_classes(line.condition)
-                      ]}
-                    >
-                      {condition_label(line.condition)}
-                    </span>
-                  </div>
-                  <p
-                    :if={line.resolution_reference not in [nil, ""]}
-                    class="mt-2 text-xs text-thamani-pewter"
-                  >
-                    Reference <span class="font-medium">{line.resolution_reference}</span>
-                  </p>
-                  <div
-                    :if={line.resolvable}
-                    id={"discrepancy-actions-#{line.discrepancy_id}"}
-                    class="mt-3 flex flex-wrap gap-2"
-                  >
-                    <button
-                      :for={status <- ["found", "lost", "stolen"]}
-                      type="button"
-                      id={"discrepancy-#{line.discrepancy_id}-#{status}"}
-                      phx-click="open_resolve"
-                      phx-value-id={line.discrepancy_id}
-                      phx-value-status={status}
-                      class="td-chip"
-                    >
-                      {condition_label(String.to_existing_atom(status))}
-                    </button>
-                  </div>
-                </li>
-              </ul>
+              <.td_button
+                :if={@receipt.needs_review}
+                id="mark-reviewed"
+                variant="primary"
+                label="Mark reviewed"
+                phx-click="mark_reviewed"
+                phx-disable-with="Saving…"
+              />
             </div>
-          </section>
+          </header>
 
-          <section class="mt-6">
-            <.td_card_header
-              title="Documents"
-              subtitle="GRN, invoice, and any other documents attached to this delivery."
-            />
-            <p :if={@receipt.attachments == []} class="td-muted mt-3">No documents attached.</p>
-            <ul
-              :if={@receipt.attachments != []}
-              id="goods-receipt-documents"
-              class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
-            >
-              <li
-                :for={attachment <- @receipt.attachments}
-                id={"goods-receipt-document-#{attachment.id}"}
-                class="td-doc-card"
-              >
-                <p class="td-doc-name" title={attachment.filename}>{attachment.filename}</p>
-                <p class="td-muted">
-                  {doc_type_label(attachment.doc_type)} · {document_kind(attachment)} · {format_file_size(
-                    attachment.byte_size
-                  )}
-                </p>
-                <div class="td-doc-actions">
-                  <a
-                    href={attachment.path}
-                    target="_blank"
-                    rel="noopener"
-                    aria-label={"Preview #{attachment.filename}"}
-                    class="td-btn is-secondary"
-                  >
-                    Preview
-                  </a>
-                  <button
-                    type="button"
-                    id={"goods-receipt-document-#{attachment.id}-print"}
-                    class="td-btn is-secondary"
-                    phx-click="open_print"
-                    phx-value-id={attachment.id}
-                    aria-label={"Print #{attachment.filename}"}
-                  >
-                    Print
-                  </button>
-                  <button
-                    type="button"
-                    id={"goods-receipt-document-#{attachment.id}-download"}
-                    class="td-btn is-primary"
-                    phx-click="download_document"
-                    phx-value-id={attachment.id}
-                    aria-label={"Download #{attachment.filename}"}
-                  >
-                    Download
-                  </button>
-                </div>
-              </li>
-            </ul>
-          </section>
+          <div class="td-pad td-receive-main">
+            <div :if={open_count(@receipt) > 0} class="td-ban is-warning" id="receipt-open-banner">
+              <.td_icon name="warning" class="size-4" />
+              <span>Resolve each open line once you have agreed it with the supplier.</span>
+            </div>
 
-          <.td_browser_file id="goods-receipt-browser-file" />
-          <.td_print
-            :if={@print}
-            id="goods-receipt-print-dialog"
-            paper={@print.paper}
-            on_cancel={JS.push("close_print")}
-          />
-          <.td_download_ready
-            :if={@download_ready}
-            id="goods-receipt-download-ready"
-            filename={@download_ready.filename}
-            bytes={@download_ready.bytes || 0}
-            on_cancel={JS.push("close_download_ready")}
-          />
-        </div>
-      <% else %>
-        <%= if @consignment do %>
-          <.consignment_receipt
-            receipt={@receipt}
-            consignment={@consignment}
-            groups={@receipt_groups}
-            open={@open}
-            tab={@tab}
-            back_path={@back_path}
-          />
-        <% else %>
-          <.td_back_link
-            id="receipt-back"
-            to={@back_path}
-            label={ThamaniDawaWeb.ReturnTo.label(@back_path, "Back to Receiving")}
-          />
-          <div class="td-recipe td-detail-page" id="distributor-receipt">
-            <header class="td-idh">
-              <div class="td-idh-text">
-                <h1 class="td-idh-title">
-                  <span>{@receipt.number}</span>
-                  <.td_badge
-                    :if={open_count(@receipt) > 0}
-                    tone="warning"
-                    label={"#{open_count(@receipt)} open #{if open_count(@receipt) == 1, do: "discrepancy", else: "discrepancies"}"}
+            <div class="td-receive-layout">
+              <div class="td-receive-main">
+                <section class="td-card" id="receipt-summary">
+                  <.td_card_header
+                    title={receipt_unit_title(@receipt)}
+                    subtitle={receipt_source_label(@receipt)}
                   />
-                  <.td_badge :if={open_count(@receipt) == 0} tone="success" label="Received" />
-                  <.td_badge :if={@receipt.needs_review} tone="warning" label="Needs review" />
-                </h1>
-                <p :if={@receipt.needs_review} class="td-idh-sub" id="receipt-review-note">
-                  Entered by hand because GS1 Kenya didn't know the SSCC. Check it against the documents, then mark it reviewed.
-                </p>
-                <p class="td-idh-sub">
-                  Accepted by {received_by_label(@receipt)} · {receipt_received_at(
-                    @receipt.received_at
-                  )}
-                </p>
-              </div>
-              <div class="td-actions">
-                <.td_button
-                  id="goods-receipt-print"
-                  type="button"
-                  label="Print GRN"
-                  glyph="printer"
-                  phx-click="open_print"
-                />
-                <.td_button
-                  :if={@receipt.needs_review}
-                  id="mark-reviewed"
-                  variant="primary"
-                  label="Mark reviewed"
-                  phx-click="mark_reviewed"
-                  phx-disable-with="Saving…"
-                />
-              </div>
-            </header>
-
-            <div class="td-pad td-receive-main">
-              <div :if={open_count(@receipt) > 0} class="td-ban is-warning" id="receipt-open-banner">
-                <.td_icon name="warning" class="size-4" />
-                <span>Resolve each open line once you have agreed it with the supplier.</span>
-              </div>
-
-              <div class="td-receive-layout">
-                <div class="td-receive-main">
-                  <section class="td-card" id="receipt-summary">
-                    <.td_card_header
-                      title={receipt_unit_title(@receipt)}
-                      subtitle={receipt_source_label(@receipt)}
-                    />
-                    <div class="td-receive-route" id="receipt-route">
-                      <div class="td-receive-party">
-                        <span class="td-receive-party-icon"><.td_icon name="factory" /></span>
-                        <div>
-                          <span>Received from</span>
-                          <strong>{supplier_summary(@receipt)}</strong>
-                          <small :if={@receipt.origin_gln} class="td-mono">GLN {@receipt.origin_gln}</small>
-                        </div>
-                      </div>
-                      <span class="td-receive-route-arrow" aria-hidden="true"><.td_icon name="arrow-right" /></span>
-                      <div class="td-receive-party">
-                        <span class="td-receive-party-icon is-destination"><.td_icon name="warehouse" /></span>
-                        <div>
-                          <span>Into</span>
-                          <strong>{warehouse_summary(@receipt.items)}</strong>
-                          <small :if={warehouse_gln(@receipt.items)} class="td-mono">
-                            GLN {warehouse_gln(@receipt.items)}
-                          </small>
-                        </div>
-                      </div>
-                    </div>
-                    <div class="td-receive-glance" id="receipt-outcome">
-                      <div :for={{label, count, note} <- outcome_counts(@receipt)}>
-                        <span>{label}</span>
-                        <strong>{number(count)}<small :if={note}>{note}</small></strong>
-                      </div>
-                    </div>
-                    <div class="td-receive-glance" id="receipt-glance">
+                  <div class="td-receive-route" id="receipt-route">
+                    <div class="td-receive-party">
+                      <span class="td-receive-party-icon"><.td_icon name="factory" /></span>
                       <div>
-                        <span>Shippers</span>
-                        <strong>{number(shipper_count(@receipt_groups, @receipt))}</strong>
+                        <span>Received from</span>
+                        <strong>{supplier_summary(@receipt)}</strong>
+                        <small :if={@receipt.origin_gln} class="td-mono">GLN {@receipt.origin_gln}</small>
+                      </div>
+                    </div>
+                    <span class="td-receive-route-arrow" aria-hidden="true"><.td_icon name="arrow-right" /></span>
+                    <div class="td-receive-party">
+                      <span class="td-receive-party-icon is-destination"><.td_icon name="warehouse" /></span>
+                      <div>
+                        <span>Into</span>
+                        <strong>{warehouse_summary(@receipt.items)}</strong>
+                        <small :if={warehouse_gln(@receipt.items)} class="td-mono">
+                          GLN {warehouse_gln(@receipt.items)}
+                        </small>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="td-receive-glance" id="receipt-outcome">
+                    <div :for={{label, count, note} <- outcome_counts(@receipt)}>
+                      <span>{label}</span>
+                      <strong>{number(count)}<small :if={note}>{note}</small></strong>
+                    </div>
+                  </div>
+                  <div class="td-receive-glance" id="receipt-glance">
+                    <div>
+                      <span>Shippers</span>
+                      <strong>{number(shipper_count(@receipt_groups, @receipt))}</strong>
+                    </div>
+                    <div>
+                      <span>Products</span>
+                      <strong>
+                        {number(receipt_product_count(@receipt_groups))}<small>· {number(
+                          receipt_batch_count(@receipt_groups)
+                        )} {if receipt_batch_count(@receipt_groups) == 1,
+                          do: "batch",
+                          else: "batches"}</small>
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Earliest expiry</span>
+                      <strong>
+                        {format_month(receipt_earliest_expiry(@receipt_groups))}<small :if={
+                          receipt_earliest_expiry(@receipt_groups)
+                        }>{months_left(receipt_earliest_expiry(@receipt_groups))}</small>
+                      </strong>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              <aside class="td-receive-rail">
+                <section class="td-card" id="receipt-details">
+                  <.td_card_header title="Receipt" />
+                  <div class="td-receive-rail-body">
+                    <dl class="td-kv-list">
+                      <div>
+                        <dt>Number</dt>
+                        <dd class="td-mono">{@receipt.number}</dd>
                       </div>
                       <div>
-                        <span>Products</span>
-                        <strong>
-                          {number(receipt_product_count(@receipt_groups))}<small>· {number(
-                            receipt_batch_count(@receipt_groups)
-                          )} {if receipt_batch_count(@receipt_groups) == 1,
-                            do: "batch",
-                            else: "batches"}</small>
-                        </strong>
+                        <dt>Received by</dt>
+                        <dd>{received_by_label(@receipt)}</dd>
                       </div>
                       <div>
-                        <span>Earliest expiry</span>
-                        <strong>
-                          {format_month(receipt_earliest_expiry(@receipt_groups))}<small :if={
-                            receipt_earliest_expiry(@receipt_groups)
-                          }>{months_left(receipt_earliest_expiry(@receipt_groups))}</small>
-                        </strong>
+                        <dt>Received</dt>
+                        <dd>{ThamaniDawaWeb.TimeFormat.datetime(@receipt.received_at)}</dd>
                       </div>
-                    </div>
-                  </section>
-                </div>
+                      <div :if={@receipt.sscc}>
+                        <dt>SSCC</dt>
+                        <dd class="td-mono">{@receipt.sscc}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
 
-                <aside class="td-receive-rail">
-                  <section class="td-card" id="receipt-details">
-                    <.td_card_header title="Receipt" />
-                    <div class="td-receive-rail-body">
-                      <dl class="td-kv-list">
-                        <div>
-                          <dt>Number</dt>
-                          <dd class="td-mono">{@receipt.number}</dd>
-                        </div>
-                        <div>
-                          <dt>Received by</dt>
-                          <dd>{received_by_label(@receipt)}</dd>
-                        </div>
-                        <div>
-                          <dt>Received</dt>
-                          <dd>{ThamaniDawaWeb.TimeFormat.datetime(@receipt.received_at)}</dd>
-                        </div>
-                        <div :if={@receipt.sscc}>
-                          <dt>SSCC</dt>
-                          <dd class="td-mono">{@receipt.sscc}</dd>
-                        </div>
-                      </dl>
-                    </div>
-                  </section>
-
-                  <section class="td-card" id="receipt-documents-card">
-                    <.td_card_header
-                      title="Documents"
-                      subtitle={documents_subtitle(@receipt.attachments)}
-                    />
-                    <div class="td-receive-rail-body">
-                      <p :if={@receipt.attachments == []} class="td-note">No documents attached.</p>
-                      <ul
-                        :if={@receipt.attachments != []}
-                        id="goods-receipt-documents"
-                        class="td-receipt-docs"
+                <section class="td-card" id="receipt-documents-card">
+                  <.td_card_header
+                    title="Documents"
+                    subtitle={documents_subtitle(@receipt.attachments)}
+                  />
+                  <div class="td-receive-rail-body">
+                    <p :if={@receipt.attachments == []} class="td-note">No documents attached.</p>
+                    <ul
+                      :if={@receipt.attachments != []}
+                      id="goods-receipt-documents"
+                      class="td-receipt-docs"
+                    >
+                      <li
+                        :for={attachment <- @receipt.attachments}
+                        id={"goods-receipt-document-#{attachment.id}"}
+                        class="td-receipt-doc"
                       >
-                        <li
-                          :for={attachment <- @receipt.attachments}
-                          id={"goods-receipt-document-#{attachment.id}"}
-                          class="td-receipt-doc"
+                        <span class="td-receipt-doc-kind">{document_short_kind(attachment)}</span>
+                        <span class="td-receipt-doc-name" title={attachment.filename}>
+                          {attachment.filename}
+                          <small>{doc_type_label(attachment.doc_type)} · {format_file_size(
+                            attachment.byte_size
+                          )}</small>
+                        </span>
+                        <.td_icon_button
+                          href={attachment.path}
+                          id={"goods-receipt-document-#{attachment.id}-preview"}
+                          label={"Preview #{attachment.filename}"}
                         >
-                          <span class="td-receipt-doc-kind">{document_short_kind(attachment)}</span>
-                          <span class="td-receipt-doc-name" title={attachment.filename}>
-                            {attachment.filename}
-                            <small>{doc_type_label(attachment.doc_type)} · {format_file_size(
-                              attachment.byte_size
-                            )}</small>
-                          </span>
-                          <.td_icon_button
-                            href={attachment.path}
-                            id={"goods-receipt-document-#{attachment.id}-preview"}
-                            label={"Preview #{attachment.filename}"}
-                          >
-                            <:icon><.td_icon name="eye" /></:icon>
-                          </.td_icon_button>
-                          <.td_icon_button
-                            id={"goods-receipt-document-#{attachment.id}-download"}
-                            label={"Download #{attachment.filename}"}
-                            phx-click={JS.push("download_document", value: %{id: attachment.id})}
-                          >
-                            <:icon><.td_icon name="download-simple" /></:icon>
-                          </.td_icon_button>
-                        </li>
-                      </ul>
-                    </div>
-                  </section>
-                </aside>
-              </div>
-              <section class="td-card" id="receipt-items-card">
-                <.td_card_header
-                  title="Items received"
-                  subtitle="Expand a row to see its serial numbers."
-                >
-                  <:actions>
-                    <.td_button
-                      :if={serial_keys(@receipt_groups) != []}
-                      id="toggle-all-receipt-rows"
-                      label={
-                        if all_rows_open?(@receipt_groups, @open),
-                          do: "Collapse all",
-                          else: "Expand all"
-                      }
-                      phx-click="toggle_all"
-                    />
-                  </:actions>
-                </.td_card_header>
-                <.td_empty
-                  :if={@receipt_groups == []}
-                  title="Nothing on this receipt"
-                  hint="Received batches and missing lines will show here."
-                />
-                <div
-                  :if={@receipt_groups != []}
-                  class="td-list-table td-sscc-tree"
-                  id="goods-receipt-items"
-                >
-                  <table class="td-rows">
-                    <thead>
-                      <tr>
-                        <th>Unit</th>
-                        <th>Product</th>
-                        <th>Batch</th>
-                        <th>Expiry</th>
-                        <th class="is-num">Qty</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr
-                        :if={@receipt.sscc_kind == :pallet}
-                        class="td-sscc-group"
-                        id="receipt-pallet-row"
-                      >
-                        <td>
-                          <span class="td-sscc-unit">
-                            <.td_badge label="Pallet" />
-                            <span class="td-mono">{@receipt.sscc}</span>
-                          </span>
-                        </td>
-                        <td class="td-sscc-sub">
-                          {number(shipper_count(@receipt_groups, @receipt))} shippers
-                        </td>
-                        <td></td>
-                        <td></td>
-                        <td class="is-num">{number(received_units(@receipt))}</td>
-                      </tr>
-                      <%= for {group, gi} <- Enum.with_index(@receipt_groups), {batch, bi} <- Enum.with_index(group.batches) do %>
-                        <.receipt_row
-                          key={"#{gi}-#{bi}"}
-                          sscc={group.sscc}
-                          batch={batch}
-                          nested={@receipt.sscc_kind == :pallet and group.sscc != @receipt.sscc}
-                          open={MapSet.member?(@open, "#{gi}-#{bi}")}
-                        />
-                      <% end %>
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+                          <:icon><.td_icon name="eye" /></:icon>
+                        </.td_icon_button>
+                        <.td_icon_button
+                          id={"goods-receipt-document-#{attachment.id}-download"}
+                          label={"Download #{attachment.filename}"}
+                          phx-click={JS.push("download_document", value: %{id: attachment.id})}
+                        >
+                          <:icon><.td_icon name="download-simple" /></:icon>
+                        </.td_icon_button>
+                      </li>
+                    </ul>
+                  </div>
+                </section>
+              </aside>
             </div>
+            <section class="td-card" id="receipt-items-card">
+              <.td_card_header
+                title="Items received"
+                subtitle="Expand a row to see its serial numbers."
+              >
+                <:actions>
+                  <.td_button
+                    :if={serial_keys(@receipt_groups) != []}
+                    id="toggle-all-receipt-rows"
+                    label={
+                      if all_rows_open?(@receipt_groups, @open),
+                        do: "Collapse all",
+                        else: "Expand all"
+                    }
+                    phx-click="toggle_all"
+                  />
+                </:actions>
+              </.td_card_header>
+              <.td_empty
+                :if={@receipt_groups == []}
+                title="Nothing on this receipt"
+                hint="Received batches and missing lines will show here."
+              />
+              <div
+                :if={@receipt_groups != []}
+                class="td-list-table td-sscc-tree"
+                id="goods-receipt-items"
+              >
+                <table class="td-rows">
+                  <thead>
+                    <tr>
+                      <th>Unit</th>
+                      <th>Product</th>
+                      <th>Batch</th>
+                      <th>Expiry</th>
+                      <th class="is-num">Qty</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      :if={@receipt.sscc_kind == :pallet}
+                      class="td-sscc-group"
+                      id="receipt-pallet-row"
+                    >
+                      <td>
+                        <span class="td-sscc-unit">
+                          <.td_badge label="Pallet" />
+                          <span class="td-mono">{@receipt.sscc}</span>
+                        </span>
+                      </td>
+                      <td class="td-sscc-sub">
+                        {number(shipper_count(@receipt_groups, @receipt))} shippers
+                      </td>
+                      <td></td>
+                      <td></td>
+                      <td class="is-num">{number(received_units(@receipt))}</td>
+                    </tr>
+                    <%= for {group, gi} <- Enum.with_index(@receipt_groups), {batch, bi} <- Enum.with_index(group.batches) do %>
+                      <.receipt_row
+                        key={"#{gi}-#{bi}"}
+                        sscc={group.sscc}
+                        batch={batch}
+                        nested={@receipt.sscc_kind == :pallet and group.sscc != @receipt.sscc}
+                        open={MapSet.member?(@open, "#{gi}-#{bi}")}
+                      />
+                    <% end %>
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </div>
-        <% end %>
+        </div>
       <% end %>
 
       <.td_modal
@@ -1494,18 +1299,15 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
         </:footer>
       </.td_modal>
 
-      <.td_browser_file
-        :if={@receiving_portal != :organization}
-        id="goods-receipt-browser-file"
-      />
+      <.td_browser_file id="goods-receipt-browser-file" />
       <.td_print
-        :if={@print && @receiving_portal != :organization}
+        :if={@print}
         id="goods-receipt-print-dialog"
         paper={@print.paper}
         on_cancel={JS.push("close_print")}
       />
       <.td_download_ready
-        :if={@download_ready && @receiving_portal != :organization}
+        :if={@download_ready}
         id="goods-receipt-download-ready"
         filename={@download_ready.filename}
         bytes={@download_ready.bytes || 0}
@@ -1586,36 +1388,15 @@ defmodule ThamaniDawaWeb.DistributorGoodsReceiptLive do
   defp doc_type_label(:po), do: "Purchase order"
   defp doc_type_label(:other), do: "Other document"
 
-  defp document_kind(%{content_type: "application/pdf"}), do: "PDF"
-  defp document_kind(%{content_type: "image/jpeg"}), do: "JPEG image"
-  defp document_kind(%{content_type: "image/png"}), do: "PNG image"
-  defp document_kind(%{content_type: "image/" <> _}), do: "Image"
-  defp document_kind(_attachment), do: "Document"
-
   defp format_file_size(nil), do: "Size unavailable"
   defp format_file_size(bytes) when bytes < 1_000, do: "#{bytes} B"
   defp format_file_size(bytes) when bytes < 1_000_000, do: "#{Float.round(bytes / 1_000, 1)} KB"
   defp format_file_size(bytes), do: "#{Float.round(bytes / 1_000_000, 1)} MB"
 
-  attr :portal, :atom, required: true
   attr :flash, :map, required: true
   attr :current_scope, :map, required: true
   attr :current_path, :string, required: true
   slot :inner_block, required: true
-
-  defp receipt_shell(%{portal: :organization} = assigns) do
-    ~H"""
-    <Layouts.org_shell
-      flash={@flash}
-      current_scope={@current_scope}
-      current_path={@current_path}
-      back={@current_path}
-      back_label="Back to Receiving"
-    >
-      {render_slot(@inner_block)}
-    </Layouts.org_shell>
-    """
-  end
 
   defp receipt_shell(assigns) do
     ~H"""
