@@ -32,17 +32,17 @@ defmodule ThamaniDawaWeb.Docs.ReferenceLiveTest do
       end
     end
 
-    assert Enum.sum_by(Groups.all(), &length(&1.operations)) == 54
+    assert Enum.sum_by(Groups.all(), &length(&1.operations)) == 61
 
     # The R2 lead states the counts; keep it true.
     totals = Groups.totals()
-    assert {totals.groups, totals.live, totals.planned} == {7, 45, 9}
-    assert has_element?(view, ".page-l", "all 54 Partner API operations in 7 groups")
+    assert {totals.groups, totals.live, totals.planned} == {7, 52, 9}
+    assert has_element?(view, ".page-l", "all 61 Partner API operations in 7 groups")
   end
 
-  test "all 54 operations render; live ones have sample tabs, planned ones none", %{conn: conn} do
+  test "all 61 operations render; live ones have sample tabs, planned ones none", %{conn: conn} do
     ops = Spec.operations()
-    assert length(ops) == 54
+    assert length(ops) == 61
 
     for op <- ops do
       {:ok, view, html} = live(conn, "/reference/" <> op.id)

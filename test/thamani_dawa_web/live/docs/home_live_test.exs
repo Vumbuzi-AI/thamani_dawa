@@ -54,7 +54,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
       |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
     assert counts == [
-             "7 operations",
+             "14 operations",
              "10 operations",
              "11 operations",
              "7 operations",
@@ -63,8 +63,8 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
              "9 operations"
            ]
 
-    assert Enum.map(Groups.all(), &length(&1.operations)) == [7, 10, 11, 7, 8, 2, 9]
-    assert Enum.sum_by(Groups.all(), &length(&1.operations)) == 54
+    assert Enum.map(Groups.all(), &length(&1.operations)) == [14, 10, 11, 7, 8, 2, 9]
+    assert Enum.sum_by(Groups.all(), &length(&1.operations)) == 61
 
     refute html =~ "live ·"
     refute html =~ ~r/\d+ live/

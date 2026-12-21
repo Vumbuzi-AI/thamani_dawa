@@ -60,7 +60,7 @@ defmodule ThamaniDawaWeb.PartnerApiLiveTest do
       })
 
     {:ok, token} = Partners.issue_credential(integration.id)
-    ["tdp_" <> credential_id, _] = String.split(token, ".")
+    ["td_live_" <> credential_id, _] = String.split(token, ".")
 
     {:ok, view, _html} = live(ctx.conn, ~p"/org/partner-api")
 
@@ -71,7 +71,7 @@ defmodule ThamaniDawaWeb.PartnerApiLiveTest do
     assert {:error, :unauthorized} = Partners.authenticate(token)
 
     view |> element("#toggle-#{integration.id}") |> render_click()
-    refute has_element?(view, "#issue-key-#{integration.id}")
+    refute has_element?(view, "#issue-live-key-#{integration.id}")
     refute Repo.reload!(integration).active
   end
 
@@ -133,7 +133,7 @@ defmodule ThamaniDawaWeb.PartnerApiLiveTest do
   end
 
   defp extract_token(html) do
-    [token] = Regex.run(~r/tdp_[A-Za-z0-9_.-]+/, html)
+    [token] = Regex.run(~r/td_(?:live|test)_[A-Za-z0-9_.-]+/, html)
     token
   end
 end

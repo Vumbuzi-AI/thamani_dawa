@@ -20,7 +20,7 @@ defmodule ThamaniDawa.PartnerDocs.GroupsTest do
     assert totals.groups == 7
     assert totals.live == length(Spec.live_operations())
     assert totals.planned == length(Spec.planned_operations())
-    assert {totals.live, totals.planned} == {45, 9}
+    assert {totals.live, totals.planned} == {52, 9}
   end
 
   test "each group's counts add up to its operations" do
@@ -30,7 +30,7 @@ defmodule ThamaniDawa.PartnerDocs.GroupsTest do
   end
 
   test "each group's operations include planned ones, giving the home card totals" do
-    assert Enum.map(Groups.all(), &length(&1.operations)) == [7, 10, 11, 7, 8, 2, 9]
+    assert Enum.map(Groups.all(), &length(&1.operations)) == [14, 10, 11, 7, 8, 2, 9]
   end
 
   test "for_operation finds the owning group" do

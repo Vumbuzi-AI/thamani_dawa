@@ -4,7 +4,7 @@ defmodule ThamaniDawa.Partners do
   import Ecto.Query
 
   alias ThamaniDawa.Organizations.Organization
-  alias ThamaniDawa.Partners.{Credential, Integration}
+  alias ThamaniDawa.Partners.{ApiRequest, Credential, Integration}
   alias ThamaniDawa.Repo
   alias ThamaniDawa.Sites.Site
 
@@ -34,12 +34,22 @@ defmodule ThamaniDawa.Partners do
     end
   end
 
-  def issue_credential(integration_id) do
+  @doc """
+  Issues a key for an integration. `mode` is `:live` (acts for real) or
+  `:test` (writes are validated, simulated and rolled back). Returns the
+  full token once: `td_live_<id>.<secret>` or `td_test_<id>.<secret>`.
+  """
+  def issue_credential(integration_id, mode \\ :live) when mode in [:live, :test] do
     with {:ok, id} <- Ecto.UUID.cast(integration_id),
          %Integration{active: true} <- Repo.get(Integration, id) do
       secret = :crypto.strong_rand_bytes(32)
-      credential = Repo.insert!(%Credential{integration_id: id, secret_hash: hash(secret)})
-      {:ok, "tdp_" <> credential.id <> "." <> Base.url_encode64(secret, padding: false)}
+
+      credential =
+        Repo.insert!(%Credential{integration_id: id, mode: mode, secret_hash: hash(secret)})
+
+      {:ok,
+       Credential.prefix(mode) <>
+         credential.id <> "." <> Base.url_encode64(secret, padding: false)}
     else
       _ -> {:error, :not_found}
     end
@@ -56,19 +66,81 @@ defmodule ThamaniDawa.Partners do
     end
   end
 
-  def authenticate("tdp_" <> token) when byte_size(token) == 80 do
+  @doc "True for a token that looks like a partner key (live, test or legacy)."
+  def partner_key?(token) when is_binary(token),
+    do: String.starts_with?(token, ["td_live_", "td_test_", "tdp_"])
+
+  def partner_key?(_token), do: false
+
+  def authenticate("td_live_" <> token), do: authenticate_key(token, :live)
+  def authenticate("td_test_" <> token), do: authenticate_key(token, :test)
+  # Keys issued before live/test keys existed are live.
+  def authenticate("tdp_" <> token), do: authenticate_key(token, :live)
+  def authenticate(_token), do: {:error, :unauthorized}
+
+  defp authenticate_key(token, mode) when byte_size(token) == 80 do
     with [raw_id, encoded] <- String.split(token, ".", parts: 2),
          {:ok, id} <- Ecto.UUID.cast(raw_id),
          {:ok, <<secret::binary-size(32)>>} <- Base.url_decode64(encoded, padding: false),
-         %Credential{secret_hash: secret_hash, integration: integration} <- active_credential(id),
+         %Credential{mode: ^mode, secret_hash: secret_hash, integration: integration} <-
+           active_credential(id),
          true <- Plug.Crypto.secure_compare(secret_hash, hash(secret)) do
-      {:ok, integration}
+      {:ok, %{integration | credential_id: id, mode: mode}}
     else
       _ -> {:error, :unauthorized}
     end
   end
 
-  def authenticate(_token), do: {:error, :unauthorized}
+  defp authenticate_key(_token, _mode), do: {:error, :unauthorized}
+
+  @doc """
+  Logs one authenticated call against the key that made it and stamps the
+  key's last use. Never raises: logging must not fail a request.
+  """
+  def log_request(%Integration{credential_id: nil}, _method, _path, _status), do: :ok
+
+  def log_request(%Integration{} = integration, method, path, status) do
+    now = DateTime.utc_now(:second)
+
+    Repo.insert_all(ApiRequest, [
+      %{
+        credential_id: integration.credential_id,
+        integration_id: integration.id,
+        mode: integration.mode,
+        method: method,
+        path: String.slice(path, 0, 255),
+        status: status,
+        inserted_at: now
+      }
+    ])
+
+    Repo.update_all(from(c in Credential, where: c.id == ^integration.credential_id),
+      set: [last_used_at: now]
+    )
+
+    :ok
+  rescue
+    _ -> :ok
+  end
+
+  @doc """
+  Calls per key since `since`: `%{credential_id => %{total:, writes:, errors:}}`.
+  """
+  def usage_by_credential(credential_ids, %DateTime{} = since) when is_list(credential_ids) do
+    Repo.all(
+      from r in ApiRequest,
+        where: r.credential_id in ^credential_ids and r.inserted_at >= ^since,
+        group_by: r.credential_id,
+        select:
+          {r.credential_id,
+           %{
+             total: count(r.id),
+             writes: filter(count(r.id), r.method not in ["GET", "HEAD"]),
+             errors: filter(count(r.id), r.status >= 400)
+           }}
+    )
+    |> Map.new()
+  end
 
   def scope(query, %Integration{} = integration) do
     sites = scoped_sites(integration)

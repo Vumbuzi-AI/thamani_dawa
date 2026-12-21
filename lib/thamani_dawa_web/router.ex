@@ -510,6 +510,13 @@ defmodule ThamaniDawaWeb.Router do
     get "/events", EventController, :index
     get "/events/:id", EventController, :show
     get "/gs1/balance", DirectoryController, :balance
+    get "/gs1/glns", Gs1Controller, :search_glns
+    get "/gs1/member-glns", Gs1Controller, :member_glns
+    get "/gs1/gcp/:gcp", Gs1Controller, :gcp
+    get "/contract-manufacturers", Gs1Controller, :contract_manufacturers
+    post "/contract-manufacturers", Gs1Controller, :create_contract_manufacturer
+    get "/contract-manufacturers/:id", Gs1Controller, :contract_manufacturer
+    post "/contract-manufacturers/:id/sites", Gs1Controller, :create_contract_site
     get "/ssccs/:sscc", DirectoryController, :sscc
 
     post "/shipments/:id/cancel", ShipmentController, :cancel

@@ -2,6 +2,7 @@ defmodule ThamaniDawaWeb.Partner.V1.WarehouseController do
   @moduledoc "Distributor warehouse operations: receiving, stock and disposals."
 
   use ThamaniDawaWeb, :controller
+  use ThamaniDawaWeb.Partner.V1.Mode
 
   import ThamaniDawaWeb.Plugs.PartnerApiAuth, only: [require_grant: 2, require_key: 2]
 

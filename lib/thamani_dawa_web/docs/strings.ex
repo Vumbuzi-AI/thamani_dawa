@@ -127,7 +127,7 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "col_status" => "Status",
     "reference_index_title" => "API reference",
     "reference_index_lead" =>
-      "The API reference lists all 54 Partner API operations in 7 groups, grouped by the work they do: 45 are live and 9 are planned. Planned operations are designed and not available yet.",
+      "The API reference lists all 61 Partner API operations in 7 groups, grouped by the work they do: 52 are live and 9 are planned. Planned operations are designed and not available yet.",
     "try_sandbox_get_key" => "Get a sandbox key",
     "crumb_get_started" => "Get started",
     # Tools, AI and sandbox pages: headings and labels as shown on the Merged frames (Webhooks 8a6x4xt1Oo, MCP jQIw6oF-gF, Sandbox D_3F9KOZ6O, Changelog 6Jw7DuKBPJ), which match R2's final copy

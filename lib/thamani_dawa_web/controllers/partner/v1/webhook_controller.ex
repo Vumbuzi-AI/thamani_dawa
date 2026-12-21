@@ -5,6 +5,7 @@ defmodule ThamaniDawaWeb.Partner.V1.WebhookController do
   """
 
   use ThamaniDawaWeb, :controller
+  use ThamaniDawaWeb.Partner.V1.Mode
 
   import ThamaniDawaWeb.Plugs.PartnerApiAuth, only: [require_grant: 2, require_key: 2]
 

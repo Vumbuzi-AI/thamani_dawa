@@ -20,9 +20,11 @@ defmodule ThamaniDawa.PartnerDocs.Groups do
       id: "account",
       title: "Account and master data",
       summary:
-        "Read your integration's organisation, role, grants and sites, check GTINs and GLNs against GS1, and turn a raw scanner read into its GTIN, serial, lot, expiry and SSCC. Manufacturers can also look up products by GTIN.",
+        "Read your integration's organisation, role, grants and sites, check GTINs and GLNs against GS1, search GS1 Kenya for GLNs and company prefixes, and turn a raw scanner read into its GTIN, serial, lot, expiry and SSCC. Manufacturers can also look up products by GTIN and manage contract manufacturers and their factory sites.",
       operation_ids:
-        ~w(getMe listLocations listProducts getProduct lookupGtin lookupGln parseScan)
+        ~w(getMe listLocations listProducts getProduct lookupGtin lookupGln parseScan searchGlns
+           listMemberGlns lookupGcp listContractManufacturers getContractManufacturer
+           createContractManufacturer createContractSite)
     },
     %{
       id: "serialisation",

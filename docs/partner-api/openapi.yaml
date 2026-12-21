@@ -5,7 +5,7 @@ info:
   description: |-
     Serialized fulfilment for Distributor and Manufacturer integrations. The ERP owns the order. Thamani Dawa owns serialized stock, packaging, dispatch and the EPCIS outbox.
 
-    Authenticate with `Authorization: Bearer tdp_<credential_id>.<secret>` over HTTPS. Every POST needs an `Idempotency-Key` header of 1 to 128 printable ASCII characters. GTINs, GLNs, serials and SSCCs are strings, so keep leading zeros.
+    Authenticate with `Authorization: Bearer td_live_<credential_id>.<secret>` over HTTPS. Every integration can have live keys (`td_live_`) and test keys (`td_test_`) on this same base URL. A test key reads real data, but its writes are validated and then simulated: nothing is saved, sent to GS1 Kenya or billed, and the response carries `thamani-mode: test`. Keys issued before December 2026 start with `tdp_` and are live. Every POST needs an `Idempotency-Key` header of 1 to 128 printable ASCII characters. GTINs, GLNs, serials and SSCCs are strings, so keep leading zeros.
 servers:
   - url: /partner/v1
 security:
@@ -1424,6 +1424,337 @@ paths:
         "403":
           "$ref": "#/components/responses/Error"
         "422":
+          "$ref": "#/components/responses/Error"
+  /gs1/glns:
+    get:
+      operationId: searchGlns
+      x-status: live
+      x-mcp-read: true
+      tags:
+      - GS1
+      summary: Search GS1 Kenya for GLNs
+      description: Searches the GS1 Kenya GLN directory by location name, company or GLN, using your organization's GS1 account. Use it to find a trading partner's GLN before a shipment.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "gs1:read"
+      parameters:
+      - name: q
+        in: query
+        required: true
+        description: At least 2 characters of a name, company or GLN.
+        example: Mombasa
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Matching GLNs
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                data:
+                - gln: "6160000000012"
+                  name: Mombasa Distribution Centre
+                  company: City Pharmacy
+                  address: Moi Avenue, Mombasa
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "503":
+          "$ref": "#/components/responses/Error"
+  /gs1/member-glns:
+    get:
+      operationId: listMemberGlns
+      x-status: live
+      x-mcp-read: true
+      tags:
+      - GS1
+      summary: List your GS1 Kenya GLNs
+      description: Lists the GLNs registered to your organization's GS1 Kenya membership.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "gs1:read"
+      responses:
+        "200":
+          description: Your GLNs
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                data:
+                - gln: "6160000000005"
+                  name: Nairobi Warehouse
+                  company: Acme Pharma Ltd
+                  address: Mombasa Road, Nairobi
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "503":
+          "$ref": "#/components/responses/Error"
+  /gs1/gcp/{gcp}:
+    get:
+      operationId: lookupGcp
+      x-status: live
+      x-mcp-read: true
+      tags:
+      - GS1
+      summary: Look up a GS1 company prefix
+      description: Returns the company behind a GS1 company prefix (GCP) and the GLNs GS1 knows under it.
+      x-role:
+      - distributor
+      - manufacturer
+      x-grant: "gs1:read"
+      parameters:
+      - name: gcp
+        in: path
+        required: true
+        description: The company prefix, 6 to 12 digits.
+        example: "616000"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The company and its GLNs
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                data:
+                  gcp: "616000"
+                  company: Acme Pharma Ltd
+                  glns:
+                  - gln: "6160000000005"
+                    name: Nairobi Warehouse
+                    company: Acme Pharma Ltd
+                    address: Mombasa Road, Nairobi
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "503":
+          "$ref": "#/components/responses/Error"
+  /contract-manufacturers:
+    get:
+      operationId: listContractManufacturers
+      x-status: live
+      x-mcp-read: true
+      tags:
+      - GS1
+      summary: List contract manufacturers
+      description: Lists the contract manufacturers that make products for your organization.
+      x-role:
+      - manufacturer
+      x-grant: "contract_manufacturers:read"
+      responses:
+        "200":
+          description: Your contract manufacturers
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                data:
+                - id: 12
+                  name: Kitengela Pharma Ltd
+                  gln: "6161234000017"
+                  gcp: null
+                  verification_status: verified
+                  verified_at: "2026-12-21T09:00:00Z"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+    post:
+      operationId: createContractManufacturer
+      x-status: live
+      tags:
+      - GS1
+      summary: Add a contract manufacturer
+      description: Adds a contract manufacturer by its GLN. GS1 confirms the GLN is active and its licensee name becomes the manufacturer's name. A test key validates the request and returns a simulated result without saving it.
+      x-role:
+      - manufacturer
+      x-grant: "contract_manufacturers:write"
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [gln]
+              properties:
+                gln:
+                  type: string
+            example:
+              gln: "6161234000017"
+      responses:
+        "201":
+          description: The contract manufacturer
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                data:
+                  id: 12
+                  name: Kitengela Pharma Ltd
+                  gln: "6161234000017"
+                  gcp: null
+                  verification_status: verified
+                  verified_at: "2026-12-21T09:00:00Z"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "503":
+          "$ref": "#/components/responses/Error"
+  /contract-manufacturers/{id}:
+    get:
+      operationId: getContractManufacturer
+      x-status: live
+      x-mcp-read: true
+      tags:
+      - GS1
+      summary: Get a contract manufacturer
+      description: Returns one of your contract manufacturers.
+      x-role:
+      - manufacturer
+      x-grant: "contract_manufacturers:read"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: The contract manufacturer's id.
+        example: "12"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The contract manufacturer
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                data:
+                  id: 12
+                  name: Kitengela Pharma Ltd
+                  gln: "6161234000017"
+                  gcp: null
+                  verification_status: verified
+                  verified_at: "2026-12-21T09:00:00Z"
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+  /contract-manufacturers/{id}/sites:
+    post:
+      operationId: createContractSite
+      x-status: live
+      tags:
+      - GS1
+      summary: Add a contract manufacturing site
+      description: Adds a manufacturing ship-from site for a contract manufacturer. GS1 verifies the GLN and, when it is not yet in your GS1 directory, registers it under your organization. A test key validates the request and returns a simulated result without saving it or calling GS1.
+      x-role:
+      - manufacturer
+      x-grant: "contract_manufacturers:write"
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - name: id
+        in: path
+        required: true
+        description: The contract manufacturer's id.
+        example: "12"
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [gln, name, address]
+              properties:
+                gln:
+                  type: string
+                name:
+                  type: string
+                address:
+                  type: string
+            example:
+              gln: "6161234000017"
+              name: Kitengela plant
+              address: Namanga Road, Kitengela
+      responses:
+        "201":
+          description: The site
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                properties:
+                  data: {}
+              example:
+                data:
+                  gln: "6161234000017"
+                  name: Kitengela plant
+                  address: Namanga Road, Kitengela
+                  contract_manufacturer_id: 12
+        "401":
+          "$ref": "#/components/responses/Error"
+        "403":
+          "$ref": "#/components/responses/Error"
+        "404":
+          "$ref": "#/components/responses/Error"
+        "422":
+          "$ref": "#/components/responses/Error"
+        "503":
           "$ref": "#/components/responses/Error"
   /gs1/balance:
     get:
