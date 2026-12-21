@@ -5,7 +5,7 @@ defmodule ThamaniDawaWeb.UserManualPdf do
   alias ThamaniDawaWeb.ManufacturerAggregationLive.PalletLabel
   alias ThamaniDawaWeb.ManufacturerSsccLive.Label, as: ShipperLabel
 
-  def render(portal) when portal in [:manufacturer, :distributor] do
+  def render(portal) when portal in [:manufacturer, :distributor, :headquarters] do
     directory = Path.join(System.tmp_dir!(), "td-manual-#{System.unique_integer([:positive])}")
     File.mkdir_p!(directory)
 

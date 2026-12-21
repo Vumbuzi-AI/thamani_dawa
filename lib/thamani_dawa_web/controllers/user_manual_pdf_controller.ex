@@ -5,6 +5,7 @@ defmodule ThamaniDawaWeb.UserManualPdfController do
 
   def manufacturer(conn, _params), do: download(conn, :manufacturer)
   def distributor(conn, _params), do: download(conn, :distributor)
+  def headquarters(conn, _params), do: download(conn, :headquarters)
 
   defp download(conn, portal) do
     conn = put_resp_header(conn, "cache-control", "no-store")

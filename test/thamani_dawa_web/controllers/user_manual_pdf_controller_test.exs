@@ -24,6 +24,15 @@ defmodule ThamaniDawaWeb.UserManualPdfControllerTest do
     assert disposition =~ "thamani-dawa-distributor-manual.pdf"
   end
 
+  test "admin downloads the Headquarters manual", %{conn: conn} do
+    conn = sign_in(conn, manufacturer_user_fixture(%{roles: [:admin]}))
+    conn = get(conn, ~p"/org/manual/pdf")
+
+    assert response(conn, 200) =~ "%PDF-"
+    assert [disposition] = get_resp_header(conn, "content-disposition")
+    assert disposition =~ "thamani-dawa-headquarters-manual.pdf"
+  end
+
   test "anonymous visitors must sign in before downloading", %{conn: conn} do
     conn = get(conn, ~p"/manufacturer/manual/pdf")
     assert redirected_to(conn) == ~p"/"

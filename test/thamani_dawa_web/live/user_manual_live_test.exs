@@ -40,4 +40,13 @@ defmodule ThamaniDawaWeb.UserManualLiveTest do
     assert has_element?(view, "#manual-connections")
     refute has_element?(view, "#manual-receive")
   end
+
+  test "an admin opens the Headquarters manual with the Partner API guide", %{conn: conn} do
+    conn = log_in(conn, manufacturer_user_fixture(%{roles: [:admin]}))
+    {:ok, view, _html} = live(conn, ~p"/org/manual")
+
+    assert has_element?(view, "#manual-partner-api")
+    assert has_element?(view, "#manual-partner-api-developers")
+    assert has_element?(view, ~s(#manual-download-pdf[href="/org/manual/pdf"]))
+  end
 end

@@ -14,6 +14,127 @@ defmodule ThamaniDawaWeb.UserManual do
     "How to receive, store and ship stock in Thamani Dawa, and how the portal connects to the mobile app, GS1 Kenya and TNT reporting."
   end
 
+  def intro(:headquarters) do
+    "How administrators run the whole organisation from Headquarters: sites, people, reporting, billing, and how to connect your own systems through the Partner API."
+  end
+
+  def sections(:headquarters) do
+    [
+      %{
+        id: "how-it-fits",
+        title: "What Headquarters is",
+        summary: "The organisation-wide view for administrators.",
+        paragraphs: [
+          "Headquarters is the first entry in the site picker at the top of the sidebar. It is shown only to administrators. Choose it to manage things that belong to the whole organisation rather than one site: sites, the web team, roles, TNT reporting, billing, org settings and the Partner API.",
+          "Day-to-day work such as products, receiving, packing and shipping happens at an individual site. Pick a site in the same picker to open it. Products is not shown in Headquarters."
+        ],
+        steps: [
+          "Add each warehouse or factory under Sites, with its GLN.",
+          "Invite your web team and give each person a role and the sites they work at.",
+          "Add your GS1 Kenya member API key in Org settings.",
+          "If you run an ERP or warehouse system, connect it under Partner API.",
+          "Switch to a site in the site picker to start daily work."
+        ]
+      },
+      %{
+        id: "dashboard",
+        title: "Dashboard",
+        summary: "Activity across every site.",
+        path: "/org/dashboard",
+        paragraphs: [
+          "The Headquarters dashboard summarises activity across all your sites. Choose an individual site to view Products and manage its inventory."
+        ]
+      },
+      %{
+        id: "sites",
+        title: "Sites",
+        summary: "Your warehouses, factories and offices.",
+        path: "/org/sites",
+        paragraphs: [
+          "Each site has a name, an address and a GLN, the GS1 number that identifies the location. A site needs a GLN before stock can be shipped from it or an integration can act from it."
+        ]
+      },
+      %{
+        id: "team",
+        title: "Web team and roles",
+        summary: "Who can sign in to the portal, and what they can do.",
+        path: "/org/team",
+        paragraphs: [
+          "Invite people from Web team. Each person gets one or more roles and the sites they may work at. Roles and permissions lists what each role may do. Mobile app users are managed separately, from Mobile users at each site."
+        ]
+      },
+      %{
+        id: "tnt",
+        title: "TNT reporting",
+        summary: "Track-and-trace events for every site.",
+        path: "/org/epcis",
+        paragraphs: [
+          "Every receive, pack and ship step is sent as an EPCIS event to the national track-and-trace system. In Headquarters you see events from all sites; use the site filter to narrow them down."
+        ]
+      },
+      %{
+        id: "settings",
+        title: "Org settings and pricing",
+        summary: "GS1 connection, billing and tokens.",
+        path: "/org/settings",
+        paragraphs: [
+          "Org settings holds your GS1 Kenya member API key and organisation details. Pricing shows your plan and GS1 token usage."
+        ]
+      },
+      %{
+        id: "partner-api",
+        title: "Partner API: connect your own systems",
+        summary: "Let your ERP or warehouse system read and update Thamani Dawa directly.",
+        path: "/org/partner-api",
+        paragraphs: [
+          "The Partner API lets your own software, such as an ERP or a warehouse management system, create orders, prepare and dispatch shipments, receive deliveries and read stock without anyone retyping data into the portal. You do not need it to use the portal or the mobile app.",
+          "Open Partner API in the Headquarters sidebar. It requires the integrations permission. The page has five tabs: Integrations and keys (your connected systems and their keys), Getting started (what the API is and the words used on the page), Permissions (what each permission allows, in plain language), Usage and billing (GS1 token usage) and API reference (the developer documentation)."
+        ],
+        steps: [
+          "Choose New integration. Give it a short name for the system, such as sap-erp, choose whether it acts as a manufacturer or distributor, tick the sites it may act from, and untick any permissions it does not need.",
+          "Choose Create and generate test key. Copy the key shown: it is displayed only once. Give it to your developer with the API reference.",
+          "Your developer builds against your real data with the test key. Anything a test key creates or changes is only checked and simulated: nothing is saved, sent to GS1 Kenya or charged.",
+          "When a complete test shipment works, choose Generate live key on the integration and swap it in. A live key does everything for real and uses your GS1 tokens.",
+          "Revoke keys you no longer use. Requests with a revoked key fail immediately."
+        ],
+        terms: [
+          {"Integration",
+           "One connected system. It has a name, a role, the sites it may act from and its permissions. Disable it to stop all its keys at once."},
+          {"Test key",
+           "Starts with td_test_. Reads real data; writes are simulated and never charged."},
+          {"Live key",
+           "Starts with td_live_. Acts for real and uses GS1 tokens. Keys created before December 2026 start with tdp_ and are live keys."},
+          {"Test mode",
+           "A switch at the top of Integrations and keys. While on, every call for your account is a test call, even with a live key, and Generate live key is hidden. Each change is recorded in the audit log."},
+          {"Permissions",
+           "What an integration may do, such as Read stock or Dispatch shipments. The Permissions tab explains each one."},
+          {"Webhooks",
+           "Messages Thamani Dawa sends to your system when something happens. Choose Webhooks on an integration to add an HTTPS endpoint, pick events, send a test and see deliveries."}
+        ]
+      },
+      %{
+        id: "partner-api-developers",
+        title: "Partner API: notes for your developer",
+        summary: "The technical contract, in brief.",
+        path: "/docs/reference",
+        paragraphs: [
+          "Send HTTPS requests to the address shown on Partner API, under the /partner/v1 base path, with Authorization: Bearer YOUR_API_KEY and Content-Type: application/json. Keep the key on a server; never put it in a browser, mobile app or shared document. Keep GTINs, GLNs, SSCCs and serials as strings so leading zeros survive.",
+          "Begin with getMe and listLocations to confirm the role and approved sites. getMe returns mode: test and test_mode: true while test mode is on, and every response carries the thamani-mode header.",
+          "Persist an idempotency key for each intended write and retry a timed-out request with the same key and payload. A 202 response means accepted work: poll getJob and inspect listJobResults before continuing. Preparing a manifest does not dispatch physical goods; call dispatchShipment only when goods leave.",
+          "Verify webhook signatures with the signing secret shown once when the endpoint is saved. Rotating a secret keeps the old one working for 24 hours.",
+          "The full reference is at /docs/reference (press Ctrl K or Cmd K to search) and the machine-readable contract at /developers/openapi.yaml. Agree site mappings, product identifiers and a complete test shipment with your onboarding team before going live."
+        ]
+      },
+      %{
+        id: "help",
+        title: "Getting help",
+        paragraphs: [
+          "Use the search bar at the top of any page (Cmd+K or Ctrl+K) to jump to a page or record. If you are stuck, contact the Thamani Dawa team from the Contact page and tell us which page you were on."
+        ]
+      }
+    ]
+  end
+
   def sections(:manufacturer) do
     [
       %{
@@ -21,7 +142,7 @@ defmodule ThamaniDawaWeb.UserManual do
         title: "How it all fits together",
         summary: "The journey of a pack from the production line to your customer.",
         paragraphs: [
-          "Select an individual site in the site picker to open Products. Products is not shown in All sites. Thamani Dawa gives every pack you make a GS1 identity and records each move it makes. The web portal is where your office team sets up products, issues serials, reviews packing and dispatches shipments. The mobile app is what your line and warehouse staff use to scan packs into shippers and pallets."
+          "Select an individual site in the site picker to open Products. Products is not shown in Headquarters, the organisation-wide view. Thamani Dawa gives every pack you make a GS1 identity and records each move it makes. The web portal is where your office team sets up products, issues serials, reviews packing and dispatches shipments. The mobile app is what your line and warehouse staff use to scan packs into shippers and pallets."
         ],
         steps: [
           "Register your products (GTINs) and link your GS1 Kenya member API key.",
@@ -188,7 +309,7 @@ defmodule ThamaniDawaWeb.UserManual do
         title: "How it all fits together",
         summary: "The journey of stock through your warehouse.",
         paragraphs: [
-          "Select an individual site in the site picker to open Products. Products is not shown in All sites. Thamani Dawa tracks each pack you hold by its GS1 serial, batch and the SSCC of its shipper or pallet. The web portal is where your office team receives deliveries, manages stock, builds shipments and handles returns. The mobile app is what warehouse staff use to scan goods in and pack orders out."
+          "Select an individual site in the site picker to open Products. Products is not shown in Headquarters, the organisation-wide view. Thamani Dawa tracks each pack you hold by its GS1 serial, batch and the SSCC of its shipper or pallet. The web portal is where your office team receives deliveries, manages stock, builds shipments and handles returns. The mobile app is what warehouse staff use to scan goods in and pack orders out."
         ],
         steps: [
           "A manufacturer dispatches a shipment to your GLN. It appears under Receive, Incoming.",
@@ -392,13 +513,13 @@ defmodule ThamaniDawaWeb.UserManual do
         summary: "Set up a Partner API integration alongside your portal workflow.",
         path: "/developers",
         paragraphs: [
-          "An administrator with integration permissions creates a Partner API integration at /org/partner-api/new. Choose the appropriate integration role, approved sites and minimum grants. Store the once-displayed secret on your server; never put it in a browser, mobile app or shared manual.",
+          "An administrator with integration permissions switches to Headquarters in the site picker and creates a Partner API integration at /org/partner-api/new. Choose the appropriate integration role, approved sites and minimum permissions; the Permissions tab explains each one in plain language. The Headquarters user manual walks through the whole set-up. Store the once-displayed secret on your server; never put it in a browser, mobile app or shared manual.",
           "Use the deployment address supplied by your onboarding team and the /partner/v1 base path. Send HTTPS requests with Authorization: Bearer YOUR_API_KEY and Content-Type: application/json. Keep GTINs, GLNs, SSCCs and serials as strings so leading zeros survive.",
           "Each integration can have two kinds of key, both used on the same address. On Partner API, choose Generate test key or Generate live key on the integration. A test key starts with td_test_: it reads your real products, sites and shipments, but anything it creates or changes is only checked and simulated. Nothing is saved, nothing is sent to GS1 Kenya and nothing is charged, so your developers can build safely. A live key starts with td_live_ and does everything for real, including using your GS1 tokens. Keys created before December 2026 start with tdp_ and are live keys.",
-          "To work with test calls only, an administrator chooses Turn on test mode at the top of Partner API. Test mode applies to your account only. While it is on, every call your systems make is a test call, including calls made with a live key or through an AI assistant, and Generate live key is hidden. getMe returns mode: test and test_mode: true, and every response carries the thamani-mode: test header. Choose Turn off test mode when you are ready for live keys to act for real again. Each change is recorded in the audit log.",
-          "Each key on Partner API shows when it was last used and how many calls, changes and failed calls it made in the last 30 days. The GS1 token usage card on the same page shows what your organisation has spent and its balance, as in Settings → Billing. Only live keys use tokens.",
+          "To work with test calls only, an administrator chooses Turn on test mode on the Integrations and keys tab of Partner API. Test mode applies to your account only. While it is on, every call your systems make is a test call, including calls made with a live key or through an AI assistant, and Generate live key is hidden. getMe returns mode: test and test_mode: true, and every response carries the thamani-mode: test header. Choose Turn off test mode when you are ready for live keys to act for real again. Each change is recorded in the audit log.",
+          "Each key on Partner API shows when it was last used and how many calls, changes and failed calls it made in the last 30 days. The Usage and billing tab on Partner API shows what your organisation has spent and its balance, as in Settings → Billing. Only live keys use tokens.",
           "Your system can also use GS1 Kenya through the Partner API: search GS1 for a trading partner's GLN by name, list your own GLNs, look up a company prefix, and (for manufacturers) list and add contract manufacturers and their factory sites, the same as under Org settings.",
-          "The Documentation tab on Partner API opens the developer documentation at /docs/reference. Press Ctrl K (Cmd K on a Mac) to search it. The sidebar groups every endpoint by the work it does, such as GS1 lookups and GLN search, Shipments and dispatch or Receiving, and each endpoint has its own page with request samples and an example response.",
+          "The API reference tab on Partner API opens the developer documentation at /docs/reference. Press Ctrl K (Cmd K on a Mac) to search it. The sidebar groups every endpoint by the work it does, such as GS1 lookups and GLN search, Shipments and dispatch or Receiving, and each endpoint has its own page with request samples and an example response.",
           "Begin with getMe and listLocations to confirm your role and approved sites, using a test key until your integration works end to end.",
           api_workflow(portal),
           "Persist an idempotency key for each intended write. If a request times out, retry with the same key and payload. A 202 response means accepted work: poll getJob and inspect listJobResults before continuing. Preparing a manifest does not dispatch physical goods.",

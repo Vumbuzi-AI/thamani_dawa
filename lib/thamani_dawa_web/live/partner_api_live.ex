@@ -10,7 +10,14 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
 
   alias ThamaniDawa.Partners
   alias ThamaniDawa.Partners.{Admin, Integration}
-  alias ThamaniDawaWeb.{PartnerApiDocs, TokenUsageComponents}
+  alias ThamaniDawaWeb.{PartnerApiDocs, TimeFormat, TokenUsageComponents}
+
+  @tabs [
+    {"keys", "Integrations and keys"},
+    {"start", "Getting started"},
+    {"permissions", "Permissions"},
+    {"usage", "Usage and billing"}
+  ]
 
   def mount(_params, _session, socket) do
     scope = socket.assigns.current_scope
@@ -21,6 +28,8 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
      |> assign(:page_title, "Partner API")
      |> assign(:roles, roles)
      |> assign(:base_url, PartnerApiDocs.base_url())
+     |> assign(:tabs, @tabs)
+     |> assign(:tab, "keys")
      |> assign(:issued, nil)
      |> assign(:revoking, nil)
      |> assign(:token_usage, nil)
@@ -38,7 +47,10 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
   def handle_params(_params, _url, %{assigns: %{live_action: :docs}} = socket),
     do: {:noreply, redirect(socket, to: "/docs/reference")}
 
-  def handle_params(_params, _url, socket), do: {:noreply, socket}
+  def handle_params(params, _url, socket) do
+    tab = if params["tab"] in Enum.map(@tabs, &elem(&1, 0)), do: params["tab"], else: "keys"
+    {:noreply, assign(socket, :tab, tab)}
+  end
 
   def handle_event("validate", %{"integration" => attrs}, socket) do
     previous_role = socket.assigns.form[:role].value |> to_string()
@@ -235,9 +247,16 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
     >
       <.td_list_page
         title="Partner API"
-        subtitle="Connect your ERP or warehouse system to Thamani Dawa. Create an integration, generate a key, then follow the reference."
+        subtitle="Let your ERP, warehouse system or other software talk to Thamani Dawa directly, without anyone retyping data into the portal."
       >
         <:actions>
+          <.td_button
+            id="open-manual"
+            variant="secondary"
+            label="Read the guide"
+            glyph="book-open"
+            navigate={~p"/org/manual" <> "#manual-partner-api"}
+          />
           <.td_button
             :if={@roles != []}
             id="new-integration"
@@ -248,29 +267,37 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
           />
         </:actions>
 
-        <nav class="td-tabs px-0!" aria-label="Partner API">
+        <:tabs>
           <.td_tab
-            id="tab-keys"
-            label="Integrations and keys"
-            count={length(@integrations)}
-            active
-            phx-click={JS.patch(~p"/org/partner-api")}
+            :for={{tab, label} <- @tabs}
+            id={"tab-#{tab}"}
+            label={label}
+            count={if tab == "keys", do: length(@integrations), else: 0}
+            active={@tab == tab}
+            patch={~p"/org/partner-api?#{[tab: tab]}"}
           />
-          <.td_tab
-            id="tab-docs"
-            label="Documentation"
-            href="/docs/reference"
-          />
-        </nav>
+          <.td_tab id="tab-docs" label="API reference ↗" href="/docs/reference" />
+        </:tabs>
 
-        {keys(assigns)}
+        <div class="td-partner">
+          <%= case @tab do %>
+            <% "start" -> %>
+              {getting_started(assigns)}
+            <% "permissions" -> %>
+              {permissions(assigns)}
+            <% "usage" -> %>
+              {usage(assigns)}
+            <% _ -> %>
+              {keys(assigns)}
+          <% end %>
+        </div>
       </.td_list_page>
 
       <.td_modal
         :if={@live_action == :new}
         id="integration-form-modal"
         class="is-tall"
-        width={640}
+        width={680}
         show
         title="New integration"
         on_cancel={JS.patch(~p"/org/partner-api")}
@@ -283,19 +310,28 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             phx-submit="save"
             class="td-modal-form is-spacious"
           >
+            <p class="td-note">
+              One integration per connected system. It gets its own keys, sites and permissions,
+              so you can switch one system off without touching the others.
+            </p>
             <.td_input
               field={@form[:namespace]}
               label="Name"
-              hint="Lowercase letters, digits, - and _. For example sap-erp or wms."
+              hint="A short name for the system you are connecting. Lowercase letters, digits, - and _. For example sap-erp or wms."
               required
             />
             <.td_select
               field={@form[:role]}
               label="Acts as"
               options={Enum.map(@roles, &{role_label(&1), &1})}
-            /> <input type="hidden" name="integration[site_ids][]" value="" />
+            />
+            <p class="td-note -mt-2">
+              Which side of your business the system works for. This decides which permissions it can have.
+            </p>
+            <input type="hidden" name="integration[site_ids][]" value="" />
             <fieldset class="td-fieldset">
               <legend class="td-field-label">Sites it may act from</legend>
+              <p class="td-note">The system can only see and move stock at the sites you tick.</p>
 
               <p :if={@form_sites == []} class="td-note">
                 No active site with a GLN supports this role yet. Add one under Sites first.
@@ -308,7 +344,7 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                     name="integration[site_ids][]"
                     value={site.id}
                     checked={checked?(@form, :site_ids, site.id)}
-                  /> <span>{site.name} <span class="td-note font-mono">{site.gln}</span></span>
+                  /> <span>{site.name} <span class="td-note td-mono">{site.gln}</span></span>
                 </label>
               </div>
 
@@ -316,16 +352,24 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
             </fieldset>
             <input type="hidden" name="integration[grants][]" value="" />
             <fieldset class="td-fieldset">
-              <legend class="td-field-label">Permissions</legend>
+              <legend class="td-field-label">What it may do</legend>
+              <p class="td-note">
+                Everything is ticked by default. Untick what the system does not need.
+              </p>
 
-              <div class="td-check-list sm:grid! sm:grid-cols-2">
-                <label :for={grant <- @form_grants} class="td-check">
+              <div :for={{group, grants} <- group_grants(@form_grants)} class="td-partner-grant-group">
+                <p class="td-partner-grant-group-title">{group}</p>
+                <label :for={grant <- grants} class="td-check td-partner-grant-check">
                   <input
                     type="checkbox"
                     name="integration[grants][]"
                     value={grant}
                     checked={checked?(@form, :grants, grant)}
-                  /> <span class="font-mono text-[13px]">{grant}</span>
+                  />
+                  <span>
+                    {grant_title(grant)}
+                    <span class="td-sub">{grant_description(grant)}</span>
+                  </span>
                 </label>
               </div>
 
@@ -360,33 +404,27 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
         on_cancel={JS.push("dismiss_issued")}
       >
         <:body>
-          <div class="flex flex-col gap-4">
-            <p class="rounded-lg bg-td-warning-tint px-4 py-3 text-sm text-td-ink ring-1 ring-td-warning-line">
+          <div class="td-partner-issued">
+            <p class="td-partner-callout is-warning">
               Copy this key now. It is shown only once and cannot be recovered; if lost, generate a new one and revoke this one.
             </p>
 
-            <div class="flex items-stretch gap-2">
-              <code
-                id="issued-token"
-                class="flex-1 select-all break-all rounded-lg bg-zinc-950 px-4 py-3 font-mono text-[13px] leading-relaxed text-emerald-300"
-              >
-                {@issued.token}
-              </code>
-
-              <button
+            <div class="td-partner-token">
+              <code id="issued-token" class="td-mono">{@issued.token}</code>
+              <.td_button
                 id="copy-issued-token"
                 type="button"
+                variant="secondary"
+                label="Copy"
                 phx-hook=".CopyText"
                 data-target="issued-token"
-                class="rounded-lg px-3 text-sm font-medium text-td-ink ring-1 ring-td-hairline transition hover:bg-td-hover active:scale-95"
-              >
-                Copy
-              </button>
+              />
             </div>
 
             <p class="td-note">
-              Send it as <code class="font-mono">Authorization: Bearer &lt;key&gt;</code>
-              over HTTPS to <code class="font-mono">{@base_url}</code>.
+              Give it to the developer setting up your system. They send it as
+              <code class="td-mono">Authorization: Bearer &lt;key&gt;</code>
+              over HTTPS to <code class="td-mono">{@base_url}</code>.
             </p>
 
             <p :if={@issued.mode == :test} class="td-note" id="issued-test-note">
@@ -428,9 +466,10 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
               const source = document.getElementById(this.el.dataset.target)
               if (!source) return
               navigator.clipboard.writeText(source.innerText.trim()).then(() => {
-                const label = this.el.innerText
-                this.el.innerText = "Copied"
-                setTimeout(() => { this.el.innerText = label }, 1500)
+                const label = this.el.querySelector("span") || this.el
+                const text = label.innerText
+                label.innerText = "Copied"
+                setTimeout(() => { label.innerText = text }, 1500)
               })
             })
           }
@@ -440,170 +479,108 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
     """
   end
 
-  defp keys(assigns) do
+  defp test_mode_bar(assigns) do
     ~H"""
-    <div class="px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
-      <section
-        id="partner-test-mode"
-        class="mx-auto mb-5 flex max-w-[1480px] flex-wrap items-center justify-between gap-4 rounded-2xl border border-td-hairline bg-td-raised px-5 py-4 sm:px-6"
-      >
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-base font-medium text-td-ink">Test mode</h2>
-            <.td_badge
-              tone={if @test_mode, do: "info", else: "neutral"}
-              label={if @test_mode, do: "On", else: "Off"}
-            />
-          </div>
-          <p class="mt-1 text-sm text-td-ink-2">
-            <%= if @test_mode do %>
-              Every call for your account is a test call, live keys included. Changes are checked and simulated, nothing is saved, sent to GS1 Kenya or charged.
-            <% else %>
-              Turn on to make every call for your account a test call, whichever key it uses. Only your account is affected.
-            <% end %>
-          </p>
-        </div>
-        <.td_button
-          id="toggle-test-mode"
-          variant="secondary"
-          label={if @test_mode, do: "Turn off test mode", else: "Turn on test mode"}
-          phx-click="toggle_test_mode"
-        />
-      </section>
-
-      <%= if @integrations == [] do %>
-        <div class="mx-auto max-w-[1480px] overflow-hidden rounded-2xl border border-td-hairline bg-td-raised">
-          <.td_empty
-            id="integrations-empty"
-            icon="key"
-            title="No integrations yet"
-            hint="Create one per connected system, for example your ERP. Each gets its own keys and permissions."
+    <section id="partner-test-mode" class={["td-partner-mode", @test_mode && "is-on"]}>
+      <div class="td-partner-mode-text">
+        <div class="td-partner-mode-title">
+          <h2>Test mode</h2>
+          <.td_badge
+            tone={if @test_mode, do: "info", else: "neutral"}
+            label={if @test_mode, do: "On", else: "Off"}
           />
         </div>
-      <% else %>
-        <div id="integrations" class="mx-auto flex max-w-[1480px] flex-col gap-5">
-          <article
-            :for={integration <- @integrations}
-            id={"integration-#{integration.id}"}
-            class="overflow-hidden rounded-2xl border border-td-hairline bg-td-raised transition duration-200 hover:border-td-selected"
-          >
-            <header class="flex flex-wrap items-start justify-between gap-4 border-b border-td-hairline px-5 py-5 sm:px-6">
-              <div class="flex min-w-0 items-start gap-3.5">
-                <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-td-accent-tint text-td-accent ring-1 ring-inset ring-td-hairline">
-                  <.icon name="hero-command-line" class="size-5" />
-                </span>
+        <p>
+          <%= if @test_mode do %>
+            Every call for your account is a practice call, live keys included. Changes are checked and simulated; nothing is saved, sent to GS1 Kenya or charged.
+          <% else %>
+            Turn on while your developers are building, so no call can change real data, whichever key it uses. Only your account is affected.
+          <% end %>
+        </p>
+      </div>
+      <.td_button
+        id="toggle-test-mode"
+        variant="secondary"
+        label={if @test_mode, do: "Turn off test mode", else: "Turn on test mode"}
+        phx-click="toggle_test_mode"
+      />
+    </section>
+    """
+  end
 
-                <div class="min-w-0">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <h2 class="truncate font-mono text-base font-semibold text-td-ink">
-                      {integration.namespace}
-                    </h2>
-                    <.td_badge tone="neutral" label={role_label(integration.role)} />
-                    <.td_badge
-                      tone={if integration.active, do: "success", else: "warning"}
-                      label={if integration.active, do: "Active", else: "Disabled"}
-                    />
-                  </div>
+  defp keys(assigns) do
+    ~H"""
+    {test_mode_bar(assigns)}
 
-                  <p class="mt-1 text-sm text-td-ink-2">
-                    {number(length(integration.grants))} permissions · {number(
-                      length(integration.site_ids)
-                    )} {if length(integration.site_ids) ==
-                             1,
-                           do: "site",
-                           else: "sites"}
-                  </p>
-                </div>
-              </div>
-            </header>
-
-            <div class="grid gap-6 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,0.8fr)_minmax(360px,1.2fr)] lg:gap-10 lg:py-6">
-              <section aria-labelledby={"sites-heading-#{integration.id}"}>
-                <div class="mb-3 flex items-center gap-2">
-                  <.icon name="hero-map-pin" class="size-4 text-td-ink-3" />
-                  <h3
-                    id={"sites-heading-#{integration.id}"}
-                    class="text-xs font-semibold uppercase tracking-[0.12em] text-td-ink-2"
-                  >
-                    Authorized sites
-                  </h3>
-                </div>
-
-                <p class="text-sm leading-6 text-td-ink">
-                  {integration.site_ids
-                  |> Enum.map(&Map.get(@site_names, &1, "Site #{&1}"))
-                  |> Enum.join(", ")}
-                </p>
-              </section>
-
-              <section aria-labelledby={"keys-heading-#{integration.id}"}>
-                <div class="mb-3 flex items-center gap-2">
-                  <.icon name="hero-key" class="size-4 text-td-ink-3" />
-                  <h3
-                    id={"keys-heading-#{integration.id}"}
-                    class="text-xs font-semibold uppercase tracking-[0.12em] text-td-ink-2"
-                  >
-                    API keys
-                  </h3>
-                </div>
-
-                <div class="flex flex-col gap-2">
-                  <p
-                    :if={integration.credentials == []}
-                    class="rounded-xl border border-dashed border-td-hairline bg-td-wash px-4 py-4 text-sm text-td-ink-2"
-                  >
-                    No active keys. Generate one to connect this integration.
-                  </p>
-
-                  <div
-                    :for={credential <- integration.credentials}
-                    id={"credential-#{credential.id}"}
-                    class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-td-hairline bg-td-wash px-4 py-3"
-                  >
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-2">
-                        <.td_badge
-                          tone={mode_tone(credential.mode)}
-                          label={mode_label(credential.mode)}
-                        />
-                        <code class="block truncate font-mono text-[13px] font-medium text-td-ink">
-                          {String.slice(Admin.key_prefix(credential), 0, 20)}…
-                        </code>
-                      </div>
-
-                      <p class="mt-1 text-xs text-td-ink-2">
-                        Created {Calendar.strftime(credential.inserted_at, "%d %b %Y")} · {if credential.last_used_at,
-                          do:
-                            "last used #{Calendar.strftime(credential.last_used_at, "%d %b %Y %H:%M")}",
-                          else: "never used"}
-                      </p>
-
-                      <p id={"usage-#{credential.id}"} class="mt-0.5 text-xs text-td-ink-2">
-                        {usage_line(@usage, credential)}
-                      </p>
-                    </div>
-
-                    <button
-                      id={"revoke-#{credential.id}"}
-                      type="button"
-                      phx-click="request_revoke"
-                      phx-value-id={credential.id}
-                      class="rounded-lg px-3 py-1.5 text-xs font-semibold text-td-danger transition hover:bg-td-danger-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-td-danger"
-                    >
-                      Revoke
-                    </button>
-                  </div>
-                </div>
-              </section>
+    <%= if @integrations == [] do %>
+      <div class="td-partner-panel">
+        <.td_empty
+          id="integrations-empty"
+          icon="key"
+          title="No integrations yet"
+          hint="Create one per connected system, for example your ERP. Each gets its own keys and permissions."
+        />
+        <ol class="td-manual-flow td-partner-flow" aria-label="How to connect a system">
+          <li :for={{step, n} <- Enum.with_index(setup_steps(), 1)}>
+            <span class="td-manual-flow-num">{n}</span>
+            <span class="td-manual-flow-text">{step}</span>
+          </li>
+        </ol>
+      </div>
+    <% else %>
+      <div id="integrations" class="td-partner-list">
+        <article
+          :for={integration <- @integrations}
+          id={"integration-#{integration.id}"}
+          class="td-partner-panel"
+        >
+          <header class="td-partner-head">
+            <div class="td-partner-head-title">
+              <h2 class="td-mono">{integration.namespace}</h2>
+              <.td_badge tone="neutral" label={role_label(integration.role)} />
+              <.td_badge
+                tone={if integration.active, do: "success", else: "warning"}
+                label={if integration.active, do: "Active", else: "Disabled"}
+              />
             </div>
-
-            <footer class="flex flex-wrap items-center justify-end gap-2 border-t border-td-hairline bg-td-wash px-5 py-3.5 sm:px-6">
+            <div class="td-header-actions">
               <.td_button
                 id={"webhooks-#{integration.id}"}
                 variant="secondary"
                 label="Webhooks"
+                glyph="bell"
                 navigate={~p"/org/partner-api/#{integration.id}/webhooks"}
               />
+              <.td_button
+                id={"toggle-#{integration.id}"}
+                variant={if integration.active, do: "danger", else: "secondary"}
+                label={if integration.active, do: "Disable", else: "Enable"}
+                phx-click="toggle_active"
+                phx-value-id={integration.id}
+              />
+            </div>
+          </header>
+
+          <dl class="td-partner-facts">
+            <div>
+              <dt>Sites</dt>
+              <dd>
+                {integration.site_ids
+                |> Enum.map(&Map.get(@site_names, &1, "Site #{&1}"))
+                |> Enum.join(", ")}
+              </dd>
+            </div>
+            <div>
+              <dt>Permissions</dt>
+              <dd>
+                {integration.grants |> Enum.map(&grant_title/1) |> Enum.join(", ")}
+              </dd>
+            </div>
+          </dl>
+
+          <div class="td-partner-keys-head">
+            <h3>API keys</h3>
+            <div class="td-header-actions">
               <.td_button
                 :if={integration.active}
                 id={"issue-test-key-#{integration.id}"}
@@ -622,25 +599,211 @@ defmodule ThamaniDawaWeb.PartnerApiLive do
                 phx-value-id={integration.id}
                 phx-value-mode="live"
               />
-              <.td_button
-                id={"toggle-#{integration.id}"}
-                variant={if integration.active, do: "danger", else: "secondary"}
-                label={if integration.active, do: "Disable", else: "Enable"}
-                phx-click="toggle_active"
-                phx-value-id={integration.id}
-              />
-            </footer>
-          </article>
-        </div>
-      <% end %>
+            </div>
+          </div>
 
-      <div class="mx-auto mt-5 max-w-[1480px]">
-        <.token_usage_card id="partner-token-usage" token_usage={@token_usage} />
-        <p class="td-note mt-2">
-          Only live keys use GS1 tokens. Test keys are never charged.
-        </p>
+          <div class="td-list-table">
+            <table class="td-rows">
+              <thead>
+                <tr>
+                  <th>Key</th>
+                  <th>Type</th>
+                  <th>Created</th>
+                  <th>Last 30 days</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :if={integration.credentials == []}>
+                  <td colspan="5" class="td-sub">
+                    No active keys. Generate a test key to start building.
+                  </td>
+                </tr>
+                <tr :for={credential <- integration.credentials} id={"credential-#{credential.id}"}>
+                  <td class="td-mono">{String.slice(Admin.key_prefix(credential), 0, 20)}…</td>
+                  <td>
+                    <.td_badge tone={mode_tone(credential.mode)} label={mode_label(credential.mode)} />
+                  </td>
+                  <td>
+                    {TimeFormat.date(credential.inserted_at)}
+                    <span class="td-sub">
+                      {if credential.last_used_at,
+                        do: "Last used #{TimeFormat.date(credential.last_used_at)}",
+                        else: "Never used"}
+                    </span>
+                  </td>
+                  <td id={"usage-#{credential.id}"} class="is-wrap">
+                    {usage_line(@usage, credential)}
+                  </td>
+                  <td class="td-row-actions">
+                    <.td_button
+                      id={"revoke-#{credential.id}"}
+                      variant="danger"
+                      label="Revoke"
+                      phx-click="request_revoke"
+                      phx-value-id={credential.id}
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
       </div>
+    <% end %>
+    """
+  end
+
+  defp getting_started(assigns) do
+    ~H"""
+    <div id="partner-getting-started" class="td-partner-list">
+      <section class="td-partner-panel">
+        <.td_card_header
+          title="What the Partner API is"
+          subtitle="A secure way for your own software to read and update Thamani Dawa, the same data your team sees in the portal."
+        />
+        <div class="td-partner-body">
+          <p>
+            Use it when you already run an ERP (such as SAP, Odoo or Sage) or a warehouse system and
+            want orders, shipments, receipts and stock to flow between it and Thamani Dawa automatically.
+            You do not need it to use the portal or the mobile app.
+          </p>
+          <ol class="td-manual-flow td-partner-flow" aria-label="How to connect a system">
+            <li :for={{step, n} <- Enum.with_index(setup_steps(), 1)}>
+              <span class="td-manual-flow-num">{n}</span>
+              <span class="td-manual-flow-text">{step}</span>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="td-partner-panel">
+        <.td_card_header title="Words you will see on this page" />
+        <div class="td-partner-body">
+          <dl class="td-manual-terms">
+            <div :for={{term, meaning} <- glossary(@base_url)}>
+              <dt>{term}</dt>
+              <dd>{meaning}</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="td-partner-panel">
+        <.td_card_header title="Test key or live key?" />
+        <div class="td-partner-compare">
+          <div>
+            <.td_badge tone="info" label="Test" />
+            <p>
+              Starts with <code class="td-mono">td_test_</code>. Reads your real products, sites and
+              shipments, but anything it creates or changes is only checked and simulated. Nothing is
+              saved, sent to GS1 Kenya or charged. Use it while your system is being built.
+            </p>
+          </div>
+          <div>
+            <.td_badge tone="success" label="Live" />
+            <p>
+              Starts with <code class="td-mono">td_live_</code>. Everything it does is real and uses
+              your GS1 tokens. Generate one only when a full test shipment has worked end to end.
+            </p>
+          </div>
+        </div>
+      </section>
     </div>
     """
+  end
+
+  defp permissions(assigns) do
+    assigns = assign(assigns, :all_grants, all_grants(assigns.roles))
+
+    ~H"""
+    <div id="partner-permissions" class="td-partner-list">
+      <p class="td-partner-intro">
+        Each integration only gets the permissions you tick when you create it. Give a system the
+        least it needs: a stock-reporting tool only needs to read, not dispatch.
+      </p>
+      <section :for={{group, grants} <- group_grants(@all_grants)} class="td-partner-panel">
+        <.td_card_header title={group} />
+        <div class="td-list-table td-partner-grants">
+          <table class="td-rows">
+            <thead>
+              <tr>
+                <th>Permission</th>
+                <th>What it allows</th>
+                <th>Available to</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={grant <- grants} id={"grant-#{String.replace(grant, ":", "-")}"}>
+                <td>
+                  {grant_title(grant)} <span class="td-mono td-sub">{grant}</span>
+                </td>
+                <td class="is-wrap">{grant_description(grant)}</td>
+                <td>{grant_roles(grant, @roles)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+    """
+  end
+
+  defp usage(assigns) do
+    ~H"""
+    <div id="partner-usage" class="td-partner-list">
+      <p class="td-partner-intro">
+        Only live keys use GS1 tokens, for example when issuing serials or SSCCs. Test keys are never charged.
+        Call counts per key are on Integrations and keys.
+      </p>
+      <.token_usage_card id="partner-token-usage" token_usage={@token_usage} />
+    </div>
+    """
+  end
+
+  defp setup_steps do
+    [
+      "Create an integration for the system you are connecting, and choose its sites and permissions.",
+      "Copy the test key shown once and give it to your developer, with the API reference.",
+      "Your developer builds and tests against your real data. Nothing they do with a test key is saved.",
+      "When a full test shipment works, generate a live key and swap it in. Revoke the test key if no longer needed."
+    ]
+  end
+
+  defp glossary(base_url) do
+    [
+      {"Integration",
+       "One connected system, such as your ERP. It has a name, the sites it may act from, and permissions."},
+      {"API key",
+       "A secret password your system sends with every request. Shown once. Keep it on a server, never in a browser or email."},
+      {"Permissions",
+       "What the integration may do, such as read stock or dispatch shipments. See the Permissions tab."},
+      {"Test mode",
+       "A switch for your whole account that turns every call into a practice call, even with a live key."},
+      {"Webhooks",
+       "Messages Thamani Dawa sends to your system when something happens, such as a shipment being dispatched."},
+      {"JSON", "The text format your system sends and receives. Your developer will know it."},
+      {"Base address", "Where your system sends requests: #{base_url}"}
+    ]
+  end
+
+  defp grant_title(grant), do: grant |> Integration.grant_info() |> elem(1)
+  defp grant_description(grant), do: grant |> Integration.grant_info() |> elem(2)
+
+  @group_order ["General", "Orders", "Shipments", "Warehouse", "Production"]
+
+  defp group_grants(grants) do
+    grants
+    |> Enum.group_by(&elem(Integration.grant_info(&1), 0))
+    |> Enum.sort_by(fn {group, _} -> Enum.find_index(@group_order, &(&1 == group)) || 99 end)
+  end
+
+  defp all_grants(roles),
+    do: roles |> Enum.flat_map(&Integration.allowed_grants/1) |> Enum.uniq()
+
+  defp grant_roles(grant, roles) do
+    roles
+    |> Enum.filter(&(grant in Integration.allowed_grants(&1)))
+    |> Enum.map_join(", ", &role_label/1)
   end
 end

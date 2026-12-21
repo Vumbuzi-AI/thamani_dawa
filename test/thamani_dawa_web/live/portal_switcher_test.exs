@@ -52,7 +52,7 @@ defmodule ThamaniDawaWeb.PortalSwitcherTest do
       assert has_element?(view, "#site-switch-group-pharmacies", "Pharmacies")
       assert has_element?(view, "#site-switch-group-laboratories", "Laboratories")
       refute has_element?(view, "#site-switch-sites-heading")
-      assert has_element?(view, "#site-switch-org", "All sites")
+      assert has_element?(view, "#site-switch-org", "Headquarters")
       assert has_element?(view, "#site-switch-dropdown button", "Branch A")
       assert has_element?(view, "#site-switch-dropdown button", "Branch B")
       assert has_element?(view, "#site-switch-dropdown button", "Pharmacy")
@@ -67,7 +67,7 @@ defmodule ThamaniDawaWeb.PortalSwitcherTest do
 
       {:ok, view, _html} = live(conn, ~p"/org/sites")
 
-      assert has_element?(view, "#site-switch-org", "All sites")
+      assert has_element?(view, "#site-switch-org", "Headquarters")
       assert has_element?(view, "#site-switch-org", organization.name)
       refute has_element?(view, "#site-switch-org", "Manage organization")
     end

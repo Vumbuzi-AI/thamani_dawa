@@ -867,6 +867,14 @@ defmodule ThamaniDawaWeb.Router do
       live "/account/pricing", PricingLive, :index
     end
 
+    live_session :headquarters_manual,
+      on_mount: [
+        {ThamaniDawaWeb.UserAuth, :require_authenticated},
+        {ThamaniDawaWeb.UserAuth, :require_confirmed_email}
+      ] do
+      live "/org/manual", UserManualLive, :headquarters
+    end
+
     live_session :organization_integrations,
       on_mount: [
         {ThamaniDawaWeb.UserAuth, :require_authenticated},
@@ -1327,6 +1335,12 @@ defmodule ThamaniDawaWeb.Router do
     pipe_through [:browser, :require_signed_in_user]
 
     delete "/impersonation", ImpersonationController, :delete
+  end
+
+  scope "/", ThamaniDawaWeb do
+    pipe_through [:browser, :require_signed_in_user]
+
+    get "/org/manual/pdf", UserManualPdfController, :headquarters
   end
 
   scope "/", ThamaniDawaWeb do

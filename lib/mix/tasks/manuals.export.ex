@@ -7,7 +7,7 @@ defmodule Mix.Tasks.Manuals.Export do
     Mix.Task.run("compile")
     File.mkdir_p!("output/pdf")
 
-    for portal <- [:manufacturer, :distributor] do
+    for portal <- [:manufacturer, :distributor, :headquarters] do
       case ThamaniDawaWeb.UserManualPdf.render(portal) do
         {:ok, pdf} ->
           path = "output/pdf/thamani-dawa-#{portal}-manual.pdf"

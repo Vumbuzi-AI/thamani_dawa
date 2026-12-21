@@ -883,7 +883,7 @@ defmodule ThamaniDawaWeb.OrgDashboardLive do
               {
                 selector: '#site-switch-trigger',
                 title: "Open a site's products",
-                description: "Choose an individual site to view Products and manage its inventory. Products is not shown in All sites."
+                description: "Choose an individual site to view Products and manage its inventory. Products is not shown in Headquarters."
               },
               {
                 selector: '[data-tour-target="/org/team"]',

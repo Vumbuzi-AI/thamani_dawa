@@ -161,4 +161,17 @@ defmodule ThamaniDawaWeb.PartnerApiLiveTest do
     [token] = Regex.run(~r/td_(?:live|test)_[A-Za-z0-9_.-]+/, html)
     token
   end
+
+  test "explains the API on its tabs", ctx do
+    {:ok, view, _html} = live(ctx.conn, ~p"/org/partner-api")
+
+    view |> element("#tab-start") |> render_click()
+    assert has_element?(view, "#partner-getting-started")
+
+    view |> element("#tab-permissions") |> render_click()
+    assert has_element?(view, "#grant-serial_batches-write")
+
+    view |> element("#tab-usage") |> render_click()
+    assert has_element?(view, "#partner-token-usage")
+  end
 end

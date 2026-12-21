@@ -1435,7 +1435,8 @@ defmodule ThamaniDawaWeb.Layouts do
          {"TNT reporting", "broadcast", ~p"/org/epcis"},
          {"Partner API", "hero-code-bracket", ~p"/org/partner-api"},
          {"Developer docs", "hero-book-open", "/docs"},
-         {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"}
+         {"Org settings", "hero-cog-6-tooth", ~p"/org/settings"},
+         {"User manual", "hero-question-mark-circle", ~p"/org/manual"}
        ]}
     ]
     |> Enum.map(fn {label, items} ->
@@ -1517,7 +1518,7 @@ defmodule ThamaniDawaWeb.Layouts do
       [
         %{
           id: "site-switch-org",
-          name: "All sites",
+          name: "Headquarters",
           subtitle: Organizations.get_organization!(scope.organization_id).name,
           icon: "hero-squares-2x2",
           active?: is_nil(scope.current_site_id),

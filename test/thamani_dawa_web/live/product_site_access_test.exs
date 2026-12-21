@@ -5,7 +5,7 @@ defmodule ThamaniDawaWeb.ProductSiteAccessTest do
   import ThamaniDawa.AccountsFixtures
   import ThamaniDawa.SitesFixtures
 
-  test "All sites hides Products and direct product links require a site", %{conn: conn} do
+  test "Headquarters hides Products and direct product links require a site", %{conn: conn} do
     admin = user_fixture()
     site_fixture(%{organization_id: admin.organization_id})
     conn = log_in_user(conn, admin)
