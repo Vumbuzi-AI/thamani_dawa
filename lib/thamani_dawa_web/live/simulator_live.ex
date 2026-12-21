@@ -19,7 +19,7 @@ defmodule ThamaniDawaWeb.SimulatorLive do
 
   @steps ~w(serialise pack palletise ship receive dispatch)
   @step_beat 4_000
-  @voice_beat 9_000
+  @voice_beat 7_500
 
   @impl true
   def mount(_params, _session, %{assigns: %{live_action: :public}} = socket) do
@@ -354,13 +354,51 @@ defmodule ThamaniDawaWeb.SimulatorLive do
         export default {
           mounted() {
             this.said = null
+            // Chrome loads its voices after the page; until then getVoices()
+            // is empty and the default (often male) voice would be used.
+            if (window.speechSynthesis) {
+              window.speechSynthesis.onvoiceschanged = () => {
+                this.said = null
+                this.speak()
+              }
+            }
             this.speak()
           },
           updated() {
             this.speak()
           },
           destroyed() {
+            if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = null
             if (window.speechSynthesis) window.speechSynthesis.cancel()
+          },
+          // Best natural-sounding female English voices first. Browsers don't
+          // expose gender, so this ranks voices by name: Edge's neural voices,
+          // Chrome's Google voice, then Apple's premium/enhanced voices.
+          pickVoice(synth) {
+            const voices = synth.getVoices().filter(v => /^en[-_]/i.test(v.lang))
+            const ranked = [
+              /Sonia Online \(Natural\)/i,
+              /Libby Online \(Natural\)/i,
+              /Jenny Online \(Natural\)/i,
+              /Aria Online \(Natural\)/i,
+              /^Google UK English Female$/i,
+              /^Serena \((Premium|Enhanced)\)/i,
+              /^Kate \((Premium|Enhanced)\)/i,
+              /^Samantha \((Premium|Enhanced)\)/i,
+              /^Karen \((Premium|Enhanced)\)/i,
+              /^Serena\b/i,
+              /^Samantha\b/i,
+              /^Karen\b/i,
+              /^Kate\b/i,
+              /^Moira\b/i,
+              /Microsoft (Hazel|Susan|Zira)/i,
+              /female/i
+            ]
+            for (const pattern of ranked) {
+              const match = voices.find(v => pattern.test(v.name))
+              if (match) return match
+            }
+            return voices.find(v => /^en[-_](KE|GB|US)/i.test(v.lang))
           },
           speak() {
             const synth = window.speechSynthesis
@@ -376,10 +414,11 @@ defmodule ThamaniDawaWeb.SimulatorLive do
             this.said = say
             synth.cancel()
             const utterance = new SpeechSynthesisUtterance(say)
-            const voice = synth.getVoices().find(v => /^en[-_](KE|GB|US)/i.test(v.lang))
+            const voice = this.pickVoice(synth)
             if (voice) utterance.voice = voice
             utterance.lang = voice ? voice.lang : "en-GB"
-            utterance.rate = 1
+            utterance.rate = 1.2
+            utterance.pitch = 1.1
             synth.speak(utterance)
           }
         }
