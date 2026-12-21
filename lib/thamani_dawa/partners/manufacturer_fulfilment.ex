@@ -710,10 +710,10 @@ defmodule ThamaniDawa.Partners.ManufacturerFulfilment do
 
     accumulated =
       from(s in Shipment,
-  where: s.order_id == ^order.id and s.physical_state != "cancelled",
-  select: s.manifest
-)
-|> Repo.all()
+        where: s.order_id == ^order.id and s.physical_state != "cancelled",
+        select: s.manifest
+      )
+      |> Repo.all()
       |> Enum.reduce(quantities, fn manifest, acc ->
         Map.merge(acc, manifest["quantities"] || %{}, fn _gtin, a, b -> a + b end)
       end)

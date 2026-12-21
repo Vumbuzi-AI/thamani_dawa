@@ -902,7 +902,8 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp batch_item_lines(batches) do
     Enum.flat_map(batches, fn batch ->
-      batch |> batch_serials()
+      batch
+      |> batch_serials()
       |> Enum.map(fn serial ->
         %{
           gtin: batch.gtin,
@@ -939,12 +940,12 @@ defmodule ThamaniDawa.Distributor.MobileApi do
 
   defp unit_items_json(organization_id, unit_id, site_id) do
     from(b in Batch,
-  where:
-    b.organization_id == ^organization_id and b.logistic_unit_id == ^unit_id and
-      b.site_id == ^site_id and b.remaining_quantity > 0,
-  preload: [:product]
-)
-|> Repo.all()
+      where:
+        b.organization_id == ^organization_id and b.logistic_unit_id == ^unit_id and
+          b.site_id == ^site_id and b.remaining_quantity > 0,
+      preload: [:product]
+    )
+    |> Repo.all()
     |> batch_item_lines()
   end
 

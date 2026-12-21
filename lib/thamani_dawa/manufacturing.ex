@@ -953,16 +953,16 @@ defmodule ThamaniDawa.Manufacturing do
     with :ok <- Authorization.authorize(scope, :mfg_reconcile) do
       if kind in SerialDeclaration.kinds() do
         fn ->
-  declare_shipper_serials_in_transaction(
-    organization_id,
-    scope.user,
-    shipper_id,
-    kind,
-    serials,
-    opts
-  )
-end
-|> Repo.transaction()
+          declare_shipper_serials_in_transaction(
+            organization_id,
+            scope.user,
+            shipper_id,
+            kind,
+            serials,
+            opts
+          )
+        end
+        |> Repo.transaction()
         |> unwrap_transaction()
       else
         {:error, :invalid_kind}
@@ -3050,14 +3050,14 @@ end
     with {:ok, values} <- parse_declaration_scan(raw, product: product, batch: batch) do
       rows =
         from(s in Serial,
-  left_join: shipper in ShipperSscc,
-  on: shipper.id == s.manufacturer_shipper_sscc_id,
-  where:
-    s.organization_id == ^organization_id and
-      s.manufacturer_product_id == ^product.id and s.serial in ^values,
-  select: {s.serial, s, shipper.code}
-)
-|> Repo.all()
+          left_join: shipper in ShipperSscc,
+          on: shipper.id == s.manufacturer_shipper_sscc_id,
+          where:
+            s.organization_id == ^organization_id and
+              s.manufacturer_product_id == ^product.id and s.serial in ^values,
+          select: {s.serial, s, shipper.code}
+        )
+        |> Repo.all()
         |> Map.new(fn {serial, row, code} -> {serial, {row, code}} end)
 
       claimed = draft_claimed_serials(organization_id, product.id, values)
@@ -5562,12 +5562,12 @@ end
 
     pallets =
       from(p in Pallet,
-  where: p.organization_id == ^organization_id and p.status == "completed",
-  where: p.id not in subquery(shipped),
-  order_by: [desc: p.inserted_at, desc: p.id],
-  preload: [shipper_ssccs: [batches: :product]]
-)
-|> Repo.all()
+        where: p.organization_id == ^organization_id and p.status == "completed",
+        where: p.id not in subquery(shipped),
+        order_by: [desc: p.inserted_at, desc: p.id],
+        preload: [shipper_ssccs: [batches: :product]]
+      )
+      |> Repo.all()
       |> Enum.filter(&pallet_shippable?(organization_id, &1))
 
     shippers = list_available_ssccs(organization_id)
@@ -6092,13 +6092,13 @@ end
 
     pallets =
       from(p in Pallet,
-  where:
-    p.organization_id == ^organization_id and p.status == "completed" and
-      is_nil(p.shipped_at),
-  order_by: [desc: p.completed_at, desc: p.id],
-  preload: [shipper_ssccs: [:sscc_batches, batches: :product]]
-)
-|> Repo.all()
+        where:
+          p.organization_id == ^organization_id and p.status == "completed" and
+            is_nil(p.shipped_at),
+        order_by: [desc: p.completed_at, desc: p.id],
+        preload: [shipper_ssccs: [:sscc_batches, batches: :product]]
+      )
+      |> Repo.all()
       |> Enum.filter(fn pallet ->
         shippers = pallet.shipper_ssccs
         shippers != [] and not Enum.any?(shippers, &MapSet.member?(reserved, &1.id))
@@ -6106,13 +6106,13 @@ end
 
     shippers =
       from(s in ShipperSscc,
-  where:
-    s.organization_id == ^organization_id and s.status == "completed" and
-      is_nil(s.manufacturer_pallet_id) and is_nil(s.shipped_at),
-  order_by: [desc: s.packed_at, desc: s.id],
-  preload: [:sscc_batches, batches: :product]
-)
-|> Repo.all()
+        where:
+          s.organization_id == ^organization_id and s.status == "completed" and
+            is_nil(s.manufacturer_pallet_id) and is_nil(s.shipped_at),
+        order_by: [desc: s.packed_at, desc: s.id],
+        preload: [:sscc_batches, batches: :product]
+      )
+      |> Repo.all()
       |> Enum.reject(&(empty_shipper?(&1) or MapSet.member?(reserved, &1.id)))
 
     %{
@@ -6176,12 +6176,12 @@ end
 
   defp shipment_shipper_ids(organization_id, statuses) do
     from(i in ShipmentItem,
-  join: s in Shipment,
-  on: s.id == i.manufacturer_shipment_id,
-  where: s.organization_id == ^organization_id and s.status in ^statuses,
-  select: i.manufacturer_shipper_sscc_id
-)
-|> Repo.all()
+      join: s in Shipment,
+      on: s.id == i.manufacturer_shipment_id,
+      where: s.organization_id == ^organization_id and s.status in ^statuses,
+      select: i.manufacturer_shipper_sscc_id
+    )
+    |> Repo.all()
     |> MapSet.new()
   end
 
@@ -6264,24 +6264,24 @@ end
   """
   def dispatch_unit(organization_id, user, unit, attrs) when is_map(attrs) do
     fn ->
-  with {:ok, selections, records} <- dispatch_unit_selections(organization_id, unit),
-       {:ok, units} <- resolve_dispatch_units(organization_id, selections, nil),
-       :ok <- verify_full_pallets(organization_id, units) do
-    attrs =
-      attrs
-      |> Map.take(~w(destination_gln destination_company destination_address destination_city
+      with {:ok, selections, records} <- dispatch_unit_selections(organization_id, unit),
+           {:ok, units} <- resolve_dispatch_units(organization_id, selections, nil),
+           :ok <- verify_full_pallets(organization_id, units) do
+        attrs =
+          attrs
+          |> Map.take(~w(destination_gln destination_company destination_address destination_city
                          destination_country destination_contact_name destination_contact_phone
                          order_number))
-      |> Map.merge(unit_destination_attrs(records))
-      |> put_recorded_order_number(records)
-      |> Map.put("origin_gln", Enum.find_value(records, & &1.from_gln))
+          |> Map.merge(unit_destination_attrs(records))
+          |> put_recorded_order_number(records)
+          |> Map.put("origin_gln", Enum.find_value(records, & &1.from_gln))
 
-    insert_and_dispatch(organization_id, user, attrs, units)
-  else
-    {:error, reason} -> Repo.rollback(reason)
-  end
-end
-|> Repo.transaction()
+        insert_and_dispatch(organization_id, user, attrs, units)
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end
+    |> Repo.transaction()
     |> broadcast_shipment_result()
   end
 

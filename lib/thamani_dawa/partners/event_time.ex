@@ -65,7 +65,7 @@ defmodule ThamaniDawa.Partners.EventTime do
   @doc "When the last parcel of a distributor shipment was allocated."
   def distributor_packed_at(shipment_id) do
     from(a in ParcelAllocation, where: a.shipment_id == ^shipment_id, select: max(a.inserted_at))
-|> Repo.one()
+    |> Repo.one()
     |> List.wrap()
     |> latest()
   end

@@ -122,10 +122,10 @@ defmodule ThamaniDawa.Distributor.MobileReceivePlatformPalletTest do
 
     active =
       from(b in Batch,
-  where: b.organization_id == ^ctx.organization.id and b.status == :active,
-  select: b.serials
-)
-|> Repo.all()
+        where: b.organization_id == ^ctx.organization.id and b.status == :active,
+        select: b.serials
+      )
+      |> Repo.all()
       |> List.flatten()
       |> Enum.sort()
 

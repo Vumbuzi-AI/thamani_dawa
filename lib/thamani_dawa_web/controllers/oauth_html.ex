@@ -27,7 +27,8 @@ defmodule ThamaniDawaWeb.OAuthHTML do
 
   @doc "The part of a consent string before its `{token}`, used as a row label."
   def label_before(key, token) do
-    key |> Strings.t()
+    key
+    |> Strings.t()
     |> String.split("{" <> token <> "}", parts: 2)
     |> hd()
     |> String.trim_trailing()

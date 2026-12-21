@@ -369,11 +369,11 @@ defmodule ThamaniDawa.GoodsReceipts.ReceiveSsccTest do
 
       events =
         from(e in ThamaniDawa.Epcis.OutboxEvent,
-  where:
-    e.organization_id == ^ctx.organization.id and
-      e.event_type in ["damaged", "stolen", "lost"]
-)
-|> Repo.all()
+          where:
+            e.organization_id == ^ctx.organization.id and
+              e.event_type in ["damaged", "stolen", "lost"]
+        )
+        |> Repo.all()
         |> Map.new(&{&1.event_type, &1.payload})
 
       assert %{"bizStep" => "inspecting", "disposition" => "damaged"} = events["damaged"]

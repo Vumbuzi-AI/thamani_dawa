@@ -51,7 +51,8 @@ defmodule ThamaniDawaWeb.Api.V1.ManufacturerPalletController do
 
   def ready(conn, _params) do
     pallets =
-      conn |> org_id()
+      conn
+      |> org_id()
       |> Manufacturing.list_dispatchable_units()
       |> Map.fetch!(:pallets)
       |> Enum.map(&ready_pallet/1)

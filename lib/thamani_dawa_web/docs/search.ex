@@ -73,7 +73,8 @@ defmodule ThamaniDawaWeb.Docs.Search do
     else
       body_scores = body_scores(query)
 
-      query |> entries()
+      query
+      |> entries()
       |> Enum.filter(&in_filter?(&1, filter))
       |> Enum.map(&Map.put(&1, :score, score(&1, terms, body_scores)))
       |> Enum.filter(&(&1.score > 0))

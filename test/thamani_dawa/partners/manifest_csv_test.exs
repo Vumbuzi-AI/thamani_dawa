@@ -30,7 +30,7 @@ defmodule ThamaniDawa.Partners.ManifestCSVTest do
   test "neutralizes formulas in exported cells" do
     body =
       [%{"row" => 2, "external_order_id" => "=1+1", "external_shipment_id" => "0004"}]
-|> ManifestCSV.result_csv()
+      |> ManifestCSV.result_csv()
       |> IO.iodata_to_binary()
 
     assert [_header, ["2", "'=1+1", "0004", "", "", ""]] =

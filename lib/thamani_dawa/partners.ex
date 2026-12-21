@@ -128,17 +128,17 @@ defmodule ThamaniDawa.Partners do
   """
   def usage_by_credential(credential_ids, %DateTime{} = since) when is_list(credential_ids) do
     from(r in ApiRequest,
-  where: r.credential_id in ^credential_ids and r.inserted_at >= ^since,
-  group_by: r.credential_id,
-  select:
-    {r.credential_id,
-     %{
-       total: count(r.id),
-       writes: filter(count(r.id), r.method not in ["GET", "HEAD"]),
-       errors: filter(count(r.id), r.status >= 400)
-     }}
-)
-|> Repo.all()
+      where: r.credential_id in ^credential_ids and r.inserted_at >= ^since,
+      group_by: r.credential_id,
+      select:
+        {r.credential_id,
+         %{
+           total: count(r.id),
+           writes: filter(count(r.id), r.method not in ["GET", "HEAD"]),
+           errors: filter(count(r.id), r.status >= 400)
+         }}
+    )
+    |> Repo.all()
     |> Map.new()
   end
 
@@ -166,12 +166,12 @@ defmodule ThamaniDawa.Partners do
 
   defp active_credential(id) do
     from(c in Credential,
-  join: i in assoc(c, :integration),
-  join: o in assoc(i, :organization),
-  where: c.id == ^id and is_nil(c.revoked_at) and i.active and o.is_active,
-  preload: [integration: {i, organization: o}]
-)
-|> Repo.one()
+      join: i in assoc(c, :integration),
+      join: o in assoc(i, :organization),
+      where: c.id == ^id and is_nil(c.revoked_at) and i.active and o.is_active,
+      preload: [integration: {i, organization: o}]
+    )
+    |> Repo.one()
     |> ensure_role()
   end
 

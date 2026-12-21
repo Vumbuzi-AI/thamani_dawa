@@ -118,7 +118,8 @@ defmodule ThamaniDawaWeb.Docs.MarkdownTest do
 
       for {file, langs} <- expected do
         opened =
-          Path.join(guides, file) |> File.read!()
+          Path.join(guides, file)
+          |> File.read!()
           |> String.split("\n")
           |> Enum.filter(&String.starts_with?(&1, "```"))
           |> Enum.take_every(2)

@@ -99,14 +99,16 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     assert error_code(ctx.token |> authorized() |> get(@orders <> "/guess"), 404) == "not_found"
 
     malformed =
-      ctx.token |> authorized()
+      ctx.token
+      |> authorized()
       |> put_req_header("content-type", "application/json")
       |> post(@orders, "{bad")
 
     assert error_code(malformed, 400) == "malformed_input"
 
     assert error_code(
-             ctx.token |> authorized()
+             ctx.token
+             |> authorized()
              |> put_req_header("content-type", "application/json")
              |> post(@orders, Jason.encode!(order_params(ctx.site))),
              400
@@ -121,7 +123,8 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
   test "names every unknown field, query parameter and enum value, and answers unknown routes in JSON",
        ctx do
     params =
-      ctx.site |> order_params()
+      ctx.site
+      |> order_params()
       |> Map.put("note", "x")
       |> update_in(["lines"], fn [line] -> [Map.put(line, "price", 9)] end)
 
@@ -130,7 +133,8 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     assert %{"error" => %{"details" => %{"fields" => fields}}} = json_response(response, 422)
     assert fields == %{"note" => "Unknown field.", "lines.0.price" => "Unknown field."}
 
-    lookup = ctx.token |> authorized() |> get(@orders, %{"external_order_id" => "a", "page" => "2"})
+    lookup =
+      ctx.token |> authorized() |> get(@orders, %{"external_order_id" => "a", "page" => "2"})
 
     assert %{"error" => %{"details" => %{"fields" => %{"page" => "Unknown query parameter."}}}} =
              json_response(lookup, 422)
@@ -186,7 +190,8 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
 
     for path <- ["/serial-batches", "/logistic-units", "/imports"] do
       response =
-        ctx.token |> authorized()
+        ctx.token
+        |> authorized()
         |> put_req_header("content-type", "application/json")
         |> put_req_header("idempotency-key", "out-of-scope")
         |> post("/partner/v1" <> path, "{}")
@@ -197,14 +202,16 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     max = Application.fetch_env!(:thamani_dawa, :partner_request_bytes)
 
     oversized =
-      ctx.token |> authorized()
+      ctx.token
+      |> authorized()
       |> put_req_header("content-type", "application/json")
       |> post(@orders, ~s({"padding":") <> String.duplicate("a", max) <> ~s("}))
 
     assert error_code(oversized, 413) == "request_too_large"
 
     form_upload =
-      ctx.token |> authorized()
+      ctx.token
+      |> authorized()
       |> put_req_header("content-type", "multipart/form-data; boundary=x")
       |> put_req_header("idempotency-key", "form-upload")
       |> post("/partner/v1/imports", "--x--\r\n")
@@ -240,14 +247,16 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     params = %{order_params(ctx.site) | "ship_from_gln" => "6160001000059"}
 
     assert %{"ship_from_gln" => _} =
-             ctx.token |> submit("foreign-site", params)
+             ctx.token
+             |> submit("foreign-site", params)
              |> json_response(422)
              |> get_in(["error", "details", "fields"])
 
     lookup = %{"external_order_id" => "ERP-1", "ship_from_gln" => "6160001000058"}
 
     assert %{"ship_from_gln" => _} =
-             ctx.token |> authorized()
+             ctx.token
+             |> authorized()
              |> get(@orders, lookup)
              |> json_response(422)
              |> get_in(["error", "details", "fields"])
@@ -264,7 +273,8 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
     assert is_binary(cursor)
 
     second =
-      ctx.token |> authorized()
+      ctx.token
+      |> authorized()
       |> get(@orders, %{"limit" => "2", "cursor" => cursor})
       |> json_response(200)
 
@@ -293,7 +303,8 @@ defmodule ThamaniDawaWeb.Partner.V1.PartnerAPITest do
   end
 
   defp submit(token, key, params) do
-    token |> authorized()
+    token
+    |> authorized()
     |> put_req_header("content-type", "application/json")
     |> put_req_header("idempotency-key", key)
     |> post(@orders, Jason.encode!(params))

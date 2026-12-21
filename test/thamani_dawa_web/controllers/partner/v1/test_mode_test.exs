@@ -66,7 +66,10 @@ defmodule ThamaniDawaWeb.Partner.V1.TestModeTest do
 
   test "every call is logged against the key that made it", ctx do
     submit(ctx.test_key, "order-1", order_params(ctx.site))
-    ctx.live |> authorized() |> get(@orders <> "?external_order_id=x&ship_from_gln=#{ctx.site.gln}")
+
+    ctx.live
+    |> authorized()
+    |> get(@orders <> "?external_order_id=x&ship_from_gln=#{ctx.site.gln}")
 
     "td_test_" <> rest = ctx.test_key
     [test_id, _] = String.split(rest, ".")
@@ -104,7 +107,8 @@ defmodule ThamaniDawaWeb.Partner.V1.TestModeTest do
   end
 
   defp submit(token, key, params) do
-    token |> authorized()
+    token
+    |> authorized()
     |> put_req_header("content-type", "application/json")
     |> put_req_header("idempotency-key", key)
     |> post(@orders, Jason.encode!(params))

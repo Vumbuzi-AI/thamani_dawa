@@ -97,7 +97,8 @@ defmodule ThamaniDawaWeb.Docs.ToolsLiveTest do
       assert tabs == ~w(cursor claude_code codex)
 
       clients =
-        ~r/id="client-([\w-]+)" class="tl-client"/ |> Regex.scan(render(view))
+        ~r/id="client-([\w-]+)" class="tl-client"/
+        |> Regex.scan(render(view))
         |> Enum.map(&Enum.at(&1, 1))
 
       assert clients == ~w(cursor claude claude-code codex chatgpt gemini grok)

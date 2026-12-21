@@ -21,12 +21,12 @@ defmodule ThamaniDawaWeb.ManufacturerBatchPackLiveTest do
 
     batch =
       organization.id
-|> manufacturer_batch_fixture(product.id, %{
-  batch_no: "BATCH1",
-  from_gln: site.gln,
-  pack_quantity: 4,
-  packs_per_shipper: 2
-})
+      |> manufacturer_batch_fixture(product.id, %{
+        batch_no: "BATCH1",
+        from_gln: site.gln,
+        pack_quantity: 4,
+        packs_per_shipper: 2
+      })
       |> Ecto.Changeset.change(shipper_labels_requested: true, expected_shipper_count: 2)
       |> Repo.update!()
 

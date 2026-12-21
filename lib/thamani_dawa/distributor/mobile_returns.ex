@@ -18,10 +18,10 @@ defmodule ThamaniDawa.Distributor.MobileReturns do
          {:ok, site} <- site(user) do
       {:ok,
        from(r in CustomerReturn,
-  where: r.organization_id == ^user.organization_id and r.site_id == ^site.id,
-  order_by: [desc: r.inserted_at, desc: r.id]
-)
-|> Repo.all()
+         where: r.organization_id == ^user.organization_id and r.site_id == ^site.id,
+         order_by: [desc: r.inserted_at, desc: r.id]
+       )
+       |> Repo.all()
        |> Enum.map(&json/1)}
     end
   end
@@ -55,7 +55,8 @@ defmodule ThamaniDawa.Distributor.MobileReturns do
           })
 
         fingerprint =
-          :sha256 |> :crypto.hash(:erlang.term_to_binary(create_attrs))
+          :sha256
+          |> :crypto.hash(:erlang.term_to_binary(create_attrs))
           |> Base.encode16(case: :lower)
 
         Repo.transaction(fn ->
@@ -184,7 +185,8 @@ defmodule ThamaniDawa.Distributor.MobileReturns do
           with :ok <- ensure_custody(user, result),
                {:ok, _completed} <-
                  CustomerReturns.complete_return(user.organization_id, result.id, nil) do
-            CustomerReturn |> Repo.get!(result.id)
+            CustomerReturn
+            |> Repo.get!(result.id)
             |> Ecto.Changeset.change(completed_by_mobile_user_id: user.id)
             |> Repo.audited_update()
           end
@@ -214,7 +216,8 @@ defmodule ThamaniDawa.Distributor.MobileReturns do
 
           case fun.(result) do
             {:ok, _} ->
-              CustomerReturn |> Repo.get!(result.id)
+              CustomerReturn
+              |> Repo.get!(result.id)
               |> Repo.preload([:customer, :attachments, items: :product])
 
             {:error, reason} ->

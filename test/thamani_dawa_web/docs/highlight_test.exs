@@ -236,7 +236,10 @@ defmodule ThamaniDawaWeb.Docs.CurlShapeTest do
 
   test "the quoted URL on its own continuation line keeps the URL colours" do
     out =
-      @sample |> Highlight.to_html(:bash) |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+      @sample
+      |> Highlight.to_html(:bash)
+      |> Phoenix.HTML.Safe.to_iodata()
+      |> IO.iodata_to_binary()
 
     assert out =~
              ~s|\n  <span class="pu">&quot;</span>https<span class="pu">://sandbox-api.example.com/partner/v1/orders/{id}/shipments&quot;</span>|
@@ -244,7 +247,8 @@ defmodule ThamaniDawaWeb.Docs.CurlShapeTest do
 
   test "highlighting does not change the rendered text, which is what Copy returns" do
     text =
-      @sample |> Highlight.to_html(:bash)
+      @sample
+      |> Highlight.to_html(:bash)
       |> Phoenix.HTML.Safe.to_iodata()
       |> IO.iodata_to_binary()
       |> String.replace(~r/<[^>]*>/, "")

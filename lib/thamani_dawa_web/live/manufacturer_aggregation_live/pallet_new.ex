@@ -577,7 +577,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.PalletNew do
   defp route_pallets(_socket, _destination, []), do: []
 
   defp route_pallets(socket, destination, made_ids) do
-    socket |> organization_id()
+    socket
+    |> organization_id()
     |> Manufacturing.list_route_pallets(socket.assigns.site.gln, destination.gln)
     |> Enum.filter(&(&1.id in made_ids))
   end

@@ -107,10 +107,10 @@ defmodule ThamaniDawa.Partners.Order do
   defp own_products(%Integration{role: :manufacturer} = integration, lines) do
     active =
       from(p in ThamaniDawa.Manufacturing.Product,
-  where: p.organization_id == ^integration.organization_id and p.status == "active",
-  select: p.gtin
-)
-|> Repo.all()
+        where: p.organization_id == ^integration.organization_id and p.status == "active",
+        select: p.gtin
+      )
+      |> Repo.all()
       |> Enum.flat_map(fn gtin ->
         case Gtin.normalize(gtin) do
           {:ok, gtin14} -> [gtin14]

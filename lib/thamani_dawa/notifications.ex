@@ -512,12 +512,12 @@ defmodule ThamaniDawa.Notifications do
     with {id, ""} <- Integer.parse(to_string(file_id)),
          %NotificationFile{} = file <-
            from(f in NotificationFile,
-  join: d in Delivery,
-  on: d.id == f.delivery_id,
-  where: f.id == ^id and d.token_hash == ^hash(token),
-  select: {f, d}
-)
-|> Repo.one()
+             join: d in Delivery,
+             on: d.id == f.delivery_id,
+             where: f.id == ^id and d.token_hash == ^hash(token),
+             select: {f, d}
+           )
+           |> Repo.one()
            |> check_link(now) do
       Repo.update_all(from(f in NotificationFile, where: f.id == ^file.id),
         set: [downloaded_at: now]

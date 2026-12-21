@@ -116,15 +116,16 @@ defmodule ThamaniDawaWeb.Partner.V1.DirectoryEventsTest do
                }
              } =
                ctx.token
-|> post_json("/partner/v1/gs1/parse", %{
-  "scan" => "(01)09506000134352(17)271231(10)LOT1(21)ABC123"
-})
+               |> post_json("/partner/v1/gs1/parse", %{
+                 "scan" => "(01)09506000134352(17)271231(10)LOT1(21)ABC123"
+               })
                |> json_response(200)
 
       assert expiry == "2027-12-31"
 
       assert %{"data" => %{"sscc" => "106141410000000019"}} =
-               ctx.token |> post_json("/partner/v1/gs1/parse", %{"scan" => "106141410000000019"})
+               ctx.token
+               |> post_json("/partner/v1/gs1/parse", %{"scan" => "106141410000000019"})
                |> json_response(200)
 
       assert error_code(post_json(ctx.token, "/partner/v1/gs1/parse", %{"scan" => "hello"}), 422) ==
@@ -136,7 +137,8 @@ defmodule ThamaniDawaWeb.Partner.V1.DirectoryEventsTest do
 
     test "rejects identifiers that fail GS1 check digits or AI rules, naming each", ctx do
       fields = fn scan ->
-        ctx.token |> post_json("/partner/v1/gs1/parse", %{"scan" => scan})
+        ctx.token
+        |> post_json("/partner/v1/gs1/parse", %{"scan" => scan})
         |> json_response(422)
         |> get_in(["error", "details", "fields"])
       end
@@ -151,9 +153,9 @@ defmodule ThamaniDawaWeb.Partner.V1.DirectoryEventsTest do
 
       assert %{"data" => %{"gtin" => "06164005056647", "batch_no" => "LOT-1"}} =
                ctx.token
-|> post_json("/partner/v1/gs1/parse", %{
-  "scan" => "(01)06164005056647(10)LOT-1(21)X1"
-})
+               |> post_json("/partner/v1/gs1/parse", %{
+                 "scan" => "(01)06164005056647(10)LOT-1(21)X1"
+               })
                |> json_response(200)
     end
 
@@ -273,7 +275,8 @@ defmodule ThamaniDawaWeb.Partner.V1.DirectoryEventsTest do
   defp get_json(token, path, status), do: token |> get_conn(path) |> json_response(status)
 
   defp post_json(token, path, body) do
-    token |> authorized()
+    token
+    |> authorized()
     |> put_req_header("content-type", "application/json")
     |> post(path, Jason.encode!(body))
   end

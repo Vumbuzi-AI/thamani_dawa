@@ -143,7 +143,8 @@ defmodule ThamaniDawaWeb.DocsFilesController do
   Entries have no title of their own yet, so the version stands in for it.
   """
   def item_title(entry) do
-    "rss_item_title_pattern" |> Strings.t()
+    "rss_item_title_pattern"
+    |> Strings.t()
     |> String.replace("{date}", Date.to_iso8601(entry.date))
     |> String.replace("{entry title}", Map.get(entry, :title) || entry.version)
   end
