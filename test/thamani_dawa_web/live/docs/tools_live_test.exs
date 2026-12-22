@@ -6,7 +6,6 @@ defmodule ThamaniDawaWeb.Docs.ToolsLiveTest do
   alias ThamaniDawa.PartnerDocs.Changelog
   alias ThamaniDawaWeb.Docs.{Strings, ToolsLive}
   alias ThamaniDawaWeb.Hosts
-  alias ThamaniDawaWeb.MCP.DocsTools
 
   setup do
     original = Application.fetch_env!(:thamani_dawa, Hosts)
@@ -44,64 +43,6 @@ defmodule ThamaniDawaWeb.Docs.ToolsLiveTest do
       assert has_element?(view, "#delivery-log-empty")
       assert has_element?(view, "#delivery-log", "/webhook-deliveries/{id}/redeliver")
       assert has_element?(view, "#verify-signature-tab-python")
-    end
-  end
-
-  describe "MCP server" do
-    test "lists the real docs tools and API tools, with writes per integration", %{conn: conn} do
-      {:ok, view, _html} = live(conn, "/mcp-server")
-
-      for tool <- DocsTools.definitions(),
-          do: assert(has_element?(view, "#docs-tools", tool["name"]))
-
-      api_tools = ToolsLive.example_api_tools()
-      assert Enum.any?(api_tools, & &1.write?)
-      assert Enum.any?(api_tools, &(not &1.write?))
-      for tool <- api_tools, do: assert(has_element?(view, "#api-tools", tool.name))
-
-      assert has_element?(view, "#writes-chip", Strings.t("mcp_writes_per_integration"))
-    end
-
-    test "shows the configured server URLs, the client rows and client registration", %{
-      conn: conn
-    } do
-      {:ok, view, html} = live(conn, "/mcp-server")
-
-      assert html =~ Hosts.url(:docs, "/mcp")
-      assert html =~ Hosts.url(:api, "/mcp")
-      assert has_element?(view, "#server-urls", Strings.t("rate_limits_mcp_body"))
-
-      assert has_element?(
-               view,
-               "#server-urls-contact",
-               "Use the hosts your Thamani Dawa contact gives you."
-             )
-
-      assert html =~ "Cursor and Claude Code can connect"
-      assert has_element?(view, "#authentication", Strings.t("client_registration_title"))
-
-      # CIMD is live (ThamaniDawa.OAuth.MetadataDocument), so the page says so.
-      assert has_element?(
-               view,
-               "#client-registration-cimd",
-               "The server also supports Client ID Metadata Documents"
-             )
-
-      assert html =~ "client-cursor"
-      assert has_element?(view, "#client-config-tab-claude_code", "Claude Code")
-      refute has_element?(view, "#client-config-tab-gemini")
-
-      # The frame jQIw6oF-gF rail has three config tabs, in this order.
-      html = view |> element("#client-config") |> render()
-      tabs = ~r/id="client-config-tab-(\w+)"/ |> Regex.scan(html) |> Enum.map(&Enum.at(&1, 1))
-      assert tabs == ~w(cursor claude_code codex)
-
-      clients =
-        ~r/id="client-([\w-]+)" class="tl-client"/
-        |> Regex.scan(render(view))
-        |> Enum.map(&Enum.at(&1, 1))
-
-      assert clients == ~w(cursor claude claude-code codex chatgpt gemini grok)
     end
   end
 

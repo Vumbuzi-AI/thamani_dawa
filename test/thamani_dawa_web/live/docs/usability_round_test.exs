@@ -37,7 +37,6 @@ defmodule ThamaniDawaWeb.Docs.UsabilityRoundTest do
         ["/", "/quickstart/manufacturer", "/quickstart/distributor", "/reference/createShipment"] ++
           [
             "/webhooks",
-            "/mcp-server",
             "/sandbox",
             "/changelog",
             "/authentication",
@@ -67,10 +66,9 @@ defmodule ThamaniDawaWeb.Docs.UsabilityRoundTest do
       assert html =~ ~s(id="try-sandbox")
     end
 
-    test "webhooks, MCP and sandbox put the code group before the first section", %{conn: conn} do
+    test "webhooks and sandbox put the code group before the first section", %{conn: conn} do
       for {path, first} <- [
             {"/webhooks", ~s(id="events")},
-            {"/mcp-server", ~s(id="server-urls")},
             {"/sandbox", ~s(id="base-urls")}
           ] do
         html = conn |> get(path) |> html_response(200)

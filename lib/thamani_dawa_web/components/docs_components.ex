@@ -595,7 +595,7 @@ defmodule ThamaniDawaWeb.DocsComponents do
     """
   end
 
-  @doc "A host and path without the scheme, as the canvas prints URLs: `docs.example.com/mcp`."
+  @doc "A host and path without the scheme, as the canvas prints URLs: `docs.example.com/openapi.yaml`."
   def host_path(surface, path),
     do: surface |> ThamaniDawaWeb.Hosts.url(path) |> String.replace(~r{^https?://}, "")
 

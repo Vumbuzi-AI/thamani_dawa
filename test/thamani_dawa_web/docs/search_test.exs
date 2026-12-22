@@ -21,11 +21,10 @@ defmodule ThamaniDawaWeb.Docs.SearchTest do
     assert Search.search("zzqxjw") == []
   end
 
-  test "All groups pages, operations, webhooks and MCP, ending with search_docs" do
+  test "All groups pages, operations and webhooks" do
     groups = Search.search("shipment")
 
-    assert group_ids(groups) == [:pages, :operations, :webhooks, :mcp]
-    assert ~s|search_docs("shipment")| in titles(groups)
+    assert group_ids(groups) == [:pages, :operations, :webhooks]
     assert "shipment.dispatched" in titles(groups)
     assert "POST /shipments/{id}/dispatch" in titles(Search.search("dispatch shipment"))
   end
@@ -38,7 +37,6 @@ defmodule ThamaniDawaWeb.Docs.SearchTest do
   test "the API filter returns operations and webhooks only" do
     groups = Search.search("shipment", :api)
     assert Enum.all?(group_ids(groups), &(&1 in [:operations, :webhooks]))
-    refute ~s|search_docs("shipment")| in titles(groups)
   end
 
   test "results are capped per group" do

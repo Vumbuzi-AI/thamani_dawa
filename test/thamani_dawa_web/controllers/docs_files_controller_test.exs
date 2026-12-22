@@ -20,12 +20,12 @@ defmodule ThamaniDawaWeb.DocsFilesControllerTest do
     {:ok, conn: Map.put(build_conn(), :host, "docs.localhost")}
   end
 
-  test "llms.txt links the spec, MCP server, pages and every operation", %{conn: conn} do
+  test "llms.txt links the spec, pages and every operation", %{conn: conn} do
     body = conn |> get("/llms.txt") |> text_response(200)
 
     assert body =~ "# Thamani Dawa Partner API"
     assert body =~ Hosts.url(:docs, "/openapi.yaml")
-    assert body =~ Hosts.url(:docs, "/mcp")
+    refute body =~ Hosts.url(:docs, "/mcp")
     assert body =~ Hosts.url(:docs, "/webhooks")
     for op <- Spec.operations(), do: assert(body =~ "[#{op.id}]")
     assert body =~ "(planned)"

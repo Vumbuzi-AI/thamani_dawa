@@ -96,13 +96,4 @@ defmodule ThamaniDawaWeb.Docs.CodeHighlightLiveTest do
     assert curl |> LazyHTML.query(".c") |> LazyHTML.text() =~ "# Request your endpoint receives"
     assert curl |> LazyHTML.query(".pu") |> LazyHTML.text() =~ ":"
   end
-
-  test "MCP client configs: Cursor keys .s, Codex TOML", %{conn: conn} do
-    {:ok, _view, html} = live(conn, "/mcp-server")
-    d = doc(html)
-
-    cursor = d |> LazyHTML.query("#client-config-cursor code")
-    assert cursor |> LazyHTML.query(".s") |> LazyHTML.text() =~ "mcpServers"
-    assert cursor |> LazyHTML.query(".k") |> Enum.count() == 0
-  end
 end

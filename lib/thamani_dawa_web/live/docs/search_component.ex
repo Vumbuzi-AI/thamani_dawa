@@ -157,11 +157,6 @@ defmodule ThamaniDawaWeb.Docs.SearchComponent do
             <span class="ck-keys" title={Strings.t("search_tooltip_open")}>
               <span class="kbd" aria-label={Strings.t("search_hint_open")}>↵</span>
             </span>
-            <span class="ck-sp"></span>
-            <span class="mono ck-mcp">search_docs · {host_path(
-              :docs,
-              "/mcp"
-            )}</span>
           </div>
           <div class="ck-f2">
             <span class="kbd">Tab</span>

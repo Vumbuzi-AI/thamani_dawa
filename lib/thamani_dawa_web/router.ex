@@ -355,7 +355,6 @@ defmodule ThamaniDawaWeb.Router do
       live "/reference", ReferenceLive, :index
       live "/reference/:operation_id", ReferenceLive, :show
       live "/webhooks", ToolsLive, :webhooks
-      live "/mcp-server", ToolsLive, :mcp
       live "/sandbox", ToolsLive, :sandbox
       live "/changelog", ToolsLive, :changelog
     end
@@ -410,7 +409,6 @@ defmodule ThamaniDawaWeb.Router do
       live "/reference", ReferenceLive, :index
       live "/reference/:operation_id", ReferenceLive, :show
       live "/webhooks", ToolsLive, :webhooks
-      live "/mcp-server", ToolsLive, :mcp
       live "/sandbox", ToolsLive, :sandbox
       live "/changelog", ToolsLive, :changelog
     end

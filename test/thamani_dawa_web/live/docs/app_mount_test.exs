@@ -16,13 +16,12 @@ defmodule ThamaniDawaWeb.Docs.AppMountTest do
       |> render_click()
       |> follow_redirect(conn, "/docs/quickstart/manufacturer")
 
-    assert has_element?(quickstart, "#main a[href='/docs/mcp-server']")
-    assert has_element?(quickstart, ".docs-agent-callout")
+    refute has_element?(quickstart, "a[href='/docs/mcp-server']")
     assert has_element?(quickstart, "#main a[href^='/docs/reference/']")
   end
 
   test "prose, reference and tools pages render without signing in", %{conn: conn} do
-    for path <- ["overview", "reference", "webhooks", "mcp-server", "sandbox", "changelog"] do
+    for path <- ["overview", "reference", "webhooks", "sandbox", "changelog"] do
       {:ok, view, _html} = live(conn, "/docs/" <> path)
       assert has_element?(view, "#main")
       assert has_element?(view, "a[href='/docs/']")

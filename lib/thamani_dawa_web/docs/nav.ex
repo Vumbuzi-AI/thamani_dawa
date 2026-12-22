@@ -47,25 +47,22 @@ defmodule ThamaniDawaWeb.Docs.Nav do
     {:manufacturer_workflow, :guides, "Manufacturer workflow", "/guides/manufacturer-workflow",
      "manufacturer serials logistic units pallet"},
     {:bulk_import, :guides, "Bulk import", "/guides/bulk-import", "csv json import manifest"},
-    {:mcp_server, :ai_mcp, "MCP server", "/mcp-server",
-     "mcp agent oauth claude chatgpt codex cursor gemini grok"},
-    {:llms_txt, :ai_mcp, "llms.txt", "/llms.txt", "llms markdown"},
     {:webhooks, :tools, "Webhooks", "/webhooks", "webhooks signature retries delivery"},
     {:openapi, :tools, "OpenAPI file", "/openapi.yaml", "openapi yaml spec"},
+    {:llms_txt, :tools, "llms.txt", "/llms.txt", "llms markdown"},
     {:changelog, :tools, "Changelog", "/changelog", "changelog rss"}
   ]
 
   # Pages whose LiveView or route exists today.
   @built ~w(openapi overview manufacturer_quickstart distributor_quickstart authentication
             idempotency jobs status_fields errors rate_limits versioning orders_and_shipments
-            manufacturer_workflow bulk_import webhooks mcp_server sandbox changelog llms_txt)a
+            manufacturer_workflow bulk_import webhooks sandbox changelog llms_txt)a
 
   @sections [
     get_started: "nav_get_started",
     concepts: "nav_concepts",
     guides: "nav_guides",
     api_reference: "nav_api_reference",
-    ai_mcp: "nav_ai_mcp",
     tools: "nav_tools"
   ]
 
@@ -161,8 +158,7 @@ defmodule ThamaniDawaWeb.Docs.Nav do
          %{label: Strings.t("nav_get_started"), href: page!(:manufacturer_quickstart).path},
          %{label: Strings.t("nav_concepts"), href: page!(:authentication).path},
          %{label: Strings.t("nav_guides"), href: page!(:orders_and_shipments).path},
-         %{label: Strings.t("nav_api_reference"), href: "/reference"},
-         %{label: Strings.t("nav_ai_mcp"), href: page!(:mcp_server).path}
+         %{label: Strings.t("nav_api_reference"), href: "/reference"}
        ]},
       {Strings.t("footer_company"),
        [%{label: Strings.t("footer_contact"), href: app_url("/contact")}]},

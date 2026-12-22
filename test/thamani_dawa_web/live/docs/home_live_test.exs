@@ -29,7 +29,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     assert html =~ "Build your integration with the Thamani Dawa Partner API"
     assert html =~ bare(:app, "/partner/v1")
     refute html =~ bare(:sandbox_api, "")
-    assert html =~ bare(:docs, "/mcp")
+    refute html =~ bare(:docs, "/mcp")
 
     assert html =~
              ~s(property="og:image" content="#{Hosts.url(:docs, "/images/og/og-docs-a1t4wHoCRW.png")}")
@@ -139,17 +139,11 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     refute view |> element("#seq-distributor") |> render() =~ "look up products"
   end
 
-  test "lists the MCP URLs and all seven client buttons", %{conn: conn} do
+  test "has no MCP section", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/")
 
-    assert has_element?(view, ".mcp-v", Hosts.url(:docs, "/mcp"))
-    assert has_element?(view, ".mcp-v", Hosts.url(:api, "/mcp"))
-
-    for client <- ~w(Cursor Claude Codex ChatGPT Gemini Grok) do
-      assert has_element?(view, ".btn-client", "Connect #{client}")
-    end
-
-    assert has_element?(view, ".btn-client", "Connect Claude Code")
+    refute has_element?(view, "#mcp-title")
+    refute has_element?(view, ".btn-client")
   end
 
   test "search shows its initial state, results, filters and the empty state", %{conn: conn} do
@@ -180,7 +174,9 @@ defmodule ThamaniDawaWeb.Docs.HomeLiveTest do
     html = view |> element("#docs-search-results") |> render()
     assert html =~ "shipment.dispatched"
     refute html =~ "Orders and shipments"
-    assert tab.() =~ "search_docs(&quot;shipment&quot;)"
+
+    assert tab.() =~
+             ~s(aria-checked="true" class="on" phx-click="filter" phx-value-filter="all")
   end
 
   test "an unmatched query shows the no-results state and Clear resets it", %{conn: conn} do

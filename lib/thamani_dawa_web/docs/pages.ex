@@ -151,10 +151,6 @@ defmodule ThamaniDawaWeb.Docs.Pages do
 
     #{t.("rate_limits_size_body")}
 
-    ## #{t.("rate_limits_h2_mcp")}
-
-    #{t.("rate_limits_mcp_body")}
-
     ## #{t.("rate_limits_h2_gs1")}
 
     #{t.("rate_limits_gs1_body")}

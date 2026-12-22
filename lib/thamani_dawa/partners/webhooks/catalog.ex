@@ -13,8 +13,7 @@ defmodule ThamaniDawa.Partners.Webhooks.Catalog do
     %{
       key: "orders",
       title: "Orders",
-      description:
-        "Partner orders your integration created through the API, a CSV import or the MCP.",
+      description: "Partner orders your integration created through the API or a CSV import.",
       events: [
         %{
           type: "order.created",

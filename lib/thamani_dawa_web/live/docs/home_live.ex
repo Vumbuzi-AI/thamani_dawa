@@ -2,7 +2,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
   @moduledoc """
   The docs home on the docs host (Doop frame I66ARiWGAi, mobile KXm73cRpX1):
   the hero with the base URLs, the work sequence for each role, the
-  reference groups with their operation counts, and the MCP section.
+  and the reference groups with their operation counts.
 
   Hosts come from `ThamaniDawaWeb.Hosts`; counts come from the spec through
   `ThamaniDawa.PartnerDocs.Groups` and include planned operations.
@@ -34,16 +34,6 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
     ]
   ]
 
-  @clients [
-    {"mcp_client_cursor_button", "cursor_light.svg", "cursor"},
-    {"mcp_client_claude_button", "claude-ai-icon.svg", "claude"},
-    {"mcp_client_claude_code_button", "claude-code.svg", "claude-code"},
-    {"mcp_client_codex_button", "codex_light.svg", "codex"},
-    {"mcp_client_chatgpt_button", "openai.svg", "chatgpt"},
-    {"mcp_client_gemini_button", "gemini.svg", "gemini"},
-    {"mcp_client_grok_button", "grok-light.svg", "grok"}
-  ]
-
   @impl true
   def mount(_params, _session, socket) do
     {:ok,
@@ -52,10 +42,7 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
        canonical_url: Hosts.url(:docs, "/"),
        groups: Groups.all(),
        sequence: sequence(),
-       clients: clients(),
-       api_base: host_path(:app, "/partner/v1"),
-       docs_mcp: Hosts.url(:docs, "/mcp"),
-       api_mcp: Hosts.url(:api, "/mcp")
+       api_base: host_path(:app, "/partner/v1")
      )}
   end
 
@@ -70,16 +57,6 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
            operations: Enum.map(ids, &(&1 |> Spec.operation() |> elem(1)))
          }
        end)}
-    end
-  end
-
-  defp clients do
-    for {key, logo, anchor} <- @clients do
-      %{
-        label: Strings.t(key),
-        logo: "/images/docs/clients/" <> logo,
-        href: Nav.page!(:mcp_server).path <> "#client-" <> anchor
-      }
     end
   end
 
@@ -123,7 +100,6 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
 
           <div class="hero-chips">
             <span class="chip"><span class="dot"></span><b>{@api_base}</b></span>
-            <span class="chip"><.d_icon name="plugs-connected" size={12} />{host_path(:docs, "/mcp")}</span>
           </div>
         </div>
         <img
@@ -235,46 +211,6 @@ defmodule ThamaniDawaWeb.Docs.HomeLive do
               <span class="mono cell-u">{host_path(:docs, "/openapi.yaml")}</span>
             </div>
           </a>
-        </div>
-      </section>
-
-      <section class="band" aria-labelledby="mcp-title">
-        <div class="mcp">
-          <div>
-            <h2 class="h2" id="mcp-title">{Strings.t("home_mcp_title")}</h2>
-
-            <p class="p mcp-p">{Strings.t("home_mcp_intro")}</p>
-
-            <p class="p mcp-p mcp-auth">{Strings.t("home_mcp_auth_line")}</p>
-          </div>
-
-          <div>
-            <div class="card mcp-urls">
-              <div class="mcp-u">
-                <span class="mono mcp-k">{Strings.t("home_mcp_docs_label")}</span>
-                <span class="mono mcp-v">{@docs_mcp}</span>
-                <span class="chip">{Strings.t("home_mcp_docs_chip")}</span>
-                <.copy_button id="copy-docs-mcp" value={@docs_mcp} />
-              </div>
-
-              <div class="mcp-u">
-                <span class="mono mcp-k">{Strings.t("home_mcp_api_label")}</span>
-                <span class="mono mcp-v">{@api_mcp}</span>
-                <span class="chip">{Strings.t("home_mcp_api_chip")}</span>
-                <.copy_button id="copy-api-mcp" value={@api_mcp} />
-              </div>
-            </div>
-
-            <div class="mcp-clients">
-              <.link
-                :for={client <- @clients}
-                navigate={Nav.path(client.href, @docs_prefix)}
-                class="btn sec btn-client"
-              >
-                <.client_img src={client.logo} />{client.label}
-              </.link>
-            </div>
-          </div>
         </div>
       </section>
     </.docs_shell>

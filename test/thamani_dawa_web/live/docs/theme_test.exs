@@ -135,11 +135,7 @@ defmodule ThamaniDawaWeb.Docs.ThemeTest do
   end
 
   describe "client logos" do
-    test "logos that are dark on light get a dark-theme twin", %{conn: conn} do
-      html = page(conn, "/")
-      assert html =~ "cursor_dark.svg"
-      assert html =~ ~s(class="lg-l lg-has-dark")
-
+    test "logos that are dark on light get a dark-theme twin" do
       for file <- ~w(cursor_dark codex_dark grok-dark openai_dark) do
         assert File.exists?("priv/static/images/docs/clients/#{file}.svg")
       end

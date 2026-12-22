@@ -12,7 +12,7 @@ Events about the portal and the mobile app reach only integrations allowed to ac
 
 | Type | Sent when |
 | --- | --- |
-| `order.created` | A new order is accepted through the API, a CSV import or the MCP. A replay of the same order is not sent again |
+| `order.created` | A new order is accepted through the API or a CSV import. A replay of the same order is not sent again |
 | `order.updated` | The order's `state` changes because a shipment against it was created, dispatched or cancelled |
 
 ### Partner API shipments

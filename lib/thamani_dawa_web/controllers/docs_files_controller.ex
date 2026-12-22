@@ -50,7 +50,6 @@ defmodule ThamaniDawaWeb.DocsFilesController do
           "> " <> Strings.t("home_hero_lead"),
           "",
           "- OpenAPI: #{Hosts.url(:docs, "/openapi.yaml")}",
-          "- Docs MCP server: #{Hosts.url(:docs, "/mcp")}",
           "- API base URL: #{Hosts.url(:app, "/partner/v1")} (live and test keys share it)",
           "",
           "## Pages",

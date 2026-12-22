@@ -25,15 +25,6 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "home_role_distributor" => "Distributor",
     "home_reference_title" => "API reference",
     "home_openapi_label" => "OpenAPI file",
-    "home_mcp_title" => "AI and MCP",
-    "home_mcp_intro" =>
-      "Connect an AI agent to the Thamani Dawa MCP server to search these docs and work with your sandbox integration. The server supports OAuth, so Claude, ChatGPT, Codex, Gemini, Grok, Cursor and Claude Code can connect, and it also accepts your Partner API credential as a bearer token from clients that can send request headers. Choose your client below for its setup steps.",
-    "home_mcp_auth_line" =>
-      "Sign in with OAuth from your agent, or send your Partner API credential as a bearer token in the Authorization header.",
-    "home_mcp_docs_label" => "Docs MCP",
-    "home_mcp_api_label" => "API MCP",
-    "home_mcp_docs_chip" => "no sign-in",
-    "home_mcp_api_chip" => "OAuth · tdp_",
     "manufacturer_step_1_title" => "Check master data",
     "manufacturer_step_1_body" =>
       "Read your integration's sites and grants, look up products, and check GTINs and GLNs against GS1.",
@@ -63,7 +54,6 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "nav_concepts" => "Concepts",
     "nav_guides" => "Guides",
     "nav_api_reference" => "API reference",
-    "nav_ai_mcp" => "AI and MCP",
     "nav_tools" => "Tools and resources",
     "top_manufacturers" => "Manufacturers",
     "top_distributors" => "Distributors",
@@ -90,7 +80,6 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "search_group_pages" => "Pages",
     "search_group_operations" => "Operations",
     "search_group_webhooks" => "Webhooks",
-    "search_group_mcp" => "AI and MCP",
     "search_meta_event_type" => "event type",
     # Docs pages: quickstarts, concepts, guides and reference (Direction 3 full scope;
     # Docs UI strings review sections 1, 3, 6, 7 and 8, approved)
@@ -147,33 +136,9 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "webhooks_retry_total" => "total",
     "webhooks_verify_label" => "verify signature",
     "webhooks_redeliver" => "Redeliver",
-    "mcp_page_title" => "MCP server",
-    "mcp_section_urls" => "Server URLs",
-    "mcp_section_auth" => "Authentication",
-    "mcp_section_clients" => "Clients",
-    "mcp_section_tools" => "Tools",
-    "mcp_section_prompts" => "Example prompts",
-    "mcp_url_docs" => "Docs MCP",
-    "mcp_url_api" => "API MCP",
-    "mcp_url_no_signin" => "no sign-in",
-    "mcp_url_markdown" => "markdown",
-    "mcp_auth_body" =>
-      "Sign in with OAuth from your agent, or send your Partner API credential as a bearer token in the Authorization header.",
-    "mcp_col_tool" => "tool",
-    "mcp_col_args" => "args",
-    "mcp_col_operation" => "operation",
-    "mcp_col_scope" => "scope",
     "mcp_scope_read" => "read",
     "mcp_scope_write" => "write",
     "mcp_writes_per_integration" => "write tools · enabled per integration",
-    "mcp_prompt_1" =>
-      "Create a shipment for order ERP-001 with one pallet, SSCC 006164004500000019.",
-    "mcp_prompt_2" =>
-      "Check the job for serial batch LOT-2026-1208-A and list the serials once it has finished.",
-    "mcp_prompt_3" =>
-      "Build the request to create a serial batch of 1,200 units for GTIN 06164004500011, lot KTG24A118, as Kitengela Pharmaceuticals Ltd.",
-    "mcp_prompt_4" =>
-      "Show the delivery log for our webhook endpoint and redeliver any failed delivery.",
     "sandbox_page_title" => "Test and live keys",
     "sandbox_page_lead" =>
       "Every call goes to one base URL. Your key decides what it does: a test key checks and simulates every change, a live key acts for real. Build with a test key, then switch to a live key when your integration works end to end.",
@@ -309,9 +274,6 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "rate_limits_h2_size" => "Request size and import limits",
     "rate_limits_size_body" =>
       "A request body can be up to 1 MiB by default. A larger request returns 413 `request_too_large`. An import can hold up to 10,000 CSV rows or 2,000 JSON entries. A distributor manifest can hold up to 100 parcels and 2,000 items. Lists return up to 100 items a page.",
-    "rate_limits_h2_mcp" => "MCP servers",
-    "rate_limits_mcp_body" =>
-      "The docs MCP server and the API MCP server each allow 60 requests a minute from one client IP address by default. Over the limit they return 429 with a Retry-After header. Calls that the API MCP server makes to the Partner API also count against the write limit above.",
     "rate_limits_h2_gs1" => "GS1 limits (hold until confirmed)",
     "rate_limits_gs1_body" =>
       "[GS1 serial and SSCC quotas are not set in the repo. SPEC.md lists them as an open question.]",
@@ -359,7 +321,7 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "sandbox_data_caption" =>
       "Test calls read your real products, sites and shipments. A change is validated like a live one and returns the real response, but nothing is saved, nothing is sent to GS1 Kenya and nothing is charged. SSCCs and serials in test responses use the made-up company prefix 6160000 and are not real GS1 numbers.",
     "sandbox_reset_note" =>
-      "An organisation admin can also turn on Test mode on the Partner API page in the portal. While it is on, every call for that account is a test call, live keys and AI agents included, and no live key can be generated. Other accounts are not affected.",
+      "An organisation admin can also turn on Test mode on the Partner API page in the portal. While it is on, every call for that account is a test call, live keys included, and no live key can be generated. Other accounts are not affected.",
     "sandbox_webhooks_caption" =>
       "Deliveries to this endpoint and their state: pending, delivered or failed.",
     "sandbox_sample_request_caption" =>
@@ -433,7 +395,6 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "mobile_menu_section_concepts" => "Concepts",
     "mobile_menu_section_guides" => "Guides",
     "mobile_menu_section_api_reference" => "API reference",
-    "mobile_menu_section_ai_mcp" => "AI and MCP",
     "mobile_menu_section_tools" => "Tools and resources",
     "mobile_toc_label" => "On this page",
     "mobile_skip_link" => "Skip to content",
@@ -474,43 +435,6 @@ defmodule ThamaniDawaWeb.Docs.Strings do
     "rss_link_label" => "Subscribe with RSS",
     "rss_link_aria_label" => "Subscribe to the changelog with RSS",
     # R2, Merged docs strings: 10. MCP clients, OAuth consent and client registration
-    "mcp_server_docs_label" => "Docs server. Reads these docs. No sign-in.",
-    "mcp_server_api_label" => "API server. Calls the Partner API as one of your integrations.",
-    "mcp_server_sandbox_label" => "Sandbox API server. The same, against the sandbox.",
-    "mcp_signin_oauth" => "OAuth",
-    "mcp_signin_oauth_or_key" => "OAuth or Partner API credential",
-    "mcp_client_claude_button" => "Connect Claude",
-    "mcp_client_claude_signin" => "OAuth",
-    "mcp_client_claude_note" =>
-      "In Customize, open Connectors, add a custom connector with the API MCP URL, choose OAuth and set the OAuth client to automatic registration.",
-    "mcp_client_chatgpt_button" => "Connect ChatGPT",
-    "mcp_client_chatgpt_signin" => "OAuth",
-    "mcp_client_chatgpt_note" =>
-      "Under Plugins, add a custom MCP server with the API MCP URL and choose OAuth.",
-    "mcp_client_codex_button" => "Connect Codex",
-    "mcp_client_codex_signin" => "OAuth or Partner API credential",
-    "mcp_client_codex_note" =>
-      "Add the server with `codex mcp add` and the API MCP URL, then run `codex mcp login thamani-dawa`. To use your credential instead, set `bearer_token_env_var`.",
-    "mcp_client_gemini_button" => "Connect Gemini",
-    "mcp_client_gemini_signin" => "OAuth or Partner API credential",
-    "mcp_client_gemini_note" =>
-      "In the Gemini CLI settings, add the server with `httpUrl` set to the API MCP URL, then run `/mcp auth thamani-dawa`. To use your credential instead, add an Authorization header.",
-    "mcp_client_grok_button" => "Connect Grok",
-    "mcp_client_grok_signin" => "OAuth",
-    "mcp_client_grok_note" =>
-      "At grok.com/connectors, choose New Connector, then Custom, and enter the public HTTPS API MCP URL.",
-    "mcp_client_cursor_button" => "Connect Cursor",
-    "mcp_client_cursor_signin" => "OAuth or Partner API credential",
-    "mcp_client_cursor_note" =>
-      "Add the server to `.cursor/mcp.json` with the API MCP URL. An entry with only the URL signs in with OAuth. To use your credential instead, add an Authorization header.",
-    "mcp_client_claude_code_button" => "Connect Claude Code",
-    "mcp_client_claude_code_signin" => "OAuth or Partner API credential",
-    "mcp_client_claude_code_note" =>
-      "Run `claude mcp add --transport http thamani-dawa` with the API MCP URL, then `claude mcp login thamani-dawa`. To use your credential instead, add an Authorization header.",
-    "mcp_hosted_note" =>
-      "Claude, ChatGPT and Grok connect from their own servers, so the MCP URL must be reachable over the public internet with HTTPS.",
-    "mcp_writes_note" =>
-      "The agent sees only the operations your integration's role and grants allow. Write tools appear only when the integration has MCP writes turned on, and dispatchShipment is available in the sandbox only.",
     "oauth_consent_title" => "Connect an AI agent",
     "oauth_consent_note" =>
       "When you allow access, the agent acts as the partner integration you choose. It can use only the operations that integration's role and grants allow, and it can change data only if the integration has MCP writes turned on. In production, only organisation admins can approve a connection. In the sandbox, any member of your organisation can.",

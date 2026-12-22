@@ -3,10 +3,8 @@ defmodule ThamaniDawaWeb.Docs.Search do
   The index behind the docs Cmd-K search.
 
   It covers the docs pages (`ThamaniDawaWeb.Docs.Nav`), one reference page per
-  operation in `ThamaniDawa.PartnerDocs.Spec`, the webhook event types and the
-  docs MCP tools. Guide bodies are scored with `ThamaniDawa.PartnerDocs.Content`,
-  the same search the docs MCP `search_docs` tool runs, so the site and the MCP
-  server rank a guide the same way.
+  operation in `ThamaniDawa.PartnerDocs.Spec` and the webhook event types. Guide
+  bodies are scored with `ThamaniDawa.PartnerDocs.Content`.
 
   `search/2` returns result groups in display order. Each result carries its
   title as segments (`{text, matched?}`) so the matched part can be bold.
@@ -16,7 +14,6 @@ defmodule ThamaniDawaWeb.Docs.Search do
   alias ThamaniDawa.PartnerDocs.Spec.Operation
   alias ThamaniDawa.Partners.Webhooks
   alias ThamaniDawaWeb.Docs.{Nav, Strings}
-  alias ThamaniDawaWeb.Hosts
 
   @filters [:all, :pages, :api]
   @per_group 5
@@ -32,15 +29,12 @@ defmodule ThamaniDawaWeb.Docs.Search do
     "orders-and-shipments" => :orders_and_shipments,
     "manufacturer-workflow" => :manufacturer_workflow,
     "bulk-import" => :bulk_import,
-    "webhooks" => :webhooks,
-    "connect-agents" => :mcp_server
+    "webhooks" => :webhooks
   }
-
-  @docs_tools ~w(search_docs get_page list_operations get_operation get_schema generate_sample explain_error)
 
   @type result :: %{
           id: String.t(),
-          group: :pages | :operations | :webhooks | :mcp,
+          group: :pages | :operations | :webhooks,
           icon: String.t(),
           title: String.t(),
           segments: [{String.t(), boolean()}],
@@ -83,12 +77,11 @@ defmodule ThamaniDawaWeb.Docs.Search do
       |> Enum.map(&Map.put(&1, :segments, highlight(&1.title, terms)))
       |> Enum.group_by(& &1.group)
       |> then(fn groups ->
-        for group <- [:pages, :operations, :webhooks, :mcp],
+        for group <- [:pages, :operations, :webhooks],
             results = Map.get(groups, group, []),
             results != [],
             do: {group, Enum.take(results, @per_group)}
       end)
-      |> add_search_docs(query, filter)
     end
   end
 
@@ -96,7 +89,6 @@ defmodule ThamaniDawaWeb.Docs.Search do
   def group_label(:pages), do: Strings.t("search_group_pages")
   def group_label(:operations), do: Strings.t("search_group_operations")
   def group_label(:webhooks), do: Strings.t("search_group_webhooks")
-  def group_label(:mcp), do: Strings.t("search_group_mcp")
 
   @doc """
   Splits `text` into `{part, matched?}` segments, marking every case-insensitive
@@ -141,7 +133,7 @@ defmodule ThamaniDawaWeb.Docs.Search do
 
   defp entries(_query) do
     page_entries() ++
-      reference_entries() ++ operation_entries() ++ webhook_entries() ++ mcp_entries()
+      reference_entries() ++ operation_entries() ++ webhook_entries()
   end
 
   defp page_entries do
@@ -213,48 +205,6 @@ defmodule ThamaniDawaWeb.Docs.Search do
       }
     end
   end
-
-  defp mcp_entries do
-    for tool <- @docs_tools do
-      %{
-        id: "mcp:#{tool}",
-        group: :mcp,
-        icon: "plugs-connected",
-        title: tool,
-        meta: docs_mcp_host(),
-        href: Nav.page!(:mcp_server).path <> "#tools",
-        status: nil,
-        keywords: "mcp tool",
-        guide: nil
-      }
-    end
-  end
-
-  # The design ends every search with the docs MCP call that runs the same query.
-  defp add_search_docs([], _query, _filter), do: []
-
-  defp add_search_docs(groups, query, filter) when filter == :all do
-    entry = %{
-      id: "mcp:search_docs:query",
-      group: :mcp,
-      icon: "plugs-connected",
-      title: ~s|search_docs("#{query}")|,
-      segments: [{~s|search_docs("#{query}")|, false}],
-      meta: docs_mcp_host(),
-      href: Nav.page!(:mcp_server).path <> "#tools",
-      status: nil,
-      score: 0
-    }
-
-    case List.keyfind(groups, :mcp, 0) do
-      nil -> groups ++ [{:mcp, [entry]}]
-      {:mcp, results} -> List.keyreplace(groups, :mcp, 0, {:mcp, results ++ [entry]})
-    end
-  end
-
-  defp add_search_docs(groups, _query, _filter), do: groups
-
-  defp docs_mcp_host, do: :docs |> Hosts.url("/mcp") |> String.replace(~r{^https?://}, "")
 
   defp in_filter?(_entry, :all), do: true
   defp in_filter?(%{group: :pages}, :pages), do: true
