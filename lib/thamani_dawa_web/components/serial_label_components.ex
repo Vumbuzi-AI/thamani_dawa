@@ -28,7 +28,12 @@ defmodule ThamaniDawaWeb.SerialLabelComponents do
   attr :product, :map, required: true
   attr :batch, :map, required: true
   attr :serials, :list, required: true
+  attr :labels_url, :string, default: nil, doc: "the batch's labels endpoint (every serial)"
+  attr :labels_json, :string, default: nil, doc: "labels as JSON, for a batch with no local rows"
 
+  # Labels are printed from data, fetched when Print is pressed, rather than
+  # drawn here first: drawing tens of thousands of labels on the page and
+  # copying them into the print job dropped labels on big batches.
   def print_labels_modal(assigns) do
     ~H"""
     <.modal
@@ -53,16 +58,9 @@ defmodule ThamaniDawaWeb.SerialLabelComponents do
           <span class="td-kv-label">Labels</span><span class="td-kv-value">{length(@serials)}</span>
         </div>
       </div>
-      <div id="print-labels-sheet" class="td-print-sheet" aria-hidden="true">
-        <.serial_label
-          :for={serial <- @serials}
-          id={"print-label-#{dom_key(serial.serial)}"}
-          class="printable-serial-label"
-          product={@product}
-          batch={@batch}
-          serial={serial}
-        />
-      </div>
+      <p :if={length(@serials) > 2_000} class="td-note">
+        Large batches take a little while to prepare and to appear in the print preview. Keep this tab open.
+      </p>
       <:footer>
         <.td_button id="cancel-print-labels" label="Cancel" phx-click="close_print" />
         <.td_button
@@ -70,11 +68,11 @@ defmodule ThamaniDawaWeb.SerialLabelComponents do
           variant="primary"
           glyph="printer"
           label={"Print #{length(@serials)} labels"}
-          phx-hook="PrintAllLabels"
-          data-print-target=".printable-serial-label"
+          phx-hook="SerialLabelsPrint"
+          data-url={@labels_url}
+          data-labels={@labels_json}
+          data-expected={length(@serials)}
           data-print-title={"#{@product.gtin}-#{@batch.batch_no}-serial-labels"}
-          data-label-size="50mm 25mm"
-          data-print-mode="clone"
           disabled={@serials == []}
         />
       </:footer>

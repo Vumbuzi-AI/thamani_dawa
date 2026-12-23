@@ -186,7 +186,8 @@ defmodule ThamaniDawaWeb.UserManual do
         ],
         paragraphs: [
           "On the batch's Shippers tab, Print all shipper labels prints a label for every shipper in one go, and Shippers and serials downloads an Excel file listing each shipper SSCC with its serials and pallet SSCC.",
-          "Printed and saved labels are named after their SSCC, for example Shipper-SSCC-<code> or Pallet-SSCC-<code>, so each saved PDF or SVG is easy to find."
+          "Printed and saved labels are named after their SSCC, for example Shipper-SSCC-<code> or Pallet-SSCC-<code>, so each saved PDF or SVG is easy to find.",
+          "On a product's serials page, the Export menu's Labels section covers every serial in the batch, however large: SVG sheet saves one file with all the labels, ZIP of label SVGs saves one SVG file per serial (batches over 50,000 serials download as several ZIP parts), and Print serial labels prints one 50 x 25 mm label per serial. If any serial could not be loaded, nothing is saved or printed and you are asked to try again, so you never get a partial set."
         ]
       },
       %{

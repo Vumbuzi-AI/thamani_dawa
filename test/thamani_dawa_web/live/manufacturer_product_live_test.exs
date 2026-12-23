@@ -1352,6 +1352,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
     assert has_element?(serials, "#export-batch-serials")
     assert has_element?(serials, "#export-serial-labels-svg[data-url*='/serials/labels']")
     refute has_element?(serials, "#export-serial-labels-svg[data-labels]")
+    assert has_element?(serials, "#export-serial-labels-zip[phx-hook=SerialLabelsZip]")
+    assert has_element?(serials, "#export-serial-labels-zip[data-url*='/serials/labels']")
     refute has_element?(serials, "#batch-shipper-ssccs")
 
     assert has_element?(
@@ -1470,14 +1472,15 @@ defmodule ThamaniDawaWeb.ManufacturerProductLiveTest do
 
     serials |> element("#open-print-labels") |> render_click()
     assert has_element?(serials, "#print-labels-modal")
-    assert has_element?(serials, "#print-batch-labels[phx-hook=PrintAllLabels]", "Print 3 labels")
-    assert has_element?(serials, "#print-labels-sheet .printable-serial-label", "SN 0003")
-
+    # Labels are printed from the batch's full serial list, not drawn here.
     assert has_element?(
              serials,
-             "#print-labels-sheet .printable-serial-label",
-             "MFD #{Calendar.strftime(batch.production_date, "%d.%m.%Y")}"
+             "#print-batch-labels[phx-hook=SerialLabelsPrint][data-expected='3']",
+             "Print 3 labels"
            )
+
+    assert has_element?(serials, "#print-batch-labels[data-url*='/serials/labels']")
+    refute has_element?(serials, "#print-labels-sheet")
 
     serials |> element("#cancel-print-labels") |> render_click()
     refute has_element?(serials, "#print-labels-modal")

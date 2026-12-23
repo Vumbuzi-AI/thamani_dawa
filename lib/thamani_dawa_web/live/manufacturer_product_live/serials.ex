@@ -1609,6 +1609,8 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
         product={@product}
         batch={@selected_batch}
         serials={@print_serials}
+        labels_url={svg_labels_url(assigns)}
+        labels_json={svg_labels_json(assigns)}
       />
       <div
         :if={@selected_shipper_set}
@@ -1750,9 +1752,24 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
           phx-click={@close}
           data-url={svg_labels_url(assigns)}
           data-labels={svg_labels_json(assigns)}
+          data-expected={@batch_serial_total}
           data-filename={"#{@product.gtin}-#{@selected_batch.batch_no}-labels.svg"}
         >
           <.td_icon name="file-svg" /> <span class="flex-1">SVG sheet</span>
+        </button>
+        <button
+          id="export-serial-labels-zip"
+          type="button"
+          role="menuitem"
+          class="td-menu-item"
+          disabled={is_nil(@label_serial)}
+          phx-hook="SerialLabelsZip"
+          data-url={svg_labels_url(assigns)}
+          data-labels={svg_labels_json(assigns)}
+          data-expected={@batch_serial_total}
+          data-filename={"#{@product.gtin}-#{@selected_batch.batch_no}-labels.zip"}
+        >
+          <.td_icon name="file-svg" /> <span class="flex-1">ZIP of label SVGs</span>
         </button>
         <button
           id="open-print-labels"
@@ -1787,6 +1804,7 @@ defmodule ThamaniDawaWeb.ManufacturerProductLive.Serials do
     |> Map.get(batch.batch_no, [])
     |> Enum.map(fn serial ->
       %{
+        serial: serial.serial,
         gs1: ThamaniDawaWeb.SerialLabelComponents.gs1_text(product, batch, serial),
         lines: [
           product.name,
