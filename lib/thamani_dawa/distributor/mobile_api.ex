@@ -8,7 +8,7 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   require Logger
 
   alias ThamaniDawa.Authorization
-  alias ThamaniDawa.Batches.{Batch, LogisticUnit}
+  alias ThamaniDawa.Batches.{Batch, LogisticUnit, StockSerial}
   alias ThamaniDawa.CustomerReturns
   alias ThamaniDawa.Distributor
 
@@ -558,14 +558,18 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   defp import_stock_into_shipment(_mobile_user, _shipment, _other),
     do: {:error, :invalid_scan}
 
+  defp import_pallet_children(_mobile_user, _shipment, []),
+    do: {:error, :pallet_has_no_shippers}
+
+  # Each import returns the updated shipment as JSON; the last one is the result.
   defp import_pallet_children(mobile_user, %Shipment{} = shipment, children)
        when is_list(children) do
-    Enum.reduce_while(children, {:ok, shipment}, fn child, {:ok, current} ->
+    Enum.reduce_while(children, nil, fn child, _previous ->
       sscc = Map.get(child, :sscc) || Map.get(child, "sscc")
 
-      case import_child_sscc(mobile_user, current, sscc) do
-        {:ok, next} -> {:cont, {:ok, next}}
-        {:error, reason} -> {:halt, {:error, reason}}
+      case import_child_sscc(mobile_user, shipment, sscc) do
+        {:ok, _json} = ok -> {:cont, ok}
+        {:error, _reason} = error -> {:halt, error}
       end
     end)
   end
@@ -878,10 +882,16 @@ defmodule ThamaniDawa.Distributor.MobileApi do
   defp manufacturer_platform_shipper(sscc), do: Inbound.platform_unit(sscc)
 
   defp local_sscc_stock(organization_id, site_id, sscc) do
+    unit = Repo.get_by(LogisticUnit, organization_id: organization_id, sscc: sscc)
+
     items =
-      organization_id
-      |> batches_for_sscc(site_id, sscc)
-      |> batch_item_lines()
+      if unit && serials_tracked?(unit.id) do
+        tracked_unit_items(organization_id, unit.id, site_id)
+      else
+        organization_id
+        |> batches_for_sscc(site_id, sscc)
+        |> batch_item_lines()
+      end
 
     if items == [] do
       {:error, :not_found}
@@ -904,18 +914,20 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     Enum.flat_map(batches, fn batch ->
       batch
       |> batch_serials()
-      |> Enum.map(fn serial ->
-        %{
-          gtin: batch.gtin,
-          batch: batch.batch_no,
-          serial: serial,
-          production_date: date(batch.manufacture_date),
-          expiry_date: date(batch.expiry_date),
-          product_name: batch.product && batch.product.generic_name,
-          raw_data_matrix: datamatrix(batch, serial)
-        }
-      end)
+      |> Enum.map(&batch_item_line(batch, &1))
     end)
+  end
+
+  defp batch_item_line(batch, serial) do
+    %{
+      gtin: batch.gtin,
+      batch: batch.batch_no,
+      serial: serial,
+      production_date: date(batch.manufacture_date),
+      expiry_date: date(batch.expiry_date),
+      product_name: batch.product && batch.product.generic_name,
+      raw_data_matrix: datamatrix(batch, serial)
+    }
   end
 
   defp batch_serials(%Batch{serial: serial, serials: serials}) do
@@ -938,7 +950,29 @@ defmodule ThamaniDawa.Distributor.MobileApi do
     is_binary(serial) and serial != "" and is_binary(matrix) and matrix != ""
   end
 
+  # A batch can span several shippers, so the packs in one come from its
+  # `StockSerial` rows. Stock received before those existed only has its batch.
   defp unit_items_json(organization_id, unit_id, site_id) do
+    if serials_tracked?(unit_id),
+      do: tracked_unit_items(organization_id, unit_id, site_id),
+      else: batch_unit_items(organization_id, unit_id, site_id)
+  end
+
+  defp serials_tracked?(unit_id),
+    do: Repo.exists?(from s in StockSerial, where: s.logistic_unit_id == ^unit_id)
+
+  defp tracked_unit_items(organization_id, unit_id, site_id) do
+    from(s in StockSerial,
+      where: s.organization_id == ^organization_id and s.logistic_unit_id == ^unit_id,
+      where: s.site_id == ^site_id and s.status == :in_stock,
+      order_by: [asc: s.gtin, asc: s.serial],
+      preload: [batch: :product]
+    )
+    |> Repo.all()
+    |> Enum.map(&batch_item_line(&1.batch, &1.serial))
+  end
+
+  defp batch_unit_items(organization_id, unit_id, site_id) do
     from(b in Batch,
       where:
         b.organization_id == ^organization_id and b.logistic_unit_id == ^unit_id and

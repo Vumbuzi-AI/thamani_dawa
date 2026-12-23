@@ -6,6 +6,7 @@ defmodule ThamaniDawa.Distributor.MobileApiImportTest do
   alias ThamaniDawa.Authorization.Catalog
   alias ThamaniDawa.Batches
   alias ThamaniDawa.Batches.LogisticUnit
+  alias ThamaniDawa.Batches.StockSerial
   alias ThamaniDawa.Distributor
   alias ThamaniDawa.Distributor.MobileApi
   alias ThamaniDawa.Distributor.ShipmentItem
@@ -199,6 +200,116 @@ defmodule ThamaniDawa.Distributor.MobileApiImportTest do
     imported_shipper = Enum.find(json[:shippers], &(&1.name == "Imported case"))
     assert imported_shipper.unit_count == 2
     assert Enum.sort(Enum.map(imported_shipper.items, & &1.serial)) == serials
+  end
+
+  describe "shippers sharing a batch" do
+    setup ctx do
+      product =
+        ThamaniDawa.ProductsFixtures.product_fixture(%{organization_id: ctx.organization.id})
+
+      line = fn serials ->
+        %{
+          gtin: product.gtin,
+          product_name: "Amoxil",
+          batch_no: "LOTSHARED",
+          production_date: ~D[2026-01-01],
+          expiry_date: Date.add(Date.utc_today(), 400),
+          serials: serials
+        }
+      end
+
+      [first, second] = [unique_sscc(), unique_sscc()]
+
+      contents = %{
+        sscc: unique_sscc(),
+        kind: :pallet,
+        source: :platform,
+        origin: nil,
+        lines: [],
+        cases: [
+          %{sscc: first, lines: [line.(["A1", "A2"])]},
+          %{sscc: second, lines: [line.(["B1", "B2", "B3"])]}
+        ]
+      }
+
+      {:ok, _} =
+        ThamaniDawa.GoodsReceipts.receive_sscc(
+          ThamaniDawa.Authorization.scope_for_user(ctx.user),
+          ctx.warehouse,
+          contents,
+          %{gln: ThamaniDawa.Gln.generate!(), company: "Factory"}
+        )
+
+      shipment =
+        shipment_fixture(ctx.organization.id, ctx.user, %{
+          warehouse: ctx.warehouse,
+          destination: ctx.destination
+        })
+
+      dist_caps =
+        [:distributor]
+        |> Catalog.mobile_capability_entries()
+        |> Enum.map(&Catalog.key_string(&1.key))
+
+      packer =
+        mobile_user_fixture(ctx.organization.id, %{
+          "site_id" => ctx.warehouse.id,
+          "capabilities" => dist_caps
+        })
+
+      {:ok, _} = Distributor.select_shipment(packer, shipment.id)
+
+      %{
+        first: first,
+        second: second,
+        pallet: contents.sscc,
+        shipment: shipment,
+        packer: packer,
+        product: product
+      }
+    end
+
+    test "each import brings in only that shipper's packs", ctx do
+      assert {:ok, json} = MobileApi.import_stock_sscc(ctx.packer, ctx.shipment.id, ctx.first)
+      assert serials(json) == [["A1", "A2"]]
+
+      assert {:ok, json} = MobileApi.import_stock_sscc(ctx.packer, ctx.shipment.id, ctx.second)
+      assert serials(json) == [["A1", "A2"], ["B1", "B2", "B3"]]
+    end
+
+    test "a pallet import keeps each shipper's packs apart", ctx do
+      assert {:ok, json} = MobileApi.import_pallet_sscc(ctx.packer, ctx.shipment.id, ctx.pallet)
+      assert serials(json) == [["A1", "A2"], ["B1", "B2", "B3"]]
+    end
+
+    test "more packs can be scanned into an imported shipper", ctx do
+      {:ok, json} = MobileApi.import_stock_sscc(ctx.packer, ctx.shipment.id, ctx.first)
+      [shipper] = json.shippers
+
+      for serial <- ["B1", "B2"] do
+        assert {:ok, _} =
+                 Distributor.scan_item(ctx.packer, shipper.id, %{
+                   "raw_data_matrix" => "01#{ctx.product.gtin}10LOTSHARED\u001d21#{serial}"
+                 })
+      end
+
+      {:ok, json} = MobileApi.get_shipment(ctx.packer, ctx.shipment.id)
+      assert serials(json) == [["A1", "A2", "B1", "B2"]]
+    end
+
+    test "a shipper whose packs have left stock brings in nothing", ctx do
+      Repo.update_all(from(s in StockSerial, where: s.serial in ["A1", "A2"]),
+        set: [status: :shipped]
+      )
+
+      assert {:error, _} = MobileApi.import_stock_sscc(ctx.packer, ctx.shipment.id, ctx.first)
+    end
+
+    defp serials(json) do
+      json.shippers
+      |> Enum.sort_by(& &1.sequence)
+      |> Enum.map(fn shipper -> shipper.items |> Enum.map(& &1.serial) |> Enum.sort() end)
+    end
   end
 
   defp unique_sscc do

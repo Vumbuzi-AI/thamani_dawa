@@ -35,6 +35,10 @@ defmodule ThamaniDawaWeb.Api.FallbackController do
     Response.reason(conn, reason)
   end
 
+  def call(conn, {:error, {:invalid_state, _} = reason}) do
+    Response.reason(conn, reason)
+  end
+
   def call(conn, {:error, {_index, reason}}) do
     Response.reason(conn, reason)
   end

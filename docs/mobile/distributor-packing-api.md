@@ -135,9 +135,26 @@ All are `422` with the usual `{"error": {"code", "message"}}` envelope.
 | `unit_empty` | No units left in stock inside it | "There's nothing left in this unit." |
 | `pallet_has_no_shippers` | `pack_as: new_pallet` on a pallet that has no shippers | "This pallet has no shippers to move." |
 | `already_in_shipment` | It, its pallet, or a shipper on it is already in this shipment | "This unit is already in the shipment." |
-| `whole_unit` | Scanning into, or removing a unit from, a whole SSCC | "This unit ships whole. Remove the whole SSCC instead." |
+| `whole_unit` | Scanning into, or removing a unit from, a whole SSCC | "This shipper ships whole, so its packs can't be changed. To change them, remove it and scan the packs into a new shipper." |
 | `no_shippers` | Wrap called with no shipper ids | "Choose the shippers to put on the pallet." |
 | `invalid_shipper` | A shipper can't be wrapped or moved to | "That shipper can't go on a pallet." |
+
+Errors when scanning a pack into a shipper (`POST /shippers/:shipper_id/scans`).
+Show the `message` to the packer and branch on `code`:
+
+| code | When |
+| --- | --- |
+| `serial_already_shipped` | The pack is on another shipment |
+| `parsed_mismatch` | The `gtin`, `batch`, `serial` or dates the app sent differ from, or are not in, `raw_data_matrix`. Send `raw_data_matrix` alone to avoid it |
+| `unreadable` | `raw_data_matrix` is not a GS1 code, such as a bare serial |
+| `missing_gtin` / `missing_serial` | The code lacks that element, such as an SSCC label scanned as a pack |
+| `missing_data_matrix` | `raw_data_matrix` was empty or not sent |
+| `gtin_not_found` | No product has that GTIN |
+| `invalid_state` | The shipment is no longer a draft |
+
+`POST /shipments/:id/stock/import` puts a received shipper's in-stock packs in a
+`new_shipper`, so more packs can be scanned into it. A shipper added whole on
+the web is an `existing_shipper` and can't be added to.
 
 The existing codes `duplicate_scan` and `serial_already_shipped` also apply to
 `POST /shipments/:id/units`, when a unit inside the SSCC was already scanned

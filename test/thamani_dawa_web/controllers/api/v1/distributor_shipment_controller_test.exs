@@ -99,6 +99,40 @@ defmodule ThamaniDawaWeb.Api.V1.DistributorShipmentControllerTest do
     assert hd(slip_body["serials"]) == unit.serial
   end
 
+  test "a refused scan says why", %{conn: conn, shipment: shipment, mobile: mobile, unit: unit} do
+    authed = sign_in(conn, mobile)
+    post(authed.(), ~p"/api/v1/distributor/shipments/#{shipment.id}/select")
+    {:ok, shipper} = Distributor.create_shipper(mobile, shipment.id, %{})
+
+    scan = fn params ->
+      authed.()
+      |> post(~p"/api/v1/distributor/shippers/#{shipper.id}/scans", params)
+      |> json_response(422)
+      |> Map.fetch!("error")
+    end
+
+    refused = [
+      {"unreadable", %{"raw_data_matrix" => "SN1"}},
+      {"missing_gtin", %{"raw_data_matrix" => "00061600011295829783"}},
+      {"missing_data_matrix", %{}},
+      {"parsed_mismatch", %{"raw_data_matrix" => data_matrix_for(unit), "serial" => "OTHER"}}
+    ]
+
+    for {code, params} <- refused do
+      error = scan.(params)
+      assert error["code"] == code
+      refute error["message"] == "The request could not be completed."
+    end
+
+    shipper |> Ecto.Changeset.change(kind: "existing_shipper") |> Repo.update!()
+    error = scan.(%{"raw_data_matrix" => data_matrix_for(unit)})
+    assert error["code"] == "whole_unit"
+    assert error["message"] =~ "ships whole"
+
+    shipment |> Ecto.Changeset.change(status: "submitted") |> Repo.update!()
+    assert scan.(%{"raw_data_matrix" => data_matrix_for(unit)})["code"] == "invalid_state"
+  end
+
   defp sign_in(_conn, %MobileUser{} = mobile) do
     login =
       build_conn()

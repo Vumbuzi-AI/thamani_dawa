@@ -408,6 +408,50 @@ defmodule ThamaniDawaWeb.Api.Response do
   defp reason_details(:invalid_reason),
     do: {422, "invalid_reason", "Choose a reason."}
 
+  defp reason_details(:whole_unit),
+    do:
+      {422, "whole_unit",
+       "This shipper ships whole, so its packs can't be changed. To change them, remove it and scan the packs into a new shipper."}
+
+  defp reason_details(:serial_already_shipped),
+    do: {422, "serial_already_shipped", "That pack is already on another shipment."}
+
+  defp reason_details(:parsed_mismatch),
+    do:
+      {422, "parsed_mismatch",
+       "The details sent with this scan don't match the code on the pack. Scan it again."}
+
+  defp reason_details(:missing_gtin),
+    do:
+      {422, "missing_gtin",
+       "That code has no product number (GTIN). Scan the DataMatrix on the pack."}
+
+  defp reason_details(:missing_serial),
+    do:
+      {422, "missing_serial", "That code has no serial number. Scan the DataMatrix on the pack."}
+
+  defp reason_details(:missing_data_matrix),
+    do: {422, "missing_data_matrix", "No code was received. Scan the DataMatrix on the pack."}
+
+  defp reason_details({:unreadable, _reason}),
+    do:
+      {422, "unreadable",
+       "Could not read that code. Scan the full DataMatrix on the pack, not only its serial."}
+
+  defp reason_details({:invalid_scan, :gtin_not_found, _gtin}),
+    do: {422, "gtin_not_found", "No product was found for that GTIN."}
+
+  defp reason_details({:invalid_state, _status}),
+    do:
+      {422, "invalid_state",
+       "This can't be changed in its current status. Refresh and try again."}
+
+  defp reason_details(:unit_empty),
+    do: {422, "unit_empty", "There's nothing left in stock in this unit."}
+
+  defp reason_details(:pallet_has_no_shippers),
+    do: {422, "pallet_has_no_shippers", "This pallet has no shippers to add."}
+
   defp reason_details(reason) when is_atom(reason) do
     {422, Atom.to_string(reason), "The request could not be completed."}
   end
