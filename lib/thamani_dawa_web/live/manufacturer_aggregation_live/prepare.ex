@@ -286,12 +286,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     with :ok <- LiveAuthorization.authorize(socket, :mfg_shippers_generate),
          {:ok, socket} <- resolve_setup_destination(socket, setup_params),
          {quantity, ""} <- Integer.parse(value),
-         :ok <-
-           validate_shipper_quantity(
-             quantity,
-             socket.assigns.batch,
-             socket.assigns.local_batch?
-           ),
+         :ok <- validate_shipper_quantity(quantity),
          {:ok, batch} <- persist_shipper_quantity(socket, quantity) do
       {:noreply,
        socket
@@ -323,7 +318,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
          |> assign(:shipper_quantity_form, shipper_quantity_form(value))
          |> assign(
            :setup_error,
-           "Enter a positive quantity no greater than the serials in this batch."
+           "Enter a positive whole number of units per shipper."
          )}
     end
   end
@@ -1403,17 +1398,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
-  defp validate_shipper_quantity(quantity, batch, _local_batch?)
-       when is_integer(quantity) and quantity > 0 do
-    total = Map.get(batch, :pack_quantity) || Map.get(batch, :serial_count)
-
-    cond do
-      is_integer(total) and quantity > total -> :error
-      true -> :ok
-    end
-  end
-
-  defp validate_shipper_quantity(_quantity, _batch, _local_batch?), do: :error
+  defp validate_shipper_quantity(quantity) when is_integer(quantity) and quantity > 0, do: :ok
+  defp validate_shipper_quantity(_quantity), do: :error
 
   defp shipper_quantity_form(value, address \\ %{}, errors \\ []) do
     address
@@ -2355,10 +2341,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                   id="registry-setup-shipper-quantity"
                   type="number"
                   min="1"
-                  max={@serial_total}
                   label="Units per shipper"
                 />
-                <p class="td-note mt-1">Maximum {number(@serial_total)} serials per shipper.</p>
                 <p :if={@setup_error} id="registry-setup-error" class="mt-2 text-xs text-td-danger">
                   {@setup_error}
                 </p>
