@@ -1,8 +1,8 @@
 defmodule ThamaniDawa.Distributor.ShipmentEvent do
   @moduledoc """
   Append-only audit trail for a shipment: `created`, `updated`, `selected`,
-  `released`, `submitted`, `approved`, `rejected`, `reopened`, and
-  `item_removed`. The actor is either a portal user or a mobile user.
+  `released`, `submitted`, `approved`, `rejected`, `reopened`,
+  `item_removed` and `shipper_removed`. The actor is either a portal user or a mobile user.
   """
 
   use Ecto.Schema

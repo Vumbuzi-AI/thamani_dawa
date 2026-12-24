@@ -567,6 +567,31 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
     end
   end
 
+  def handle_event("remove_shipper", %{"id" => shipper_id}, socket) do
+    %{current_scope: scope, shipment: shipment} = socket.assigns
+
+    case Distributor.remove_empty_shipper(
+           scope,
+           scope.organization_id,
+           scope.user,
+           shipment.id,
+           shipper_id
+         ) do
+      {:ok, _shipment} ->
+        {:noreply,
+         socket
+         |> assign(:pallet_pick, MapSet.new())
+         |> put_flash(:info, "Shipper removed.")
+         |> load(shipment.id)}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, reason} ->
+        {:noreply, socket |> put_flash(:error, error_message(reason)) |> load(shipment.id)}
+    end
+  end
+
   def handle_event("open_save_customer", _params, socket) do
     shipment = socket.assigns.shipment
 
@@ -718,6 +743,12 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
 
   def error_message(:already_approved), do: "Approved shipments can't be changed."
   def error_message(:not_found), do: "That item no longer exists."
+
+  def error_message(:shipper_not_empty),
+    do: "Only empty shippers can be removed. Remove its units first."
+
+  def error_message(:shipper_has_sscc),
+    do: "GS1 already issued this shipper an SSCC, so it can't be removed."
 
   def error_message({:batch_not_accepted, batches}),
     do:
@@ -998,6 +1029,9 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp can_palletise?(%{status: "approved", shipped_at: nil}), do: true
   defp can_palletise?(_shipment), do: false
 
+  defp removable_shipper?(shipment, shipper),
+    do: is_nil(shipper.sscc) and Distributor.empty_shipper?(shipment, shipper)
+
   defp palletisable?(shipper),
     do:
       shipper.kind in ["new_shipper", "existing_shipper"] and is_nil(shipper.parent_shipper_id) and
@@ -1277,6 +1311,7 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
   defp event_label("rejected"), do: "Rejected"
   defp event_label("reopened"), do: "Reopened as a draft"
   defp event_label("item_removed"), do: "Unit removed"
+  defp event_label("shipper_removed"), do: "Shipper removed"
   defp event_label("palletised"), do: "Palletised · pallet SSCC issued"
   defp event_label(event), do: Phoenix.Naming.humanize(event)
 
@@ -1657,6 +1692,8 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                       <th>Expiry</th>
 
                       <th :if={not @order?}>SSCC label</th>
+
+                      <th :if={@shipment.status != "approved"}></th>
                     </tr>
                   </thead>
 
@@ -1742,6 +1779,19 @@ defmodule ThamaniDawaWeb.DistributorShipmentLive.Show do
                           label="View & print"
                           phx-click="view_label"
                           phx-value-id={shipper.id}
+                        />
+                      </td>
+
+                      <td :if={@shipment.status != "approved"} class="td-row-actions">
+                        <.td_button
+                          :if={removable_shipper?(@shipment, shipper)}
+                          id={"remove-shipper-#{shipper.id}"}
+                          type="button"
+                          variant="danger"
+                          label="Remove"
+                          phx-click="remove_shipper"
+                          phx-value-id={shipper.id}
+                          data-confirm={"Remove #{shipper.name || "Shipper #{shipper.sequence}"} from this order?"}
                         />
                       </td>
                     </tr>

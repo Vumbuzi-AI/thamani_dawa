@@ -379,6 +379,7 @@ defmodule ThamaniDawaWeb.UserManual do
         steps: [
           "Choose New shipment and pick the customer and order number. To create many at once, use Import shipments with a CSV or XLSX file.",
           "The mobile team finds the shipment by its order number and scans units into shippers. Scanning a received shipper in the app brings in the packs it holds, and more packs can then be scanned into it. A shipper added whole on the web portal can't take extra packs; to change its contents, remove it and scan the packs into a new shipper.",
+          "Before approving, check the Shippers & SSCCs tab. A shipper with no units, or a pallet with no shippers, blocks approval: choose Remove on its row to take it off the order. Remove appears only on empty shippers and is gone once the shipment is approved.",
           "Approve the draft. This issues one SSCC per new shipper.",
           "Dispatch when the goods leave. Use Break bulk to split a shipper when a customer orders less than a full case.",
           "Print the packing list and delivery note from the shipment page."

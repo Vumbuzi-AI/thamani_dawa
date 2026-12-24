@@ -168,6 +168,17 @@ defmodule ThamaniDawa.Distributor do
   end
 
   @doc """
+  Removes an empty shipper (no scanned units) or an empty pallet (no shippers
+  on it) from a shipment that is not approved. See `remove_empty_shipper/4`.
+  """
+  def remove_empty_shipper(%Scope{} = scope, organization_id, user, shipment_id, shipper_id)
+      when scope.organization_id == organization_id do
+    with :ok <- Authorization.authorize(scope, :dist_shipment_prepare) do
+      remove_empty_shipper(organization_id, user, shipment_id, shipper_id)
+    end
+  end
+
+  @doc """
   Deletes a shipment that has not started being picked: still a draft, with
   no items and no shippers packed. Anything further along returns
   `{:error, :already_picking}`.
@@ -4377,6 +4388,47 @@ defmodule ThamaniDawa.Distributor do
       end)
 
     tap_broadcast(result, "updated")
+  end
+
+  @doc """
+  Removes an empty shipper or pallet from a shipment under preparation or
+  review. Errors: `:already_approved`, `:approval_in_progress`, `:not_found`,
+  `:shipper_not_empty` (it still holds units or shippers) and
+  `:shipper_has_sscc` (GS1 already issued it an SSCC).
+  """
+  def remove_empty_shipper(organization_id, user, shipment_id, shipper_id) do
+    result =
+      Repo.transaction(fn ->
+        shipment = lock_shipment!(organization_id, shipment_id)
+        if shipment.status == "approved", do: Repo.rollback(:already_approved)
+        if claimed?(shipment), do: Repo.rollback(:approval_in_progress)
+
+        shipper =
+          Repo.get_by(Shipper, id: shipper_id, shipment_id: shipment.id) ||
+            Repo.rollback(:not_found)
+
+        if shipper.sscc, do: Repo.rollback(:shipper_has_sscc)
+
+        if Repo.exists?(from i in ShipmentItem, where: i.shipper_id == ^shipper.id) or
+             Repo.exists?(from s in Shipper, where: s.parent_shipper_id == ^shipper.id),
+           do: Repo.rollback(:shipper_not_empty)
+
+        Repo.delete!(shipper)
+
+        log_event!(shipment, "shipper_removed",
+          user: user,
+          details: %{name: shipper.name || "Shipper #{shipper.sequence}"}
+        )
+
+        shipment
+      end)
+
+    tap_broadcast(result, "updated")
+  end
+
+  @doc "True when a shipper holds no scanned units and, for a pallet, no shippers."
+  def empty_shipper?(%Shipment{shippers: shippers}, %Shipper{} = shipper) do
+    shipper.items == [] and not Enum.any?(shippers, &(&1.parent_shipper_id == shipper.id))
   end
 
   defp edit_draft(%MobileUser{} = mobile_user, shipment_id, fun) do
