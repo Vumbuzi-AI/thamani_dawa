@@ -270,7 +270,8 @@ defmodule ThamaniDawa.ContractManufacturers do
          (is_nil(changeset.data.id) or
             not is_nil(Changeset.get_change(changeset, :gln)) or
             not is_nil(Changeset.get_change(changeset, :contract_manufacturer_id)) or
-            is_nil(Changeset.get_field(changeset, :gln_verified_at))) do
+            is_nil(Changeset.get_field(changeset, :gln_verified_at)) or
+            is_nil(Changeset.get_field(changeset, :gs1_registered_at))) do
       case lookup_site_gln(
              Changeset.get_field(changeset, :organization_id),
              Changeset.get_field(changeset, :contract_manufacturer_id),
@@ -320,49 +321,93 @@ defmodule ThamaniDawa.ContractManufacturers do
     end
   end
 
-  # A GLN already listed in the company's GS1 directory exists; only new ones are registered.
-  defp maybe_register_gs1_origin(changeset, %{"verificationSource" => "gs1_api"}), do: changeset
-
+  # GS1 only issues SSCCs shipped from a GLN under the caller's own account or
+  # registered under it as a contract location. Being in the GS1 registry or
+  # in the factory's own GS1 directory is not enough, so every contract site
+  # is registered. A failure does not stop the save: the site is kept
+  # unregistered and RegistrationWorker retries it.
   defp maybe_register_gs1_origin(changeset, _licence) do
     organization_id = Changeset.get_field(changeset, :organization_id)
     manufacturer = get(organization_id, Changeset.get_field(changeset, :contract_manufacturer_id))
 
-    # A partner added by GLN already has that GLN active in the GS1 registry.
-    if manufacturer && manufacturer.gln,
-      do: changeset,
-      else: register_gs1_origin(changeset)
+    case register_gln(
+           organization_id,
+           manufacturer,
+           Changeset.get_field(changeset, :gln),
+           Changeset.get_field(changeset, :name),
+           Changeset.get_field(changeset, :address)
+         ) do
+      :ok -> Changeset.put_change(changeset, :gs1_registered_at, DateTime.utc_now(:second))
+      {:error, _reason} -> Changeset.put_change(changeset, :gs1_registered_at, nil)
+    end
   end
 
-  defp register_gs1_origin(changeset) do
-    organization_id = Changeset.get_field(changeset, :organization_id)
-    manufacturer = get(organization_id, Changeset.get_field(changeset, :contract_manufacturer_id))
+  @doc """
+  Registers a contract site's GLN under the organization's GS1 account so
+  shippers and pallets can ship from it, and records when. Errors:
+  `:not_contract_site`, `:unconfigured` (no GS1 API key) and GS1's own
+  reasons (for example `{:invalid, message}` or `:unavailable`).
+  """
+  def register_site(%Site{contract_manufacturer_id: nil}), do: {:error, :not_contract_site}
 
-    params = %{
-      "gcp" => manufacturer.gcp,
-      "gln" => Changeset.get_field(changeset, :gln),
-      "description" => Changeset.get_field(changeset, :name),
-      "address" => Changeset.get_field(changeset, :address)
-    }
+  def register_site(%Site{} = site) do
+    manufacturer = get(site.organization_id, site.contract_manufacturer_id)
+
+    with :ok <-
+           register_gln(site.organization_id, manufacturer, site.gln, site.name, site.address) do
+      site
+      |> Changeset.change(gs1_registered_at: DateTime.utc_now(:second))
+      |> Repo.audited_update()
+    end
+  end
+
+  @doc "Active contract sites GLN registration has not yet reached GS1 for."
+  def list_unregistered_sites do
+    Repo.all(
+      from s in Site,
+        where:
+          not is_nil(s.contract_manufacturer_id) and is_nil(s.gs1_registered_at) and
+            s.is_active == true,
+        order_by: [asc: s.id]
+    )
+  end
+
+  @doc """
+  True when `gln` is one of the organization's contract sites that GS1 has
+  not registered yet, so GS1 will refuse SSCCs shipped from it.
+  """
+  def unregistered_contract_gln?(organization_id, gln) when is_binary(gln) do
+    Repo.exists?(
+      from s in Site,
+        where:
+          s.organization_id == ^organization_id and s.gln == ^gln and
+            not is_nil(s.contract_manufacturer_id) and is_nil(s.gs1_registered_at)
+    )
+  end
+
+  def unregistered_contract_gln?(_organization_id, _gln), do: false
+
+  defp register_gln(_organization_id, nil, _gln, _name, _address), do: {:error, :not_found}
+
+  defp register_gln(organization_id, manufacturer, gln, name, address) do
+    params =
+      %{
+        "gcp" => manufacturer.gcp,
+        "gln" => gln,
+        "description" => name || manufacturer.name,
+        "address" => address
+      }
+      |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+      |> Map.new()
 
     with token when is_binary(token) <- Organizations.gs1_api_key(organization_id),
-         {:ok, %{"gln" => gln, "active" => true}} <-
-           MemberApi.register_contract_location(params, api_token: token),
-         true <- gln == params["gln"] do
-      changeset
+         {:ok, %{"gln" => ^gln, "active" => true}} <-
+           MemberApi.register_contract_location(params, api_token: token) do
+      :ok
     else
-      nil ->
-        Changeset.add_error(
-          changeset,
-          :gln,
-          "Connect your GS1 account before adding a contract manufacturing site"
-        )
-
-      _ ->
-        Changeset.add_error(
-          changeset,
-          :gln,
-          "GS1 could not register this contract ship-from GLN. Check the factory details and Create GLN API access, then try again"
-        )
+      nil -> {:error, :unconfigured}
+      {:ok, _other} -> {:error, :unavailable}
+      {:error, reason} -> {:error, reason}
     end
   end
 end

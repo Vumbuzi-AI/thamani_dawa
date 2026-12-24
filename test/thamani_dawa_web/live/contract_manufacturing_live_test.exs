@@ -192,4 +192,35 @@ defmodule ThamaniDawaWeb.ContractManufacturingLiveTest do
     {:ok, _view, html} = live(log_in_user(conn, admin), "/org/sites")
     assert html =~ "Contract: Test Licensee"
   end
+
+  test "an unregistered contract site can be registered with GS1 from its page", %{
+    conn: conn,
+    organization: organization,
+    admin: admin,
+    gln: gln
+  } do
+    {:ok, manufacturer} = ContractManufacturers.register(organization.id, %{gln: gln})
+
+    # Fails only this process's next GS1 call: the registration on save.
+    Process.put({MemberApiStub, :fail}, :unavailable)
+
+    {:ok, site} =
+      Sites.create_site(organization.id, %{
+        name: "Mumbai plant",
+        address: "Mumbai, India",
+        gln: gln,
+        activities: [:manufacturing],
+        contract_manufacturer_id: manufacturer.id
+      })
+
+    assert is_nil(site.gs1_registered_at)
+
+    {:ok, view, _html} = live(log_in_user(conn, admin), ~p"/org/sites/#{site.id}")
+
+    view |> element("#btn-register-site-gs1") |> render_click()
+
+    refute has_element?(view, "#btn-register-site-gs1")
+    assert Sites.get_site!(organization.id, site.id).gs1_registered_at
+    assert MemberApiStub.registered_contract_locations()[gln]
+  end
 end

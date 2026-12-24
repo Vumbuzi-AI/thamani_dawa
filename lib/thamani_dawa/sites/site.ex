@@ -10,6 +10,9 @@ defmodule ThamaniDawa.Sites.Site do
     field :gln, :string
     field :gln_verified_at, :utc_datetime
     field :gln_verification_source, :string
+    # When GS1 registered this contract site's GLN under the organization's
+    # GS1 account, so its SSCCs may ship from it. Nil for own sites.
+    field :gs1_registered_at, :utc_datetime
     field :address, :string
     field :lat, :float
     field :long, :float

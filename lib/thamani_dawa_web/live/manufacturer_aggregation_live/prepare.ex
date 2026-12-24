@@ -284,6 +284,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         socket
       ) do
     with :ok <- LiveAuthorization.authorize(socket, :mfg_shippers_generate),
+         {:ok, socket} <- apply_origin(socket, setup_params),
          {:ok, socket} <- resolve_setup_destination(socket, setup_params),
          {quantity, ""} <- Integer.parse(value),
          :ok <- validate_shipper_quantity(quantity),
@@ -301,6 +302,10 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
       {:error, :destination_required} ->
         {:noreply, assign(socket, :setup_error, "Choose a destination GLN to continue.")}
+
+      {:error, :origin_not_allowed} ->
+        {:noreply,
+         assign(socket, :setup_error, "Choose one of your manufacturing sites to ship from.")}
 
       {:error, :destination_unverified} ->
         {:noreply,
@@ -406,12 +411,14 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
 
   defp prepare_socket(socket, params, product, batch, local_batch?) do
     organization_id = socket.assigns.current_scope.organization_id
-    site = current_site(socket)
+    origin_sites = origin_sites(socket.assigns.current_scope)
+    site = origin_site(batch, origin_sites) || current_site(socket)
     organization = Organizations.get_organization!(organization_id)
     party = batch_fields(batch, site, organization)
 
     socket
     |> assign(:page_title, "Create shippers")
+    |> assign(:origin_sites, origin_sites)
     |> assign(:product, product)
     |> assign(:batch, batch)
     |> assign(:local_batch?, local_batch?)
@@ -914,6 +921,75 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
+  # Manufacturing sites this user may ship from: every active one for an
+  # admin, otherwise the ones they are assigned to. A batch shows the picker
+  # only when there is more than one.
+  defp origin_sites(scope) do
+    sites =
+      scope.organization_id
+      |> Sites.list_sites()
+      |> Enum.filter(
+        &(&1.is_active and :manufacturing in (&1.activities || []) and &1.gln not in [nil, ""])
+      )
+      |> Enum.sort_by(&{not is_nil(&1.contract_manufacturer_id), &1.name})
+
+    if ThamaniDawa.Accounts.Scope.admin?(scope) do
+      sites
+    else
+      allowed = assigned_site_ids(scope)
+      Enum.filter(sites, &(&1.id in allowed))
+    end
+  end
+
+  defp assigned_site_ids(%{user: %{sites: sites}} = scope) when is_list(sites),
+    do: Enum.map(sites, & &1.id) ++ List.wrap(scope.current_site_id)
+
+  defp assigned_site_ids(scope), do: List.wrap(scope.current_site_id)
+
+  # The site a batch was set to ship from, when it is still one of the
+  # user's choices. Otherwise the current site decides, as before.
+  defp origin_site(batch, origin_sites) do
+    case batch_value(batch, :from_gln) do
+      gln when is_binary(gln) and gln != "" -> Enum.find(origin_sites, &(&1.gln == gln))
+      _ -> nil
+    end
+  end
+
+  defp origin_options(origin_sites) do
+    Enum.map(origin_sites, fn site ->
+      label =
+        if site.contract_manufacturer,
+          do: "#{site.name} · contract · GLN #{site.gln}",
+          else: "#{site.name} · GLN #{site.gln}"
+
+      {label, site.gln}
+    end)
+  end
+
+  defp apply_origin(socket, %{"from_gln" => gln}) when is_binary(gln) and gln != "" do
+    case Enum.find(socket.assigns.origin_sites, &(&1.gln == gln)) do
+      nil ->
+        {:error, :origin_not_allowed}
+
+      site ->
+        {:ok,
+         socket
+         |> assign(:from_gln, site.gln)
+         |> assign(:from_company_name, site.name)
+         |> assign(:from_address, site.address)}
+    end
+  end
+
+  defp apply_origin(socket, _params), do: {:ok, socket}
+
+  defp origin_attrs(assigns) do
+    %{
+      from_gln: assigns.from_gln,
+      from_company_name: assigns.from_company_name,
+      from_address: assigns.from_address
+    }
+  end
+
   defp batch_fields(batch, site, organization) do
     %{
       from_gln: first_present([site_value(site, :gln), batch_value(batch, :from_gln)]),
@@ -1375,7 +1451,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   defp persist_shipper_quantity(socket, quantity) do
     if socket.assigns.local_batch? do
       socket.assigns.batch
-      |> ThamaniDawa.Manufacturing.Batch.changeset(%{packs_per_shipper: quantity})
+      |> ThamaniDawa.Manufacturing.Batch.changeset(
+        Map.put(origin_attrs(socket.assigns), :packs_per_shipper, quantity)
+      )
       |> Repo.update()
     else
       batch = socket.assigns.batch
@@ -1384,6 +1462,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         batch
         |> Map.take(Destination.fields())
         |> Map.new(fn {key, value} -> {key, value} end)
+        |> Map.merge(origin_attrs(socket.assigns))
 
       with {:ok, _saved} <-
              Manufacturing.save_listed_batch_setup(
@@ -2336,6 +2415,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 id="registry-shipper-setup-form"
                 phx-submit="configure_registry_setup"
               >
+                <.input
+                  :if={length(@origin_sites) > 1}
+                  type="select"
+                  id="registry-setup-from-gln"
+                  name="shipper_quantity[from_gln]"
+                  value={@from_gln}
+                  label="Ship from"
+                  options={origin_options(@origin_sites)}
+                />
                 <.input
                   field={@shipper_quantity_form[:packs_per_shipper]}
                   id="registry-setup-shipper-quantity"

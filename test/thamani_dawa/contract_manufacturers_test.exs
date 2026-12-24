@@ -1,5 +1,6 @@
 defmodule ThamaniDawa.ContractManufacturersTest do
   use ThamaniDawa.DataCase, async: true
+  use Oban.Testing, repo: ThamaniDawa.Repo
 
   import ThamaniDawa.OrganizationsFixtures
 
@@ -156,5 +157,60 @@ defmodule ThamaniDawa.ContractManufacturersTest do
   test "reverify re-checks the GLN with GS1", %{manufacturer: manufacturer} do
     assert {:ok, updated} = ContractManufacturers.reverify(manufacturer)
     assert updated.verification_status == :verified
+  end
+
+  describe "GS1 ship-from registration" do
+    setup %{organization: organization} do
+      {:ok, _organization} = ThamaniDawa.Organizations.set_gs1_api_key(organization, "gs1-secret")
+      :ok
+    end
+
+    test "saving a contract site registers its GLN under the owner's GS1 account", %{
+      organization: organization,
+      manufacturer: manufacturer
+    } do
+      assert {:ok, site} = Sites.create_site(organization.id, contract_site_attrs(manufacturer))
+
+      assert site.gs1_registered_at
+
+      assert %{"gln" => gln} =
+               ThamaniDawa.GS1.MemberApiStub.registered_contract_locations()[site.gln]
+
+      assert gln == manufacturer.gln
+    end
+
+    test "a site GS1 could not register still saves and is caught up later", %{
+      organization: organization,
+      manufacturer: manufacturer
+    } do
+      # Fails only the next call in this process (fail_next/1 also arms a
+      # cross-process failure, which would fail the worker's retry too).
+      Process.put({ThamaniDawa.GS1.MemberApiStub, :fail}, :unavailable)
+
+      assert {:ok, site} = Sites.create_site(organization.id, contract_site_attrs(manufacturer))
+      assert is_nil(site.gs1_registered_at)
+      assert ContractManufacturers.unregistered_contract_gln?(organization.id, site.gln)
+
+      assert :ok = perform_job(ThamaniDawa.ContractManufacturers.RegistrationWorker, %{})
+
+      assert Repo.get!(ThamaniDawa.Sites.Site, site.id).gs1_registered_at
+      refute ContractManufacturers.unregistered_contract_gln?(organization.id, site.gln)
+    end
+
+    test "an own site is never registered as a contract location" do
+      assert {:error, :not_contract_site} =
+               ContractManufacturers.register_site(%ThamaniDawa.Sites.Site{
+                 contract_manufacturer_id: nil
+               })
+    end
+  end
+
+  test "GS1's unregistered ship-from refusal reads as an action to take" do
+    assert {:error, {:invalid, message}} =
+             ThamaniDawa.GS1.MemberApi.decode_create_response(
+               {:ok, 404, %{"result" => "from.gln not found or does not belong to your account."}}
+             )
+
+    assert message =~ "Register with GS1"
   end
 end

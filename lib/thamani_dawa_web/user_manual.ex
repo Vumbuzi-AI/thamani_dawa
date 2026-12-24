@@ -51,7 +51,8 @@ defmodule ThamaniDawaWeb.UserManual do
         summary: "Your warehouses, factories and offices.",
         path: "/org/sites",
         paragraphs: [
-          "Each site has a name, an address and a GLN, the GS1 number that identifies the location. A site needs a GLN before stock can be shipped from it or an integration can act from it."
+          "Each site has a name, an address and a GLN, the GS1 number that identifies the location. A site needs a GLN before stock can be shipped from it or an integration can act from it.",
+          "A contract manufacturing site uses the factory's own GLN. When you save it, Thamani Dawa registers that GLN with GS1 Kenya under your GS1 account, so GS1 can issue shipper and pallet SSCCs that ship from the factory. The factory keeps its GLN; the registration only lets your account ship from it. Until GS1 confirms, the site shows Not registered with GS1 and GS1 refuses SSCCs from it. Thamani Dawa retries every 15 minutes, or open the site and choose Register with GS1. Registration needs your GS1 member API key and GS1 approval for Create shipper SSCC."
         ]
       },
       %{
@@ -198,6 +199,7 @@ defmodule ThamaniDawaWeb.UserManual do
         image: "#{@shots}/manufacturer-aggregation.png",
         steps: [
           "Choose a batch that is ready to pack.",
+          "In Edit shipment details, set the destination and units per shipper. If you can ship from more than one manufacturing site, including contract manufacturing sites, choose the one the shippers leave from under Ship from. The batch remembers your choice.",
           "Scan a shipper label, then every serial you put in it, using the mobile app or a scanner on this page. A shipper is saved once all its serials are scanned.",
           "Use Build a pallet to group completed shippers that go to the same place. GS1 issues an SSCC for each pallet.",
           "Print the pallet and shipper logistic labels."

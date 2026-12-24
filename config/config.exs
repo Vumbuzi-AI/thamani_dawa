@@ -106,7 +106,8 @@ config :thamani_dawa, Oban,
      crontab: [
        {"*/2 * * * *", ThamaniDawa.Manufacturing.GenerationSweepWorker},
        {"* * * * *", ThamaniDawa.Partners.Webhooks.JobSweep},
-       {"17 3 * * *", ThamaniDawa.Partners.IdempotencyPruner}
+       {"17 3 * * *", ThamaniDawa.Partners.IdempotencyPruner},
+       {"*/15 * * * *", ThamaniDawa.ContractManufacturers.RegistrationWorker}
      ]}
   ]
 

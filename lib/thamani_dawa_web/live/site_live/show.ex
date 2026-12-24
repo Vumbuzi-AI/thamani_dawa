@@ -49,6 +49,19 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
      |> assign(:back_label, back_label)}
   end
 
+  def handle_event("register_gs1", _params, socket) do
+    case ThamaniDawa.ContractManufacturers.register_site(socket.assigns.site) do
+      {:ok, site} ->
+        {:noreply,
+         socket
+         |> assign(:site, site)
+         |> put_flash(:info, "GS1 registered #{site.gln}. Shippers can now ship from this site.")}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, gs1_registration_error(reason))}
+    end
+  end
+
   def handle_event("ask_delete_site", _params, socket),
     do: {:noreply, assign(socket, :confirm_delete?, true)}
 
@@ -398,6 +411,16 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
         <:status>
           <.td_badge :if={@site.is_active} tone="success" label="Active" />
           <.td_badge :if={!@site.is_active} tone="neutral" label="Inactive" />
+          <.td_badge
+            :if={@site.contract_manufacturer_id && @site.gs1_registered_at}
+            tone="success"
+            label="Registered with GS1"
+          />
+          <.td_badge
+            :if={@site.contract_manufacturer_id && is_nil(@site.gs1_registered_at)}
+            tone="warning"
+            label="Not registered with GS1"
+          />
         </:status>
         <:actions>
           <div id="site-dashboard-range-filter" class="td-view-menu">
@@ -456,6 +479,14 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
               </form>
             </div>
           </div>
+          <.td_button
+            :if={@site.contract_manufacturer_id && is_nil(@site.gs1_registered_at)}
+            id="btn-register-site-gs1"
+            variant="primary"
+            label="Register with GS1"
+            phx-click="register_gs1"
+            phx-disable-with="Registering…"
+          />
           <.td_button
             id="btn-edit-site"
             variant="secondary"
@@ -803,4 +834,19 @@ defmodule ThamaniDawaWeb.SiteLive.Show do
       "This site still holds stock, shipments or records, so it cannot be deleted. Deactivate it instead."
 
   defp delete_error(_), do: "The site could not be deleted."
+
+  defp gs1_registration_error(:unconfigured),
+    do: "Add your GS1 member API key in Org settings, then try again."
+
+  defp gs1_registration_error({:invalid, %{"result" => message}}) when is_binary(message),
+    do: "GS1 refused the registration: #{message}"
+
+  defp gs1_registration_error(:unauthorized),
+    do: "GS1 refused your API key. Check it in Org settings."
+
+  defp gs1_registration_error(:forbidden),
+    do: "Your GS1 account is not approved for Create shipper SSCC. Ask GS1 Kenya to approve it."
+
+  defp gs1_registration_error(_reason),
+    do: "GS1 Kenya could not be reached. Try again in a moment; we also retry every 15 minutes."
 end

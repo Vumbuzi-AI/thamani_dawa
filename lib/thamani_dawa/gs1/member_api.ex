@@ -687,6 +687,9 @@ defmodule ThamaniDawa.GS1.MemberApi do
     end
   end
 
+  @unregistered_origin "GS1 has not registered this ship-from GLN under your account. " <>
+                         "If it is a contract manufacturing site, open it in Sites and choose Register with GS1."
+
   @doc false
   def decode_create_response({:ok, status, body}) when status in 200..299 do
     extract_sscc(body)
@@ -694,6 +697,11 @@ defmodule ThamaniDawa.GS1.MemberApi do
 
   def decode_create_response({:ok, status, body}) when status in [401, 403],
     do: {:error, auth_error(status, body)}
+
+  # GS1 refuses a ship-from GLN that is not under the account, or not
+  # registered under it as a contract manufacturing location.
+  def decode_create_response({:ok, 404, %{"result" => "from.gln not found" <> _rest}}),
+    do: {:error, {:invalid, @unregistered_origin}}
 
   # 400 bad request; 402 plan/allocation exhausted; 404 GLN not found;
   # 422 serials missing. (GS1 repacks serials already in a shipper and
@@ -743,6 +751,9 @@ defmodule ThamaniDawa.GS1.MemberApi do
 
   @doc false
   def decode_serials_response({:ok, status, body}) when status in 200..299, do: {:ok, body}
+
+  def decode_serials_response({:ok, 404, %{"result" => "from.gln not found" <> _rest}}),
+    do: {:error, {:invalid, @unregistered_origin}}
 
   def decode_serials_response({:ok, 404, _body}), do: {:error, :not_found}
 

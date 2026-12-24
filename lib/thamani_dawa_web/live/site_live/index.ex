@@ -1661,6 +1661,11 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
                     tone="info"
                     label={"Contract: #{site.contract_manufacturer.name}"}
                   />
+                  <.td_badge
+                    :if={site.contract_manufacturer && is_nil(site.gs1_registered_at)}
+                    tone="warning"
+                    label="Not registered with GS1"
+                  />
                 </div>
                 <.status_badge
                   status={if site.is_active, do: :active, else: :inactive}
@@ -1735,6 +1740,11 @@ defmodule ThamaniDawaWeb.SiteLive.Index do
             <:col :let={site} label="Address">{site.address}</:col>
             <:col :let={site} label="Status" mobile="aside">
               <.status_badge status={if site.is_active, do: :active, else: :inactive} />
+              <.td_badge
+                :if={site.contract_manufacturer_id && is_nil(site.gs1_registered_at)}
+                tone="warning"
+                label="Not registered with GS1"
+              />
             </:col>
             <:action :let={site}>
               <.button
