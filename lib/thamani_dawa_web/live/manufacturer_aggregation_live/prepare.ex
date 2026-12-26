@@ -4,6 +4,8 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   on_mount ThamaniDawaWeb.QzPrint
 
   alias ThamaniDawa.Manufacturing
+  alias ThamaniDawa.Manufacturing.BulkPack
+  alias ThamaniDawa.Manufacturing.BulkPackRun
   alias ThamaniDawa.Manufacturing.Destination
   alias ThamaniDawa.Manufacturing.Mobile
   alias ThamaniDawa.Manufacturing.Operations
@@ -228,6 +230,75 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   def handle_event("clear_selected_serials", _params, socket),
     do: {:noreply, assign(socket, :selected_serials, MapSet.new())}
 
+  def handle_event("open_bulk_pack", _params, %{assigns: %{local_batch?: true}} = socket) do
+    {:noreply,
+     socket
+     |> assign(:bulk_pack_open?, true)
+     |> assign(:bulk_pack_error, nil)
+     |> assign(:bulk_pack_total, bulk_packable_count(socket))
+     |> assign(:bulk_pack_size, socket.assigns.packs_per_shipper)
+     |> assign(:bulk_pack_form, bulk_pack_form(socket.assigns.packs_per_shipper))}
+  end
+
+  def handle_event("open_bulk_pack", _params, socket), do: {:noreply, socket}
+
+  def handle_event("close_bulk_pack", _params, socket),
+    do: {:noreply, assign(socket, bulk_pack_open?: false, bulk_pack_error: nil)}
+
+  def handle_event("validate_bulk_pack", %{"bulk_pack" => %{"group_size" => value}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:bulk_pack_size, parse_group_size(value))
+     |> assign(:bulk_pack_form, to_form(%{"group_size" => value}, as: :bulk_pack))}
+  end
+
+  def handle_event("start_bulk_pack", %{"bulk_pack" => %{"group_size" => value}}, socket) do
+    size = parse_group_size(value)
+
+    cond do
+      is_nil(size) ->
+        {:noreply,
+         assign(
+           socket,
+           :bulk_pack_form,
+           bulk_pack_form(value, group_size: {"Enter a whole number above 0", []})
+         )}
+
+      not shipper_creation_possible?(socket.assigns) ->
+        {:noreply,
+         assign(
+           socket,
+           :bulk_pack_error,
+           "Set a ship-from GLN and a destination before packing."
+         )}
+
+      true ->
+        start_bulk_pack(socket, size)
+    end
+  end
+
+  def handle_event("cancel_bulk_pack", _params, socket) do
+    case socket.assigns.bulk_pack_run do
+      %BulkPackRun{status: "running", id: id} ->
+        case BulkPack.cancel(socket.assigns.current_scope, id) do
+          {:error, :forbidden} ->
+            LiveAuthorization.deny(socket)
+
+          _result ->
+            {:noreply,
+             socket
+             |> put_flash(
+               :info,
+               "Packing stopped. Shippers already created stay; the rest are still unpacked."
+             )
+             |> load_page_data()}
+        end
+
+      _other ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("create_shipper", _params, socket) do
     selected = selected_serials_in_order(socket.assigns)
 
@@ -435,6 +506,12 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:serial_page, 1)
     |> assign(:creating_shipper, nil)
     |> assign(:new_shipper_id, nil)
+    |> assign(:bulk_pack_open?, false)
+    |> assign(:bulk_pack_error, nil)
+    |> assign(:bulk_pack_form, bulk_pack_form(Map.get(batch, :packs_per_shipper)))
+    |> assign(:bulk_pack_run, nil)
+    |> assign(:bulk_pack_total, 0)
+    |> assign(:bulk_pack_size, nil)
     |> assign(:packs_per_shipper, Map.get(batch, :packs_per_shipper))
     |> assign(:address_mode?, local_batch? and Destination.address?(batch))
     |> assign(
@@ -1117,6 +1194,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     |> assign(:label_shipper, label_shipper)
     |> assign(:section, section)
     |> assign_serial_page(socket.assigns[:serial_page] || 1)
+    |> assign_bulk_pack_run(BulkPack.latest_run(organization_id, batch.id))
   end
 
   defp load_page_data(socket, organization_id) do
@@ -1263,6 +1341,57 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       |> MapSet.to_list()
 
     reserved ++ draft_claimed_serials(socket)
+  end
+
+  # A run that finishes while the page is open sends the user to the shippers.
+  defp assign_bulk_pack_run(socket, run) do
+    case {socket.assigns[:bulk_pack_run], run} do
+      {%BulkPackRun{id: id, status: "running"}, %BulkPackRun{id: id, status: "completed"}} ->
+        socket
+        |> assign(:bulk_pack_run, run)
+        |> assign(:section, "shippers")
+        |> put_flash(
+          :info,
+          "Packed #{number(run.serials_packed)} serials into #{number(run.shippers_created)} shippers."
+        )
+
+      _other ->
+        assign(socket, :bulk_pack_run, run)
+    end
+  end
+
+  defp bulk_pack_running?(%{bulk_pack_run: %BulkPackRun{status: "running"}}), do: true
+  defp bulk_pack_running?(_assigns), do: false
+
+  defp bulk_pack_form(size, errors \\ []) do
+    to_form(%{"group_size" => size && to_string(size)},
+      as: :bulk_pack,
+      errors: errors,
+      action: if(errors != [], do: :validate)
+    )
+  end
+
+  # {full shippers, units in the last one (0 when it divides evenly)}
+  defp bulk_pack_plan(total, size) when is_integer(size) and size > 0 and total > 0,
+    do: {div(total, size), rem(total, size)}
+
+  defp bulk_pack_plan(_total, _size), do: nil
+
+  defp parse_group_size(value) when is_binary(value) do
+    case Integer.parse(String.trim(value)) do
+      {size, ""} when size > 0 -> size
+      _other -> nil
+    end
+  end
+
+  defp parse_group_size(_value), do: nil
+
+  defp bulk_packable_count(socket) do
+    Manufacturing.count_unpacked_serials(
+      socket.assigns.current_scope.organization_id,
+      socket.assigns.batch.id,
+      draft_claimed_serials(socket)
+    )
   end
 
   defp draft_claimed_serials(%{assigns: %{local_batch?: true} = assigns}) do
@@ -1534,6 +1663,40 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
     end
   end
 
+  defp start_bulk_pack(socket, size) do
+    %{current_scope: scope, batch: batch} = socket.assigns
+
+    case BulkPack.start(scope, batch, size, shipper_attrs(socket.assigns),
+           site_gln: socket.assigns.from_gln
+         ) do
+      {:ok, run} ->
+        {:noreply,
+         socket
+         |> assign(:bulk_pack_open?, false)
+         |> assign(:selected_serials, MapSet.new())
+         |> put_flash(
+           :info,
+           "Packing #{number(run.total_serials)} serials in groups of #{number(size)}. You can leave this page; it keeps going."
+         )
+         |> load_page_data()}
+
+      {:error, :forbidden} ->
+        LiveAuthorization.deny(socket)
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :bulk_pack_error, bulk_pack_start_error(reason))}
+    end
+  end
+
+  defp bulk_pack_start_error(:bulk_pack_running),
+    do: "This batch is already being packed in groups."
+
+  defp bulk_pack_start_error(:nothing_to_pack),
+    do: "There are no unpacked serials to pack. Serials in an open shipper are left alone."
+
+  defp bulk_pack_start_error(:batch_completed), do: "This batch is complete."
+  defp bulk_pack_start_error(_reason), do: "Packing could not start. Try again."
+
   defp create_shipper(socket, selected) do
     %{current_scope: scope, product: product, batch: batch} = socket.assigns
     attrs = shipper_attrs(socket.assigns)
@@ -1686,6 +1849,9 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
   end
 
   defp shipper_error(:batch_completed), do: "This batch is complete."
+
+  defp shipper_error(:bulk_pack_running),
+    do: "This batch is being packed in groups. Wait for it to finish, or stop it."
 
   defp shipper_error(:serial_not_available),
     do: "One or more selected serials are no longer available. Refresh and try again."
@@ -1948,6 +2114,35 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
           </div>
         </div>
 
+        <.bulk_pack_status
+          :if={bulk_pack_running?(assigns)}
+          run={@bulk_pack_run}
+        />
+
+        <div
+          :if={
+            match?(%BulkPackRun{status: "failed"}, @bulk_pack_run) and @unpacked_count > 0 and
+              not @completed?
+          }
+          id="bulk-pack-failed"
+          class="td-bnr is-danger"
+          role="alert"
+        >
+          <.td_icon name="warning-circle" class="size-4" />
+          <p class="flex-1">
+            <span class="font-medium">
+              Packing in groups stopped after {number(@bulk_pack_run.shippers_created)} shippers
+            </span>
+            <span :if={@bulk_pack_run.last_error}> · {@bulk_pack_run.last_error}</span>
+          </p>
+          <.td_button
+            id="resume-bulk-pack"
+            variant="secondary"
+            label="Pack the rest"
+            phx-click="open_bulk_pack"
+          />
+        </div>
+
         <.scan_station :if={@section == "scan" and scan_available?(assigns)} {assigns} />
 
         <div
@@ -2005,6 +2200,15 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 disabled={is_nil(@packs_per_shipper)}
               />
               <.td_button
+                :if={@local_batch?}
+                id="open-bulk-pack"
+                variant="secondary"
+                glyph="package"
+                label="Pack in groups"
+                phx-click="open_bulk_pack"
+                disabled={bulk_pack_running?(assigns) or not shipper_creation_possible?(assigns)}
+              />
+              <.td_button
                 id="clear-selected-serials"
                 variant="secondary"
                 label="Clear"
@@ -2018,7 +2222,7 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
                 label={if @creating_shipper, do: "Creating…", else: "Create shipper"}
                 disabled={
                   not is_nil(@creating_shipper) or MapSet.size(@selected_serials) == 0 or
-                    not shipper_creation_possible?(assigns)
+                    not shipper_creation_possible?(assigns) or bulk_pack_running?(assigns)
                 }
               />
             </:actions>
@@ -2450,6 +2654,83 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
         </.td_modal>
 
         <.td_modal
+          :if={@bulk_pack_open? and not @completed?}
+          id="bulk-pack-modal"
+          show
+          title="Pack in groups"
+          subtitle="Packs the unpacked serials in serial order into shippers of the size you choose. The last shipper holds the balance."
+          on_cancel={JS.push("close_bulk_pack")}
+        >
+          <:body>
+            <div class="space-y-5 p-5">
+              <.td_route
+                id="bulk-pack-route"
+                from_name={@from_company_name}
+                from_gln={@from_gln}
+                to_name={@to_company_name}
+                to_gln={@to_gln}
+              />
+              <.form
+                for={@bulk_pack_form}
+                id="bulk-pack-form"
+                phx-change="validate_bulk_pack"
+                phx-submit="start_bulk_pack"
+              >
+                <.input
+                  field={@bulk_pack_form[:group_size]}
+                  id="bulk-pack-group-size"
+                  type="number"
+                  min="1"
+                  label="Serials per shipper"
+                />
+              </.form>
+              <div id="bulk-pack-plan" class="td-kv-grid is-3">
+                <div class="td-kv">
+                  <span class="td-kv-label">Unpacked serials</span>
+                  <span id="bulk-pack-total" class="td-kv-value">{number(@bulk_pack_total)}</span>
+                </div>
+                <%= case bulk_pack_plan(@bulk_pack_total, @bulk_pack_size) do %>
+                  <% {full, balance} -> %>
+                    <div class="td-kv">
+                      <span class="td-kv-label">Shippers</span>
+                      <span id="bulk-pack-shipper-count" class="td-kv-value">
+                        {number(full + if(balance > 0, do: 1, else: 0))}
+                      </span>
+                    </div>
+                    <div class="td-kv">
+                      <span class="td-kv-label">Split</span>
+                      <span id="bulk-pack-split" class="td-kv-value">
+                        <span :if={full > 0}>{number(full)} × {number(@bulk_pack_size)}</span>
+                        <span :if={full > 0 and balance > 0}> + </span>
+                        <span :if={balance > 0}>1 × {number(balance)}</span>
+                      </span>
+                    </div>
+                  <% nil -> %>
+                <% end %>
+              </div>
+              <p class="td-note">
+                Each shipper gets its own SSCC from GS1 and appears on the Shippers tab as it is created.
+                Packing carries on if you leave this page. Serials in an open scan or mobile shipper are left alone.
+              </p>
+              <p :if={@bulk_pack_error} id="bulk-pack-error" class="text-xs text-td-danger">
+                {@bulk_pack_error}
+              </p>
+            </div>
+          </:body>
+          <:footer>
+            <.td_button id="cancel-bulk-pack-modal" label="Cancel" phx-click="close_bulk_pack" />
+            <.td_button
+              id="start-bulk-pack"
+              type="submit"
+              form="bulk-pack-form"
+              variant="primary"
+              label="Start packing"
+              disabled={is_nil(bulk_pack_plan(@bulk_pack_total, @bulk_pack_size))}
+            />
+          </:footer>
+        </.td_modal>
+
+        <.td_modal
           :if={@preview_serial}
           id="serial-preview-modal"
           show
@@ -2491,6 +2772,52 @@ defmodule ThamaniDawaWeb.ManufacturerAggregationLive.Prepare do
       " #{printer || "The printer"} reports \"#{status}\". Connect it or load labels, then retry."
 
   defp label_error_text(_label), do: " Check the printer is on and has labels, then reprint."
+
+  attr :run, BulkPackRun, required: true
+
+  defp bulk_pack_status(assigns) do
+    assigns = assign(assigns, :expected, BulkPackRun.expected_shippers(assigns.run))
+
+    ~H"""
+    <div
+      id="bulk-pack-status"
+      class="td-bnr is-info"
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
+      <div class="flex min-w-0 flex-1 flex-col gap-td-2">
+        <p>
+          <span class="font-medium">Packing in groups of {number(@run.group_size)}</span>
+          ·
+          <span id="bulk-pack-progress">{number(@run.shippers_created)} of {number(@expected)} shippers</span>
+          ({number(@run.serials_packed)} of {number(@run.total_serials)} serials)
+        </p>
+        <p :if={@run.last_error} id="bulk-pack-last-error" class="td-note">{@run.last_error}</p>
+        <div
+          class="h-2 w-full overflow-hidden rounded-full bg-td-hover"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax={@run.total_serials}
+          aria-valuenow={@run.serials_packed}
+        >
+          <div
+            class="h-full rounded-full bg-td-accent transition-all duration-300"
+            style={"width: #{if @run.total_serials > 0, do: round(@run.serials_packed / @run.total_serials * 100), else: 0}%"}
+          />
+        </div>
+      </div>
+      <.td_button
+        id="cancel-bulk-pack"
+        variant="secondary"
+        label="Stop"
+        phx-click="cancel_bulk_pack"
+        data-confirm="Stop packing? Shippers already created stay."
+      />
+    </div>
+    """
+  end
 
   attr :label, :map, required: true
   attr :product, :map, required: true

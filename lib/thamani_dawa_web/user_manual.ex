@@ -61,7 +61,7 @@ defmodule ThamaniDawaWeb.UserManual do
         summary: "Who can sign in to the portal, and what they can do.",
         path: "/org/team",
         paragraphs: [
-          "Invite people from Web team. Each person gets one or more roles and the sites they may work at. Roles and permissions lists what each role may do. Mobile app users are managed separately, from Mobile users at each site."
+          "Invite people from Web team using Invite staff. Enter their name and email, choose one or more roles, then select their sites. Admins automatically have access across all sites. If access roles have been configured, select them below the site access section before choosing Send invite. Roles and permissions lists what each role may do. Mobile app users are managed separately, from Mobile users at each site."
         ]
       },
       %{
@@ -201,11 +201,13 @@ defmodule ThamaniDawaWeb.UserManual do
           "Choose a batch that is ready to pack.",
           "In Edit shipment details, set the destination and units per shipper. If you can ship from more than one manufacturing site, including contract manufacturing sites, choose the one the shippers leave from under Ship from. The batch remembers your choice.",
           "Scan a shipper label, then every serial you put in it, using the mobile app or a scanner on this page. A shipper is saved once all its serials are scanned.",
+          "To pack a batch without scanning, for example when its labels are printed later, open the Unpacked serials tab and choose Pack in groups. Enter how many serials go in each shipper. Thamani Dawa packs the unpacked serials in serial order, one GS1 shipper SSCC per group, and the last shipper holds the balance. For example, 20,000 serials in groups of 100 make 200 shippers.",
           "Use Build a pallet to group completed shippers that go to the same place. GS1 issues an SSCC for each pallet.",
           "Print the pallet and shipper logistic labels."
         ],
         paragraphs: [
-          "If a pack's label will not scan, use Add without scanning. Manual adds are marked on the shipper."
+          "If a pack's label will not scan, use Add without scanning. Manual adds are marked on the shipper.",
+          "Pack in groups runs in the background, so you can leave the page. A progress bar shows how many shippers have been created, and each new shipper appears on the Shippers tab, where View lists the serials inside it. Serials already in an open scan or mobile shipper are left out. While it runs, no other shippers can be created for that batch on the web or in the mobile app. Choose Stop to end it early: shippers already created stay, and the rest stay unpacked. If GS1 is unavailable, Thamani Dawa retries. If GS1 refuses a shipper, packing stops and shows the reason; fix it, then choose Pack the rest."
         ]
       },
       %{

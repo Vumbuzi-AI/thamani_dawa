@@ -8139,6 +8139,43 @@ textarea.td-field-control,
   border-color: var(--color-td-accent);
   background: var(--color-td-accent-tint);
 }
+/* Staff invitation: full-width choices and a single scrolling body. */
+#invite .td-invite-details {
+  display: grid;
+  gap: var(--spacing-td-4);
+}
+#invite .td-invite-details > .mb-3 {
+  margin-bottom: 0;
+}
+#invite .td-role-grid {
+  gap: var(--spacing-td-2);
+}
+#invite .td-role-grid.is-compact {
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+#invite .td-role-card {
+  padding: var(--spacing-td-3);
+}
+#invite .td-pick-head {
+  flex-wrap: wrap;
+  gap: var(--spacing-td-1) var(--spacing-td-3);
+}
+#invite .td-pick-note {
+  border-style: solid;
+  border-radius: var(--radius-td-tile);
+  padding: var(--spacing-td-3);
+}
+@media (min-width: 640px) {
+  #invite .td-invite-details,
+  #invite .td-role-grid.is-roles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #invite .td-role-grid.is-roles > :only-child {
+    grid-column: 1 / -1;
+  }
+}
 /* Section heading inside the invite/edit modal: label left, hint or count right. */
 .td-pick-section {
   margin-top: 20px;

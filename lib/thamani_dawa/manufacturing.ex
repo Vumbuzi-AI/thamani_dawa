@@ -2481,6 +2481,15 @@ defmodule ThamaniDawa.Manufacturing do
     end
   end
 
+  # While "pack in groups" runs on a batch, only that run may mint its
+  # shippers: two GS1 requests racing for the same serials would repack them.
+  defp bulk_pack_blocks?(organization_id, %Batch{id: batch_id}, opts) do
+    is_nil(Keyword.get(opts, :bulk_pack_run_id)) and
+      ThamaniDawa.Manufacturing.BulkPack.running?(organization_id, batch_id)
+  end
+
+  defp bulk_pack_blocks?(_organization_id, _batch, _opts), do: false
+
   defp claimed_by_other_box?(organization_id, product_id, serials, pack_box_id) do
     query =
       from s in PackBoxScan,
@@ -2597,6 +2606,9 @@ defmodule ThamaniDawa.Manufacturing do
     cond do
       local_batch_completed?(organization_id, product.id, batch) ->
         {:error, :batch_completed}
+
+      bulk_pack_blocks?(organization_id, batch, opts) ->
+        {:error, :bulk_pack_running}
 
       unavailable_serials?(organization_id, serials) ->
         {:error, :serial_not_available}
@@ -3191,6 +3203,14 @@ defmodule ThamaniDawa.Manufacturing do
   end
 
   def next_unpacked_serials(_organization_id, _batch_id, _limit, _exclude), do: []
+
+  @doc "How many serials `next_unpacked_serials/4` could still return, ignoring `exclude`."
+  def count_unpacked_serials(organization_id, batch_id, exclude \\ []) do
+    Serial
+    |> where([s], ^declarable_serial_filter(organization_id, batch_id))
+    |> exclude_serials(exclude)
+    |> Repo.aggregate(:count)
+  end
 
   defp exclude_serials(query, []), do: query
   defp exclude_serials(query, serials), do: where(query, [s], s.serial not in ^serials)

@@ -5,7 +5,7 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
   import ThamaniDawa.AccountsFixtures
   import ThamaniDawa.ManufacturerFixtures
 
-  alias ThamaniDawa.Manufacturing.{Serial, ShipperSscc}
+  alias ThamaniDawa.Manufacturing.{BulkPackRun, Serial, ShipperSscc}
   alias ThamaniDawa.Repo
 
   setup %{conn: conn} do
@@ -159,5 +159,56 @@ defmodule ThamaniDawaWeb.ManufacturerPrepareShippersTest do
              view,
              "#aggregate-all-shippers-into-pallet[href*='all=1'][href*='q=#{batch.batch_no}']"
            )
+  end
+
+  test "packs the unpacked serials in groups from the pop-up", %{conn: conn, batch: batch} do
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
+
+    view |> element("#prepare-tab-serials") |> render_click()
+    view |> element("#open-bulk-pack") |> render_click()
+
+    assert has_element?(view, "#bulk-pack-modal")
+    assert has_element?(view, "#bulk-pack-total", "60")
+
+    view |> form("#bulk-pack-form", bulk_pack: %{group_size: "25"}) |> render_change()
+
+    assert has_element?(view, "#bulk-pack-shipper-count", "3")
+    assert has_element?(view, "#bulk-pack-split", "2 × 25")
+    assert has_element?(view, "#bulk-pack-split", "1 × 10")
+
+    view |> form("#bulk-pack-form", bulk_pack: %{group_size: "25"}) |> render_submit()
+
+    refute has_element?(view, "#bulk-pack-modal")
+    assert has_element?(view, "#bulk-pack-status")
+    assert has_element?(view, "#bulk-pack-progress", "0 of 3 shippers")
+    assert has_element?(view, "#create-shipper-from-serials[disabled]")
+    assert %BulkPackRun{group_size: 25, total_serials: 60} = Repo.one!(BulkPackRun)
+
+    Oban.drain_queue(queue: :gs1, with_recursion: true)
+    send(view.pid, :refresh_shippers)
+
+    refute has_element?(view, "#bulk-pack-status")
+    assert has_element?(view, "#prepare-tab-shippers.is-active")
+
+    counts =
+      ShipperSscc
+      |> Repo.all()
+      |> Enum.map(& &1.count_of_trade_items)
+      |> Enum.sort()
+
+    assert counts == [10, 25, 25]
+  end
+
+  test "a running group pack can be stopped", %{conn: conn, batch: batch} do
+    {:ok, view, _html} = live(conn, ~p"/manufacturer/aggregations/batches/#{batch.id}/prepare")
+
+    view |> element("#prepare-tab-serials") |> render_click()
+    view |> element("#open-bulk-pack") |> render_click()
+    view |> form("#bulk-pack-form", bulk_pack: %{group_size: "10"}) |> render_submit()
+
+    view |> element("#cancel-bulk-pack") |> render_click()
+
+    refute has_element?(view, "#bulk-pack-status")
+    assert %BulkPackRun{status: "cancelled"} = Repo.one!(BulkPackRun)
   end
 end

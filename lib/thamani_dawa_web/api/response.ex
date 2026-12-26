@@ -395,6 +395,11 @@ defmodule ThamaniDawaWeb.Api.Response do
     {409, "batch_completed", "This batch is already completed."}
   end
 
+  defp reason_details(:bulk_pack_running) do
+    {409, "bulk_pack_running",
+     "This batch is being packed in groups on the web portal. Wait for it to finish, or stop it there."}
+  end
+
   defp reason_details(:serial_not_available) do
     {422, "serial_not_available", "That serial is damaged or unused and cannot be packed."}
   end

@@ -379,7 +379,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
       )
 
     ~H"""
-    <div class="td-pick-section">
+    <div :if={@org_roles != []} id="user-access-roles" class="td-pick-section">
       <div class="td-pick-head">
         <b>Access roles</b>
         <span>
@@ -443,7 +443,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
   defp role_checkboxes(assigns) do
     ~H"""
     <div class="td-pick-section">
-      <div class="td-pick-head"><b>Roles</b> <span>Where they work</span></div>
+      <div class="td-pick-head"><b>Roles</b> <span>Choose one or more</span></div>
       <input type="hidden" name="user[roles][]" value="" />
       <div id="role-grid" class="td-role-grid is-roles">
         <label
@@ -613,6 +613,7 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
           :if={@live_action == :new}
           id="invite"
           title="Invite a staff member"
+          subtitle="Enter their details, then choose their roles and site access."
           submit="Send invite"
           on_cancel={
             if @back_path in [~p"/org/dashboard", ~p"/onboarding"],
@@ -620,17 +621,15 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
               else: JS.patch(@back_path)
           }
         >
-          <form id="invite-form" phx-submit="save" phx-change="form_change">
-            <.input field={@form[:name]} label="Name" required />
-            <.input field={@form[:email]} type="email" label="Email" required />
+          <.form for={@form} id="invite-form" phx-submit="save" phx-change="form_change">
+            <div class="td-invite-details">
+              <.input field={@form[:name]} label="Name" autocomplete="name" required />
+              <.input field={@form[:email]} type="email" label="Email" autocomplete="email" required />
+            </div>
             <.role_checkboxes
               selected_roles={@selected_roles}
               errors={@form[:roles].errors}
               organization={@organization}
-            />
-            <.org_role_selector
-              org_roles={@org_roles}
-              selected_org_role_ids={@selected_org_role_ids}
             />
             <.site_checkboxes
               :if={@selected_roles != ["admin"]}
@@ -641,12 +640,12 @@ defmodule ThamaniDawaWeb.TeamLive.Index do
             />
             <div
               :if={"admin" in @selected_roles}
-              class="flex items-center gap-2.5 text-xs text-thamani-pewter bg-thamani-stone/40 border border-thamani-stone rounded-xl p-3 mt-3"
+              class="td-pick-note mt-td-4"
             >
-              <.icon name="hero-information-circle" class="size-4 shrink-0 text-thamani-forest" />
+              <.icon name="hero-information-circle" class="size-4 shrink-0" />
               <span>Admins automatically have organization-wide access across all sites.</span>
             </div>
-          </form>
+          </.form>
         </.td_overlay_form>
 
         <.td_modal
